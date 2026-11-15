@@ -24,6 +24,14 @@ _Avoid_: Binding acceptance, default consent
 The one-to-one, time-ordered exchange of shared messages between partners.
 _Avoid_: Chat history, message feed
 
+**MaMai (麦麦)**:
+The user-facing relationship assistant that offers private conversation, communication guidance, and system relationship updates to one user without speaking as the Partner.
+_Avoid_: AI partner, shared assistant, therapist
+
+**Assistant Conversation**:
+The private time-ordered conversation between one user and MaMai, including user questions, explicitly selected Couple Conversation context, and relationship system cards.
+_Avoid_: Couple Conversation, shared reminder list
+
 **Authorized Conversation**:
 A Couple Conversation that is monitored only while both members have enabled monitoring.
 _Avoid_: Chat history, monitored data, imported chat
@@ -39,6 +47,10 @@ _Avoid_: Love score, intimacy score, psychological diagnosis
 **Relationship State**:
 A user-facing classification of communication as normal, warning, conflict, or high risk that becomes available only after a completed Relationship Evaluation. It never measures love, intimacy, or the worth of the Couple.
 _Avoid_: Relationship score, intimacy score, love grade
+
+**Relationship State Card**:
+A MaMai-generated system notification that presents a Relationship State and basic evidence availability without appearing as a message from the Partner.
+_Avoid_: Partner message, intimacy report
 
 **Analyzable Contribution**:
 A message in an Authorized Conversation that contains user-authored text, a transcript, or a text-bearing Emotion Card, AI Emotion Capsule, or media caption.
