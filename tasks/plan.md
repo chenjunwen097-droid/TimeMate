@@ -119,7 +119,7 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 
 ### Phase 7: Response Guidance
 
-- [ ] [Task 16](../.scratch/private-vent/issues/16-response-guidance-api.md): Add private Response Guidance for a selected received message.
+- [x] [Task 16](../.scratch/private-vent/issues/16-response-guidance-api.md): Add private Response Guidance for a selected received message.
 - [ ] [Task 17](../.scratch/private-vent/issues/17-response-guidance-ui.md): Connect the approved guidance sheet, editing, and explicit send.
 
 ### Checkpoint: Response Guidance

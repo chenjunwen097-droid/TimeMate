@@ -15,10 +15,13 @@ from app.providers.speech_to_text import (
     SpeechToTextProvider,
 )
 from app.providers.text_analysis import (
+    LocalChineseResponseGuidanceProvider,
     LocalChineseTextAnalysisProvider,
+    ResponseGuidanceProvider,
     TextAnalysisProvider,
 )
 from app.realtime.broker import CoupleEventBroker
+from app.response_guidance.router import router as response_guidance_router
 from app.settings import Settings, get_settings
 from app.storage.private_audio import PrivateAudioStorage, S3PrivateAudioStorage
 
@@ -30,6 +33,7 @@ def create_app(
     private_vent_provider: TextAnalysisProvider | None = None,
     private_audio_storage: PrivateAudioStorage | None = None,
     speech_to_text_provider: SpeechToTextProvider | None = None,
+    response_guidance_provider: ResponseGuidanceProvider | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
     engine = auth_engine or build_engine(app_settings.database_url)
@@ -46,6 +50,9 @@ def create_app(
     app.state.private_vent_provider = private_vent_provider or LocalChineseTextAnalysisProvider()
     app.state.private_audio_storage = private_audio_storage or S3PrivateAudioStorage(app_settings)
     app.state.speech_to_text_provider = speech_to_text_provider or LocalSpeechToTextProvider()
+    app.state.response_guidance_provider = (
+        response_guidance_provider or LocalChineseResponseGuidanceProvider()
+    )
 
     app.add_middleware(
         CORSMiddleware,
@@ -63,6 +70,7 @@ def create_app(
     app.include_router(couples_router, prefix="/api/v1")
     app.include_router(messages_router, prefix="/api/v1")
     app.include_router(private_vent_router, prefix="/api/v1")
+    app.include_router(response_guidance_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:

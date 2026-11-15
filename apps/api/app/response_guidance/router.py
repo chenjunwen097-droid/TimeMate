@@ -1,0 +1,53 @@
+from fastapi import APIRouter, Request
+
+from app.auth.dependencies import CurrentUser, SessionDependency
+from app.providers.text_analysis import ResponseGuidanceProvider
+from app.response_guidance.schemas import (
+    CheckResponseDraftRequest,
+    ResponseDraftCheck,
+    ResponseGuidanceResponse,
+)
+from app.response_guidance.service import ResponseGuidanceService
+
+router = APIRouter(prefix="/messages", tags=["response-guidance"])
+
+
+@router.post(
+    "/{message_id}/response-guidance",
+    response_model=ResponseGuidanceResponse,
+)
+def generate_response_guidance(
+    message_id: str,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> ResponseGuidanceResponse:
+    provider: ResponseGuidanceProvider = request.app.state.response_guidance_provider
+    message, result = ResponseGuidanceService(session, provider).generate(
+        user_id=user.id,
+        message_id=message_id,
+    )
+    return ResponseGuidanceResponse(
+        source_message_id=message.id,
+        guidance=result.guidance,
+        context=result.context,
+    )
+
+
+@router.post(
+    "/{message_id}/response-guidance/check",
+    response_model=ResponseDraftCheck,
+)
+def check_response_draft(
+    message_id: str,
+    payload: CheckResponseDraftRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> ResponseDraftCheck:
+    provider: ResponseGuidanceProvider = request.app.state.response_guidance_provider
+    return ResponseGuidanceService(session, provider).check(
+        user_id=user.id,
+        message_id=message_id,
+        draft=payload.draft,
+    )
