@@ -5,12 +5,14 @@ description = "TimeMate backend API"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.16,<2",
+    "boto3>=1.44.3",
     "email-validator>=2.2,<3",
     "fastapi>=0.116,<1",
     "psycopg[binary]>=3.2.9,<4",
     "pwdlib[argon2]>=0.2.1,<1",
     "pydantic-settings>=2.10,<3",
     "pyjwt>=2.10,<3",
+    "redis>=8.1.0",
     "sqlalchemy>=2.0.43,<3",
     "uvicorn[standard]>=0.35,<1",
 ]

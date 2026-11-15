@@ -43,3 +43,24 @@ uv run pytest apps/api/tests -q
 uv run ruff check apps/api
 uv run ruff format --check apps/api
 ```
+
+## Local Backend Services
+
+The local stack provides PostgreSQL, Redis, and MinIO through `compose.yaml`.
+
+```powershell
+.\scripts\dev.ps1 config
+.\scripts\dev.ps1 up
+.\scripts\dev.ps1 logs
+.\scripts\dev.ps1 down
+```
+
+`.\scripts\dev.ps1 reset` additionally removes the three local data volumes. Use it only when local data can be discarded.
+
+For direct API runs, create a local environment file from the committed example:
+
+```powershell
+Copy-Item apps/api/.env.example .env
+```
+
+The API then reports dependency health at `/api/v1/health/dependencies`.

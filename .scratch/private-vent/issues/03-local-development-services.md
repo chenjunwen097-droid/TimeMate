@@ -1,7 +1,7 @@
 # Task 03: Add local development services
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 01
 
 ## Description
@@ -10,17 +10,17 @@ Add a reproducible local stack with PostgreSQL, Redis, and MinIO for S3-compatib
 
 ## Acceptance Criteria
 
-- [ ] Docker Compose starts PostgreSQL, Redis, and MinIO with persistent local volumes.
-- [ ] The API reports dependency health without exposing credentials.
-- [ ] A documented command makes local service startup and shutdown predictable on Windows PowerShell.
-- [ ] No development secret is committed outside the example environment file.
+- [x] Docker Compose starts PostgreSQL, Redis, and MinIO with persistent local volumes.
+- [x] The API reports dependency health without exposing credentials.
+- [x] A documented command makes local service startup and shutdown predictable on Windows PowerShell.
+- [x] No development secret is committed outside the example environment file.
 
 ## Verification
 
-- [ ] `docker compose config`
-- [ ] `docker compose up -d`
-- [ ] `python -m pytest apps/api/tests/test_dependencies.py -q`
-- [ ] Manual check: `/api/v1/health/dependencies` reports all services ready.
+- [x] `docker compose config`
+- [x] `docker compose up -d`
+- [x] `python -m pytest apps/api/tests/test_dependencies.py -q`
+- [x] Manual check: `/api/v1/health/dependencies` reports all services ready.
 
 ## Dependencies
 
