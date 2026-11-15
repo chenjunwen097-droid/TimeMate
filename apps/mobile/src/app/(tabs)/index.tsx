@@ -1,13 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { PrimaryButton, Screen, SectionTitle } from '@/components/AppChrome';
 import { RelationshipOrbs } from '@/components/Illustrations';
 import { emotions } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { colors, fonts, radius, spacing } from '@/theme';
 
 const quickEntries = [
   {
@@ -41,14 +41,19 @@ const quickEntries = [
 ];
 
 export default function HomeScreen() {
-  const { messages, currentStatusCard, partnerStatusCard } = usePrototype();
-  const lastMessage = messages[messages.length - 1];
+  const { currentStatusCard, partnerStatusCard } = usePrototype();
+  const { height } = useWindowDimensions();
+  const compact = height < 760;
   const myEmotion = emotions.find((emotion) => emotion.key === currentStatusCard.emotion) ?? emotions[0];
   const partnerEmotion =
     emotions.find((emotion) => emotion.key === partnerStatusCard.emotion) ?? emotions[0];
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.homeLayout, compact && styles.homeLayoutCompact]}
+    >
       <View style={styles.brandRow}>
         <View style={styles.brand}>
           <LinearGradient colors={['#8796F2', '#686FD4']} style={styles.brandMark}>
@@ -69,16 +74,17 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      <View style={styles.hero}>
+      <View style={[styles.hero, compact && styles.heroCompact]}>
         <LinearGradient
           colors={['rgba(255,255,255,0.86)', 'rgba(235,234,255,0.9)']}
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.heroHalo} />
         <View style={styles.heroCopy}>
-          <Text style={styles.greeting}>晚上好，晚间风很轻。</Text>
           <Text style={styles.heroTitle}>今天过得怎么样？</Text>
-          <Text style={styles.heroBody}>选一张照片和心情，分享你此刻的状态。</Text>
+          <Text numberOfLines={2} style={styles.heroBody}>
+            选一张照片和心情，分享你此刻的状态。
+          </Text>
           <PrimaryButton
             compact
             icon="create-outline"
@@ -107,6 +113,7 @@ export default function HomeScreen() {
               onPress={() => router.push(card.ownerId === 'me' ? '/emotion/card' : '/memories')}
               style={({ pressed }) => [
                 styles.statusCard,
+                compact && styles.statusCardCompact,
                 { backgroundColor: emotion.tint },
                 pressed && styles.pressed,
               ]}
@@ -128,32 +135,12 @@ export default function HomeScreen() {
                 />
                 <Text style={[styles.statusMoodText, { color: emotion.color }]}>{emotion.label}</Text>
               </View>
-              <Text numberOfLines={2} style={styles.statusNote}>
+              <Text numberOfLines={compact ? 1 : 2} style={styles.statusNote}>
                 {card.note}
               </Text>
             </Pressable>
           ))}
         </View>
-      </View>
-
-      <View style={styles.miniConnection}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarLetter}>屿</Text>
-        </View>
-        <View style={styles.connectionCopy}>
-          <Text style={styles.connectionTitle}>林屿 · 将在 21:30 前回复</Text>
-          <Text numberOfLines={1} style={styles.connectionBody}>
-            {lastMessage.text}
-          </Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="打开对话"
-          onPress={() => router.push('/conversation')}
-          style={styles.connectionButton}
-        >
-          <Ionicons name="arrow-forward" size={18} color={colors.lavenderDark} />
-        </Pressable>
       </View>
 
       <View style={styles.section}>
@@ -166,12 +153,13 @@ export default function HomeScreen() {
               onPress={() => router.push(entry.route)}
               style={({ pressed }) => [
                 styles.quickTile,
+                compact && styles.quickTileCompact,
                 index === 1 && styles.quickTileLifted,
                 pressed && styles.pressed,
               ]}
             >
-              <View style={[styles.quickIcon, { backgroundColor: entry.tint }]}>
-                <Ionicons name={entry.icon} size={22} color={colors.lavenderDark} />
+              <View style={[styles.quickIcon, compact && styles.quickIconCompact, { backgroundColor: entry.tint }]}>
+                <Ionicons name={entry.icon} size={compact ? 20 : 22} color={colors.lavenderDark} />
               </View>
               <View style={styles.quickCopy}>
                 <Text style={styles.quickTitle}>{entry.title}</Text>
@@ -181,21 +169,20 @@ export default function HomeScreen() {
           ))}
         </View>
       </View>
-
-      <LinearGradient colors={['#FFF2EA', '#F1ECFF']} style={styles.note}>
-        <View style={styles.noteIcon}>
-          <Ionicons name="chatbubble-ellipses-outline" size={20} color="#A96167" />
-        </View>
-        <View style={styles.noteCopy}>
-          <Text style={styles.noteTitle}>今晚的小提示</Text>
-          <Text style={styles.noteBody}>先说出感受，比猜对方为什么这样做更容易靠近。</Text>
-        </View>
-      </LinearGradient>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  homeLayout: {
+    flex: 1,
+    gap: 12,
+    paddingBottom: 100,
+  },
+  homeLayoutCompact: {
+    gap: 8,
+    paddingBottom: 92,
+  },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -249,12 +236,16 @@ const styles = StyleSheet.create({
     borderColor: colors.white,
   },
   hero: {
-    minHeight: 295,
+    minHeight: 184,
     borderRadius: 32,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.92)',
-    padding: spacing.x6,
+    paddingHorizontal: spacing.x5,
+    paddingVertical: spacing.x4,
+  },
+  heroCompact: {
+    minHeight: 164,
   },
   heroHalo: {
     position: 'absolute',
@@ -266,36 +257,31 @@ const styles = StyleSheet.create({
     top: -60,
   },
   heroCopy: {
-    width: '70%',
+    width: '72%',
     zIndex: 2,
-    gap: spacing.x3,
-  },
-  greeting: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    ...typeScale.small,
+    gap: spacing.x2,
   },
   heroTitle: {
     color: colors.ink,
     fontFamily: fonts.display,
-    fontSize: 27,
-    lineHeight: 35,
+    fontSize: 24,
+    lineHeight: 32,
     fontWeight: '700',
   },
   heroBody: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 22,
-    marginBottom: spacing.x3,
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: spacing.x1,
   },
   heroArt: {
     position: 'absolute',
     right: -12,
-    bottom: 10,
+    bottom: -1,
   },
   statusSection: {
-    gap: spacing.x3,
+    gap: spacing.x2,
   },
   statusHeader: {
     flexDirection: 'row',
@@ -320,12 +306,15 @@ const styles = StyleSheet.create({
   },
   statusCard: {
     flex: 1,
-    minHeight: 136,
-    borderRadius: 22,
-    padding: spacing.x3,
-    gap: spacing.x2,
+    minHeight: 100,
+    borderRadius: 20,
+    padding: spacing.x2,
+    gap: 6,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.75)',
+  },
+  statusCardCompact: {
+    minHeight: 86,
   },
   statusCardTop: {
     flexDirection: 'row',
@@ -430,35 +419,43 @@ const styles = StyleSheet.create({
     backgroundColor: colors.lavenderPale,
   },
   section: {
-    gap: spacing.x3,
+    gap: spacing.x2,
   },
   quickGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.x3,
+    gap: spacing.x2,
   },
   quickTile: {
     width: '48%',
-    minHeight: 116,
+    minHeight: 90,
     borderRadius: 22,
     backgroundColor: 'rgba(255,255,255,0.62)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.82)',
-    padding: spacing.x4,
+    padding: spacing.x2,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: spacing.x3,
+    gap: spacing.x2,
+  },
+  quickTileCompact: {
+    minHeight: 78,
   },
   quickTileLifted: {
     backgroundColor: 'rgba(244,241,255,0.86)',
     transform: [{ translateY: 3 }],
   },
   quickIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 15,
+    width: 38,
+    height: 38,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  quickIconCompact: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
   },
   quickCopy: {
     alignItems: 'center',
@@ -467,16 +464,16 @@ const styles = StyleSheet.create({
   quickTitle: {
     color: colors.ink,
     fontFamily: fonts.body,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 14,
+    lineHeight: 19,
     fontWeight: '700',
     textAlign: 'center',
   },
   quickSubtitle: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+    lineHeight: 14,
     textAlign: 'center',
   },
   note: {

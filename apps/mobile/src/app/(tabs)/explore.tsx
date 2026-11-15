@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Screen } from '@/components/AppChrome';
 import { SandboxTree } from '@/components/Illustrations';
@@ -10,9 +10,15 @@ import { colors, fonts, spacing, typeScale } from '@/theme';
 
 export default function ExploreScreen() {
   const { commonMemories } = usePrototype();
+  const { height } = useWindowDimensions();
+  const compact = height < 760;
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.exploreLayout, compact && styles.exploreLayoutCompact]}
+    >
       <View style={styles.header}>
         <Text style={styles.title}>一起探索</Text>
         <Text style={styles.subtitle}>只放你们可以一起进入的空间和共同记忆。</Text>
@@ -21,7 +27,11 @@ export default function ExploreScreen() {
       <Pressable
         accessibilityRole="button"
         onPress={() => router.push('/relationship/story-game')}
-        style={({ pressed }) => [styles.largeEntry, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.largeEntry,
+          compact && styles.largeEntryCompact,
+          pressed && styles.pressed,
+        ]}
       >
         <LinearGradient colors={['#F1E9FF', '#FFECE6']} style={StyleSheet.absoluteFill} />
         <View style={styles.entryCopy}>
@@ -46,7 +56,11 @@ export default function ExploreScreen() {
       <Pressable
         accessibilityRole="button"
         onPress={() => router.push('/relationship/sandbox')}
-        style={({ pressed }) => [styles.sandboxEntry, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.sandboxEntry,
+          compact && styles.sandboxEntryCompact,
+          pressed && styles.pressed,
+        ]}
       >
         <SandboxTree />
         <View style={styles.sandboxOverlay}>
@@ -62,7 +76,11 @@ export default function ExploreScreen() {
       <Pressable
         accessibilityRole="button"
         onPress={() => router.push('/memories')}
-        style={({ pressed }) => [styles.memoryEntry, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.memoryEntry,
+          compact && styles.memoryEntryCompact,
+          pressed && styles.pressed,
+        ]}
       >
         <View style={styles.memoryStack}>
           <View style={[styles.memoryTile, styles.memoryTileBack]} />
@@ -85,9 +103,18 @@ export default function ExploreScreen() {
 }
 
 const styles = StyleSheet.create({
+  exploreLayout: {
+    flex: 1,
+    gap: 12,
+    paddingBottom: 100,
+  },
+  exploreLayoutCompact: {
+    gap: 8,
+    paddingBottom: 92,
+  },
   header: {
-    paddingTop: spacing.x5,
-    gap: spacing.x2,
+    paddingTop: spacing.x3,
+    gap: 4,
   },
   title: {
     color: colors.ink,
@@ -100,22 +127,28 @@ const styles = StyleSheet.create({
     ...typeScale.body,
   },
   largeEntry: {
-    minHeight: 208,
-    borderRadius: 30,
+    minHeight: 136,
+    borderRadius: 26,
     overflow: 'hidden',
-    padding: spacing.x5,
-    justifyContent: 'space-between',
+    padding: spacing.x4,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.78)',
   },
+  largeEntryCompact: {
+    minHeight: 124,
+  },
   entryCopy: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.x3,
+    paddingRight: 120,
     zIndex: 2,
   },
   entryIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 17,
+    width: 42,
+    height: 42,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -133,7 +166,9 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   comingSoon: {
-    alignSelf: 'flex-start',
+    position: 'absolute',
+    right: spacing.x4,
+    bottom: spacing.x4,
     minHeight: 30,
     borderRadius: 15,
     paddingHorizontal: spacing.x3,
@@ -149,10 +184,10 @@ const styles = StyleSheet.create({
   },
   storyArt: {
     position: 'absolute',
-    right: 28,
-    top: 42,
-    width: 130,
-    height: 92,
+    right: 18,
+    top: 24,
+    width: 102,
+    height: 80,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -175,20 +210,23 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '8deg' }],
   },
   sandboxEntry: {
-    minHeight: 208,
-    borderRadius: 30,
+    minHeight: 154,
+    borderRadius: 26,
     overflow: 'hidden',
     backgroundColor: 'rgba(255,255,255,0.68)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.8)',
   },
+  sandboxEntryCompact: {
+    minHeight: 144,
+  },
   sandboxOverlay: {
     position: 'absolute',
     left: 20,
     right: 20,
-    bottom: 18,
-    padding: spacing.x4,
-    borderRadius: 22,
+    bottom: 12,
+    padding: spacing.x3,
+    borderRadius: 18,
     backgroundColor: 'rgba(251,250,255,0.9)',
     gap: spacing.x1,
   },
@@ -205,9 +243,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   memoryEntry: {
-    minHeight: 142,
-    borderRadius: 28,
-    padding: spacing.x4,
+    minHeight: 98,
+    borderRadius: 24,
+    padding: spacing.x3,
     backgroundColor: 'rgba(255,255,255,0.72)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.84)',
@@ -215,17 +253,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x4,
   },
+  memoryEntryCompact: {
+    minHeight: 90,
+  },
   memoryStack: {
-    width: 88,
-    height: 95,
+    width: 68,
+    height: 72,
     alignItems: 'center',
     justifyContent: 'center',
   },
   memoryTile: {
     position: 'absolute',
-    width: 62,
-    height: 74,
-    borderRadius: 18,
+    width: 48,
+    height: 58,
+    borderRadius: 15,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.9)',
   },
@@ -238,9 +279,9 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '12deg' }, { translateX: 8 }],
   },
   memoryTileFront: {
-    width: 68,
-    height: 80,
-    borderRadius: 18,
+    width: 54,
+    height: 64,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

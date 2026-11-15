@@ -7,6 +7,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
   View,
@@ -20,7 +21,7 @@ interface ScreenProps extends PropsWithChildren {
   scroll?: boolean;
   padded?: boolean;
   bottomInset?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }
 
 export function Screen({

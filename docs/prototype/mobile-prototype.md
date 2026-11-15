@@ -33,10 +33,12 @@ The prototype is fixture-backed and requires no API, database, provider key, or 
 - `npx expo export --platform web --output-dir dist`
 - `npm audit --omit=dev --audit-level=high` (no high-severity findings)
 - All 19 prototype routes checked for horizontal overflow at the browser viewport.
+- Home and Explore report `scrollHeight === innerHeight` in the prototype viewport and do not require page scrolling.
 
 ## Manual Interaction Verification
 
 - Home → Status Card → Preview → Publish; the new active card appears for both partners and is archived to Common Memories.
+- Both Home and Explore expose every primary element together with the floating navigation without vertical scrolling.
 - Home Chat action and MaMai/system Message Center entries → MaMai Chat; Partner messages → Couple Conversation.
 - Explore → Story Game, Relationship Sandbox, and Common Memories only.
 - Conversation `+` menu → Private Vent → analysis → draft transfer → explicit message send.
@@ -45,7 +47,7 @@ The prototype is fixture-backed and requires no API, database, provider key, or 
 
 ## Screenshots
 
-All screenshots use a 500px review canvas with a 430px application surface so the complete phone layout remains visible without right-side clipping.
+All screenshots use a 500px-wide review canvas with a 430px application surface so the complete phone layout remains visible without right-side clipping. Home and Explore are captured at a single-screen height.
 
 - [Home](./screenshots/home.png)
 - [Explore](./screenshots/explore.png)

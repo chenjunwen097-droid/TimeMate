@@ -17,6 +17,7 @@ Apply the user's review decisions to navigation, naming, Status Card lifecycle, 
 - [x] Home exposes a Chat action and all MaMai/system message entries open MaMai Chat.
 - [x] Message type filters are removed.
 - [x] Home quick entries are centred, use the approved copy, and the hero supporting copy reflects Status Card sharing.
+- [x] Home and Explore fit within a single phone viewport without page scrolling.
 
 ## Verification
 
