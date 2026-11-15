@@ -1,7 +1,11 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useMemo, useState } from 'react';
 
 import {
+  initialCommonMemories,
+  initialMaMaiMessages,
   initialMessages,
+  initialMyStatusCard,
+  initialPartnerStatusCard,
   initialStatus,
   privateReflection,
 } from './fixtures';
@@ -9,8 +13,11 @@ import type {
   ChatMessage,
   EmotionKey,
   FeedbackState,
+  MaMaiMessage,
+  MemoryEntry,
   PartnerStatus,
   PrivateReflection,
+  StatusCard,
 } from './types';
 
 type AnalysisState = 'idle' | 'loading' | 'success' | 'error';
@@ -20,11 +27,15 @@ interface PrototypeContextValue {
   setSelectedEmotion: (emotion: EmotionKey) => void;
   cardNote: string;
   setCardNote: (note: string) => void;
-  cardMessage: string;
-  cardSaved: boolean;
-  cardSent: boolean;
-  saveCard: () => void;
-  sendCard: () => void;
+  statusPhotoSelected: boolean;
+  setStatusPhotoSelected: (selected: boolean) => void;
+  currentStatusCard: StatusCard;
+  partnerStatusCard: StatusCard;
+  publishStatusCard: () => void;
+  commonMemories: MemoryEntry[];
+  removeMemory: (id: string) => void;
+  mamaiMessages: MaMaiMessage[];
+  sendMaMaiMessage: (text: string) => void;
   capsuleInput: string;
   setCapsuleInput: (value: string) => void;
   capsuleResult: string;
@@ -68,9 +79,10 @@ const PrototypeContext = createContext<PrototypeContextValue | null>(null);
 export function PrototypeProvider({ children }: PropsWithChildren) {
   const [selectedEmotion, setSelectedEmotion] = useState<EmotionKey>('missing');
   const [cardNote, setCardNote] = useState('今天有点想你，希望很快一起看一次日落。');
-  const [cardMessage, setCardMessage] = useState('');
-  const [cardSaved, setCardSaved] = useState(false);
-  const [cardSent, setCardSent] = useState(false);
+  const [statusPhotoSelected, setStatusPhotoSelected] = useState(true);
+  const [currentStatusCard, setCurrentStatusCard] = useState<StatusCard>(initialMyStatusCard);
+  const [commonMemories, setCommonMemories] = useState<MemoryEntry[]>(initialCommonMemories);
+  const [mamaiMessages, setMaMaiMessages] = useState<MaMaiMessage[]>(initialMaMaiMessages);
   const [capsuleInput, setCapsuleInput] = useState('最近有点忙，但一想到你就觉得很暖。');
   const [capsuleResult, setCapsuleResult] = useState(
     '亲爱的，最近我们都有点忙。我还是很想你，也希望忙完以后能好好听听彼此今天发生了什么。',
@@ -92,19 +104,51 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
   );
   const [diarySaved, setDiarySaved] = useState(false);
 
-  const saveCard = useCallback(() => {
-    setCardSaved(true);
-    setCardMessage('已保存到你的情绪素材库');
-  }, []);
-
-  const sendCard = useCallback(() => {
-    setCardSent(true);
-    setCardMessage('卡片已发送，像一封轻轻抵达的信');
-  }, []);
+  const publishStatusCard = useCallback(() => {
+    setCommonMemories((current) => [
+      {
+        id: `memory-status-${Date.now()}`,
+        kind: 'status',
+        title: `${currentStatusCard.ownerName}的状态`,
+        body: currentStatusCard.note,
+        date: currentStatusCard.publishedAt,
+        ownerName: currentStatusCard.ownerName,
+        icon: 'cloud-outline',
+        tint: '#E7E5FF',
+      },
+      ...current.filter((entry) => entry.id !== currentStatusCard.id),
+    ]);
+    setCurrentStatusCard({
+      id: `status-${Date.now()}`,
+      ownerId: 'me',
+      ownerName: '晚晚',
+      emotion: selectedEmotion,
+      note: cardNote,
+      publishedAt: '刚刚',
+      expiresAt: '48 小时后',
+      hasPhoto: statusPhotoSelected,
+    });
+  }, [cardNote, currentStatusCard, selectedEmotion, statusPhotoSelected]);
 
   const sendCapsule = useCallback(() => {
     setCapsuleSent(true);
-  }, []);
+    setCommonMemories((current) => {
+      if (current.some((entry) => entry.id === 'memory-capsule-latest')) return current;
+      return [
+        {
+          id: 'memory-capsule-latest',
+          kind: 'capsule',
+          title: '晚晚的情感胶囊',
+          body: capsuleResult,
+          date: '刚刚',
+          ownerName: '晚晚',
+          icon: 'sparkles-outline',
+          tint: '#FFE5DE',
+        },
+        ...current,
+      ];
+    });
+  }, [capsuleResult]);
 
   const sendComposerDraft = useCallback(() => {
     const text = composerDraft.trim();
@@ -120,6 +164,24 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
     ]);
     setComposerDraft('');
   }, [composerDraft]);
+
+  const sendMaMaiMessage = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setMaMaiMessages((current) => [
+      ...current,
+      {
+        id: `mm-${Date.now()}`,
+        author: 'me',
+        text: trimmed,
+        time: '刚刚',
+      },
+    ]);
+  }, []);
+
+  const removeMemory = useCallback((id: string) => {
+    setCommonMemories((current) => current.filter((entry) => entry.id !== id));
+  }, []);
 
   const setMessageFeedback = useCallback((messageId: string, value?: FeedbackState) => {
     setMessages((current) =>
@@ -183,11 +245,15 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       setSelectedEmotion,
       cardNote,
       setCardNote,
-      cardMessage,
-      cardSaved,
-      cardSent,
-      saveCard,
-      sendCard,
+      statusPhotoSelected,
+      setStatusPhotoSelected,
+      currentStatusCard,
+      partnerStatusCard: initialPartnerStatusCard,
+      publishStatusCard,
+      commonMemories,
+      removeMemory,
+      mamaiMessages,
+      sendMaMaiMessage,
       capsuleInput,
       setCapsuleInput,
       capsuleResult,
@@ -230,36 +296,38 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       capsuleInput,
       capsuleResult,
       capsuleSent,
-      cardMessage,
       cardNote,
-      cardSaved,
-      cardSent,
       clearPartnerStatus,
       clearPrivateReflection,
+      commonMemories,
       composerDraft,
+      currentStatusCard,
       customTag,
       diarySaved,
       diaryText,
       generatePrivateReflection,
       guidanceDraft,
       guidanceMessageId,
+      mamaiMessages,
       messages,
       partnerStatus,
       primaryTags,
       privateInput,
+      publishStatusCard,
       reflection,
-      saveCard,
       saveDiary,
       selectedEmotion,
       sendCapsule,
-      sendCard,
       sendComposerDraft,
+      sendMaMaiMessage,
       setMessageFeedback,
+      statusPhotoSelected,
       supportingTags,
       togglePrimaryTag,
       toggleSupportingTag,
       transferDraft,
       updatePrivateDraft,
+      removeMemory,
     ],
   );
 

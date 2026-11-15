@@ -15,7 +15,7 @@ export default function CapsuleScreen() {
 
   return (
     <Screen>
-      <PageHeader title="AI 情感胶囊" subtitle="说出心意，我帮你整理得更清楚" />
+      <PageHeader title="情感胶囊" subtitle="说出心意，我帮你整理得更清楚" />
 
       <View style={styles.segmented}>
         {(['text', 'voice'] as const).map((value) => (

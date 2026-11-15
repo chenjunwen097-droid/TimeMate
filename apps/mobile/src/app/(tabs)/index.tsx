@@ -5,34 +5,35 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton, Screen, SectionTitle } from '@/components/AppChrome';
 import { RelationshipOrbs } from '@/components/Illustrations';
+import { emotions } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 const quickEntries = [
   {
-    title: '情绪卡片',
-    subtitle: '把此刻做成一张卡片',
+    title: '状态卡片',
+    subtitle: '共享状态',
     icon: 'albums-outline' as const,
     tint: '#FFE4DA',
     route: '/emotion/card' as const,
   },
   {
-    title: 'AI 情感胶囊',
-    subtitle: '把没说完的话整理好',
+    title: '情感胶囊',
+    subtitle: '快速发送',
     icon: 'sparkles-outline' as const,
     tint: '#E6E4FF',
     route: '/emotion/capsule' as const,
   },
   {
-    title: '情绪日记',
-    subtitle: '只写给自己的今天',
+    title: '日记',
+    subtitle: '记录今日',
     icon: 'book-outline' as const,
     tint: '#DFF1E9',
     route: '/emotion/diary' as const,
   },
   {
     title: '关系沙盘',
-    subtitle: '一起想象未来的小空间',
+    subtitle: '探索内心',
     icon: 'leaf-outline' as const,
     tint: '#EEEAFF',
     route: '/relationship/sandbox' as const,
@@ -40,8 +41,11 @@ const quickEntries = [
 ];
 
 export default function HomeScreen() {
-  const { messages } = usePrototype();
+  const { messages, currentStatusCard, partnerStatusCard } = usePrototype();
   const lastMessage = messages[messages.length - 1];
+  const myEmotion = emotions.find((emotion) => emotion.key === currentStatusCard.emotion) ?? emotions[0];
+  const partnerEmotion =
+    emotions.find((emotion) => emotion.key === partnerStatusCard.emotion) ?? emotions[0];
 
   return (
     <Screen>
@@ -55,8 +59,12 @@ export default function HomeScreen() {
             <Text style={styles.brandLine}>在意彼此，也照顾自己</Text>
           </View>
         </View>
-        <Pressable accessibilityLabel="通知" style={styles.bell}>
-          <Ionicons name="notifications-outline" size={21} color={colors.ink} />
+        <Pressable
+          accessibilityLabel="打开麦麦聊天"
+          onPress={() => router.push('/mamai')}
+          style={styles.bell}
+        >
+          <Ionicons name="chatbubble-ellipses-outline" size={21} color={colors.ink} />
           <View style={styles.bellDot} />
         </Pressable>
       </View>
@@ -70,7 +78,7 @@ export default function HomeScreen() {
         <View style={styles.heroCopy}>
           <Text style={styles.greeting}>晚上好，晚间风很轻。</Text>
           <Text style={styles.heroTitle}>今天过得怎么样？</Text>
-          <Text style={styles.heroBody}>先写下你真正想说的，再决定要不要让 TA 听见。</Text>
+          <Text style={styles.heroBody}>选一张照片和心情，分享你此刻的状态。</Text>
           <PrimaryButton
             compact
             icon="create-outline"
@@ -80,6 +88,51 @@ export default function HomeScreen() {
         </View>
         <View style={styles.heroArt}>
           <RelationshipOrbs compact />
+        </View>
+      </View>
+
+      <View style={styles.statusSection}>
+        <View style={styles.statusHeader}>
+          <Text style={styles.statusTitle}>你们的状态</Text>
+          <Text style={styles.statusHint}>双方可见 · 48 小时后下线</Text>
+        </View>
+        <View style={styles.statusRow}>
+          {[
+            { card: partnerStatusCard, emotion: partnerEmotion },
+            { card: currentStatusCard, emotion: myEmotion },
+          ].map(({ card, emotion }) => (
+            <Pressable
+              key={card.id}
+              accessibilityRole="button"
+              onPress={() => router.push(card.ownerId === 'me' ? '/emotion/card' : '/memories')}
+              style={({ pressed }) => [
+                styles.statusCard,
+                { backgroundColor: emotion.tint },
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={styles.statusCardTop}>
+                <View style={[styles.statusAvatar, { backgroundColor: emotion.color }]}>
+                  <Text style={styles.statusAvatarText}>{card.ownerName.slice(0, 1)}</Text>
+                </View>
+                <View style={styles.statusOwner}>
+                  <Text style={styles.statusOwnerName}>{card.ownerName}</Text>
+                  <Text style={styles.statusExpiry}>{card.expiresAt}</Text>
+                </View>
+              </View>
+              <View style={styles.statusMood}>
+                <Ionicons
+                  name={emotion.icon as keyof typeof Ionicons.glyphMap}
+                  size={14}
+                  color={emotion.color}
+                />
+                <Text style={[styles.statusMoodText, { color: emotion.color }]}>{emotion.label}</Text>
+              </View>
+              <Text numberOfLines={2} style={styles.statusNote}>
+                {card.note}
+              </Text>
+            </Pressable>
+          ))}
         </View>
       </View>
 
@@ -241,6 +294,93 @@ const styles = StyleSheet.create({
     right: -12,
     bottom: 10,
   },
+  statusSection: {
+    gap: spacing.x3,
+  },
+  statusHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: spacing.x2,
+  },
+  statusTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  statusHint: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    gap: spacing.x3,
+  },
+  statusCard: {
+    flex: 1,
+    minHeight: 136,
+    borderRadius: 22,
+    padding: spacing.x3,
+    gap: spacing.x2,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.75)',
+  },
+  statusCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+  },
+  statusAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusAvatarText: {
+    color: colors.white,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  statusOwner: {
+    flex: 1,
+    gap: 1,
+  },
+  statusOwnerName: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  statusExpiry: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 9,
+  },
+  statusMood: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.65)',
+    paddingHorizontal: spacing.x2,
+    minHeight: 26,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statusMoodText: {
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  statusNote: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    lineHeight: 17,
+  },
   miniConnection: {
     minHeight: 76,
     borderRadius: radius.large,
@@ -305,7 +445,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.82)',
     padding: spacing.x4,
-    justifyContent: 'space-between',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: spacing.x3,
   },
   quickTileLifted: {
     backgroundColor: 'rgba(244,241,255,0.86)',
@@ -319,6 +461,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   quickCopy: {
+    alignItems: 'center',
     gap: 3,
   },
   quickTitle: {
@@ -327,12 +470,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 21,
     fontWeight: '700',
+    textAlign: 'center',
   },
   quickSubtitle: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 16,
+    textAlign: 'center',
   },
   note: {
     borderRadius: 24,

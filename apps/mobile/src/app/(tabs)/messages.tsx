@@ -1,46 +1,40 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Pill, Screen } from '@/components/AppChrome';
+import { Screen } from '@/components/AppChrome';
 import { notifications } from '@/prototype/fixtures';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
-type Filter = 'all' | 'system' | 'partner';
-
 export default function MessagesScreen() {
-  const [filter, setFilter] = useState<Filter>('all');
-  const visible = notifications.filter((item) => {
-    if (filter === 'all') return true;
-    if (filter === 'partner') return item.kind === 'partner';
-    return item.kind !== 'partner';
-  });
-
   return (
     <Screen>
       <View style={styles.header}>
-        <Text style={styles.title}>消息</Text>
-        <Pressable accessibilityLabel="消息设置" style={styles.iconButton}>
-          <Ionicons name="options-outline" size={21} color={colors.ink} />
-        </Pressable>
+        <View>
+          <Text style={styles.title}>消息</Text>
+          <Text style={styles.subtitle}>来自麦麦、关系和 TA 的新动态</Text>
+        </View>
+        <View style={styles.headerIcon}>
+          <Ionicons name="notifications-outline" size={21} color={colors.ink} />
+        </View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-        <Pill label="全部" selected={filter === 'all'} onPress={() => setFilter('all')} />
-        <Pill label="系统" selected={filter === 'system'} onPress={() => setFilter('system')} />
-        <Pill label="TA 的互动" selected={filter === 'partner'} onPress={() => setFilter('partner')} />
-      </ScrollView>
 
       <View style={styles.list}>
-        {visible.map((item) => (
+        {notifications.map((item) => (
           <Pressable
             key={item.id}
             accessibilityRole="button"
-            onPress={() => router.push(item.kind === 'partner' ? '/conversation' : '/explore')}
+            onPress={() =>
+              router.push(item.kind === 'partner' ? '/conversation' : '/mamai')
+            }
             style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           >
             <View style={[styles.itemIcon, { backgroundColor: item.tint }]}>
-              <Ionicons name={item.icon as keyof typeof Ionicons.glyphMap} size={21} color={colors.lavenderDark} />
+              <Ionicons
+                name={item.icon as keyof typeof Ionicons.glyphMap}
+                size={21}
+                color={colors.lavenderDark}
+              />
             </View>
             <View style={styles.itemCopy}>
               <View style={styles.itemTitleRow}>
@@ -48,7 +42,11 @@ export default function MessagesScreen() {
                 <Text style={styles.itemTime}>{item.time}</Text>
               </View>
               <Text style={styles.itemBody}>{item.body}</Text>
+              <Text style={styles.destination}>
+                {item.kind === 'partner' ? '打开双人对话' : '打开麦麦聊天'}
+              </Text>
             </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.inkSoft} />
           </Pressable>
         ))}
       </View>
@@ -68,40 +66,44 @@ const styles = StyleSheet.create({
     fontFamily: fonts.display,
     ...typeScale.display,
   },
-  iconButton: {
+  subtitle: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    ...typeScale.small,
+    marginTop: 2,
+  },
+  headerIcon: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.7)',
+    backgroundColor: 'rgba(255,255,255,0.68)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filters: {
-    gap: spacing.x2,
-    paddingVertical: spacing.x1,
-  },
   list: {
-    gap: spacing.x2,
+    gap: spacing.x3,
   },
   item: {
+    minHeight: 104,
     flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.x3,
     padding: spacing.x4,
-    backgroundColor: 'rgba(255,255,255,0.62)',
+    backgroundColor: 'rgba(255,255,255,0.66)',
     borderRadius: 22,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.8)',
+    borderColor: 'rgba(255,255,255,0.82)',
   },
   itemIcon: {
-    width: 46,
-    height: 46,
+    width: 48,
+    height: 48,
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
   itemCopy: {
     flex: 1,
-    gap: spacing.x1,
+    gap: 3,
   },
   itemTitleRow: {
     flexDirection: 'row',
@@ -119,14 +121,21 @@ const styles = StyleSheet.create({
   itemTime: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 17,
+    fontSize: 10,
+    lineHeight: 16,
   },
   itemBody: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 13,
-    lineHeight: 20,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  destination: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 9,
+    fontWeight: '600',
+    marginTop: 2,
   },
   pressed: {
     opacity: 0.74,

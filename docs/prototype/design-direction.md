@@ -33,7 +33,7 @@ Use the platform's rounded or humanist sans-serif rather than an editorial serif
 - Design at a 390px phone width and allow expansion to 430px.
 - Use 20px page padding, 12px grid gaps, and 44px minimum touch targets.
 - Keep the floating bottom navigation at 72px high with a 28px radius.
-- Use large atmospheric panels for Home, Emotion Card preview, Private Vent, and Relationship Sandbox; use open lists or trails elsewhere.
+- Use large atmospheric panels for Home, Status Card preview, Private Vent, Story Game, and Relationship Sandbox; use open lists or trails elsewhere.
 
 ## Screen Rhythm
 
@@ -44,7 +44,7 @@ Home
 │ ┌──────────────────────┐ │
 │ │ greeting + CTA + pair│ │
 │ └──────────────────────┘ │
-│ partner status strip     │
+│ partner status cards     │
 │ quick entries            │
 │ gentle prompt            │
 │ floating navigation      │

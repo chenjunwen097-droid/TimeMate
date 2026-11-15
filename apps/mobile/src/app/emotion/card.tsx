@@ -9,19 +9,26 @@ import type { EmotionKey } from '@/prototype/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 export default function EmotionCardScreen() {
-  const { selectedEmotion, setSelectedEmotion, cardNote, setCardNote } = usePrototype();
+  const {
+    selectedEmotion,
+    setSelectedEmotion,
+    cardNote,
+    setCardNote,
+    statusPhotoSelected,
+    setStatusPhotoSelected,
+  } = usePrototype();
 
   return (
     <Screen>
-      <PageHeader title="情绪卡片" subtitle="选出此刻最贴近你的心情" />
+      <PageHeader title="状态卡片" subtitle="设置你今天想和 TA 共享的状态" />
 
       <View style={styles.prompt}>
         <View style={styles.promptOrb}>
           <Ionicons name="cloud-outline" size={23} color={colors.lavenderDark} />
         </View>
         <View style={styles.promptCopy}>
-          <Text style={styles.promptTitle}>不需要组织得很完整</Text>
-          <Text style={styles.promptBody}>哪怕只说一句，也是在认真照顾这份感受。</Text>
+          <Text style={styles.promptTitle}>48 小时后自动下线</Text>
+          <Text style={styles.promptBody}>发布后会保存到共同回忆，也可以随时更换。</Text>
         </View>
       </View>
 
@@ -67,16 +74,26 @@ export default function EmotionCardScreen() {
         style={[sharedStyles.input, styles.cardInput]}
       />
 
-      <Pressable accessibilityRole="button" style={styles.photoSlot}>
-        <Ionicons name="camera-outline" size={24} color={colors.lavenderDark} />
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setStatusPhotoSelected(!statusPhotoSelected)}
+        style={[styles.photoSlot, statusPhotoSelected && styles.photoSlotSelected]}
+      >
+        <Ionicons
+          name={statusPhotoSelected ? 'checkmark-circle' : 'camera-outline'}
+          size={24}
+          color={statusPhotoSelected ? colors.mintDark : colors.lavenderDark}
+        />
         <View>
-          <Text style={styles.photoTitle}>加一张照片</Text>
-          <Text style={styles.photoBody}>可选，让记忆更有触感</Text>
+          <Text style={styles.photoTitle}>{statusPhotoSelected ? '已选择一张照片' : '加一张照片'}</Text>
+          <Text style={styles.photoBody}>
+            {statusPhotoSelected ? '点按可移除，正式版本将支持相册上传' : '可选，让状态更有画面'}
+          </Text>
         </View>
       </Pressable>
 
       <PrimaryButton
-        label="预览这张卡片"
+        label="预览我的状态"
         icon="arrow-forward"
         onPress={() => router.push('/emotion/card-preview')}
       />
@@ -158,6 +175,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x3,
+  },
+  photoSlotSelected: {
+    borderStyle: 'solid',
+    borderColor: 'rgba(59,121,103,0.22)',
+    backgroundColor: 'rgba(223,244,235,0.62)',
   },
   photoTitle: {
     color: colors.ink,

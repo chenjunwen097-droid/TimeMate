@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { PageHeader, PrimaryButton, Screen, sharedStyles } from '@/components/AppChrome';
 import { SunsetScene } from '@/components/Illustrations';
@@ -12,7 +13,17 @@ export default function DiaryScreen() {
 
   return (
     <Screen>
-      <PageHeader title="情绪日记" subtitle="只属于你的安静角落" />
+      <PageHeader title="日记" subtitle="只属于你的安静角落" />
+      <View style={styles.privateTools}>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/emotion/tags')} style={styles.privateTool}>
+          <Ionicons name="pricetags-outline" size={17} color={colors.lavenderDark} />
+          <Text style={styles.privateToolText}>情绪标签</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/emotion/assets')} style={styles.privateTool}>
+          <Ionicons name="images-outline" size={17} color={colors.lavenderDark} />
+          <Text style={styles.privateToolText}>我的素材</Text>
+        </Pressable>
+      </View>
       <View style={styles.calendar}>
         <Text style={styles.month}>九月</Text>
         <View style={styles.days}>
@@ -34,7 +45,7 @@ export default function DiaryScreen() {
           </View>
         </View>
         <TextInput
-          accessibilityLabel="情绪日记正文"
+          accessibilityLabel="日记正文"
           multiline
           value={diaryText}
           onChangeText={setDiaryText}
@@ -51,7 +62,7 @@ export default function DiaryScreen() {
       {diarySaved ? (
         <View style={styles.saved}>
           <Ionicons name="checkmark" size={17} color={colors.mintDark} />
-          <Text style={styles.savedText}>已收进你的情绪日记</Text>
+          <Text style={styles.savedText}>已收进你的日记</Text>
         </View>
       ) : null}
       <PrimaryButton label={diarySaved ? '已保存' : '写进今天'} icon="book-outline" onPress={saveDiary} />
@@ -60,6 +71,25 @@ export default function DiaryScreen() {
 }
 
 const styles = StyleSheet.create({
+  privateTools: {
+    flexDirection: 'row',
+    gap: spacing.x2,
+  },
+  privateTool: {
+    minHeight: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.7)',
+    paddingHorizontal: spacing.x3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x1,
+  },
+  privateToolText: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
+  },
   calendar: {
     borderRadius: 24,
     backgroundColor: 'rgba(255,255,255,0.66)',

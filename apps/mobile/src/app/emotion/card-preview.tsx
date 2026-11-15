@@ -1,4 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { PageHeader, PrimaryButton, Screen, SecondaryButton } from '@/components/AppChrome';
@@ -8,17 +10,33 @@ import { usePrototype } from '@/prototype/PrototypeContext';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
 export default function CardPreviewScreen() {
-  const { selectedEmotion, cardNote, cardMessage, cardSaved, cardSent, saveCard, sendCard } =
-    usePrototype();
+  const {
+    selectedEmotion,
+    cardNote,
+    statusPhotoSelected,
+    publishStatusCard,
+  } = usePrototype();
+  const [published, setPublished] = useState(false);
   const emotion = emotions.find((item) => item.key === selectedEmotion) ?? emotions[0];
 
   return (
     <Screen>
-      <PageHeader title="预览卡片" subtitle="确认后可以保存或发给林屿" />
+      <PageHeader title="预览状态" subtitle="发布后会共享给林屿，并保存到共同回忆" />
 
       <View style={styles.card}>
         <View style={styles.tape} />
-        <SunsetScene tall />
+        {statusPhotoSelected ? (
+          <SunsetScene tall />
+        ) : (
+          <View style={[styles.noPhoto, { backgroundColor: emotion.tint }]}>
+            <Ionicons
+              name={emotion.icon as keyof typeof Ionicons.glyphMap}
+              size={54}
+              color={emotion.color}
+            />
+            <Text style={[styles.noPhotoText, { color: emotion.color }]}>{emotion.label}</Text>
+          </View>
+        )}
         <View style={styles.cardCopy}>
           <View style={[styles.emotionBadge, { backgroundColor: emotion.tint }]}>
             <Ionicons
@@ -36,23 +54,35 @@ export default function CardPreviewScreen() {
         </View>
       </View>
 
-      {cardMessage ? (
+      {published ? (
         <View style={styles.toast}>
           <Ionicons
-            name={cardSent ? 'paper-plane-outline' : 'checkmark-circle-outline'}
+            name="checkmark-circle-outline"
             size={18}
             color={colors.mintDark}
           />
-          <Text style={styles.toastText}>{cardMessage}</Text>
+          <Text style={styles.toastText}>状态已发布，48 小时后自动下线，并已保存到共同回忆。</Text>
         </View>
       ) : null}
 
       <View style={styles.actions}>
-        <SecondaryButton label={cardSaved ? '已保存' : '保存到素材库'} icon="download-outline" onPress={saveCard} />
-        <PrimaryButton label={cardSent ? '已发送' : '发送给 TA'} icon="paper-plane-outline" onPress={sendCard} />
+        <SecondaryButton
+          label={published ? '查看共同回忆' : '返回修改'}
+          icon={published ? 'images-outline' : 'create-outline'}
+          onPress={() => (published ? router.push('/memories') : router.back())}
+        />
+        <PrimaryButton
+          label={published ? '已发布' : '发布新状态'}
+          icon="cloud-upload-outline"
+          disabled={published}
+          onPress={() => {
+            publishStatusCard();
+            setPublished(true);
+          }}
+        />
       </View>
 
-      <Text style={styles.footnote}>卡片发送后会成为一张独立的共享快照。</Text>
+      <Text style={styles.footnote}>状态会在 48 小时后自动下线，共同回忆中的副本会保留。</Text>
     </Screen>
   );
 }
@@ -69,6 +99,18 @@ const styles = StyleSheet.create({
     shadowRadius: 28,
     shadowOffset: { width: 0, height: 16 },
     elevation: 7,
+  },
+  noPhoto: {
+    height: 300,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x3,
+  },
+  noPhotoText: {
+    fontFamily: fonts.display,
+    fontSize: 22,
+    fontWeight: '700',
   },
   tape: {
     position: 'absolute',

@@ -1,7 +1,7 @@
 # Prototype Task 12: Apply the reviewed product structure
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 11
 
 ## Description
@@ -10,13 +10,13 @@ Apply the user's review decisions to navigation, naming, Status Card lifecycle, 
 
 ## Acceptance Criteria
 
-- [ ] Status Card replaces all visible Emotion Card labels and publishes into Common Memories with a 48-hour active lifetime.
-- [ ] Emotion Capsule and Diary use their shortened names everywhere.
-- [ ] Explore contains only Story Game, Relationship Sandbox, and Common Memories.
-- [ ] Common Memories shows published Status Cards, sent Emotion Capsules, and saved couple messages with shared visibility.
-- [ ] Home exposes a Chat action and all MaMai/system message entries open MaMai Chat.
-- [ ] Message type filters are removed.
-- [ ] Home quick entries are centred, use the approved copy, and the hero supporting copy reflects Status Card sharing.
+- [x] Status Card replaces all visible Emotion Card labels and publishes into Common Memories with a 48-hour active lifetime.
+- [x] Emotion Capsule and Diary use their shortened names everywhere.
+- [x] Explore contains only Story Game, Relationship Sandbox, and Common Memories.
+- [x] Common Memories shows published Status Cards, sent Emotion Capsules, and saved couple messages with shared visibility.
+- [x] Home exposes a Chat action and all MaMai/system message entries open MaMai Chat.
+- [x] Message type filters are removed.
+- [x] Home quick entries are centred, use the approved copy, and the hero supporting copy reflects Status Card sharing.
 
 ## Verification
 

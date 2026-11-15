@@ -38,6 +38,38 @@ export interface PartnerStatus {
   expiresAt: string;
 }
 
+export interface StatusCard {
+  id: string;
+  ownerId: 'me' | 'partner';
+  ownerName: string;
+  emotion: EmotionKey;
+  note: string;
+  publishedAt: string;
+  expiresAt: string;
+  hasPhoto: boolean;
+}
+
+export type MemoryKind = 'status' | 'capsule' | 'message';
+
+export interface MemoryEntry {
+  id: string;
+  kind: MemoryKind;
+  title: string;
+  body: string;
+  date: string;
+  ownerName: string;
+  icon: string;
+  tint: string;
+}
+
+export interface MaMaiMessage {
+  id: string;
+  author: 'mamai' | 'me';
+  text: string;
+  time: string;
+  kind?: 'text' | 'systemCard';
+}
+
 export interface PrivateReflection {
   emotion: string;
   trigger: string;

@@ -12,11 +12,14 @@ The prototype is fixture-backed and requires no API, database, provider key, or 
 
 ## Coverage
 
-- Home, primary navigation, and quick entries
-- Emotion Card selection and preview
-- AI Emotion Capsule text/recording simulation and result
-- Emotion Tags, Emotion Diary, and Emotion Assets
-- Relationship Sandbox entry and Message Center
+- Home, active partner statuses, Chat action, primary navigation, and centred quick entries
+- Status Card editing, photo selection, preview, publication, replacement, and 48-hour state
+- Emotion Capsule text/recording simulation and result
+- Emotion Tags, Diary, and Emotion Assets
+- Story Game, Relationship Sandbox, and Common Memories
+- Common Memories containing published Status Cards, sent Emotion Capsules, and saved messages
+- Message Center without type filters and source-specific routing
+- Private MaMai Chat
 - Couple Conversation, Partner Communication Status, and Understanding Feedback
 - Private Vent text, four-part reflection, editable drafts, voice states, and transcript
 - Private Response Guidance with editable draft and lightweight check
@@ -29,11 +32,13 @@ The prototype is fixture-backed and requires no API, database, provider key, or 
 - `npx expo-doctor` (20/20 checks passed)
 - `npx expo export --platform web --output-dir dist`
 - `npm audit --omit=dev --audit-level=high` (no high-severity findings)
-- All 16 prototype routes checked for horizontal overflow at the browser viewport.
+- All 19 prototype routes checked for horizontal overflow at the browser viewport.
 
 ## Manual Interaction Verification
 
-- Home → Emotion Card → Preview → Save.
+- Home → Status Card → Preview → Publish; the new active card appears for both partners and is archived to Common Memories.
+- Home Chat action and MaMai/system Message Center entries → MaMai Chat; Partner messages → Couple Conversation.
+- Explore → Story Game, Relationship Sandbox, and Common Memories only.
 - Conversation `+` menu → Private Vent → analysis → draft transfer → explicit message send.
 - Received-message long press → Response Guidance → switch approach → put draft in composer.
 - Conversation status menu → choose a status with visible expiry.
@@ -45,14 +50,17 @@ All screenshots use a 500px review canvas with a 430px application surface so th
 - [Home](./screenshots/home.png)
 - [Explore](./screenshots/explore.png)
 - [Messages](./screenshots/messages.png)
+- [MaMai Chat](./screenshots/mamai-chat.png)
+- [Common Memories](./screenshots/common-memories.png)
 - [Profile](./screenshots/profile.png)
-- [Emotion Card](./screenshots/emotion-card.png)
-- [Card Preview](./screenshots/card-preview.png)
+- [Status Card](./screenshots/status-card.png)
+- [Status Preview](./screenshots/status-preview.png)
 - [Emotion Capsule](./screenshots/emotion-capsule.png)
 - [Capsule Result](./screenshots/emotion-capsule-result.png)
 - [Emotion Tags](./screenshots/emotion-tags.png)
-- [Emotion Diary](./screenshots/emotion-diary.png)
+- [Diary](./screenshots/emotion-diary.png)
 - [Emotion Assets](./screenshots/emotion-assets.png)
+- [Story Game](./screenshots/story-game.png)
 - [Relationship Sandbox](./screenshots/relationship-sandbox.png)
 - [Couple Conversation](./screenshots/conversation.png)
 - [Private Vent](./screenshots/private-vent.png)

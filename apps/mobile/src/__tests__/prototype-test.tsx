@@ -1,10 +1,12 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { Pressable, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HomeScreen from '@/app/(tabs)/index';
+import MessagesScreen from '@/app/(tabs)/messages';
 import PrivateVentScreen from '@/app/private-vent';
-import { PrototypeProvider } from '@/prototype/PrototypeContext';
+import { PrototypeProvider, usePrototype } from '@/prototype/PrototypeContext';
 
 jest.mock('expo-router', () => ({
   router: {
@@ -32,13 +34,21 @@ describe('TimeMate prototype', () => {
     jest.clearAllMocks();
   });
 
-  it('opens the Emotion Card flow from Home', async () => {
+  it('opens the Status Card flow from Home', async () => {
     const screen = await renderWithPrototype(<HomeScreen />);
 
     expect(screen.getByText('今天过得怎么样？')).toBeTruthy();
-    fireEvent.press(screen.getByText('情绪卡片'));
+    fireEvent.press(screen.getByText('状态卡片'));
 
     expect(router.push).toHaveBeenCalledWith('/emotion/card');
+  });
+
+  it('routes MaMai messages to the private MaMai chat', async () => {
+    const screen = await renderWithPrototype(<MessagesScreen />);
+
+    fireEvent.press(screen.getByText('麦麦帮你留了一段话'));
+
+    expect(router.push).toHaveBeenCalledWith('/mamai');
   });
 
   it('keeps Private Vent free of dedicated safety controls', async () => {
@@ -47,5 +57,26 @@ describe('TimeMate prototype', () => {
     expect(screen.getByText('这里不用先考虑对方怎么想')).toBeTruthy();
     expect(screen.queryByText(/紧急/)).toBeNull();
     expect(screen.queryByText(/安全联系人/)).toBeNull();
+  });
+
+  it('publishes a new Status Card and archives it to Common Memories', async () => {
+    function StatusHarness() {
+      const { commonMemories, currentStatusCard, publishStatusCard } = usePrototype();
+      return (
+        <>
+          <Text>{currentStatusCard.expiresAt}</Text>
+          <Text>{`回忆 ${commonMemories.length}`}</Text>
+          <Pressable accessibilityRole="button" onPress={publishStatusCard}>
+            <Text>发布状态</Text>
+          </Pressable>
+        </>
+      );
+    }
+
+    const screen = await renderWithPrototype(<StatusHarness />);
+    fireEvent.press(screen.getByText('发布状态'));
+
+    await waitFor(() => expect(screen.getByText('48 小时后')).toBeTruthy());
+    expect(screen.getByText('回忆 4')).toBeTruthy();
   });
 });

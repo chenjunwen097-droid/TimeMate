@@ -47,7 +47,7 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 - [x] [Prototype Task 09](../.scratch/mobile-prototype/issues/09-private-vent-voice.md): Build recording, transcription, retry, and transcript-editing states.
 - [x] [Prototype Task 10](../.scratch/mobile-prototype/issues/10-response-guidance.md): Build received-message Response Guidance and explicit draft transfer.
 - [x] [Prototype Task 11](../.scratch/mobile-prototype/issues/11-prototype-review.md): Integrate all fixture flows and complete visual and interaction QA.
-- [ ] [Prototype Task 12](../.scratch/mobile-prototype/issues/12-reviewed-product-structure.md): Apply the reviewed Status Card, Common Memories, MaMai Chat, Explore, and navigation changes.
+- [x] [Prototype Task 12](../.scratch/mobile-prototype/issues/12-reviewed-product-structure.md): Apply the reviewed Status Card, Common Memories, MaMai Chat, Explore, and navigation changes.
 
 ### Checkpoint: Prototype
 
