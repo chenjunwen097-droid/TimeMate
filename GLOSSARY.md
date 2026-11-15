@@ -69,7 +69,7 @@ A MaMai-generated system notification that presents a Relationship State and bas
 _Avoid_: Partner message, intimacy report
 
 **Analyzable Contribution**:
-A message in an Authorized Conversation that contains user-authored text, a transcript, or a text-bearing Emotion Card, AI Emotion Capsule, or media caption.
+A message in an Authorized Conversation that contains user-authored text, a transcript, or a text-bearing Status Card, Emotion Capsule, or media caption.
 _Avoid_: Attachment-only message, system event
 
 **Substantive Contribution**:
@@ -106,19 +106,19 @@ _Avoid_: Pause, temporary disconnect
 
 ## Emotional Content
 
-**Emotion Card**:
-A saved or shared visual card composed from an emotion, a fixed theme, user-authored text, and an optional user image; once sent, the Couple receives an immutable rendered snapshot.
-_Avoid_: AI-generated image, emotion picture
+**Status Card**:
+One user's temporary shared state, composed from a mood, an optional photo, a note, and a fixed theme; it is visible to both partners, expires 48 hours after publication, and is archived to Common Memories when published.
+_Avoid_: Emotion card, permanent profile, partner message
 
 **Shared Snapshot**:
-An immutable copy of sent card or capsule content that remains viewable independently of the sender's source media.
+An immutable copy of published Status Card or sent Emotion Capsule content that remains viewable independently of the sender's source media.
 _Avoid_: Source reference, revocable attachment
 
-**AI Emotion Capsule**:
+**Emotion Capsule**:
 An editable text expression generated from the user's written or transcribed input and saved or sent only after the user confirms it; original audio is disclosed separately.
 _Avoid_: Voice message, generated image, AI confession
 
-**AI Emotion Capsule Draft**:
+**Emotion Capsule Draft**:
 A generated expression that remains outside the user's saved content until the user explicitly saves or sends it.
 _Avoid_: Saved capsule, automatic message
 
@@ -130,18 +130,18 @@ _Avoid_: Mood category, status
 A private tag created by one user, limited to twelve characters and separate from the shared system tag vocabulary.
 _Avoid_: Partner-visible label, system tag override
 
-**Emotion Diary**:
+**Diary**:
 A private record with one editable entry per date, containing a user's thoughts, feelings, and explicitly associated media.
 _Avoid_: Public journal, shared diary
 
 **Common Memories**:
-A shared chronological collection of explicitly saved messages from a Couple Conversation; either partner may add or remove a memory without the other's approval, and removal never deletes the original conversation content.
-_Avoid_: Shared diary, automatic archive, private media library
+A shared chronological collection of published Status Cards, sent Emotion Capsules, and explicitly saved Couple Conversation messages; both partners can view it, either partner may remove a memory entry, and removal never deletes the original source.
+_Avoid_: Shared diary, private Vent archive, private media library
 
 ## Scope
 
 **Explore**:
-The top-level catalogue of shared experiences for a Couple; the current release provides Common Memories and the Relationship Sandbox, while virtual pets, story games, and other experiences remain visible future entries.
+The top-level catalogue of shared experiences for a Couple; the current release contains Story Game, Relationship Sandbox, and Common Memories only.
 _Avoid_: Social feed, public discovery, recommendation feed
 
 **Relationship Sandbox**:

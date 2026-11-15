@@ -38,15 +38,16 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 
 - [x] [Prototype Task 01](../.scratch/mobile-prototype/issues/01-prototype-foundation.md): Establish visual direction, typed fixtures, and the interactive app shell.
 - [x] [Prototype Task 02](../.scratch/mobile-prototype/issues/02-home-navigation.md): Build Home, quick entries, brand treatment, and bottom navigation.
-- [x] [Prototype Task 03](../.scratch/mobile-prototype/issues/03-emotion-card-flow.md): Build Emotion Card selection, editing, preview, saving, and sending states.
-- [x] [Prototype Task 04](../.scratch/mobile-prototype/issues/04-emotion-capsule-flow.md): Build AI Emotion Capsule input, recording, generation, editing, and result states.
-- [x] [Prototype Task 05](../.scratch/mobile-prototype/issues/05-emotion-records.md): Build Emotion Tags, Emotion Diary, and Emotion Asset Library.
+- [x] [Prototype Task 03](../.scratch/mobile-prototype/issues/03-emotion-card-flow.md): Build the Status Card selection, photo, preview, and publication states.
+- [x] [Prototype Task 04](../.scratch/mobile-prototype/issues/04-emotion-capsule-flow.md): Build Emotion Capsule input, recording, generation, editing, and result states.
+- [x] [Prototype Task 05](../.scratch/mobile-prototype/issues/05-emotion-records.md): Build Emotion Tags, Diary, and Emotion Asset Library.
 - [x] [Prototype Task 06](../.scratch/mobile-prototype/issues/06-sandbox-messages.md): Build the Relationship Sandbox entry and Message Center.
 - [x] [Prototype Task 07](../.scratch/mobile-prototype/issues/07-conversation-communication-supports.md): Build Couple Conversation, Partner Communication Status, and Understanding Feedback.
 - [x] [Prototype Task 08](../.scratch/mobile-prototype/issues/08-private-vent-text.md): Build Private Vent text reflection, four dimensions, and Expression Drafts.
 - [x] [Prototype Task 09](../.scratch/mobile-prototype/issues/09-private-vent-voice.md): Build recording, transcription, retry, and transcript-editing states.
 - [x] [Prototype Task 10](../.scratch/mobile-prototype/issues/10-response-guidance.md): Build received-message Response Guidance and explicit draft transfer.
 - [x] [Prototype Task 11](../.scratch/mobile-prototype/issues/11-prototype-review.md): Integrate all fixture flows and complete visual and interaction QA.
+- [ ] [Prototype Task 12](../.scratch/mobile-prototype/issues/12-reviewed-product-structure.md): Apply the reviewed Status Card, Common Memories, MaMai Chat, Explore, and navigation changes.
 
 ### Checkpoint: Prototype
 
