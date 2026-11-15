@@ -131,7 +131,7 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 ### Phase 8: Communication Status And Understanding Feedback
 
 - [x] [Task 18](../.scratch/private-vent/issues/18-partner-status-api.md): Add expiring Partner Communication Status APIs.
-- [ ] [Task 19](../.scratch/private-vent/issues/19-partner-status-ui.md): Connect status selection, exact expiry display, extension, and clearing.
+- [x] [Task 19](../.scratch/private-vent/issues/19-partner-status-ui.md): Connect status selection, exact expiry display, extension, and clearing.
 - [ ] [Task 20](../.scratch/private-vent/issues/20-understanding-feedback-api.md): Add latest-state Understanding Feedback APIs.
 - [ ] [Task 21](../.scratch/private-vent/issues/21-understanding-feedback-ui.md): Connect feedback selection, revision, and withdrawal.
 

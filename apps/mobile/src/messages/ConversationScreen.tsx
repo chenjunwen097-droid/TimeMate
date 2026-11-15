@@ -20,42 +20,53 @@ import { usePrototype } from '@/prototype/PrototypeContext';
 import type { CommunicationStatusKind, FeedbackState } from '@/prototype/types';
 import { ResponseGuidanceSheet } from '@/responseGuidance/ResponseGuidanceSheet';
 import type { ResponseGuidanceTransport } from '@/responseGuidance/types';
+import type {
+  PartnerStatus,
+  PartnerStatusCollection,
+  PartnerStatusKind,
+  PartnerStatusTransport,
+} from '@/status/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 const statusOptions: {
-  kind: CommunicationStatusKind;
+  kind: PartnerStatusKind;
+  prototypeKind: CommunicationStatusKind;
   title: string;
   body: string;
   icon: keyof typeof Ionicons.glyphMap;
-  expiresAt: string;
+  prototypeExpiry: string;
 }[] = [
   {
     kind: 'available',
+    prototypeKind: 'available',
     title: '现在可以聊',
     body: '默认 8 小时后自动结束',
     icon: 'chatbubble-outline',
-    expiresAt: '今天 23:45',
+    prototypeExpiry: '今天 23:45',
   },
   {
-    kind: 'coolDown',
+    kind: 'cool_down',
+    prototypeKind: 'coolDown',
     title: '需要缓一缓',
     body: '给情绪一点空间',
     icon: 'leaf-outline',
-    expiresAt: '今天 23:45',
+    prototypeExpiry: '今天 23:45',
   },
   {
     kind: 'unavailable',
+    prototypeKind: 'unavailable',
     title: '暂时不方便回复',
     body: '不是冷淡，只是现在没空',
     icon: 'time-outline',
-    expiresAt: '明天 03:45',
+    prototypeExpiry: '明天 03:45',
   },
   {
-    kind: 'replyBy',
+    kind: 'reply_by',
+    prototypeKind: 'replyBy',
     title: '会在指定时间回复',
     body: '最多可选择未来 24 小时',
     icon: 'alarm-outline',
-    expiresAt: '今天 21:30',
+    prototypeExpiry: '今天 21:30',
   },
 ];
 
@@ -72,6 +83,9 @@ const feedbackOptions: {
 interface ConversationScreenProps {
   transport: ConversationTransport;
   guidanceTransport?: ResponseGuidanceTransport;
+  statusTransport?: PartnerStatusTransport;
+  now?: () => Date;
+  statusRefreshMs?: number;
   currentUserId: string;
   partnerName: string;
 }
@@ -100,6 +114,48 @@ function newIdempotencyKey(): string {
   return `mobile-message-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function activePartnerCommunicationStatus(
+  status: PartnerStatus | null,
+  now: Date,
+): PartnerStatus | null {
+  if (!status) return null;
+  const expiresAt = new Date(status.expires_at);
+  if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= now.getTime()) {
+    return null;
+  }
+  return status;
+}
+
+function partnerStatusLabel(kind: PartnerStatus['kind']): string {
+  if (kind === 'available') return '现在可以聊';
+  if (kind === 'cool_down') return '需要缓一缓';
+  if (kind === 'unavailable') return '暂时不方便回复';
+  return '会在指定时间回复';
+}
+
+function formatPartnerStatusExpiry(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const hours = date.getHours().toString().padStart(2, '0');
+  const minutes = date.getMinutes().toString().padStart(2, '0');
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${hours}:${minutes}`;
+}
+
+function canExtendPartnerStatus(status: PartnerStatus, now: Date): boolean {
+  const latestAllowed = new Date(status.created_at).getTime() + 24 * 60 * 60 * 1000;
+  return (
+    !Number.isNaN(latestAllowed) &&
+    latestAllowed > now.getTime() &&
+    latestAllowed > new Date(status.expires_at).getTime()
+  );
+}
+
+function partnerStatusExtension(status: PartnerStatus, now: Date): string {
+  const desired = now.getTime() + 8 * 60 * 60 * 1000;
+  const latestAllowed = new Date(status.created_at).getTime() + 24 * 60 * 60 * 1000;
+  return new Date(Math.min(desired, latestAllowed)).toISOString();
+}
+
 function mergeServerMessages(
   current: RealtimeMessage[],
   incoming: RealtimeMessage[],
@@ -114,6 +170,9 @@ function mergeServerMessages(
 export function ConversationScreen({
   transport,
   guidanceTransport,
+  statusTransport,
+  now = () => new Date(),
+  statusRefreshMs = 30_000,
   currentUserId,
   partnerName,
 }: ConversationScreenProps) {
@@ -141,10 +200,32 @@ export function ConversationScreen({
   const markedReadIds = useRef(new Set<string>());
   const [composerMenu, setComposerMenu] = useState(false);
   const [statusSheet, setStatusSheet] = useState(false);
+  const [showReplyTimes, setShowReplyTimes] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [messageSheet, setMessageSheet] = useState<RealtimeMessage | null>(null);
   const [guidanceTarget, setGuidanceTarget] = useState<RealtimeMessage | null>(null);
   const [guidanceVisible, setGuidanceVisible] = useState(false);
+  const [remoteStatuses, setRemoteStatuses] =
+    useState<PartnerStatusCollection | null>(null);
+  const [, setStatusClockTick] = useState(0);
   const partnerInitial = partnerName.trim().slice(0, 1).toUpperCase() || '伴';
+  const currentTime = now();
+  const activePartnerStatus = activePartnerCommunicationStatus(
+    remoteStatuses?.partner ?? null,
+    currentTime,
+  );
+  const activeOwnStatus = activePartnerCommunicationStatus(
+    remoteStatuses?.mine ?? null,
+    currentTime,
+  );
+  const remotePartnerStatusText =
+    activePartnerStatus === null
+      ? null
+      : `${partnerName}：${partnerStatusLabel(activePartnerStatus.kind)} · ${formatPartnerStatusExpiry(activePartnerStatus.expires_at)} 结束`;
+  const remoteOwnStatusText =
+    activeOwnStatus === null
+      ? null
+      : `你：${partnerStatusLabel(activeOwnStatus.kind)} · ${formatPartnerStatusExpiry(activeOwnStatus.expires_at)} 结束`;
 
   const loadMessages = useCallback(async () => {
     try {
@@ -162,6 +243,31 @@ export function ConversationScreen({
   useEffect(() => {
     void Promise.resolve().then(loadMessages);
   }, [loadMessages]);
+
+  useEffect(() => {
+    if (!statusTransport) return;
+    let active = true;
+    void statusTransport
+      .load()
+      .then((statuses) => {
+        if (active) setRemoteStatuses(statuses);
+      })
+      .catch(() => {
+        if (active) setRemoteStatuses(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [statusTransport]);
+
+  useEffect(() => {
+    if (!statusTransport) return;
+    const timer = setInterval(
+      () => setStatusClockTick((tick) => tick + 1),
+      statusRefreshMs,
+    );
+    return () => clearInterval(timer);
+  }, [statusRefreshMs, statusTransport]);
 
   useEffect(() => {
     return transport.subscribe({
@@ -223,6 +329,44 @@ export function ConversationScreen({
     setGuidanceTarget(messageSheet);
     setMessageSheet(null);
     setGuidanceVisible(true);
+  };
+
+  const updatePartnerStatus = async (
+    kind: PartnerStatusKind,
+    expiresAt?: string,
+  ) => {
+    if (!statusTransport) return;
+    setStatusError(null);
+    try {
+      const updated = await statusTransport.set(kind, expiresAt);
+      setRemoteStatuses((current) => ({
+        mine: updated,
+        partner: current?.partner ?? null,
+      }));
+      setStatusSheet(false);
+      setShowReplyTimes(false);
+    } catch {
+      setStatusError('状态暂时没有保存成功，可以再试一次。');
+    }
+  };
+
+  const clearCurrentPartnerStatus = async () => {
+    if (!statusTransport) {
+      clearPartnerStatus();
+      setStatusSheet(false);
+      return;
+    }
+    setStatusError(null);
+    try {
+      await statusTransport.clear();
+      setRemoteStatuses((current) => ({
+        mine: null,
+        partner: current?.partner ?? null,
+      }));
+      setStatusSheet(false);
+    } catch {
+      setStatusError('状态暂时没有清除成功，可以再试一次。');
+    }
   };
 
   const submitPendingMessage = async (pending: PendingMessage) => {
@@ -291,13 +435,39 @@ export function ConversationScreen({
         <View style={styles.statusStrip}>
           <View style={styles.statusCopy}>
             <Ionicons name="alarm-outline" size={16} color={colors.lavenderDark} />
-            <Text style={styles.statusText}>
-              {partnerStatus.expiresAt === '未设置'
-                ? '当前没有设置沟通状态'
-                : `会在 ${partnerStatus.expiresAt} 前回复`}
-            </Text>
+            <View style={styles.statusTextBlock}>
+              {statusTransport ? (
+                remotePartnerStatusText || remoteOwnStatusText ? (
+                  <>
+                    {remotePartnerStatusText ? (
+                      <Text style={styles.statusText}>
+                        {remotePartnerStatusText}
+                      </Text>
+                    ) : null}
+                    {remoteOwnStatusText ? (
+                      <Text style={styles.statusText}>{remoteOwnStatusText}</Text>
+                    ) : null}
+                  </>
+                ) : (
+                  <Text style={styles.statusText}>当前没有设置沟通状态</Text>
+                )
+              ) : (
+                <Text style={styles.statusText}>
+                  {partnerStatus.expiresAt === '未设置'
+                    ? '当前没有设置沟通状态'
+                    : `会在 ${partnerStatus.expiresAt} 前回复`}
+                </Text>
+              )}
+            </View>
           </View>
-          <Pressable accessibilityRole="button" onPress={() => setStatusSheet(true)}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setStatusError(null);
+              setShowReplyTimes(false);
+              setStatusSheet(true);
+            }}
+          >
             <Text style={styles.statusAction}>调整</Text>
           </Pressable>
         </View>
@@ -517,12 +687,51 @@ export function ConversationScreen({
 
       <BottomSheet visible={statusSheet} onClose={() => setStatusSheet(false)} title="现在的沟通状态">
         <Text style={styles.sheetDescription}>状态会显示具体结束时间，不产生催促提醒。</Text>
+        {activeOwnStatus && statusTransport ? (
+          <View style={styles.currentStatusPanel}>
+            <Text style={styles.currentStatusLabel}>你的当前状态</Text>
+            <Text style={styles.currentStatusValue}>
+              {partnerStatusLabel(activeOwnStatus.kind)} ·{' '}
+              {formatPartnerStatusExpiry(activeOwnStatus.expires_at)} 结束
+            </Text>
+            {canExtendPartnerStatus(activeOwnStatus, currentTime) ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  void updatePartnerStatus(
+                    activeOwnStatus.kind,
+                    partnerStatusExtension(activeOwnStatus, currentTime),
+                  )
+                }
+                style={styles.extendStatus}
+              >
+                <Ionicons
+                  name="time-outline"
+                  size={17}
+                  color={colors.lavenderDark}
+                />
+                <Text style={styles.extendStatusText}>延长到 8 小时后</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
         {statusOptions.map((option) => (
           <Pressable
             key={option.kind}
             accessibilityRole="button"
             onPress={() => {
-              setPartnerStatus({ kind: option.kind, expiresAt: option.expiresAt });
+              if (statusTransport) {
+                if (option.kind === 'reply_by') {
+                  setShowReplyTimes(true);
+                  return;
+                }
+                void updatePartnerStatus(option.kind);
+                return;
+              }
+              setPartnerStatus({
+                kind: option.prototypeKind,
+                expiresAt: option.prototypeExpiry,
+              });
               setStatusSheet(false);
             }}
             style={styles.optionRow}
@@ -536,12 +745,46 @@ export function ConversationScreen({
             </View>
           </Pressable>
         ))}
+        {showReplyTimes && statusTransport ? (
+          <View style={styles.replyTimePanel}>
+            <Text style={styles.replyTimeTitle}>选择回复时间</Text>
+            <Text style={styles.replyTimeHint}>
+              只显示明确时间，最多可以选择未来 24 小时。
+            </Text>
+            <View style={styles.replyTimeOptions}>
+              {[1, 4, 8, 12].map((hours) => (
+                <Pressable
+                  key={hours}
+                  accessibilityRole="button"
+                  onPress={() =>
+                    void updatePartnerStatus(
+                      'reply_by',
+                      new Date(
+                        currentTime.getTime() + hours * 60 * 60 * 1000,
+                      ).toISOString(),
+                    )
+                  }
+                  style={({ pressed }) => [
+                    styles.replyTimeOption,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.replyTimeOptionText}>
+                    {hours} 小时后
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
+        {statusError ? (
+          <Text accessibilityRole="alert" style={styles.statusError}>
+            {statusError}
+          </Text>
+        ) : null}
         <Pressable
           accessibilityRole="button"
-          onPress={() => {
-            clearPartnerStatus();
-            setStatusSheet(false);
-          }}
+          onPress={() => void clearCurrentPartnerStatus()}
           style={styles.clearStatus}
         >
           <Text style={styles.clearStatusText}>清除当前状态</Text>
@@ -677,9 +920,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   statusCopy: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
+  },
+  statusTextBlock: {
+    flex: 1,
+    gap: 1,
   },
   statusText: {
     color: colors.lavenderDark,
@@ -688,6 +936,40 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   statusAction: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  currentStatusPanel: {
+    borderRadius: radius.medium,
+    backgroundColor: 'rgba(238,237,255,0.72)',
+    padding: spacing.x3,
+    gap: spacing.x2,
+  },
+  currentStatusLabel: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  currentStatusValue: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  extendStatus: {
+    minHeight: 40,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.78)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x2,
+  },
+  extendStatusText: {
     color: colors.lavenderDark,
     fontFamily: fonts.body,
     fontSize: 11,
@@ -991,6 +1273,49 @@ const styles = StyleSheet.create({
     color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
+  },
+  replyTimePanel: {
+    borderRadius: radius.medium,
+    backgroundColor: 'rgba(255,248,242,0.82)',
+    padding: spacing.x3,
+    gap: spacing.x2,
+  },
+  replyTimeTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  replyTimeHint: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    lineHeight: 15,
+  },
+  replyTimeOptions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.x2,
+  },
+  replyTimeOption: {
+    minHeight: 40,
+    borderRadius: radius.pill,
+    backgroundColor: colors.white,
+    paddingHorizontal: spacing.x3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyTimeOptionText: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  statusError: {
+    color: colors.danger,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    textAlign: 'center',
   },
   clearStatus: {
     minHeight: 44,
