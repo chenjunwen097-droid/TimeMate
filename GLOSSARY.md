@@ -16,6 +16,10 @@ _Avoid_: Relationship link, partner search
 The other member of a Couple.
 _Avoid_: Target user, contact
 
+**Agent Monitoring Consent**:
+Each partner's affirmative permission for TimeMate to analyze the shared conversation; monitoring requires both permissions and ends when either is withdrawn.
+_Avoid_: Binding acceptance, default consent
+
 **Authorized Conversation**:
 The one-to-one TimeMate conversation between partners that is monitored only while both members have enabled monitoring.
 _Avoid_: Chat history, monitored data, imported chat
@@ -29,7 +33,7 @@ A point-in-time assessment of the communication health and conflict risk observe
 _Avoid_: Love score, intimacy score, psychological diagnosis
 
 **Relationship State**:
-A user-facing classification of communication as normal, warning, conflict, or high risk. It never measures love, intimacy, or the worth of the Couple.
+A user-facing classification of communication as normal, warning, conflict, or high risk that becomes available only after a completed Relationship Evaluation. It never measures love, intimacy, or the worth of the Couple.
 _Avoid_: Relationship score, intimacy score, love grade
 
 **Analyzable Contribution**:
