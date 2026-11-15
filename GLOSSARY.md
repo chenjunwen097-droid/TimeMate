@@ -80,6 +80,18 @@ _Avoid_: Shared verdict, psychological diagnosis
 A user-editable suggestion for transparent communication expressed through observations, feelings, requests, or open questions rather than claims about the partner's hidden intent.
 _Avoid_: Script, psychological diagnosis, manipulation tactic
 
+**Response Guidance**:
+Private empathy, listening, or action suggestions that MaMai offers after a user selects a received partner message for help responding.
+_Avoid_: Automatic reply, partner-visible assistant, shared script
+
+**Partner Communication Status**:
+A time-bounded statement one partner chooses to share about whether they can talk now, need space, cannot reply temporarily, or expect to reply by a stated time.
+_Avoid_: Presence indicator, read receipt, relationship score
+
+**Understanding Feedback**:
+An optional, non-scored response to a partner message that says the receiver understood it, still needs clarification, or needs more time.
+_Avoid_: Comprehension score, communication test, relationship grade
+
 **Couple Unlinking**:
 The immediate end of a Couple after either partner confirms it; shared conversation and analysis access stop at once, and shared data enters a 30-day recovery period before deletion.
 _Avoid_: Pause, temporary disconnect
