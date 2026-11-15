@@ -72,7 +72,7 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 ### Phase 3: Identity And Pairing
 
 - [x] [Task 04](../.scratch/private-vent/issues/04-account-authentication-api.md): Add email/password account persistence and authentication APIs.
-- [ ] [Task 05](../.scratch/private-vent/issues/05-mobile-account-access.md): Connect registration, login, session restoration, and logout to the prototype.
+- [x] [Task 05](../.scratch/private-vent/issues/05-mobile-account-access.md): Connect registration, login, session restoration, and logout to the prototype.
 - [ ] [Task 06](../.scratch/private-vent/issues/06-couple-invitation-api.md): Add single-use Couple invitation and pairing APIs.
 - [ ] [Task 07](../.scratch/private-vent/issues/07-couple-pairing-ui.md): Connect the prototype pairing flow.
 

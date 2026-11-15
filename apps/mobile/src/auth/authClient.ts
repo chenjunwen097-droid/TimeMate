@@ -1,0 +1,118 @@
+import { apiBaseUrl } from '@/api/client';
+
+import { AuthResponse, AuthSession, AuthUser } from './types';
+
+export class AuthApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'AuthApiError';
+    this.status = status;
+  }
+}
+
+async function errorMessage(response: Response): Promise<string> {
+  try {
+    const payload = (await response.json()) as {
+      error?: { message?: string };
+      detail?: string;
+    };
+    return payload.error?.message || payload.detail || 'Request failed';
+  } catch {
+    return 'Request failed';
+  }
+}
+
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+  accessToken?: string,
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set('Accept', 'application/json');
+  if (init.body) headers.set('Content-Type', 'application/json');
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}${path}`, { ...init, headers });
+  } catch {
+    throw new AuthApiError(0, 'Unable to connect to the server');
+  }
+
+  if (!response.ok) {
+    throw new AuthApiError(response.status, await errorMessage(response));
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+export function sessionFromAuthResponse(response: AuthResponse): AuthSession {
+  return {
+    accessToken: response.access_token,
+    refreshToken: response.refresh_token,
+  };
+}
+
+export const authApi = {
+  register(email: string, password: string): Promise<AuthResponse> {
+    return requestJson<AuthResponse>('/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+
+  login(email: string, password: string): Promise<AuthResponse> {
+    return requestJson<AuthResponse>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+
+  refresh(refreshToken: string): Promise<AuthResponse> {
+    return requestJson<AuthResponse>('/api/v1/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+  },
+
+  me(accessToken: string): Promise<AuthUser> {
+    return requestJson<AuthUser>('/api/v1/auth/me', {}, accessToken);
+  },
+
+  logout(accessToken: string, refreshToken: string): Promise<void> {
+    return requestJson<void>(
+      '/api/v1/auth/logout',
+      {
+        method: 'POST',
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      },
+      accessToken,
+    );
+  },
+};
+
+export async function requestWithAuth<T>(
+  path: string,
+  session: AuthSession,
+  init: RequestInit,
+  onSessionRefreshed: (session: AuthSession) => Promise<void>,
+): Promise<{ data: T; session: AuthSession }> {
+  try {
+    return {
+      data: await requestJson<T>(path, init, session.accessToken),
+      session,
+    };
+  } catch (error) {
+    if (!(error instanceof AuthApiError) || error.status !== 401) throw error;
+  }
+
+  const refreshed = await authApi.refresh(session.refreshToken);
+  const refreshedSession = sessionFromAuthResponse(refreshed);
+  await onSessionRefreshed(refreshedSession);
+  return {
+    data: await requestJson<T>(path, init, refreshedSession.accessToken),
+    session: refreshedSession,
+  };
+}

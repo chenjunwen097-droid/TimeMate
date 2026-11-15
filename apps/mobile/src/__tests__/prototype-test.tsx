@@ -44,7 +44,7 @@ describe('TimeMate prototype', () => {
     const screen = await renderWithPrototype(<HomeScreen checkHealth={healthyCheck} />);
 
     expect(screen.getByText('今天过得怎么样？')).toBeTruthy();
-    fireEvent.press(screen.getByText('状态卡片'));
+    await fireEvent.press(screen.getByText('状态卡片'));
 
     expect(router.push).toHaveBeenCalledWith('/emotion/card');
   });
@@ -52,7 +52,7 @@ describe('TimeMate prototype', () => {
   it('routes MaMai messages to the private MaMai chat', async () => {
     const screen = await renderWithPrototype(<MessagesScreen />);
 
-    fireEvent.press(screen.getByText('麦麦帮你留了一段话'));
+    await fireEvent.press(screen.getByText('麦麦帮你留了一段话'));
 
     expect(router.push).toHaveBeenCalledWith('/mamai');
   });
@@ -80,7 +80,7 @@ describe('TimeMate prototype', () => {
     }
 
     const screen = await renderWithPrototype(<StatusHarness />);
-    fireEvent.press(screen.getByText('发布状态'));
+    await fireEvent.press(screen.getByText('发布状态'));
 
     await waitFor(() => expect(screen.getByText('48 小时后')).toBeTruthy());
     expect(screen.getByText('回忆 4')).toBeTruthy();

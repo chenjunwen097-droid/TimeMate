@@ -1,0 +1,194 @@
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import * as SecureStore from 'expo-secure-store';
+import { Pressable, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import LoginScreen from '@/app/(auth)/login';
+import { AUTH_STORAGE_KEY, AuthProvider, useAuth } from '@/auth/AuthContext';
+
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async () => undefined),
+  deleteItemAsync: jest.fn(async () => undefined),
+  WHEN_UNLOCKED: 1,
+}));
+jest.mock('expo-router', () => ({
+  router: {
+    back: jest.fn(),
+    push: jest.fn(),
+    replace: jest.fn(),
+  },
+}));
+
+const mockedSecureStore = jest.mocked(SecureStore);
+
+const metrics = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 44, left: 0, right: 0, bottom: 34 },
+};
+
+const user = {
+  id: 'user-1',
+  email: 'lin@example.com',
+  created_at: '2026-11-15T10:00:00Z',
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response;
+}
+
+function AuthHarness() {
+  const { status, user: currentUser, login, logout, register } = useAuth();
+  return (
+    <View>
+      <Text testID="auth-status">{status}</Text>
+      <Text>{currentUser?.email ?? ''}</Text>
+      <Pressable
+        accessibilityLabel="执行登录"
+        onPress={() => void login('lin@example.com', 'correct horse battery staple')}
+      >
+        <Text>执行登录</Text>
+      </Pressable>
+      <Pressable
+        accessibilityLabel="执行注册"
+        onPress={() => void register('new@example.com', 'correct horse battery staple')}
+      >
+        <Text>执行注册</Text>
+      </Pressable>
+      <Pressable accessibilityLabel="执行登出" onPress={() => void logout()}>
+        <Text>执行登出</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+async function renderAuth(component: React.ReactElement) {
+  return await render(
+    <SafeAreaProvider initialMetrics={metrics}>
+      <AuthProvider>{component}</AuthProvider>
+    </SafeAreaProvider>,
+  );
+}
+
+describe('mobile authentication', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    globalThis.fetch = jest.fn() as unknown as typeof fetch;
+  });
+
+  it('restores a valid stored session into the authenticated shell state', async () => {
+    mockedSecureStore.getItemAsync.mockResolvedValue(
+      JSON.stringify({ accessToken: 'stored-access', refreshToken: 'stored-refresh' }),
+    );
+    (globalThis.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(user));
+
+    const screen = await renderAuth(<AuthHarness />);
+
+    await waitFor(() => expect(screen.getByTestId('auth-status').props.children).toBe('authenticated'));
+    expect(screen.getByText('lin@example.com')).toBeTruthy();
+    expect(mockedSecureStore.getItemAsync).toHaveBeenCalledWith(AUTH_STORAGE_KEY);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes an expired access token once, persists rotation, and retries current user', async () => {
+    mockedSecureStore.getItemAsync.mockResolvedValue(
+      JSON.stringify({ accessToken: 'expired-access', refreshToken: 'old-refresh' }),
+    );
+    (globalThis.fetch as jest.Mock)
+      .mockResolvedValueOnce(
+        jsonResponse({ error: { code: 'authentication_error', message: 'expired' } }, 401),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          access_token: 'new-access',
+          refresh_token: 'new-refresh',
+          token_type: 'bearer',
+          user,
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(user));
+
+    const screen = await renderAuth(<AuthHarness />);
+
+    await waitFor(() => expect(screen.getByTestId('auth-status').props.children).toBe('authenticated'));
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    const savedSession = JSON.parse(mockedSecureStore.setItemAsync.mock.calls[0][1]);
+    expect(savedSession).toEqual({
+      accessToken: 'new-access',
+      refreshToken: 'new-refresh',
+    });
+  });
+
+  it('stores login tokens, then clears them on logout', async () => {
+    mockedSecureStore.getItemAsync.mockResolvedValue(null);
+    (globalThis.fetch as jest.Mock)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          access_token: 'login-access',
+          refresh_token: 'login-refresh',
+          token_type: 'bearer',
+          user,
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({}, 204));
+
+    const screen = await renderAuth(<AuthHarness />);
+    await waitFor(() => expect(screen.getByTestId('auth-status').props.children).toBe('anonymous'));
+
+    await fireEvent.press(screen.getByText('执行登录'));
+    await waitFor(() => expect(screen.getByTestId('auth-status').props.children).toBe('authenticated'));
+    expect(mockedSecureStore.setItemAsync).toHaveBeenCalledWith(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({ accessToken: 'login-access', refreshToken: 'login-refresh' }),
+      { keychainAccessible: 1 },
+    );
+
+    await fireEvent.press(screen.getByText('执行登出'));
+    await waitFor(() => expect(screen.getByTestId('auth-status').props.children).toBe('anonymous'));
+    expect(mockedSecureStore.deleteItemAsync).toHaveBeenCalledWith(AUTH_STORAGE_KEY, {
+      keychainAccessible: 1,
+    });
+  });
+
+  it('submits email and password from the login screen', async () => {
+    mockedSecureStore.getItemAsync.mockResolvedValue(null);
+    (globalThis.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse({
+        access_token: 'form-access',
+        refresh_token: 'form-refresh',
+        token_type: 'bearer',
+        user,
+      }),
+    );
+
+    const screen = await renderAuth(<LoginScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('邮箱'), 'lin@example.com');
+    await fireEvent.changeText(
+      screen.getByLabelText('密码'),
+      'correct horse battery staple',
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '登录' }).props.accessibilityState.disabled,
+      ).toBe(false),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: '登录' }));
+
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/auth/login'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'lin@example.com',
+          password: 'correct horse battery staple',
+        }),
+      }),
+    );
+  });
+});

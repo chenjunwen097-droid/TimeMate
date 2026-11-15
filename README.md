@@ -15,6 +15,8 @@ The Home screen checks the backend and shows `API 正常`, `连接中`, or `服�
 
 No database, provider key, or backend service is required to review the fixture-backed prototype flows.
 
+Email/password authentication is available from the mobile app. Native sessions are persisted with `expo-secure-store`; web sessions remain in memory only and are intentionally cleared by a full page reload. Profile contains the current account email and logout control.
+
 ## Verify
 
 ```powershell

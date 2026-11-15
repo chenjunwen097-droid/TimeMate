@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useAuth } from '@/auth/AuthContext';
 import { Screen, SecondaryButton, SectionTitle } from '@/components/AppChrome';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
@@ -11,6 +12,8 @@ const settings = [
 ];
 
 export default function ProfileScreen() {
+  const { user, logout } = useAuth();
+
   return (
     <Screen>
       <View style={styles.header}>
@@ -22,6 +25,7 @@ export default function ProfileScreen() {
         </View>
         <View style={styles.profileCopy}>
           <Text style={styles.name}>晚晚</Text>
+          <Text style={styles.account}>{user?.email}</Text>
           <Text style={styles.partner}>和林屿已互相陪伴 128 天</Text>
         </View>
         <Ionicons name="chevron-forward" size={20} color={colors.inkSoft} />
@@ -47,7 +51,11 @@ export default function ProfileScreen() {
         ))}
       </View>
 
-      <SecondaryButton label="退出原型场景" icon="log-out-outline" onPress={() => {}} />
+      <SecondaryButton
+        label="退出登录"
+        icon="log-out-outline"
+        onPress={() => void logout()}
+      />
     </Screen>
   );
 }
@@ -96,6 +104,13 @@ const styles = StyleSheet.create({
     color: colors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
+  },
+  account: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '600',
   },
   quote: {
     flexDirection: 'row',
