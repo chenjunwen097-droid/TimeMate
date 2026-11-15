@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -9,6 +11,7 @@ from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.errors import register_exception_handlers
 from app.messages.router import router as messages_router
+from app.partner_status.router import router as partner_status_router
 from app.private_vent.router import router as private_vent_router
 from app.providers.speech_to_text import (
     LocalSpeechToTextProvider,
@@ -47,6 +50,7 @@ def create_app(
     app.state.auth_engine = engine
     app.state.session_factory = build_session_factory(engine)
     app.state.realtime_broker = CoupleEventBroker()
+    app.state.partner_status_clock = lambda: datetime.now(UTC)
     app.state.private_vent_provider = private_vent_provider or LocalChineseTextAnalysisProvider()
     app.state.private_audio_storage = private_audio_storage or S3PrivateAudioStorage(app_settings)
     app.state.speech_to_text_provider = speech_to_text_provider or LocalSpeechToTextProvider()
@@ -69,6 +73,7 @@ def create_app(
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(couples_router, prefix="/api/v1")
     app.include_router(messages_router, prefix="/api/v1")
+    app.include_router(partner_status_router, prefix="/api/v1")
     app.include_router(private_vent_router, prefix="/api/v1")
     app.include_router(response_guidance_router, prefix="/api/v1")
 

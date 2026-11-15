@@ -1,0 +1,1 @@
+"""Partner Communication Status services."""
