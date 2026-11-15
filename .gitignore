@@ -1,9 +1,16 @@
 .npm-cache/
+.uv-cache/
 .claude/
 node_modules/
 .expo/
 dist/
 coverage/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
 *.log
 .env
 .env.local

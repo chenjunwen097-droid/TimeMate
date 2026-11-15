@@ -59,7 +59,7 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 
 ### Phase 2: Runnable Backend Foundation
 
-- [ ] [Task 01](../.scratch/private-vent/issues/01-api-runtime-foundation.md): Create the FastAPI walking skeleton.
+- [x] [Task 01](../.scratch/private-vent/issues/01-api-runtime-foundation.md): Create the FastAPI walking skeleton.
 - [ ] [Task 02](../.scratch/private-vent/issues/02-mobile-runtime-foundation.md): Connect the approved prototype shell to backend health and environment configuration.
 - [ ] [Task 03](../.scratch/private-vent/issues/03-local-development-services.md): Add local PostgreSQL, Redis, object storage, and developer commands.
 

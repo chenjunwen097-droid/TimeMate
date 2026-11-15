@@ -1,0 +1,30 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="TIMEMATE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    service_name: str = "timemate-api"
+    version: str = "0.1.0"
+    environment: str = "development"
+    database_url: str = "postgresql+psycopg://timemate:timemate@localhost:5432/timemate"
+    redis_url: str = "redis://localhost:6379/0"
+    s3_endpoint: str = "http://localhost:9000"
+    s3_access_key: str = "timemate-local"
+    s3_secret_key: str = "timemate-local-secret"
+    s3_bucket: str = "timemate-private"
+    jwt_secret: str = "development-only-secret-change-me-32chars"
+    access_token_minutes: int = 30
+    refresh_token_days: int = 30
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
