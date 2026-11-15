@@ -25,12 +25,24 @@ One turn from each partner in an Authorized Conversation after consecutive messa
 _Avoid_: Message pair, response
 
 **Relationship Evaluation**:
-A point-in-time assessment of the communication health and conflict risk observed across five Effective Two-Way Rounds in an Authorized Conversation.
+A point-in-time assessment of the communication health and conflict risk observed across five Effective Two-Way Rounds in an Authorized Conversation; a completed evaluation consumes those rounds.
 _Avoid_: Love score, intimacy score, psychological diagnosis
+
+**Relationship State**:
+A user-facing classification of communication as normal, warning, conflict, or high risk. It never measures love, intimacy, or the worth of the Couple.
+_Avoid_: Relationship score, intimacy score, love grade
 
 **Safety Event**:
 Authorized conversation content that indicates self-harm, suicide, violence, abuse, or another immediate personal-safety concern.
 _Avoid_: High-risk score, negative emotion
+
+**Conflict Analysis**:
+An interpretation of both partners' emotional expressions, positions, needs, and possible misunderstandings, private to its requester until the requester explicitly shares it.
+_Avoid_: Shared verdict, psychological diagnosis
+
+**Couple Unlinking**:
+The immediate end of a Couple after either partner confirms it; shared conversation and analysis access stop at once, and shared data enters a 30-day recovery period before deletion.
+_Avoid_: Pause, temporary disconnect
 
 ## Emotional Content
 
