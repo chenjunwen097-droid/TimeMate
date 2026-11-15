@@ -1,5 +1,7 @@
 import { createContext, PropsWithChildren, useCallback, useContext, useMemo, useState } from 'react';
 
+import type { PrivateReflection } from '@/privateVent/types';
+
 import {
   initialCommonMemories,
   initialMaMaiMessages,
@@ -48,6 +50,8 @@ interface PrototypeContextValue {
   clearPartnerStatus: () => void;
   privateInput: string;
   setPrivateInput: (value: string) => void;
+  voiceReflection: PrivateReflection | null;
+  setVoiceReflection: (reflection: PrivateReflection | null) => void;
   transferDraft: (draft: string) => void;
   guidanceDraft: string;
   setGuidanceDraft: (value: string) => void;
@@ -83,6 +87,9 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
   const [composerDraft, setComposerDraft] = useState('');
   const [partnerStatus, setPartnerStatus] = useState<PartnerStatus>(initialStatus);
   const [privateInput, setPrivateInput] = useState('');
+  const [voiceReflection, setVoiceReflection] = useState<PrivateReflection | null>(
+    null,
+  );
   const [guidanceDraft, setGuidanceDraft] = useState('');
   const [guidanceMessageId, setGuidanceMessageId] = useState<string | null>(null);
   const [primaryTags, setPrimaryTags] = useState<string[]>(['想念']);
@@ -237,6 +244,8 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       clearPartnerStatus,
       privateInput,
       setPrivateInput,
+      voiceReflection,
+      setVoiceReflection,
       transferDraft,
       guidanceDraft,
       setGuidanceDraft,
@@ -273,6 +282,7 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       primaryTags,
       privateInput,
       publishStatusCard,
+      voiceReflection,
       saveDiary,
       selectedEmotion,
       sendCapsule,

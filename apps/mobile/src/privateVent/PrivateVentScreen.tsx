@@ -39,18 +39,26 @@ type AnalysisState = 'idle' | 'loading' | 'success' | 'error';
 
 export function PrivateVentScreen({
   transport,
+  initialReflection = null,
+  onClearInitialReflection,
 }: {
   transport: PrivateVentTransport;
+  initialReflection?: PrivateReflection | null;
+  onClearInitialReflection?: () => void;
 }) {
   const {
     privateInput,
     setPrivateInput,
     transferDraft,
   } = usePrototype();
-  const [analysisState, setAnalysisState] = useState<AnalysisState>('idle');
-  const [reflection, setReflection] = useState<PrivateReflection | null>(null);
+  const [analysisState, setAnalysisState] = useState<AnalysisState>(
+    initialReflection ? 'success' : 'idle',
+  );
+  const [reflection, setReflection] = useState<PrivateReflection | null>(
+    initialReflection,
+  );
   const [draftValues, setDraftValues] = useState<PrivateReflection['drafts'] | null>(
-    null,
+    initialReflection?.drafts ?? null,
   );
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [selectedDraft, setSelectedDraft] = useState<PrivateDraftKey>('need_minimal');
@@ -78,6 +86,7 @@ export function PrivateVentScreen({
     setAnalysisError(null);
     setAnalysisState('idle');
     setPrivateInput('');
+    onClearInitialReflection?.();
   };
 
   const finishAndReturn = () => {
@@ -137,6 +146,13 @@ export function PrivateVentScreen({
             </View>
           ))}
         </View>
+
+        {reflection.input_mode === 'audio' && reflection.transcript ? (
+          <View style={styles.transcriptSection}>
+            <Text style={styles.transcriptSectionTitle}>这次语音的私密转写</Text>
+            <Text style={styles.transcriptSectionText}>{reflection.transcript}</Text>
+          </View>
+        ) : null}
 
         <View style={styles.draftSection}>
           <View style={styles.draftHeader}>
@@ -501,6 +517,24 @@ const styles = StyleSheet.create({
     padding: spacing.x4,
     borderRadius: 26,
     backgroundColor: 'rgba(255,252,249,0.78)',
+  },
+  transcriptSection: {
+    gap: spacing.x2,
+    padding: spacing.x4,
+    borderRadius: 22,
+    backgroundColor: 'rgba(236,238,255,0.66)',
+  },
+  transcriptSectionTitle: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  transcriptSectionText: {
+    color: colors.ink,
+    fontFamily: fonts.display,
+    fontSize: 15,
+    lineHeight: 24,
   },
   draftHeader: {
     flexDirection: 'row',

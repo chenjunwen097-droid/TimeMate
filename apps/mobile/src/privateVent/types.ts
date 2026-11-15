@@ -20,8 +20,40 @@ export interface PrivateReflection {
   drafts: PrivateVentDrafts;
   created_at: string;
   expires_at: string;
+  input_mode?: 'text' | 'audio';
+  transcript?: string | null;
 }
 
 export interface PrivateVentTransport {
   createReflection: (text: string) => Promise<PrivateReflection>;
+}
+
+export interface AudioUploadTarget {
+  attempt_id: string;
+  upload_url: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  expires_at: string;
+}
+
+export interface RecordedAudio {
+  uri: string;
+  content_type: 'audio/m4a';
+  size_bytes: number;
+  duration_ms: number;
+}
+
+export interface VoiceRecorder {
+  requestPermission: () => Promise<boolean>;
+  start: () => Promise<void>;
+  stop: () => Promise<RecordedAudio>;
+  cancel: () => Promise<void>;
+  discard: (audio: RecordedAudio) => Promise<void>;
+}
+
+export interface PrivateVentVoiceTransport {
+  transcribe: (
+    audio: RecordedAudio,
+    onProgress: (percent: number) => void,
+  ) => Promise<PrivateReflection>;
 }

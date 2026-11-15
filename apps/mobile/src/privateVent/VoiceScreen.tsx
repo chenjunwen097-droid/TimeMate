@@ -1,0 +1,422 @@
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { PageHeader, PrimaryButton, Screen, SecondaryButton } from '@/components/AppChrome';
+import type {
+  PrivateVentVoiceTransport,
+  RecordedAudio,
+  VoiceRecorder,
+} from '@/privateVent/types';
+import { usePrototype } from '@/prototype/PrototypeContext';
+import { colors, fonts, spacing, typeScale } from '@/theme';
+
+type VoiceState =
+  | 'intro'
+  | 'requesting'
+  | 'recording'
+  | 'uploading'
+  | 'transcribing'
+  | 'error'
+  | 'ready';
+
+export function PrivateVentVoiceScreen({
+  recorder,
+  transport,
+  elapsedSeconds = 0,
+}: {
+  recorder: VoiceRecorder;
+  transport: PrivateVentVoiceTransport;
+  elapsedSeconds?: number;
+}) {
+  const [state, setState] = useState<VoiceState>('intro');
+  const [recordedAudio, setRecordedAudio] = useState<RecordedAudio | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const {
+    setPrivateInput,
+    setVoiceReflection,
+    voiceReflection,
+  } = usePrototype();
+
+  const startRecording = async () => {
+    setState('requesting');
+    setErrorMessage(null);
+    try {
+      const granted = await recorder.requestPermission();
+      if (!granted) {
+        setErrorMessage('没有麦克风权限。你仍然可以回到文字输入。');
+        setState('error');
+        return;
+      }
+      await recorder.start();
+      setState('recording');
+    } catch {
+      setErrorMessage('麦克风暂时无法开启，请稍后重试。');
+      setState('error');
+    }
+  };
+
+  const cancelRecording = async () => {
+    await recorder.cancel();
+    setRecordedAudio(null);
+    setState('intro');
+  };
+
+  const transcribeRecording = async (audio: RecordedAudio) => {
+    setRecordedAudio(audio);
+    setUploadProgress(0);
+    setErrorMessage(null);
+    setState('uploading');
+    try {
+      const reflection = await transport.transcribe(audio, (percent) => {
+        setUploadProgress(percent);
+        if (percent >= 100) setState('transcribing');
+      });
+      setVoiceReflection(reflection);
+      setPrivateInput(reflection.transcript ?? reflection.source_text);
+      setState('ready');
+      await recorder.discard(audio).catch(() => undefined);
+    } catch {
+      setErrorMessage('这段语音没有成功转写。录音仍可保留到你重试或改为手动输入。');
+      setState('error');
+    }
+  };
+
+  const stopRecording = async () => {
+    try {
+      const audio = await recorder.stop();
+      await transcribeRecording(audio);
+    } catch {
+      setErrorMessage('结束录音时出现问题，请重新录制。');
+      setState('error');
+    }
+  };
+
+  const continueToAnalysis = () => {
+    if (voiceReflection) {
+      setPrivateInput(voiceReflection.transcript ?? voiceReflection.source_text);
+    }
+    router.replace('/private-vent');
+  };
+
+  const switchToManualInput = async () => {
+    if (recordedAudio) {
+      await recorder.discard(recordedAudio).catch(() => undefined);
+    }
+    router.replace('/private-vent');
+  };
+
+  return (
+    <Screen>
+      <PageHeader title="语音输入" subtitle="让停顿和叹气也留在你的语气里" />
+
+      <View style={styles.recordingStage}>
+        <View style={styles.ambientOne} />
+        <View style={styles.ambientTwo} />
+        {state === 'intro' ? (
+          <>
+            <View style={styles.micOrb}>
+              <Ionicons name="mic-outline" size={34} color={colors.lavenderDark} />
+            </View>
+            <Text style={styles.stageTitle}>准备好时，再开始录音</Text>
+            <Text style={styles.stageBody}>
+              麦克风只在你选择语音整理时开启，录音仅用于生成这次私密转写。
+            </Text>
+            <PrimaryButton
+              label="允许麦克风并开始录音"
+              icon="mic-outline"
+              onPress={() => void startRecording()}
+            />
+          </>
+        ) : null}
+
+        {state === 'requesting' ? (
+          <>
+            <View style={styles.loadingOrb}>
+              <ActivityIndicator color={colors.lavenderDark} />
+            </View>
+            <Text style={styles.stageTitle}>正在请求麦克风权限</Text>
+            <Text style={styles.stageBody}>系统会询问你是否允许本次语音整理。</Text>
+          </>
+        ) : null}
+
+        {state === 'recording' ? (
+          <>
+            <Text style={styles.recordTime}>
+              {Math.floor(elapsedSeconds / 60)
+                .toString()
+                .padStart(2, '0')}
+              :
+              {Math.floor(elapsedSeconds % 60)
+                .toString()
+                .padStart(2, '0')}
+            </Text>
+            <View style={styles.waveform}>
+              {[20, 31, 47, 28, 54, 39, 61, 35, 24, 43, 58, 32, 21, 49, 29, 38].map((height, index) => (
+                <View key={`${height}-${index}`} style={[styles.waveBar, { height }]} />
+              ))}
+            </View>
+            <Text style={styles.stageTitle}>正在听你说</Text>
+            <View style={styles.recordActions}>
+              <SecondaryButton
+                label="取消录音"
+                icon="close-outline"
+                onPress={() => void cancelRecording()}
+              />
+              <PrimaryButton
+                label="说完了"
+                icon="stop"
+                onPress={() => void stopRecording()}
+              />
+            </View>
+          </>
+        ) : null}
+
+        {state === 'uploading' || state === 'transcribing' ? (
+          <>
+            <View style={styles.loadingOrb}>
+              <ActivityIndicator color={colors.lavenderDark} />
+            </View>
+            <Text style={styles.stageTitle}>
+              {state === 'uploading' ? '正在接收这段语音' : '正在转成文字'}
+            </Text>
+            <Text style={styles.stageBody}>转写完成后，原始录音会被删除。</Text>
+            <View style={styles.progressTrack}>
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${state === 'uploading' ? uploadProgress : 100}%`,
+                  },
+                ]}
+              />
+            </View>
+          </>
+        ) : null}
+
+        {state === 'error' ? (
+          <>
+            <View style={styles.errorOrb}>
+              <Ionicons name="cloud-offline-outline" size={30} color={colors.danger} />
+            </View>
+            <Text style={styles.stageTitle}>这段语音没有成功转写</Text>
+            <Text style={styles.stageBody}>
+              {errorMessage ?? '可以重新试一次，已经输入的文字不会被清空。'}
+            </Text>
+            <PrimaryButton
+              label="重新上传"
+              icon="refresh-outline"
+              onPress={() =>
+                recordedAudio
+                  ? void transcribeRecording(recordedAudio)
+                  : void startRecording()
+              }
+            />
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void switchToManualInput()}
+            >
+              <Text style={styles.link}>改为手动输入</Text>
+            </Pressable>
+          </>
+        ) : null}
+
+        {state === 'ready' ? (
+          <View style={styles.transcriptCard}>
+            <View style={styles.transcriptHeader}>
+              <View style={styles.transcriptIcon}>
+                <Ionicons name="checkmark" size={18} color={colors.mintDark} />
+              </View>
+              <View style={styles.transcriptHeaderCopy}>
+                <Text style={styles.transcriptTitle}>已经转成文字</Text>
+                <Text style={styles.transcriptHint}>
+                  录音已删除，只保留这段私密文字
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.transcriptText}>
+              {voiceReflection?.transcript ?? voiceReflection?.source_text}
+            </Text>
+            <PrimaryButton label="继续整理心情" icon="sparkles-outline" onPress={continueToAnalysis} />
+            <SecondaryButton
+              label="重新录一次"
+              icon="mic-outline"
+              onPress={() => {
+                setRecordedAudio(null);
+                setState('intro');
+              }}
+            />
+          </View>
+        ) : null}
+      </View>
+
+      <Text style={styles.footnote}>
+        完成转写后，服务端音频会立即删除，也不会进入情感素材库。
+      </Text>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  recordingStage: {
+    minHeight: 450,
+    borderRadius: 32,
+    backgroundColor: 'rgba(255,255,255,0.68)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    padding: spacing.x6,
+    gap: spacing.x4,
+  },
+  ambientOne: {
+    position: 'absolute',
+    width: 230,
+    height: 230,
+    borderRadius: 115,
+    backgroundColor: 'rgba(204,199,255,0.34)',
+    top: -80,
+    right: -70,
+  },
+  ambientTwo: {
+    position: 'absolute',
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    backgroundColor: 'rgba(255,211,196,0.25)',
+    bottom: -60,
+    left: -50,
+  },
+  micOrb: {
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    backgroundColor: 'rgba(235,233,255,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#5A54A0',
+    shadowOpacity: 0.15,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+  },
+  stageTitle: {
+    color: colors.ink,
+    fontFamily: fonts.display,
+    ...typeScale.title,
+    textAlign: 'center',
+  },
+  stageBody: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    ...typeScale.body,
+    textAlign: 'center',
+    maxWidth: 290,
+  },
+  recordTime: {
+    color: colors.ink,
+    fontFamily: fonts.display,
+    fontSize: 32,
+    fontWeight: '600',
+  },
+  waveform: {
+    height: 80,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  waveBar: {
+    width: 4,
+    borderRadius: 2,
+    backgroundColor: colors.lavender,
+  },
+  recordActions: {
+    flexDirection: 'row',
+    gap: spacing.x3,
+  },
+  loadingOrb: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: colors.lavenderPale,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  progressTrack: {
+    width: '78%',
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: 'rgba(111,116,216,0.12)',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: colors.lavender,
+  },
+  errorOrb: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: '#FBE4E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  link: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    textDecorationLine: 'underline',
+  },
+  previewActions: {
+    gap: spacing.x3,
+  },
+  transcriptCard: {
+    width: '100%',
+    gap: spacing.x4,
+    padding: spacing.x4,
+    borderRadius: 26,
+    backgroundColor: 'rgba(255,253,250,0.9)',
+  },
+  transcriptHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+  },
+  transcriptIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 15,
+    backgroundColor: colors.mint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  transcriptHeaderCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  transcriptTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  transcriptHint: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  transcriptText: {
+    color: colors.ink,
+    fontFamily: fonts.display,
+    fontSize: 17,
+    lineHeight: 28,
+  },
+  footnote: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    lineHeight: 16,
+    textAlign: 'center',
+  },
+});
