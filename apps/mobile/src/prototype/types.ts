@@ -10,7 +10,6 @@ export type EmotionKey =
   | 'other';
 
 export type MessageAuthor = 'me' | 'partner';
-export type FeedbackState = 'understood' | 'clarify' | 'moreTime';
 export type CommunicationStatusKind =
   | 'available'
   | 'coolDown'
@@ -30,7 +29,6 @@ export interface ChatMessage {
   author: MessageAuthor;
   text: string;
   time: string;
-  feedback?: FeedbackState;
 }
 
 export interface PartnerStatus {

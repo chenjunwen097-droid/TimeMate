@@ -13,7 +13,6 @@ import {
 import type {
   ChatMessage,
   EmotionKey,
-  FeedbackState,
   MaMaiMessage,
   MemoryEntry,
   PartnerStatus,
@@ -44,7 +43,6 @@ interface PrototypeContextValue {
   composerDraft: string;
   setComposerDraft: (value: string) => void;
   sendComposerDraft: () => void;
-  setMessageFeedback: (messageId: string, value?: FeedbackState) => void;
   partnerStatus: PartnerStatus;
   setPartnerStatus: (status: PartnerStatus) => void;
   clearPartnerStatus: () => void;
@@ -176,14 +174,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
     setCommonMemories((current) => current.filter((entry) => entry.id !== id));
   }, []);
 
-  const setMessageFeedback = useCallback((messageId: string, value?: FeedbackState) => {
-    setMessages((current) =>
-      current.map((message) =>
-        message.id === messageId ? { ...message, feedback: value } : message,
-      ),
-    );
-  }, []);
-
   const clearPartnerStatus = useCallback(() => {
     setPartnerStatus({ kind: 'available', expiresAt: '未设置' });
   }, []);
@@ -235,7 +225,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       composerDraft,
       setComposerDraft,
       sendComposerDraft,
-      setMessageFeedback,
       partnerStatus,
       setPartnerStatus,
       clearPartnerStatus,
@@ -282,7 +271,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       sendCapsule,
       sendComposerDraft,
       sendMaMaiMessage,
-      setMessageFeedback,
       statusPhotoSelected,
       supportingTags,
       togglePrimaryTag,

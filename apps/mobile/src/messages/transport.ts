@@ -1,3 +1,5 @@
+import type { UnderstandingFeedback } from '@/understandingFeedback/types';
+
 export interface RealtimeMessage {
   id: string;
   couple_id: string;
@@ -5,6 +7,7 @@ export interface RealtimeMessage {
   content: string;
   message_type: 'text';
   created_at: string;
+  understanding_feedback?: UnderstandingFeedback | null;
 }
 
 export interface RealtimeMessageRead {

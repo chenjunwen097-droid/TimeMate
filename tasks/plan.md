@@ -133,13 +133,13 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 - [x] [Task 18](../.scratch/private-vent/issues/18-partner-status-api.md): Add expiring Partner Communication Status APIs.
 - [x] [Task 19](../.scratch/private-vent/issues/19-partner-status-ui.md): Connect status selection, exact expiry display, extension, and clearing.
 - [x] [Task 20](../.scratch/private-vent/issues/20-understanding-feedback-api.md): Add latest-state Understanding Feedback APIs.
-- [ ] [Task 21](../.scratch/private-vent/issues/21-understanding-feedback-ui.md): Connect feedback selection, revision, and withdrawal.
+- [x] [Task 21](../.scratch/private-vent/issues/21-understanding-feedback-ui.md): Connect feedback selection, revision, and withdrawal.
 
 ### Checkpoint: Communication Supports
 
-- [ ] Statuses use the approved eight-hour default and 24-hour maximum.
-- [ ] Status expiry creates no reminder or overdue prompt.
-- [ ] Understanding Feedback shows no history, score, separate notification, or response task.
+- [x] Statuses use the approved eight-hour default and 24-hour maximum.
+- [x] Status expiry creates no reminder or overdue prompt.
+- [x] Understanding Feedback shows no history, score, separate notification, or response task.
 
 ### Phase 9: Boundary Verification
 

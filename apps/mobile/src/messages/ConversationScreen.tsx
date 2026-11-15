@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheet, PrimaryButton, Screen } from '@/components/AppChrome';
 import type { ConversationTransport, RealtimeMessage } from '@/messages/transport';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import type { CommunicationStatusKind, FeedbackState } from '@/prototype/types';
+import type { CommunicationStatusKind } from '@/prototype/types';
 import { ResponseGuidanceSheet } from '@/responseGuidance/ResponseGuidanceSheet';
 import type { ResponseGuidanceTransport } from '@/responseGuidance/types';
 import type {
@@ -27,6 +27,10 @@ import type {
   PartnerStatusTransport,
 } from '@/status/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import type {
+  UnderstandingFeedbackState,
+  UnderstandingFeedbackTransport,
+} from '@/understandingFeedback/types';
 
 const statusOptions: {
   kind: PartnerStatusKind;
@@ -71,19 +75,28 @@ const statusOptions: {
 ];
 
 const feedbackOptions: {
-  value: FeedbackState;
+  value: UnderstandingFeedbackState;
   title: string;
   icon: keyof typeof Ionicons.glyphMap;
 }[] = [
   { value: 'understood', title: '我听懂了', icon: 'checkmark-circle-outline' },
-  { value: 'clarify', title: '想再确认一下', icon: 'help-circle-outline' },
-  { value: 'moreTime', title: '需要一点时间', icon: 'hourglass-outline' },
+  {
+    value: 'need_clarification',
+    title: '想再确认一下',
+    icon: 'help-circle-outline',
+  },
+  {
+    value: 'need_more_time',
+    title: '需要一点时间',
+    icon: 'hourglass-outline',
+  },
 ];
 
 interface ConversationScreenProps {
   transport: ConversationTransport;
   guidanceTransport?: ResponseGuidanceTransport;
   statusTransport?: PartnerStatusTransport;
+  feedbackTransport?: UnderstandingFeedbackTransport;
   now?: () => Date;
   statusRefreshMs?: number;
   currentUserId: string;
@@ -171,6 +184,7 @@ export function ConversationScreen({
   transport,
   guidanceTransport,
   statusTransport,
+  feedbackTransport,
   now = () => new Date(),
   statusRefreshMs = 30_000,
   currentUserId,
@@ -192,9 +206,6 @@ export function ConversationScreen({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
-  const [feedbackByMessageId, setFeedbackByMessageId] = useState<
-    Record<string, FeedbackState | undefined>
-  >({});
   const [readMessageIds, setReadMessageIds] = useState<Set<string>>(() => new Set());
   const [isReconnecting, setIsReconnecting] = useState(false);
   const markedReadIds = useRef(new Set<string>());
@@ -202,6 +213,7 @@ export function ConversationScreen({
   const [statusSheet, setStatusSheet] = useState(false);
   const [showReplyTimes, setShowReplyTimes] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [messageSheet, setMessageSheet] = useState<RealtimeMessage | null>(null);
   const [guidanceTarget, setGuidanceTarget] = useState<RealtimeMessage | null>(null);
   const [guidanceVisible, setGuidanceVisible] = useState(false);
@@ -366,6 +378,44 @@ export function ConversationScreen({
       setStatusSheet(false);
     } catch {
       setStatusError('状态暂时没有清除成功，可以再试一次。');
+    }
+  };
+
+  const updateUnderstandingFeedback = async (
+    state: UnderstandingFeedbackState,
+  ) => {
+    if (!messageSheet || !feedbackTransport) return;
+    setFeedbackError(null);
+    try {
+      const feedback = await feedbackTransport.set(messageSheet.id, state);
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === feedback.message_id
+            ? { ...message, understanding_feedback: feedback }
+            : message,
+        ),
+      );
+      setMessageSheet(null);
+    } catch {
+      setFeedbackError('理解反馈暂时没有保存成功，可以再试一次。');
+    }
+  };
+
+  const withdrawUnderstandingFeedback = async () => {
+    if (!messageSheet || !feedbackTransport) return;
+    setFeedbackError(null);
+    try {
+      await feedbackTransport.withdraw(messageSheet.id);
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === messageSheet.id
+            ? { ...message, understanding_feedback: null }
+            : message,
+        ),
+      );
+      setMessageSheet(null);
+    } catch {
+      setFeedbackError('理解反馈暂时没有撤回成功，可以再试一次。');
     }
   };
 
@@ -537,7 +587,7 @@ export function ConversationScreen({
           ) : null}
           {messages.map((message) => {
             const mine = message.sender_id === currentUserId;
-            const feedback = feedbackByMessageId[message.id];
+            const feedback = message.understanding_feedback;
             return (
               <View key={message.id} style={[styles.messageRow, mine && styles.messageRowMine]}>
                 {!mine ? (
@@ -572,15 +622,21 @@ export function ConversationScreen({
                         {readMessageIds.has(message.id) ? '已读' : '已发送'}
                       </Text>
                     ) : null}
-                    {!mine && feedback ? (
+                    {feedback ? (
                       <View style={styles.feedbackBadge}>
                         <Ionicons name="checkmark" size={11} color={colors.mintDark} />
                         <Text style={styles.feedbackText}>
-                          {feedback === 'understood'
-                            ? '已理解'
-                            : feedback === 'clarify'
-                              ? '想再确认'
-                              : '稍后回复'}
+                          {feedback.state === 'understood'
+                            ? mine
+                              ? '对方已理解'
+                              : '你已理解'
+                            : feedback.state === 'need_clarification'
+                              ? mine
+                                ? '对方想再确认'
+                                : '你想再确认'
+                              : mine
+                                ? '对方需要时间'
+                                : '你需要时间'}
                         </Text>
                       </View>
                     ) : null}
@@ -807,22 +863,35 @@ export function ConversationScreen({
             <Pressable
               key={option.value}
               accessibilityRole="button"
-              onPress={() => {
-                if (!messageSheet) return;
-                setFeedbackByMessageId((current) => ({
-                  ...current,
-                  [messageSheet.id]:
-                    current[messageSheet.id] === option.value ? undefined : option.value,
-                }));
-                setMessageSheet(null);
-              }}
-              style={styles.feedbackOption}
+              accessibilityLabel={`理解反馈：${option.title}`}
+              onPress={() => void updateUnderstandingFeedback(option.value)}
+              style={({ pressed }) => [
+                styles.feedbackOption,
+                messageSheet?.understanding_feedback?.state === option.value &&
+                  styles.feedbackOptionSelected,
+                pressed && styles.pressed,
+              ]}
             >
               <Ionicons name={option.icon} size={19} color={colors.mintDark} />
               <Text style={styles.feedbackOptionText}>{option.title}</Text>
             </Pressable>
           ))}
         </View>
+        {messageSheet?.understanding_feedback ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="撤回理解反馈"
+            onPress={() => void withdrawUnderstandingFeedback()}
+            style={styles.withdrawFeedback}
+          >
+            <Text style={styles.withdrawFeedbackText}>撤回当前理解反馈</Text>
+          </Pressable>
+        ) : null}
+        {feedbackError ? (
+          <Text accessibilityRole="alert" style={styles.statusError}>
+            {feedbackError}
+          </Text>
+        ) : null}
         <Text style={styles.sheetDescription}>理解反馈只显示最新状态，不会通知，也不计分。</Text>
       </BottomSheet>
 
@@ -1351,12 +1420,30 @@ const styles = StyleSheet.create({
     gap: spacing.x1,
     paddingHorizontal: spacing.x2,
   },
+  feedbackOptionSelected: {
+    borderWidth: 1,
+    borderColor: 'rgba(59,121,103,0.32)',
+    backgroundColor: 'rgba(203,235,221,0.9)',
+  },
   feedbackOptionText: {
     color: colors.mintDark,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  withdrawFeedback: {
+    minHeight: 42,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  withdrawFeedbackText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
   },
   pressed: {
     opacity: 0.8,

@@ -26,7 +26,6 @@ export const initialMessages: ChatMessage[] = [
     author: 'partner',
     text: '今天开会有点久，刚看到消息。你晚饭吃了吗？',
     time: '19:42',
-    feedback: 'understood',
   },
   {
     id: 'm2',
