@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from threading import Lock
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Subscription:
+    loop: asyncio.AbstractEventLoop
+    queue: asyncio.Queue[dict[str, Any]]
+
+
+class CoupleEventBroker:
+    def __init__(self, *, queue_size: int = 64) -> None:
+        self._queue_size = queue_size
+        self._lock = Lock()
+        self._next_token = 0
+        self._subscriptions: dict[str, dict[int, Subscription]] = {}
+
+    def subscribe(
+        self,
+        couple_id: str,
+        loop: asyncio.AbstractEventLoop,
+    ) -> tuple[int, asyncio.Queue[dict[str, Any]]]:
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=self._queue_size)
+        with self._lock:
+            self._next_token += 1
+            token = self._next_token
+            self._subscriptions.setdefault(couple_id, {})[token] = Subscription(
+                loop=loop,
+                queue=queue,
+            )
+        return token, queue
+
+    def unsubscribe(self, couple_id: str, token: int) -> None:
+        with self._lock:
+            subscriptions = self._subscriptions.get(couple_id)
+            if subscriptions is None:
+                return
+            subscriptions.pop(token, None)
+            if not subscriptions:
+                self._subscriptions.pop(couple_id, None)
+
+    def publish(self, couple_id: str, event: dict[str, Any]) -> None:
+        with self._lock:
+            subscriptions = tuple(self._subscriptions.get(couple_id, {}).values())
+
+        for subscription in subscriptions:
+            try:
+                subscription.loop.call_soon_threadsafe(
+                    self._deliver,
+                    subscription.queue,
+                    event,
+                )
+            except RuntimeError:
+                continue
+
+    @staticmethod
+    def _deliver(queue: asyncio.Queue[dict[str, Any]], event: dict[str, Any]) -> None:
+        if queue.full():
+            queue.get_nowait()
+        queue.put_nowait(event)

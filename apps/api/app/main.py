@@ -9,6 +9,7 @@ from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.errors import register_exception_handlers
 from app.messages.router import router as messages_router
+from app.realtime.broker import CoupleEventBroker
 from app.settings import Settings, get_settings
 
 
@@ -28,6 +29,7 @@ def create_app(
     app.state.dependency_probe = dependency_probe or ServiceDependencyProbe(app_settings)
     app.state.auth_engine = engine
     app.state.session_factory = build_session_factory(engine)
+    app.state.realtime_broker = CoupleEventBroker()
 
     app.add_middleware(
         CORSMiddleware,
