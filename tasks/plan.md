@@ -109,13 +109,13 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 
 - [x] [Task 13](../.scratch/private-vent/issues/13-audio-intake-and-transcription.md): Add private audio intake, speech-to-text, and immediate source-audio deletion.
 - [x] [Task 14](../.scratch/private-vent/issues/14-private-vent-voice-ui.md): Connect the approved recording and transcription states.
-- [ ] [Task 15](../.scratch/private-vent/issues/15-private-data-retention.md): Add retention and user-deletion jobs for transcripts, reflections, and drafts.
+- [x] [Task 15](../.scratch/private-vent/issues/15-private-data-retention.md): Add retention and user-deletion jobs for transcripts, reflections, and drafts.
 
 ### Checkpoint: Private Vent Voice
 
-- [ ] Voice input produces the same four-part private reflection as text input.
-- [ ] Original audio is unavailable after successful transcription.
-- [ ] Private content expires after 30 days unless deleted first.
+- [x] Voice input produces the same four-part private reflection as text input.
+- [x] Original audio is unavailable after successful transcription.
+- [x] Private content expires after 30 days unless deleted first.
 
 ### Phase 7: Response Guidance
 
