@@ -1,6 +1,9 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from sqlalchemy import Engine
 
+from app.auth.router import router as auth_router
+from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.errors import register_exception_handlers
 from app.settings import Settings, get_settings
@@ -9,8 +12,10 @@ from app.settings import Settings, get_settings
 def create_app(
     settings: Settings | None = None,
     dependency_probe: DependencyProbe | None = None,
+    auth_engine: Engine | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
+    engine = auth_engine or build_engine(app_settings.database_url)
     app = FastAPI(
         title="TimeMate API",
         version=app_settings.version,
@@ -18,8 +23,11 @@ def create_app(
     )
     app.state.settings = app_settings
     app.state.dependency_probe = dependency_probe or ServiceDependencyProbe(app_settings)
+    app.state.auth_engine = engine
+    app.state.session_factory = build_session_factory(engine)
 
     register_exception_handlers(app)
+    app.include_router(auth_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:

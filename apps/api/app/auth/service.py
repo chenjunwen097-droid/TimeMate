@@ -1,0 +1,164 @@
+from datetime import UTC, datetime
+
+from fastapi import HTTPException, status
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.auth.security import (
+    DUMMY_PASSWORD_HASH,
+    IssuedTokenPair,
+    TokenError,
+    decode_token,
+    hash_password,
+    issue_token_pair,
+    verify_password,
+)
+from app.models import RefreshToken, User
+from app.settings import Settings
+
+
+class AuthService:
+    def __init__(self, session: Session, settings: Settings) -> None:
+        self.session = session
+        self.settings = settings
+
+    def register(self, email: str, password: str) -> tuple[User, IssuedTokenPair]:
+        normalized_email = email.strip().casefold()
+        existing = self.session.scalar(select(User).where(User.email == normalized_email))
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Email is already registered",
+            )
+
+        user = User(email=normalized_email, password_hash=hash_password(password))
+        self.session.add(user)
+        try:
+            self.session.flush()
+        except IntegrityError as exception:
+            self.session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Email is already registered",
+            ) from exception
+
+        tokens = self._issue_session(user)
+        self.session.commit()
+        return user, tokens
+
+    def login(self, email: str, password: str) -> tuple[User, IssuedTokenPair]:
+        normalized_email = email.strip().casefold()
+        user = self.session.scalar(select(User).where(User.email == normalized_email))
+        password_is_valid = verify_password(
+            password,
+            user.password_hash if user is not None else DUMMY_PASSWORD_HASH,
+        )
+        if user is None or not password_is_valid:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        tokens = self._issue_session(user)
+        self.session.commit()
+        return user, tokens
+
+    def refresh(self, refresh_token: str) -> tuple[User, IssuedTokenPair]:
+        claims = self._decode(refresh_token, expected_type="refresh")
+        token_record = self.session.scalar(
+            select(RefreshToken).where(RefreshToken.jti == claims["jti"]).with_for_update()
+        )
+        user = self.session.get(User, claims["sub"])
+        if (
+            token_record is None
+            or user is None
+            or token_record.user_id != user.id
+            or token_record.family_id != claims["family_id"]
+        ):
+            raise self._invalid_refresh()
+
+        now = datetime.now(UTC)
+        if token_record.revoked_at is not None:
+            if token_record.replaced_by_jti is not None:
+                self.session.execute(
+                    update(RefreshToken)
+                    .where(
+                        RefreshToken.family_id == token_record.family_id,
+                        RefreshToken.revoked_at.is_(None),
+                    )
+                    .values(revoked_at=now)
+                )
+                self.session.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Refresh token reuse detected",
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            raise self._invalid_refresh()
+
+        if self._as_utc(token_record.expires_at) <= now:
+            token_record.revoked_at = now
+            self.session.commit()
+            raise self._invalid_refresh()
+
+        tokens = self._issue_session(user, family_id=token_record.family_id)
+        token_record.revoked_at = now
+        token_record.replaced_by_jti = tokens.refresh_jti
+        self.session.commit()
+        return user, tokens
+
+    def logout(self, user: User, refresh_token: str) -> None:
+        claims = self._decode(refresh_token, expected_type="refresh")
+        token_record = self.session.scalar(
+            select(RefreshToken).where(RefreshToken.jti == claims["jti"]).with_for_update()
+        )
+        if (
+            token_record is None
+            or token_record.user_id != user.id
+            or claims["sub"] != user.id
+            or token_record.family_id != claims["family_id"]
+        ):
+            raise self._invalid_refresh()
+
+        if token_record.revoked_at is None:
+            token_record.revoked_at = datetime.now(UTC)
+            self.session.commit()
+
+    def _issue_session(
+        self,
+        user: User,
+        *,
+        family_id: str | None = None,
+    ) -> IssuedTokenPair:
+        tokens = issue_token_pair(self.settings, user.id, family_id=family_id)
+        self.session.add(
+            RefreshToken(
+                jti=tokens.refresh_jti,
+                family_id=tokens.family_id,
+                user_id=user.id,
+                expires_at=tokens.refresh_expires_at,
+            )
+        )
+        return tokens
+
+    def _decode(self, token: str, *, expected_type: str) -> dict:
+        try:
+            return decode_token(self.settings, token, expected_type)
+        except TokenError as exception:
+            raise self._invalid_refresh() from exception
+
+    @staticmethod
+    def _invalid_refresh() -> HTTPException:
+        return HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    @staticmethod
+    def _as_utc(value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)

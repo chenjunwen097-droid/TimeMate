@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,7 +21,12 @@ class Settings(BaseSettings):
     s3_access_key: str = "timemate-local"
     s3_secret_key: str = "timemate-local-secret"
     s3_bucket: str = "timemate-private"
-    jwt_secret: str = "development-only-secret-change-me-32chars"
+    jwt_secret: str = Field(
+        default="development-only-secret-change-me-32chars",
+        min_length=32,
+    )
+    jwt_issuer: str = "timemate-api"
+    jwt_audience: str = "timemate-clients"
     access_token_minutes: int = 30
     refresh_token_days: int = 30
 

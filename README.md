@@ -64,3 +64,13 @@ Copy-Item apps/api/.env.example .env
 ```
 
 The API then reports dependency health at `/api/v1/health/dependencies`.
+
+## Account Authentication
+
+Apply the auth schema before using account endpoints:
+
+```powershell
+uv run alembic -c apps/api/alembic.ini upgrade head
+```
+
+The OpenAPI docs expose registration, login, refresh, logout, and current-user endpoints under `/api/v1/auth`. Passwords are stored as Argon2id hashes, and refresh tokens rotate on every use.
