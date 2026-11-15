@@ -66,6 +66,10 @@ _Avoid_: Pause, temporary disconnect
 A saved or shared visual card composed from an emotion, a fixed theme, user-authored text, and an optional user image; once sent, the Couple receives an immutable rendered snapshot.
 _Avoid_: AI-generated image, emotion picture
 
+**Shared Snapshot**:
+An immutable copy of sent card or capsule content that remains viewable independently of the sender's source media.
+_Avoid_: Source reference, revocable attachment
+
 **AI Emotion Capsule**:
 An editable text expression generated from the user's written or transcribed input and saved or sent only after the user confirms it; original audio is disclosed separately.
 _Avoid_: Voice message, generated image, AI confession
@@ -77,6 +81,10 @@ _Avoid_: Saved capsule, automatic message
 **Emotion Tag**:
 A short, reusable label that identifies a user's current emotional state; a record has one primary tag and may have up to three supporting tags.
 _Avoid_: Mood category, status
+
+**Custom Emotion Tag**:
+A private tag created by one user, limited to twelve characters and separate from the shared system tag vocabulary.
+_Avoid_: Partner-visible label, system tag override
 
 **Emotion Diary**:
 A private record with one editable entry per date, containing a user's thoughts, feelings, and explicitly associated media.
