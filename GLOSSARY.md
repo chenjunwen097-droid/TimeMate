@@ -63,7 +63,7 @@ _Avoid_: Pause, temporary disconnect
 ## Emotional Content
 
 **Emotion Card**:
-A saved or shared visual card composed from an emotion, a fixed theme, user-authored text, and an optional user image.
+A saved or shared visual card composed from an emotion, a fixed theme, user-authored text, and an optional user image; once sent, the Couple receives an immutable rendered snapshot.
 _Avoid_: AI-generated image, emotion picture
 
 **AI Emotion Capsule**:
@@ -75,11 +75,11 @@ A generated expression that remains outside the user's saved content until the u
 _Avoid_: Saved capsule, automatic message
 
 **Emotion Tag**:
-A short, reusable label that identifies a user's current emotional state.
+A short, reusable label that identifies a user's current emotional state; a record has one primary tag and may have up to three supporting tags.
 _Avoid_: Mood category, status
 
 **Emotion Diary**:
-A private, date-based record of a user's thoughts, feelings, and explicitly associated media.
+A private record with one editable entry per date, containing a user's thoughts, feelings, and explicitly associated media.
 _Avoid_: Public journal, shared diary
 
 ## Scope
