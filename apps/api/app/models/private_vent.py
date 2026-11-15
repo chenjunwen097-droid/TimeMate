@@ -23,6 +23,8 @@ class PrivateVentSession(Base):
         index=True,
     )
     source_text: Mapped[str] = mapped_column(Text)
+    input_mode: Mapped[str] = mapped_column(String(16), default="text", server_default="text")
+    transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
     surface_emotion: Mapped[str] = mapped_column(Text)
     triggering_event: Mapped[str] = mapped_column(Text)
     possible_need: Mapped[str] = mapped_column(Text)

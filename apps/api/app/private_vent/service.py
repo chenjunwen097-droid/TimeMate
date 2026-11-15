@@ -21,6 +21,16 @@ class PrivateVentService:
         self.provider = provider
 
     def create(self, *, user_id: str, text: str) -> PrivateVentSession:
+        result = self.build_result(text)
+        return self.persist(
+            user_id=user_id,
+            source_text=text,
+            result=result,
+            input_mode="text",
+            transcript=None,
+        )
+
+    def build_result(self, text: str) -> TextAnalysisResult:
         try:
             raw_result = self.provider.analyze(text)
             result = TextAnalysisResult.model_validate(raw_result)
@@ -35,12 +45,25 @@ class PrivateVentService:
                 "analysis_failed",
                 "Private reflection could not be generated",
             ) from exception
+        return result
 
+    def persist(
+        self,
+        *,
+        user_id: str,
+        source_text: str,
+        result: TextAnalysisResult,
+        input_mode: str,
+        transcript: str | None,
+        commit: bool = True,
+    ) -> PrivateVentSession:
         now = datetime.now(UTC)
         reflection = PrivateVentSession(
             id=str(uuid4()),
             user_id=user_id,
-            source_text=text,
+            source_text=source_text,
+            input_mode=input_mode,
+            transcript=transcript,
             surface_emotion=result.analysis.surface_emotion,
             triggering_event=result.analysis.triggering_event,
             possible_need=result.analysis.possible_need,
@@ -52,7 +75,10 @@ class PrivateVentService:
             expires_at=now + PRIVATE_VENT_LIFETIME,
         )
         self.session.add(reflection)
-        self.session.commit()
+        if commit:
+            self.session.commit()
+        else:
+            self.session.flush()
         return reflection
 
     def get(self, *, user_id: str, reflection_id: str) -> PrivateVentSession:

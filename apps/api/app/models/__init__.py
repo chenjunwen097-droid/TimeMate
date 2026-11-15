@@ -1,6 +1,7 @@
 from app.models.couple import Couple, CoupleInvitation, CoupleMember
 from app.models.message import Message, MessageRead
 from app.models.private_vent import PrivateVentSession
+from app.models.private_vent_audio import PrivateVentAudioAttempt
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 
@@ -11,6 +12,7 @@ __all__ = [
     "Message",
     "MessageRead",
     "PrivateVentSession",
+    "PrivateVentAudioAttempt",
     "RefreshToken",
     "User",
 ]

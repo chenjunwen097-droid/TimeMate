@@ -107,7 +107,7 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 
 ### Phase 6: Private Vent Voice
 
-- [ ] [Task 13](../.scratch/private-vent/issues/13-audio-intake-and-transcription.md): Add private audio intake, speech-to-text, and immediate source-audio deletion.
+- [x] [Task 13](../.scratch/private-vent/issues/13-audio-intake-and-transcription.md): Add private audio intake, speech-to-text, and immediate source-audio deletion.
 - [ ] [Task 14](../.scratch/private-vent/issues/14-private-vent-voice-ui.md): Connect the approved recording and transcription states.
 - [ ] [Task 15](../.scratch/private-vent/issues/15-private-data-retention.md): Add retention and user-deletion jobs for transcripts, reflections, and drafts.
 

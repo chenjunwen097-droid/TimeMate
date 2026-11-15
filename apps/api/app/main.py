@@ -10,12 +10,17 @@ from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.errors import register_exception_handlers
 from app.messages.router import router as messages_router
 from app.private_vent.router import router as private_vent_router
+from app.providers.speech_to_text import (
+    LocalSpeechToTextProvider,
+    SpeechToTextProvider,
+)
 from app.providers.text_analysis import (
     LocalChineseTextAnalysisProvider,
     TextAnalysisProvider,
 )
 from app.realtime.broker import CoupleEventBroker
 from app.settings import Settings, get_settings
+from app.storage.private_audio import PrivateAudioStorage, S3PrivateAudioStorage
 
 
 def create_app(
@@ -23,6 +28,8 @@ def create_app(
     dependency_probe: DependencyProbe | None = None,
     auth_engine: Engine | None = None,
     private_vent_provider: TextAnalysisProvider | None = None,
+    private_audio_storage: PrivateAudioStorage | None = None,
+    speech_to_text_provider: SpeechToTextProvider | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
     engine = auth_engine or build_engine(app_settings.database_url)
@@ -37,6 +44,8 @@ def create_app(
     app.state.session_factory = build_session_factory(engine)
     app.state.realtime_broker = CoupleEventBroker()
     app.state.private_vent_provider = private_vent_provider or LocalChineseTextAnalysisProvider()
+    app.state.private_audio_storage = private_audio_storage or S3PrivateAudioStorage(app_settings)
+    app.state.speech_to_text_provider = speech_to_text_provider or LocalSpeechToTextProvider()
 
     app.add_middleware(
         CORSMiddleware,
