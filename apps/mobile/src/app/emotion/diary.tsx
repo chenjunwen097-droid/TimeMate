@@ -1,0 +1,173 @@
+import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { PageHeader, PrimaryButton, Screen, sharedStyles } from '@/components/AppChrome';
+import { SunsetScene } from '@/components/Illustrations';
+import { usePrototype } from '@/prototype/PrototypeContext';
+import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+
+export default function DiaryScreen() {
+  const { diaryText, setDiaryText, diarySaved, saveDiary } = usePrototype();
+  const days = ['21', '22', '23', '24', '25', '26', '27'];
+
+  return (
+    <Screen>
+      <PageHeader title="情绪日记" subtitle="只属于你的安静角落" />
+      <View style={styles.calendar}>
+        <Text style={styles.month}>九月</Text>
+        <View style={styles.days}>
+          {days.map((day) => (
+            <View key={day} style={[styles.day, day === '26' && styles.dayActive]}>
+              <Text style={[styles.dayText, day === '26' && styles.dayTextActive]}>{day}</Text>
+              {day === '24' || day === '26' ? <View style={styles.dayDot} /> : null}
+            </View>
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.entry}>
+        <View style={styles.entryHeader}>
+          <Text style={styles.entryTitle}>今天的心情</Text>
+          <View style={styles.feeling}>
+            <Ionicons name="heart-outline" size={14} color="#9D655F" />
+            <Text style={styles.feelingText}>想念</Text>
+          </View>
+        </View>
+        <TextInput
+          accessibilityLabel="情绪日记正文"
+          multiline
+          value={diaryText}
+          onChangeText={setDiaryText}
+          style={[sharedStyles.input, styles.textArea]}
+        />
+        <View style={styles.photo}>
+          <SunsetScene />
+          <View style={styles.photoTag}>
+            <Text style={styles.photoTagText}>今天的晚霞</Text>
+          </View>
+        </View>
+      </View>
+
+      {diarySaved ? (
+        <View style={styles.saved}>
+          <Ionicons name="checkmark" size={17} color={colors.mintDark} />
+          <Text style={styles.savedText}>已收进你的情绪日记</Text>
+        </View>
+      ) : null}
+      <PrimaryButton label={diarySaved ? '已保存' : '写进今天'} icon="book-outline" onPress={saveDiary} />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  calendar: {
+    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.66)',
+    padding: spacing.x4,
+    gap: spacing.x3,
+  },
+  month: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    ...typeScale.small,
+    fontWeight: '700',
+  },
+  days: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  day: {
+    width: 36,
+    height: 44,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  dayActive: {
+    backgroundColor: colors.lavender,
+  },
+  dayText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  dayTextActive: {
+    color: colors.white,
+  },
+  dayDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#E98B8B',
+  },
+  entry: {
+    gap: spacing.x3,
+    padding: spacing.x4,
+    borderRadius: 28,
+    backgroundColor: 'rgba(255,253,250,0.78)',
+  },
+  entryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  entryTitle: {
+    color: colors.ink,
+    fontFamily: fonts.display,
+    ...typeScale.title,
+  },
+  feeling: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 999,
+    backgroundColor: colors.peachPale,
+    paddingHorizontal: spacing.x3,
+    minHeight: 32,
+  },
+  feelingText: {
+    color: '#9D655F',
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  textArea: {
+    minHeight: 140,
+    textAlignVertical: 'top',
+  },
+  photo: {
+    borderRadius: 22,
+    overflow: 'hidden',
+  },
+  photoTag: {
+    position: 'absolute',
+    left: spacing.x3,
+    bottom: spacing.x3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.82)',
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 6,
+  },
+  photoTagText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  saved: {
+    minHeight: 44,
+    borderRadius: radius.large,
+    backgroundColor: 'rgba(223,244,235,0.85)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x2,
+  },
+  savedText: {
+    color: colors.mintDark,
+    fontFamily: fonts.body,
+    ...typeScale.small,
+  },
+});

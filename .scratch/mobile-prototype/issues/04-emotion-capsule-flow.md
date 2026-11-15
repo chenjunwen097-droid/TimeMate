@@ -1,7 +1,7 @@
 # Prototype Task 04: Build the AI Emotion Capsule flow
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 01
 
 ## Description

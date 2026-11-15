@@ -1,7 +1,7 @@
 # Prototype Task 05: Build Emotion Tags, Diary, and Assets
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 01
 
 ## Description

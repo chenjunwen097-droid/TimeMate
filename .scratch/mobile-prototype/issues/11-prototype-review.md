@@ -1,7 +1,7 @@
 # Prototype Task 11: Integrate and review the complete prototype
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 02, 03, 04, 05, 06, 09, 10
 
 ## Description

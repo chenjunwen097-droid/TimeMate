@@ -1,0 +1,9 @@
+.npm-cache/
+.claude/
+node_modules/
+.expo/
+dist/
+coverage/
+*.log
+.env
+.env.local

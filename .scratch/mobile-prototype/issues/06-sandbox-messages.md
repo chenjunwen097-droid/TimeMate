@@ -1,7 +1,7 @@
 # Prototype Task 06: Build Relationship Sandbox and Message Center
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 01
 
 ## Description

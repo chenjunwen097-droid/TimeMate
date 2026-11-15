@@ -1,7 +1,7 @@
 # Prototype Task 07: Build conversation and communication supports
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 02, 06
 
 ## Description

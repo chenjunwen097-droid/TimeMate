@@ -1,7 +1,7 @@
 # Prototype Task 03: Build the Emotion Card flow
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 01
 
 ## Description

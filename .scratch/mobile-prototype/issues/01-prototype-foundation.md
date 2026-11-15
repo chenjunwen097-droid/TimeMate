@@ -1,7 +1,7 @@
 # Prototype Task 01: Establish the mobile prototype foundation
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 
 ## Description
 

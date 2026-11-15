@@ -1,7 +1,7 @@
 # Prototype Task 10: Build Response Guidance
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 07, 08
 
 ## Description

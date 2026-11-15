@@ -1,7 +1,7 @@
 # Prototype Task 08: Build the Private Vent text journey
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 07
 
 ## Description

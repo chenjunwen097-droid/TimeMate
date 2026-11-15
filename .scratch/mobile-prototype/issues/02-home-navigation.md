@@ -1,7 +1,7 @@
 # Prototype Task 02: Build Home and primary navigation
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 01
 
 ## Description

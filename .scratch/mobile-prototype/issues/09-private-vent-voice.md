@@ -1,7 +1,7 @@
 # Prototype Task 09: Build Private Vent voice states
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 08
 
 ## Description
