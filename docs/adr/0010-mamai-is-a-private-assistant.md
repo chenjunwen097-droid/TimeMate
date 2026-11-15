@@ -1,0 +1,3 @@
+# MaMai is a private assistant
+
+Each user has a private Assistant Conversation with MaMai. Couple Conversation, background relationship monitoring, and Assistant Conversation remain distinct data boundaries: MaMai sees only content the user explicitly selects for a manual request, while monitoring sees only an Authorized Conversation under both partners' consent. In Couple Conversation, users invoke MaMai only by selecting messages and opening a full-width bottom sheet; MaMai output never enters the Couple Conversation automatically. This prevents private assistance from becoming shared surveillance or automatic speech on the user's behalf.
