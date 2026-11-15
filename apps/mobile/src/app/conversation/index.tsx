@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import type { Couple } from '@/api/couples';
+import { createResponseGuidanceTransport } from '@/api/responseGuidance';
 import { useAuth } from '@/auth/AuthContext';
 import { useCouple } from '@/couples/CoupleContext';
 import { ConversationScreen } from '@/messages/ConversationScreen';
@@ -53,11 +54,16 @@ function LiveConversation({
       }),
     [accessToken, couple.id, request],
   );
+  const guidanceTransport = useMemo(
+    () => createResponseGuidanceTransport(request),
+    [request],
+  );
   const partnerName = couple.partner.email.split('@')[0] || '你的伴侣';
 
   return (
     <ConversationScreen
       transport={transport}
+      guidanceTransport={guidanceTransport}
       currentUserId={currentUserId}
       partnerName={partnerName}
     />

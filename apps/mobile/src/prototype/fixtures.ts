@@ -1,7 +1,6 @@
 import type {
   ChatMessage,
   Emotion,
-  GuidanceOption,
   MaMaiMessage,
   MemoryEntry,
   MessageNotification,
@@ -128,33 +127,6 @@ export const initialMaMaiMessages: MaMaiMessage[] = [
     text: '我们先不替他猜原因。你更在意的是“没有被及时回应”，还是“不知道大概什么时候能等到”？',
     time: '18:04',
     kind: 'systemCard',
-  },
-];
-
-export const guidanceOptions: GuidanceOption[] = [
-  {
-    key: 'empathy',
-    title: '先接住感受',
-    summary: '让对方知道你听见了疲惫，不急着解释。',
-    draft: '听起来今天真的挺累的。谢谢你还是把这件事告诉我。',
-    icon: 'heart-outline',
-    tint: '#FFE5EC',
-  },
-  {
-    key: 'listen',
-    title: '留一个继续说下去的空间',
-    summary: '用开放式问题代替猜测和判断。',
-    draft: '我想更懂你一些。今天最让你觉得累的，是哪一件事？',
-    icon: 'ear-outline',
-    tint: '#E5E8FF',
-  },
-  {
-    key: 'action',
-    title: '一起定个小行动',
-    summary: '把理解落到一个轻量、能执行的下一步。',
-    draft: '今晚先好好休息吧。明天你方便的时候，我们一起想想怎么把这件事分担掉。',
-    icon: 'footsteps-outline',
-    tint: '#DFF3EC',
   },
 ];
 

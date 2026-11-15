@@ -71,10 +71,6 @@ function RootNavigator() {
         <Stack.Screen name="emotion/diary" />
         <Stack.Screen name="emotion/tags" />
         <Stack.Screen name="emotion/assets" />
-        <Stack.Screen
-          name="guidance"
-          options={{ presentation: 'transparentModal' }}
-        />
       </Stack.Protected>
 
       <Stack.Protected

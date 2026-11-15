@@ -18,6 +18,8 @@ import { BottomSheet, PrimaryButton, Screen } from '@/components/AppChrome';
 import type { ConversationTransport, RealtimeMessage } from '@/messages/transport';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { CommunicationStatusKind, FeedbackState } from '@/prototype/types';
+import { ResponseGuidanceSheet } from '@/responseGuidance/ResponseGuidanceSheet';
+import type { ResponseGuidanceTransport } from '@/responseGuidance/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 const statusOptions: {
@@ -69,6 +71,7 @@ const feedbackOptions: {
 
 interface ConversationScreenProps {
   transport: ConversationTransport;
+  guidanceTransport?: ResponseGuidanceTransport;
   currentUserId: string;
   partnerName: string;
 }
@@ -110,6 +113,7 @@ function mergeServerMessages(
 
 export function ConversationScreen({
   transport,
+  guidanceTransport,
   currentUserId,
   partnerName,
 }: ConversationScreenProps) {
@@ -120,7 +124,8 @@ export function ConversationScreen({
     partnerStatus,
     setPartnerStatus,
     clearPartnerStatus,
-    setGuidanceMessageId,
+    guidanceDraft,
+    setGuidanceDraft,
   } = usePrototype();
   const [messages, setMessages] = useState<RealtimeMessage[]>([]);
   const [pendingMessages, setPendingMessages] = useState<PendingMessage[]>([]);
@@ -137,6 +142,8 @@ export function ConversationScreen({
   const [composerMenu, setComposerMenu] = useState(false);
   const [statusSheet, setStatusSheet] = useState(false);
   const [messageSheet, setMessageSheet] = useState<RealtimeMessage | null>(null);
+  const [guidanceTarget, setGuidanceTarget] = useState<RealtimeMessage | null>(null);
+  const [guidanceVisible, setGuidanceVisible] = useState(false);
   const partnerInitial = partnerName.trim().slice(0, 1).toUpperCase() || '伴';
 
   const loadMessages = useCallback(async () => {
@@ -209,10 +216,13 @@ export function ConversationScreen({
   };
 
   const openGuidance = () => {
-    if (!messageSheet) return;
-    setGuidanceMessageId(messageSheet.id);
+    if (!messageSheet || !guidanceTransport) return;
+    if (guidanceTarget?.id !== messageSheet.id) {
+      setGuidanceDraft('');
+    }
+    setGuidanceTarget(messageSheet);
     setMessageSheet(null);
-    router.push('/guidance');
+    setGuidanceVisible(true);
   };
 
   const submitPendingMessage = async (pending: PendingMessage) => {
@@ -368,6 +378,11 @@ export function ConversationScreen({
                 <View style={[styles.messageColumn, mine && styles.messageColumnMine]}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel={
+                      mine
+                        ? `我发送的消息：${message.content}`
+                        : `收到的消息：${message.content}`
+                    }
                     onLongPress={() => !mine && setMessageSheet(message)}
                     delayLongPress={260}
                     style={({ pressed }) => [
@@ -567,6 +582,24 @@ export function ConversationScreen({
         </View>
         <Text style={styles.sheetDescription}>理解反馈只显示最新状态，不会通知，也不计分。</Text>
       </BottomSheet>
+
+      {guidanceTarget && guidanceTransport ? (
+        <ResponseGuidanceSheet
+          key={guidanceTarget.id}
+          visible={guidanceVisible}
+          message={guidanceTarget}
+          transport={guidanceTransport}
+          draft={guidanceDraft}
+          onDraftChange={setGuidanceDraft}
+          onPutInComposer={() => {
+            const text = guidanceDraft.trim();
+            if (!text) return;
+            setComposerDraft(text);
+            setGuidanceVisible(false);
+          }}
+          onClose={() => setGuidanceVisible(false)}
+        />
+      ) : null}
     </Screen>
   );
 }

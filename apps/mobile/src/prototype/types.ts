@@ -70,15 +70,6 @@ export interface MaMaiMessage {
   kind?: 'text' | 'systemCard';
 }
 
-export interface GuidanceOption {
-  key: 'empathy' | 'listen' | 'action';
-  title: string;
-  summary: string;
-  draft: string;
-  icon: string;
-  tint: string;
-}
-
 export interface MessageNotification {
   id: string;
   kind: 'system' | 'partner' | 'mamai';

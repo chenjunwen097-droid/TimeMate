@@ -55,8 +55,6 @@ interface PrototypeContextValue {
   transferDraft: (draft: string) => void;
   guidanceDraft: string;
   setGuidanceDraft: (value: string) => void;
-  guidanceMessageId: string | null;
-  setGuidanceMessageId: (value: string | null) => void;
   primaryTags: string[];
   togglePrimaryTag: (tag: string) => void;
   supportingTags: string[];
@@ -91,7 +89,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
     null,
   );
   const [guidanceDraft, setGuidanceDraft] = useState('');
-  const [guidanceMessageId, setGuidanceMessageId] = useState<string | null>(null);
   const [primaryTags, setPrimaryTags] = useState<string[]>(['想念']);
   const [supportingTags, setSupportingTags] = useState<string[]>(['疲惫']);
   const [customTag, setCustomTag] = useState('');
@@ -249,8 +246,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       transferDraft,
       guidanceDraft,
       setGuidanceDraft,
-      guidanceMessageId,
-      setGuidanceMessageId,
       primaryTags,
       togglePrimaryTag,
       supportingTags,
@@ -275,7 +270,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       diarySaved,
       diaryText,
       guidanceDraft,
-      guidanceMessageId,
       mamaiMessages,
       messages,
       partnerStatus,
