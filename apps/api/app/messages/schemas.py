@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.understanding_feedback.schemas import UnderstandingFeedbackResponse
+
 
 class SendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=5000)
@@ -22,6 +24,7 @@ class MessageResponse(BaseModel):
     content: str
     message_type: str
     created_at: datetime
+    understanding_feedback: UnderstandingFeedbackResponse | None = None
 
 
 class MessageListResponse(BaseModel):

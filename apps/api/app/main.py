@@ -27,6 +27,9 @@ from app.realtime.broker import CoupleEventBroker
 from app.response_guidance.router import router as response_guidance_router
 from app.settings import Settings, get_settings
 from app.storage.private_audio import PrivateAudioStorage, S3PrivateAudioStorage
+from app.understanding_feedback.router import (
+    router as understanding_feedback_router,
+)
 
 
 def create_app(
@@ -76,6 +79,7 @@ def create_app(
     app.include_router(partner_status_router, prefix="/api/v1")
     app.include_router(private_vent_router, prefix="/api/v1")
     app.include_router(response_guidance_router, prefix="/api/v1")
+    app.include_router(understanding_feedback_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:

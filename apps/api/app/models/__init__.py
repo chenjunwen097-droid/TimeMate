@@ -4,6 +4,7 @@ from app.models.partner_status import PartnerCommunicationStatus
 from app.models.private_vent import PrivateVentSession
 from app.models.private_vent_audio import PrivateVentAudioAttempt
 from app.models.refresh_token import RefreshToken
+from app.models.understanding_feedback import UnderstandingFeedback
 from app.models.user import User
 
 __all__ = [
@@ -17,4 +18,5 @@ __all__ = [
     "PrivateVentAudioAttempt",
     "RefreshToken",
     "User",
+    "UnderstandingFeedback",
 ]

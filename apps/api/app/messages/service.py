@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.errors import APIError
 from app.models import CoupleMember, Message, MessageRead
@@ -67,7 +67,11 @@ class MessageService:
         cursor: str | None,
     ) -> tuple[list[Message], str | None]:
         membership = self._require_membership(user_id)
-        query = select(Message).where(Message.couple_id == membership.couple_id)
+        query = (
+            select(Message)
+            .where(Message.couple_id == membership.couple_id)
+            .options(selectinload(Message.understanding_feedback))
+        )
         if cursor is not None:
             cursor_message = self.session.scalar(
                 select(Message).where(
@@ -129,10 +133,12 @@ class MessageService:
         if membership is None:
             raise self._message_not_found()
         message = self.session.scalar(
-            select(Message).where(
+            select(Message)
+            .where(
                 Message.id == message_id,
                 Message.couple_id == membership.couple_id,
             )
+            .options(selectinload(Message.understanding_feedback))
         )
         if message is None:
             raise self._message_not_found()

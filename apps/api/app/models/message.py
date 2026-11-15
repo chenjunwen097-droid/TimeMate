@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+
+if TYPE_CHECKING:
+    from app.models.understanding_feedback import UnderstandingFeedback
 
 
 class Message(Base):
@@ -43,6 +47,11 @@ class Message(Base):
 
     read_events: Mapped[list[MessageRead]] = relationship(
         back_populates="message",
+        cascade="all, delete-orphan",
+    )
+    understanding_feedback: Mapped[UnderstandingFeedback | None] = relationship(
+        back_populates="message",
+        uselist=False,
         cascade="all, delete-orphan",
     )
 

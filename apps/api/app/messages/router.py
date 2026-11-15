@@ -15,6 +15,7 @@ from app.messages.service import MessageService
 from app.models import CoupleMember
 from app.realtime.auth import authenticate_websocket
 from app.realtime.broker import CoupleEventBroker
+from app.understanding_feedback.schemas import UnderstandingFeedbackResponse
 
 router = APIRouter(prefix="/messages", tags=["messages"])
 IdempotencyKey = Annotated[
@@ -23,7 +24,7 @@ IdempotencyKey = Annotated[
 ]
 
 
-def _message_response(message) -> MessageResponse:
+def _message_response(message, *, include_feedback: bool = True) -> MessageResponse:
     return MessageResponse(
         id=message.id,
         couple_id=message.couple_id,
@@ -31,13 +32,18 @@ def _message_response(message) -> MessageResponse:
         content=message.content,
         message_type=message.message_type,
         created_at=message.created_at,
+        understanding_feedback=(
+            None
+            if not include_feedback or message.understanding_feedback is None
+            else UnderstandingFeedbackResponse.from_record(message.understanding_feedback)
+        ),
     )
 
 
 def _message_event(message) -> dict[str, Any]:
     return {
         "type": "message.new",
-        "data": _message_response(message).model_dump(mode="json"),
+        "data": _message_response(message, include_feedback=False).model_dump(mode="json"),
     }
 
 
@@ -117,7 +123,7 @@ def send_message(
     )
     broker: CoupleEventBroker = request.app.state.realtime_broker
     broker.publish(message.couple_id, _message_event(message))
-    return _message_response(message)
+    return _message_response(message, include_feedback=False)
 
 
 @router.get("", response_model=MessageListResponse)
