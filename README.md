@@ -80,3 +80,5 @@ uv run alembic -c apps/api/alembic.ini upgrade head
 ```
 
 The OpenAPI docs expose registration, login, refresh, logout, and current-user endpoints under `/api/v1/auth`. Passwords are stored as Argon2id hashes, and refresh tokens rotate on every use.
+
+Couple pairing endpoints live under `/api/v1/couples`. Invitations use a single-use six-digit code, expire after 24 hours, and store only an HMAC digest of the code. The database allows each user to belong to at most one active Couple.

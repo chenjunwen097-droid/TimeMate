@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
 from app.auth.router import router as auth_router
+from app.couples.router import router as couples_router
 from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.errors import register_exception_handlers
@@ -40,6 +41,7 @@ def create_app(
     )
     register_exception_handlers(app)
     app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(couples_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:

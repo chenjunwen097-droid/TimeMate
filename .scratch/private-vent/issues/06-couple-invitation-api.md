@@ -1,7 +1,7 @@
 # Task 06: Add single-use Couple invitation and pairing APIs
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 04
 
 ## Description
@@ -10,15 +10,15 @@ Implement the Couple invitation lifecycle: creation, six-digit redemption, 24-ho
 
 ## Acceptance Criteria
 
-- [ ] An unpaired authenticated user can create one active invitation.
-- [ ] Only a different unpaired user can redeem the invitation within 24 hours.
-- [ ] Reuse, expiry, self-invitation, and already-paired failures have distinct safe error codes.
-- [ ] Pair creation is atomic and a user cannot belong to more than one active Couple.
+- [x] An unpaired authenticated user can create one active invitation.
+- [x] Only a different unpaired user can redeem the invitation within 24 hours.
+- [x] Reuse, expiry, self-invitation, and already-paired failures have distinct safe error codes.
+- [x] Pair creation is atomic and a user cannot belong to more than one active Couple.
 
 ## Verification
 
-- [ ] `python -m pytest apps/api/tests/test_couples.py -q`
-- [ ] Manual check: pair two accounts and confirm the invitation can no longer be redeemed.
+- [x] `python -m pytest apps/api/tests/test_couples.py -q`
+- [x] Manual check: pair two accounts and confirm the invitation can no longer be redeemed.
 
 ## Dependencies
 

@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     access_token_minutes: int = 30
     refresh_token_days: int = 30
     cors_origins: list[str] = Field(default_factory=list)
+    invitation_secret: str = Field(
+        default="development-only-invitation-secret-change-me",
+        min_length=32,
+    )
 
 
 @lru_cache
