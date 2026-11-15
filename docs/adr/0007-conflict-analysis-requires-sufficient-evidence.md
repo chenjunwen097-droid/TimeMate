@@ -1,0 +1,3 @@
+# Conflict analysis requires sufficient evidence
+
+TimeMate produces a Conflict Analysis only when the Authorized Conversation contains five Effective Two-Way Rounds within seven days, both partners have at least two Analyzable Contributions, and at least three contributions are Substantive Contributions. If any condition is missing, automatic analysis remains unavailable without a relationship warning, and a manual request explains the evidence gap instead of generating a dual-perspective conclusion or filling it with one partner's private commentary. This keeps insufficient evidence as unknown rather than using fluent model output to imply confidence that the conversation does not support.

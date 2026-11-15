@@ -48,6 +48,10 @@ _Avoid_: High-risk score, negative emotion
 An interpretation of both partners' emotional expressions, positions, needs, and possible misunderstandings that is created only from sufficient evidence and is private to its requester until explicitly shared.
 _Avoid_: Shared verdict, psychological diagnosis
 
+**Agent Recommendation**:
+A user-editable suggestion for transparent communication expressed through observations, feelings, requests, or open questions rather than claims about the partner's hidden intent.
+_Avoid_: Script, psychological diagnosis, manipulation tactic
+
 **Couple Unlinking**:
 The immediate end of a Couple after either partner confirms it; shared conversation and analysis access stop at once, and shared data enters a 30-day recovery period before deletion.
 _Avoid_: Pause, temporary disconnect
