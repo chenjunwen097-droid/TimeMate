@@ -1,7 +1,7 @@
 # Task 07: Add the mobile Couple pairing flow
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 05, 06
 
 ## Description
@@ -10,16 +10,16 @@ Add invitation creation, shareable six-digit display, invitation redemption, exp
 
 ## Acceptance Criteria
 
-- [ ] An unpaired user can create and view an active invitation.
-- [ ] The invited user can redeem a six-digit code and both users see the paired state.
-- [ ] Expired and invalid codes show actionable Chinese-language errors.
-- [ ] A paired user does not see invitation controls.
+- [x] An unpaired user can create and view an active invitation.
+- [x] The invited user can redeem a six-digit code and both users see the paired state.
+- [x] Expired and invalid codes show actionable Chinese-language errors.
+- [x] A paired user does not see invitation controls.
 
 ## Verification
 
-- [ ] `npm --prefix apps/mobile test -- --runInBand`
-- [ ] `npm --prefix apps/mobile run typecheck`
-- [ ] Manual check: create an invitation on one session and redeem it from another.
+- [x] `npm --prefix apps/mobile test -- --runInBand`
+- [x] `npm --prefix apps/mobile run typecheck`
+- [x] Manual check: create an invitation on one session and redeem it from another.
 
 ## Dependencies
 

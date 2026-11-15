@@ -4,23 +4,30 @@ import { AuthResponse, AuthSession, AuthUser } from './types';
 
 export class AuthApiError extends Error {
   readonly status: number;
+  readonly code: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.name = 'AuthApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
-async function errorMessage(response: Response): Promise<string> {
+async function errorDetails(
+  response: Response,
+): Promise<{ code: string | null; message: string }> {
   try {
     const payload = (await response.json()) as {
-      error?: { message?: string };
+      error?: { code?: string; message?: string };
       detail?: string;
     };
-    return payload.error?.message || payload.detail || 'Request failed';
+    return {
+      code: payload.error?.code ?? null,
+      message: payload.error?.message || payload.detail || 'Request failed',
+    };
   } catch {
-    return 'Request failed';
+    return { code: null, message: 'Request failed' };
   }
 }
 
@@ -42,7 +49,8 @@ async function requestJson<T>(
   }
 
   if (!response.ok) {
-    throw new AuthApiError(response.status, await errorMessage(response));
+    const error = await errorDetails(response);
+    throw new AuthApiError(response.status, error.message, error.code);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;

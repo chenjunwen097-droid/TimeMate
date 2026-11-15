@@ -42,6 +42,21 @@ def create_invitation(
     )
 
 
+@router.get("/invitations/active", response_model=CoupleInvitationResponse)
+def active_invitation(
+    user: CurrentUser,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> CoupleInvitationResponse:
+    active = CoupleService(session, settings).get_active_invitation(user)
+    return CoupleInvitationResponse(
+        id=active.invitation.id,
+        code=active.code,
+        expires_at=active.invitation.expires_at,
+        created_at=active.invitation.created_at,
+    )
+
+
 @router.post(
     "/bind",
     response_model=CoupleResponse,

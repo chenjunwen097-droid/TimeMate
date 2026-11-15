@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
+import { CoupleProvider, useCouple } from '@/couples/CoupleContext';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 import { colors, fonts, spacing } from '@/theme';
 
@@ -11,19 +12,30 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <PrototypeProvider>
-          <StatusBar style="dark" />
-          <RootNavigator />
-        </PrototypeProvider>
+        <CoupleBoundary>
+          <PrototypeProvider>
+            <StatusBar style="dark" />
+            <RootNavigator />
+          </PrototypeProvider>
+        </CoupleBoundary>
       </AuthProvider>
     </SafeAreaProvider>
   );
 }
 
+function CoupleBoundary({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  return <CoupleProvider key={user?.id ?? 'anonymous'}>{children}</CoupleProvider>;
+}
+
 function RootNavigator() {
   const { status } = useAuth();
+  const couple = useCouple();
 
-  if (status === 'loading') {
+  if (
+    status === 'loading' ||
+    (status === 'authenticated' && couple.status === 'loading')
+  ) {
     return (
       <View style={styles.loading}>
         <View style={styles.loadingMark}>
@@ -36,9 +48,14 @@ function RootNavigator() {
   }
 
   const authenticated = status === 'authenticated';
+  const paired = authenticated && couple.status === 'paired';
+  const needsPairing = authenticated && !paired;
   return (
     <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
-      <Stack.Protected guard={authenticated} redirectTo="/login">
+      <Stack.Protected
+        guard={paired}
+        redirectTo={authenticated ? '/pairing' : '/login'}
+      >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="conversation/index" />
         <Stack.Screen name="mamai/index" />
@@ -58,6 +75,13 @@ function RootNavigator() {
           name="guidance"
           options={{ presentation: 'transparentModal' }}
         />
+      </Stack.Protected>
+
+      <Stack.Protected
+        guard={needsPairing}
+        redirectTo={authenticated ? '/' : '/login'}
+      >
+        <Stack.Screen name="pairing/index" />
       </Stack.Protected>
 
       <Stack.Protected guard={!authenticated} redirectTo="/">

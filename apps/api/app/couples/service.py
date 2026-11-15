@@ -1,8 +1,8 @@
 import hashlib
 import hmac
-import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -50,8 +50,9 @@ class CoupleService:
                 "An active invitation already exists",
             )
 
-        code, code_hash = self._new_code(now)
+        invitation_id, code, code_hash = self._new_code(now)
         invitation = CoupleInvitation(
+            id=invitation_id,
             inviter_user_id=user.id,
             code_hash=code_hash,
             created_at=now,
@@ -60,6 +61,22 @@ class CoupleService:
         self.session.add(invitation)
         self.session.commit()
         return CreatedInvitation(invitation=invitation, code=code)
+
+    def get_active_invitation(self, user: User) -> CreatedInvitation:
+        self._require_unpaired(user.id, "user_already_paired")
+        invitation = self.session.scalar(
+            select(CoupleInvitation).where(
+                CoupleInvitation.inviter_user_id == user.id,
+                CoupleInvitation.used_at.is_(None),
+                CoupleInvitation.expires_at > datetime.now(UTC),
+            )
+        )
+        if invitation is None:
+            raise APIError(404, "invitation_not_active", "No active invitation was found")
+        return CreatedInvitation(
+            invitation=invitation,
+            code=self._derive_code(invitation.id),
+        )
 
     def redeem(self, user: User, code: str) -> CurrentCouple:
         code_hash = self._hash_code(code)
@@ -138,9 +155,10 @@ class CoupleService:
             raise APIError(404, "couple_not_found", "No active Couple was found")
         return CurrentCouple(couple=couple, partner=partner)
 
-    def _new_code(self, now: datetime) -> tuple[str, str]:
+    def _new_code(self, now: datetime) -> tuple[str, str, str]:
         for _attempt in range(20):
-            code = f"{secrets.randbelow(900_000) + 100_000:06d}"
+            invitation_id = str(uuid4())
+            code = self._derive_code(invitation_id)
             code_hash = self._hash_code(code)
             active_collision = self.session.scalar(
                 select(CoupleInvitation.id).where(
@@ -150,8 +168,17 @@ class CoupleService:
                 )
             )
             if active_collision is None:
-                return code, code_hash
+                return invitation_id, code, code_hash
         raise APIError(503, "invitation_unavailable", "Unable to create an invitation")
+
+    def _derive_code(self, invitation_id: str) -> str:
+        digest = hmac.new(
+            self.settings.invitation_secret.encode(),
+            f"couple-invitation-code:{invitation_id}".encode(),
+            hashlib.sha256,
+        ).digest()
+        value = int.from_bytes(digest[:8], "big") % 900_000 + 100_000
+        return f"{value:06d}"
 
     def _hash_code(self, code: str) -> str:
         return hmac.new(

@@ -55,6 +55,26 @@ def test_unpaired_user_can_only_have_one_active_invitation(
     assert invitation_count == 1
 
 
+def test_unpaired_user_can_view_the_current_active_invitation_again(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+    alice = register(client, "alice@example.com")
+    created = create_invitation(client, alice)
+
+    response = client.get(
+        "/api/v1/couples/invitations/active",
+        headers=headers(alice),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == created["id"]
+    assert response.json()["code"] == created["code"]
+    active_expiry = datetime.fromisoformat(response.json()["expires_at"].replace("Z", "+00:00"))
+    created_expiry = datetime.fromisoformat(created["expires_at"].replace("Z", "+00:00"))
+    assert active_expiry.replace(tzinfo=None) == created_expiry.replace(tzinfo=None)
+
+
 def test_different_unpaired_user_redeems_invitation_once_and_can_lookup_couple(
     auth_runtime: tuple[TestClient, sessionmaker[Session]],
 ) -> None:

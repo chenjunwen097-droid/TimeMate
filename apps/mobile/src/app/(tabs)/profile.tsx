@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
 import { Screen, SecondaryButton, SectionTitle } from '@/components/AppChrome';
+import { useCouple } from '@/couples/CoupleContext';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
 const settings = [
@@ -13,6 +14,8 @@ const settings = [
 
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
+  const { couple } = useCouple();
+  const partnerName = couple?.partner.email.split('@')[0] ?? '等待伴侣';
 
   return (
     <Screen>
@@ -26,7 +29,7 @@ export default function ProfileScreen() {
         <View style={styles.profileCopy}>
           <Text style={styles.name}>晚晚</Text>
           <Text style={styles.account}>{user?.email}</Text>
-          <Text style={styles.partner}>和林屿已互相陪伴 128 天</Text>
+          <Text style={styles.partner}>已和 {partnerName} 完成连接</Text>
         </View>
         <Ionicons name="chevron-forward" size={20} color={colors.inkSoft} />
       </View>
