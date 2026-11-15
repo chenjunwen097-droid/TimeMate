@@ -67,8 +67,12 @@ A saved or shared visual card composed from an emotion, a fixed theme, user-auth
 _Avoid_: AI-generated image, emotion picture
 
 **AI Emotion Capsule**:
-An editable text expression generated from the user's written or transcribed input and sent only after the user confirms it.
+An editable text expression generated from the user's written or transcribed input and saved or sent only after the user confirms it; original audio is disclosed separately.
 _Avoid_: Voice message, generated image, AI confession
+
+**AI Emotion Capsule Draft**:
+A generated expression that remains outside the user's saved content until the user explicitly saves or sends it.
+_Avoid_: Saved capsule, automatic message
 
 **Emotion Tag**:
 A short, reusable label that identifies a user's current emotional state.
