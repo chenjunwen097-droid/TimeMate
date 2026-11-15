@@ -32,6 +32,14 @@ _Avoid_: AI partner, shared assistant, therapist
 A private MaMai-assisted reflection in which one user expresses emotion through text or voice and receives an analysis of surface emotion, triggering event, possible need, and desired response.
 _Avoid_: Shared confession, emotion card, partner notification
 
+**Private Vent Voice Input**:
+A transient original recording used only to produce a Private Vent transcript; it is not saved as an Emotion Asset.
+_Avoid_: Saved voice note, shared audio
+
+**Private Vent Transcript**:
+The private text produced from a Private Vent Voice Input, retained with its reflection in the user's MaMai space for a bounded period unless the user deletes it sooner.
+_Avoid_: Couple message, shared transcript
+
 **Expression Draft**:
 An editable ordinary text option produced during Private Vent, which becomes a Couple Conversation message only after the user moves it into the composer and explicitly sends it.
 _Avoid_: Automatic reply, AI message, shared card
@@ -89,8 +97,12 @@ A time-bounded statement one partner chooses to share about whether they can tal
 _Avoid_: Presence indicator, read receipt, relationship score
 
 **Understanding Feedback**:
-An optional, non-scored response to a partner message that says the receiver understood it, still needs clarification, or needs more time.
+An optional, non-scored per-message statement that says the receiver understood it, still needs clarification, or needs more time; the sender sees only the receiver's latest state, without a separate notification or history.
 _Avoid_: Comprehension score, communication test, relationship grade
+
+**Private Safety Support**:
+Non-diagnostic support shown inside one user's private MaMai space when content suggests immediate danger, with external contact remaining a user action.
+_Avoid_: Automatic emergency dispatch, partner alert, clinical assessment
 
 **Couple Unlinking**:
 The immediate end of a Couple after either partner confirms it; shared conversation and analysis access stop at once, and shared data enters a 30-day recovery period before deletion.

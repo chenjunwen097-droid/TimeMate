@@ -1,0 +1,3 @@
+# Private vent voice processing is transient
+
+Private Vent Voice Input exists only to produce a private transcript and is deleted after successful transcription instead of becoming a saved Emotion Asset. The transcript, four-part reflection, and unselected drafts remain in the user's private MaMai space for 30 days by default, can be deleted sooner, and never enter the Couple Conversation until the user sends an Expression Draft as ordinary text. This separates the sensitive recording from the text needed for continued private reflection, limits accidental reuse, and keeps any partner-facing copy independent from the private source.
