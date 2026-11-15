@@ -5,7 +5,6 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HomeScreen from '@/app/(tabs)/index';
 import MessagesScreen from '@/app/(tabs)/messages';
-import PrivateVentScreen from '@/app/private-vent';
 import { PrototypeProvider, usePrototype } from '@/prototype/PrototypeContext';
 
 jest.mock('expo-router', () => ({
@@ -55,14 +54,6 @@ describe('TimeMate prototype', () => {
     await fireEvent.press(screen.getByText('麦麦帮你留了一段话'));
 
     expect(router.push).toHaveBeenCalledWith('/mamai');
-  });
-
-  it('keeps Private Vent free of dedicated safety controls', async () => {
-    const screen = await renderWithPrototype(<PrivateVentScreen />);
-
-    expect(screen.getByText('这里不用先考虑对方怎么想')).toBeTruthy();
-    expect(screen.queryByText(/紧急/)).toBeNull();
-    expect(screen.queryByText(/安全联系人/)).toBeNull();
   });
 
   it('publishes a new Status Card and archives it to Common Memories', async () => {

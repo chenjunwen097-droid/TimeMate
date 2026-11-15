@@ -70,18 +70,6 @@ export interface MaMaiMessage {
   kind?: 'text' | 'systemCard';
 }
 
-export interface PrivateReflection {
-  emotion: string;
-  trigger: string;
-  need: string;
-  response: string;
-  drafts: {
-    emotionOnly: string;
-    needMinimal: string;
-    original: string;
-  };
-}
-
 export interface GuidanceOption {
   key: 'empathy' | 'listen' | 'action';
   title: string;

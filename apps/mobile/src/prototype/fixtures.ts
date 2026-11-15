@@ -6,7 +6,6 @@ import type {
   MemoryEntry,
   MessageNotification,
   PartnerStatus,
-  PrivateReflection,
   StatusCard,
 } from './types';
 
@@ -131,20 +130,6 @@ export const initialMaMaiMessages: MaMaiMessage[] = [
     kind: 'systemCard',
   },
 ];
-
-export const privateReflection: PrivateReflection = {
-  emotion: '表面情绪里，有一点想念，也夹着没有被及时回应的失落。',
-  trigger: '你等了对方一段时间，脑海里开始猜测“是不是我没那么重要”。',
-  need: '你可能更需要一个明确的回应时间，而不是立刻得到长篇解释。',
-  response: '可以表达想念和等待感，同时给对方一个容易回应、不会像指责的入口。',
-  drafts: {
-    emotionOnly: '今天有点想你，也有点小失落。',
-    needMinimal:
-      '刚刚等消息的时候，我有点不安。下次如果你忙，能不能告诉我大概什么时候方便回？',
-    original:
-      '今天开会很久吗？我等你回消息的时候有点乱想，也有一点失落。不是怪你，只是想知道你大概什么时候方便聊。',
-  },
-};
 
 export const guidanceOptions: GuidanceOption[] = [
   {

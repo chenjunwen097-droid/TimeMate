@@ -7,7 +7,6 @@ import {
   initialMyStatusCard,
   initialPartnerStatusCard,
   initialStatus,
-  privateReflection,
 } from './fixtures';
 import type {
   ChatMessage,
@@ -16,11 +15,8 @@ import type {
   MaMaiMessage,
   MemoryEntry,
   PartnerStatus,
-  PrivateReflection,
   StatusCard,
 } from './types';
-
-type AnalysisState = 'idle' | 'loading' | 'success' | 'error';
 
 interface PrototypeContextValue {
   selectedEmotion: EmotionKey;
@@ -52,11 +48,6 @@ interface PrototypeContextValue {
   clearPartnerStatus: () => void;
   privateInput: string;
   setPrivateInput: (value: string) => void;
-  analysisState: AnalysisState;
-  reflection: PrivateReflection | null;
-  generatePrivateReflection: () => Promise<void>;
-  clearPrivateReflection: () => void;
-  updatePrivateDraft: (key: keyof PrivateReflection['drafts'], value: string) => void;
   transferDraft: (draft: string) => void;
   guidanceDraft: string;
   setGuidanceDraft: (value: string) => void;
@@ -92,8 +83,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
   const [composerDraft, setComposerDraft] = useState('');
   const [partnerStatus, setPartnerStatus] = useState<PartnerStatus>(initialStatus);
   const [privateInput, setPrivateInput] = useState('');
-  const [analysisState, setAnalysisState] = useState<AnalysisState>('idle');
-  const [reflection, setReflection] = useState<PrivateReflection | null>(null);
   const [guidanceDraft, setGuidanceDraft] = useState('');
   const [guidanceMessageId, setGuidanceMessageId] = useState<string | null>(null);
   const [primaryTags, setPrimaryTags] = useState<string[]>(['想念']);
@@ -195,28 +184,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
     setPartnerStatus({ kind: 'available', expiresAt: '未设置' });
   }, []);
 
-  const generatePrivateReflection = useCallback(async () => {
-    setAnalysisState('loading');
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    setReflection(privateReflection);
-    setAnalysisState('success');
-  }, []);
-
-  const clearPrivateReflection = useCallback(() => {
-    setReflection(null);
-    setAnalysisState('idle');
-    setPrivateInput('');
-  }, []);
-
-  const updatePrivateDraft = useCallback(
-    (key: keyof PrivateReflection['drafts'], value: string) => {
-      setReflection((current) =>
-        current ? { ...current, drafts: { ...current.drafts, [key]: value } } : current,
-      );
-    },
-    [],
-  );
-
   const transferDraft = useCallback((draft: string) => {
     setComposerDraft(draft);
   }, []);
@@ -270,11 +237,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       clearPartnerStatus,
       privateInput,
       setPrivateInput,
-      analysisState,
-      reflection,
-      generatePrivateReflection,
-      clearPrivateReflection,
-      updatePrivateDraft,
       transferDraft,
       guidanceDraft,
       setGuidanceDraft,
@@ -292,20 +254,17 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       saveDiary,
     }),
     [
-      analysisState,
       capsuleInput,
       capsuleResult,
       capsuleSent,
       cardNote,
       clearPartnerStatus,
-      clearPrivateReflection,
       commonMemories,
       composerDraft,
       currentStatusCard,
       customTag,
       diarySaved,
       diaryText,
-      generatePrivateReflection,
       guidanceDraft,
       guidanceMessageId,
       mamaiMessages,
@@ -314,7 +273,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       primaryTags,
       privateInput,
       publishStatusCard,
-      reflection,
       saveDiary,
       selectedEmotion,
       sendCapsule,
@@ -326,7 +284,6 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       togglePrimaryTag,
       toggleSupportingTag,
       transferDraft,
-      updatePrivateDraft,
       removeMemory,
     ],
   );

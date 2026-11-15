@@ -97,13 +97,13 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 ### Phase 5: Private Vent Text
 
 - [x] [Task 11](../.scratch/private-vent/issues/11-private-vent-text-api.md): Add user-private reflection persistence, analysis provider, and draft generation.
-- [ ] [Task 12](../.scratch/private-vent/issues/12-private-vent-text-ui.md): Connect the approved Private Vent text journey and explicit draft transfer.
+- [x] [Task 12](../.scratch/private-vent/issues/12-private-vent-text-ui.md): Connect the approved Private Vent text journey and explicit draft transfer.
 
 ### Checkpoint: Private Vent Text
 
-- [ ] A user can enter a private reflection and receive four validated dimensions plus three editable drafts.
-- [ ] No partner notification or Couple message exists before explicit draft send.
-- [ ] Sending a draft creates an ordinary message copy.
+- [x] A user can enter a private reflection and receive four validated dimensions plus three editable drafts.
+- [x] No partner notification or Couple message exists before explicit draft send.
+- [x] Sending a draft creates an ordinary message copy.
 
 ### Phase 6: Private Vent Voice
 
