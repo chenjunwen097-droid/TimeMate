@@ -36,12 +36,16 @@ _Avoid_: Relationship score, intimacy score, love grade
 A message in an Authorized Conversation that contains user-authored text, a transcript, or a text-bearing Emotion Card, AI Emotion Capsule, or media caption.
 _Avoid_: Attachment-only message, system event
 
+**Substantive Contribution**:
+An Analyzable Contribution that expresses a concrete event, emotion, need, or request; generic acknowledgements are not substantive.
+_Avoid_: Short message, filler text
+
 **Safety Event**:
 Authorized conversation content that indicates self-harm, suicide, violence, abuse, or another immediate personal-safety concern.
 _Avoid_: High-risk score, negative emotion
 
 **Conflict Analysis**:
-An interpretation of both partners' emotional expressions, positions, needs, and possible misunderstandings, private to its requester until the requester explicitly shares it.
+An interpretation of both partners' emotional expressions, positions, needs, and possible misunderstandings that is created only from sufficient evidence and is private to its requester until explicitly shared.
 _Avoid_: Shared verdict, psychological diagnosis
 
 **Couple Unlinking**:
