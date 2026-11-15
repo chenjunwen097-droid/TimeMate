@@ -8,6 +8,7 @@ from app.couples.router import router as couples_router
 from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.errors import register_exception_handlers
+from app.messages.router import router as messages_router
 from app.settings import Settings, get_settings
 
 
@@ -42,6 +43,7 @@ def create_app(
     register_exception_handlers(app)
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(couples_router, prefix="/api/v1")
+    app.include_router(messages_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:

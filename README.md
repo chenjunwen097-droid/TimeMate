@@ -84,3 +84,5 @@ The OpenAPI docs expose registration, login, refresh, logout, and current-user e
 Couple pairing endpoints live under `/api/v1/couples`. Invitations use a single-use six-digit code, expire after 24 hours, and store only an HMAC digest of the code. The database allows each user to belong to at most one active Couple.
 
 After login, the mobile app checks the current Couple before opening the main shell. Unpaired users see invitation creation and redemption controls; active codes are restored when the pairing screen reopens. The creator's screen polls the pairing state and enters the main app automatically after the other user redeems the code.
+
+Couple Conversation messages are available under `/api/v1/messages`. Sending requires a unique `Idempotency-Key` header, list endpoints use cursor pagination in chronological order, and message detail/read operations are restricted to the current Couple. Read events are stored separately from Partner Communication Status.
