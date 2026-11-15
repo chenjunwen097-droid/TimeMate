@@ -1,7 +1,7 @@
 # Task 10: Add the two-user conversation screen
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 05, 09
 
 ## Description
@@ -10,17 +10,17 @@ Build the Couple Conversation screen with chronological messages, pagination, se
 
 ## Acceptance Criteria
 
-- [ ] Both users can exchange and reload ordinary text messages.
-- [ ] A failed send remains visible with a retry action and never appears as successfully delivered.
-- [ ] Live receipt updates the list without duplicating a reloaded message.
-- [ ] The composer preserves unsent text when navigating away and back.
-- [ ] The `+` menu exposes a Private Vent entry.
+- [x] Both users can exchange and reload ordinary text messages.
+- [x] A failed send remains visible with a retry action and never appears as successfully delivered.
+- [x] Live receipt updates the list without duplicating a reloaded message.
+- [x] The composer preserves unsent text when navigating away and back.
+- [x] The `+` menu exposes a Private Vent entry.
 
 ## Verification
 
-- [ ] `npm --prefix apps/mobile test -- --runInBand`
-- [ ] `npm --prefix apps/mobile run typecheck`
-- [ ] Manual check: exchange messages between two clients and restore after restart.
+- [x] `npm --prefix apps/mobile test -- --runInBand` (24 passed)
+- [x] `npm --prefix apps/mobile run typecheck`
+- [x] Manual check: exchanged messages between two authenticated clients and restored both messages through REST after reconnecting.
 
 ## Dependencies
 

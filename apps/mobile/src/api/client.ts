@@ -1,5 +1,10 @@
 import { Platform } from 'react-native';
 
+export type AuthenticatedRequest = <T>(
+  path: string,
+  init?: RequestInit,
+) => Promise<T>;
+
 export interface BackendHealth {
   status: 'ok';
   service: string;

@@ -1,3 +1,5 @@
+import type { AuthenticatedRequest } from './client';
+
 export interface CoupleInvitation {
   id: string;
   code: string;
@@ -15,11 +17,6 @@ export interface Couple {
   partner: CouplePartner;
   created_at: string;
 }
-
-export type AuthenticatedRequest = <T>(
-  path: string,
-  init?: RequestInit,
-) => Promise<T>;
 
 export async function getCurrentCouple(
   request: AuthenticatedRequest,

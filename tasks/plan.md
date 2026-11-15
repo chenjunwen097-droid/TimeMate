@@ -86,13 +86,13 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 
 - [x] [Task 08](../.scratch/private-vent/issues/08-message-persistence-and-rest-api.md): Add message persistence and REST endpoints.
 - [x] [Task 09](../.scratch/private-vent/issues/09-live-message-delivery.md): Add authenticated WebSocket delivery for committed messages.
-- [ ] [Task 10](../.scratch/private-vent/issues/10-couple-conversation-ui.md): Connect the approved conversation screen to messages and realtime delivery.
+- [x] [Task 10](../.scratch/private-vent/issues/10-couple-conversation-ui.md): Connect the approved conversation screen to messages and realtime delivery.
 
 ### Checkpoint: Couple Conversation
 
-- [ ] Two authenticated partners can exchange and reload ordinary text messages.
-- [ ] A committed message appears live for the online recipient.
-- [ ] Non-members receive no message data.
+- [x] Two authenticated partners can exchange and reload ordinary text messages.
+- [x] A committed message appears live for the online recipient.
+- [x] Non-members receive no message data.
 
 ### Phase 5: Private Vent Text
 

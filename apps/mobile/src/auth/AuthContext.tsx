@@ -21,6 +21,7 @@ export type AuthStatus = 'loading' | 'anonymous' | 'authenticated';
 interface AuthContextValue {
   status: AuthStatus;
   user: AuthUser | null;
+  accessToken: string | null;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -123,7 +124,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return result.data;
   }
 
-  const value: AuthContextValue = { status, user, login, register, logout, request };
+  const value: AuthContextValue = {
+    status,
+    user,
+    accessToken: session?.accessToken ?? null,
+    login,
+    register,
+    logout,
+    request,
+  };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
