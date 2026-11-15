@@ -96,7 +96,7 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 
 ### Phase 5: Private Vent Text
 
-- [ ] [Task 11](../.scratch/private-vent/issues/11-private-vent-text-api.md): Add user-private reflection persistence, analysis provider, and draft generation.
+- [x] [Task 11](../.scratch/private-vent/issues/11-private-vent-text-api.md): Add user-private reflection persistence, analysis provider, and draft generation.
 - [ ] [Task 12](../.scratch/private-vent/issues/12-private-vent-text-ui.md): Connect the approved Private Vent text journey and explicit draft transfer.
 
 ### Checkpoint: Private Vent Text

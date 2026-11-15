@@ -9,6 +9,11 @@ from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.errors import register_exception_handlers
 from app.messages.router import router as messages_router
+from app.private_vent.router import router as private_vent_router
+from app.providers.text_analysis import (
+    LocalChineseTextAnalysisProvider,
+    TextAnalysisProvider,
+)
 from app.realtime.broker import CoupleEventBroker
 from app.settings import Settings, get_settings
 
@@ -17,6 +22,7 @@ def create_app(
     settings: Settings | None = None,
     dependency_probe: DependencyProbe | None = None,
     auth_engine: Engine | None = None,
+    private_vent_provider: TextAnalysisProvider | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
     engine = auth_engine or build_engine(app_settings.database_url)
@@ -30,6 +36,7 @@ def create_app(
     app.state.auth_engine = engine
     app.state.session_factory = build_session_factory(engine)
     app.state.realtime_broker = CoupleEventBroker()
+    app.state.private_vent_provider = private_vent_provider or LocalChineseTextAnalysisProvider()
 
     app.add_middleware(
         CORSMiddleware,
@@ -46,6 +53,7 @@ def create_app(
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(couples_router, prefix="/api/v1")
     app.include_router(messages_router, prefix="/api/v1")
+    app.include_router(private_vent_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:
