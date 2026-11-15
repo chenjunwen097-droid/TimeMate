@@ -28,6 +28,14 @@ _Avoid_: Chat history, message feed
 The user-facing relationship assistant that offers private conversation, communication guidance, and system relationship updates to one user without speaking as the Partner.
 _Avoid_: AI partner, shared assistant, therapist
 
+**Private Vent**:
+A private MaMai-assisted reflection in which one user expresses emotion through text or voice and receives an analysis of surface emotion, triggering event, possible need, and desired response.
+_Avoid_: Shared confession, emotion card, partner notification
+
+**Expression Draft**:
+An editable ordinary text option produced during Private Vent, which becomes a Couple Conversation message only after the user moves it into the composer and explicitly sends it.
+_Avoid_: Automatic reply, AI message, shared card
+
 **Assistant Conversation**:
 The private time-ordered conversation between one user and MaMai, including user questions, explicitly selected Couple Conversation context, and relationship system cards.
 _Avoid_: Couple Conversation, shared reminder list
