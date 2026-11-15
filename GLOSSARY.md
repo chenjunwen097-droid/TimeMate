@@ -96,6 +96,10 @@ _Avoid_: Public journal, shared diary
 
 ## Scope
 
+**Explore**:
+The top-level catalogue of optional shared experiences for a Couple; the current release shows entries for Relationship Sandbox, virtual pets, story games, and other future experiences without implementing them.
+_Avoid_: Social feed, public discovery, recommendation feed
+
 **Relationship Sandbox**:
-An entry-only area in the current release that previews a future shared interaction space without supporting sandbox scenes, prop placement, synchronization, or saved works.
+An entry-only area reachable from Home and Explore that previews a future shared interaction space without supporting sandbox scenes, prop placement, synchronization, or saved works.
 _Avoid_: Completed sandbox, 3D sandbox
