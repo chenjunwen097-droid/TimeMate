@@ -143,13 +143,13 @@ Private Vent remains user-private and retains its four-part analysis, editable d
 
 ### Phase 9: Boundary Verification
 
-- [ ] [Task 22](../.scratch/private-vent/issues/22-private-vent-boundary-verification.md): Add end-to-end privacy, retention, and communication-boundary tests.
+- [x] [Task 22](../.scratch/private-vent/issues/22-private-vent-boundary-verification.md): Add end-to-end privacy, retention, and communication-boundary tests.
 
 ### Checkpoint: Complete MVP
 
-- [ ] The full Private Vent journey works with two backend-connected users.
-- [ ] Every ADR boundary has an automated or documented manual verification.
-- [ ] The product builds and all focused test suites pass.
+- [x] The full Private Vent journey works with two backend-connected users.
+- [x] Every ADR boundary has an automated or documented manual verification.
+- [x] The product builds and all focused test suites pass.
 - [ ] Human review approves the first implementation milestone.
 
 ## Risks And Mitigations

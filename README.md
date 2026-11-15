@@ -20,15 +20,12 @@ Email/password authentication is available from the mobile app. Native sessions 
 ## Verify
 
 ```powershell
-cd apps/mobile
-npm run typecheck
-npm run lint
-npm test
-npx expo-doctor
-npx expo export --platform web --output-dir dist
+.\scripts\verify.ps1
 ```
 
-See [the prototype review](docs/prototype/mobile-prototype.md) for screen coverage, interaction checks, screenshots, and current boundaries.
+The verification script runs the backend and mobile suites, TypeScript, Expo lint, Ruff, formatting checks, and an Expo web production export.
+
+See [the Private Vent boundary verification](docs/verification/private-vent.md) for the two-user journey, privacy evidence, database checks, ADR coverage, and current limitations. See [the prototype review](docs/prototype/mobile-prototype.md) for screen coverage, interaction checks, and screenshots.
 
 ## Run The API
 
