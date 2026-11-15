@@ -20,8 +20,12 @@ _Avoid_: Target user, contact
 Each partner's affirmative permission for TimeMate to analyze the shared conversation; monitoring requires both permissions and ends when either is withdrawn.
 _Avoid_: Binding acceptance, default consent
 
+**Couple Conversation**:
+The one-to-one, time-ordered exchange of shared messages between partners.
+_Avoid_: Chat history, message feed
+
 **Authorized Conversation**:
-The one-to-one TimeMate conversation between partners that is monitored only while both members have enabled monitoring.
+A Couple Conversation that is monitored only while both members have enabled monitoring.
 _Avoid_: Chat history, monitored data, imported chat
 
 **Effective Two-Way Round**:
