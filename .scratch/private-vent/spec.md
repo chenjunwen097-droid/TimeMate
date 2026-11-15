@@ -1,6 +1,6 @@
 # Private Vent
 
-Status: needs-info
+Status: ready-for-human
 
 ## Private Reflection
 
@@ -38,18 +38,14 @@ From a received message's long-press menu, the receiver can choose that they und
 
 The sender sees only a lightweight label for the receiver's latest state attached to that message. Understanding Feedback creates no separate notification, completion measure, feedback history, or overdue prompt. The receiver may update or withdraw the state, and the sender sees the latest state when they next open the conversation. The sender can respond through ordinary conversation; no special response task is created.
 
-## Private Safety Support
-
-When Private Vent content clearly indicates that the user or another person may be in immediate danger, a dedicated safety panel appears inside the private space. It offers user-initiated actions to call a verified emergency number for the selected location, view and call a verified location-appropriate crisis-support line, contact a previously designated safety contact when one is available, or use a short grounding exercise. The user may also continue speaking with MaMai privately.
-
-Private Safety Support never calls or messages anyone automatically and never contacts the partner or emergency services without the user's action. It does not create an Expression Draft or a pending partner message. When the current location is unknown, it shows an operating-system emergency-call entry and a location-selection action instead of guessing a hotline number.
-
 ## Language And Monitoring Boundary
 
 The initial release supports Chinese only. The later localized product may add language detection, translation, original-and-translation comparison, semantic checks, cultural context, slang explanation, and receiver-language Response Guidance.
 
-Private Vent stays outside Authorized Conversation monitoring. It cannot trigger a Relationship Evaluation, Relationship State Card, or partner notification. Private Safety Support likewise remains non-diagnostic and inside the user's private space.
+Private Vent stays outside Authorized Conversation monitoring. It cannot trigger a Relationship Evaluation, Relationship State Card, or partner notification.
+
+Private Vent does not identify or classify Safety Events and provides no dedicated safety intervention, emergency contact or hotline service, location selection, grounding exercise, external escalation, or safety panel. A reflection that mentions danger remains ordinary private content under the same four-dimension analysis; it does not switch into a separate safety workflow.
 
 ## Open Questions
 
-- How does a user designate, verify, change, and remove a safety contact?
+None.
