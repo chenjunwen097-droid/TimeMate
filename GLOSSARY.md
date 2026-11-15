@@ -101,7 +101,7 @@ _Avoid_: Shared diary, automatic archive, private media library
 ## Scope
 
 **Explore**:
-The top-level catalogue of optional shared experiences for a Couple; the current release shows entries for Relationship Sandbox, virtual pets, story games, and other future experiences without implementing them.
+The top-level catalogue of shared experiences for a Couple; the current release provides Common Memories and the Relationship Sandbox, while virtual pets, story games, and other experiences remain visible future entries.
 _Avoid_: Social feed, public discovery, recommendation feed
 
 **Relationship Sandbox**:
