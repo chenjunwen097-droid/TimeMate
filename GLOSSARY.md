@@ -8,20 +8,24 @@ TimeMate is a private emotional companion for two partners in a long-distance re
 The two paired users who form the relationship context for shared messages and agent-assisted communication.
 _Avoid_: Account pair, relationship account
 
+**Couple Invitation**:
+A single-use six-digit invitation that lets one invited user confirm a new Couple within 24 hours of creation.
+_Avoid_: Relationship link, partner search
+
 **Partner**:
 The other member of a Couple.
 _Avoid_: Target user, contact
 
 **Authorized Conversation**:
-The one-to-one TimeMate conversation between partners that both members have enabled for agent monitoring.
+The one-to-one TimeMate conversation between partners that is monitored only while both members have enabled monitoring.
 _Avoid_: Chat history, monitored data, imported chat
 
 **Effective Two-Way Round**:
-One qualifying contribution from each partner in an Authorized Conversation, completed when the second partner contributes in the same round.
+One turn from each partner in an Authorized Conversation after consecutive messages from the same partner have been collapsed into one turn; five rounds accumulated within seven days trigger an evaluation.
 _Avoid_: Message pair, response
 
 **Relationship Evaluation**:
-A point-in-time assessment of the communication health and conflict risk observed in an Authorized Conversation.
+A point-in-time assessment of the communication health and conflict risk observed across five Effective Two-Way Rounds in an Authorized Conversation.
 _Avoid_: Love score, intimacy score, psychological diagnosis
 
 **Safety Event**:

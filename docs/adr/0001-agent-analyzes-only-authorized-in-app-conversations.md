@@ -1,0 +1,3 @@
+# Agent analyzes only authorized in-app conversations
+
+The Agent needs real two-way dialogue to evaluate relationship communication, while the existing ten-screen design contains no conversation surface. We will add a minimal one-to-one conversation between partners and make that time-ordered conversation the Agent's only monitoring input. Emotion cards, capsules, and ordinary text sent into that conversation are eligible; private diaries and unreferenced media never enter monitoring. This keeps one explicit consent boundary and prevents the Agent from inferring relationship state from private content.
