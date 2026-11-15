@@ -3,6 +3,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
+import { BackendHealth, checkBackendHealth } from '@/api/client';
+import { useBackendHealth } from '@/api/useBackendHealth';
 import { PrimaryButton, Screen, SectionTitle } from '@/components/AppChrome';
 import { RelationshipOrbs } from '@/components/Illustrations';
 import { emotions } from '@/prototype/fixtures';
@@ -40,10 +42,22 @@ const quickEntries = [
   },
 ];
 
-export default function HomeScreen() {
+interface HomeScreenProps {
+  checkHealth?: () => Promise<BackendHealth>;
+}
+
+const healthCopy = {
+  loading: { label: '连接中', dot: '#A29EB7', text: colors.inkSoft, fill: 'rgba(255,255,255,0.7)' },
+  healthy: { label: 'API 正常', dot: '#57A48B', text: colors.mintDark, fill: 'rgba(223,244,236,0.82)' },
+  unavailable: { label: '服务不可用', dot: '#C45E72', text: colors.danger, fill: 'rgba(255,230,234,0.86)' },
+} as const;
+
+export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScreenProps) {
   const { currentStatusCard, partnerStatusCard } = usePrototype();
+  const backendHealth = useBackendHealth(checkHealth);
   const { height } = useWindowDimensions();
   const compact = height < 760;
+  const currentHealth = healthCopy[backendHealth.state];
   const myEmotion = emotions.find((emotion) => emotion.key === currentStatusCard.emotion) ?? emotions[0];
   const partnerEmotion =
     emotions.find((emotion) => emotion.key === partnerStatusCard.emotion) ?? emotions[0];
@@ -64,14 +78,42 @@ export default function HomeScreen() {
             <Text style={styles.brandLine}>在意彼此，也照顾自己</Text>
           </View>
         </View>
-        <Pressable
-          accessibilityLabel="打开麦麦聊天"
-          onPress={() => router.push('/mamai')}
-          style={styles.bell}
-        >
-          <Ionicons name="chatbubble-ellipses-outline" size={21} color={colors.ink} />
-          <View style={styles.bellDot} />
-        </Pressable>
+        <View style={styles.brandActions}>
+          {backendHealth.state === 'unavailable' ? (
+            <Pressable
+              accessibilityHint="点击重新检查后端服务"
+              accessibilityLabel="服务不可用"
+              accessibilityLiveRegion="polite"
+              accessibilityRole="button"
+              onPress={backendHealth.retry}
+              style={[styles.healthChip, { backgroundColor: currentHealth.fill }]}
+            >
+              <View style={[styles.healthDot, { backgroundColor: currentHealth.dot }]} />
+              <Text style={[styles.healthLabel, { color: currentHealth.text }]}>
+                {currentHealth.label}
+              </Text>
+            </Pressable>
+          ) : (
+            <View
+              accessibilityLabel={currentHealth.label}
+              accessibilityLiveRegion="polite"
+              style={[styles.healthChip, { backgroundColor: currentHealth.fill }]}
+            >
+              <View style={[styles.healthDot, { backgroundColor: currentHealth.dot }]} />
+              <Text style={[styles.healthLabel, { color: currentHealth.text }]}>
+                {currentHealth.label}
+              </Text>
+            </View>
+          )}
+          <Pressable
+            accessibilityLabel="打开麦麦聊天"
+            onPress={() => router.push('/mamai')}
+            style={styles.bell}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={21} color={colors.ink} />
+            <View style={styles.bellDot} />
+          </Pressable>
+        </View>
       </View>
 
       <View style={[styles.hero, compact && styles.heroCompact]}>
@@ -215,6 +257,30 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 10,
     lineHeight: 14,
+  },
+  brandActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  healthChip: {
+    minHeight: 30,
+    borderRadius: 15,
+    paddingHorizontal: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  healthDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  healthLabel: {
+    fontFamily: fonts.body,
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: '700',
   },
   bell: {
     width: 44,

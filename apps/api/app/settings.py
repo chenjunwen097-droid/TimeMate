@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     jwt_audience: str = "timemate-clients"
     access_token_minutes: int = 30
     refresh_token_days: int = 30
+    cors_origins: list[str] = Field(default_factory=list)
 
 
 @lru_cache

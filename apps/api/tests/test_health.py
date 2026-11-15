@@ -54,3 +54,33 @@ def test_openapi_docs_are_available() -> None:
     client = TestClient(create_app())
 
     assert client.get("/docs").status_code == 200
+
+
+def test_cors_preflight_allows_loopback_expo_origin() -> None:
+    client = TestClient(create_app())
+
+    response = client.options(
+        "/api/v1/health",
+        headers={
+            "Origin": "http://127.0.0.1:8082",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:8082"
+
+
+def test_cors_preflight_rejects_unapproved_origin() -> None:
+    client = TestClient(create_app())
+
+    response = client.options(
+        "/api/v1/health",
+        headers={
+            "Origin": "https://untrusted.example",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers

@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
@@ -26,6 +27,17 @@ def create_app(
     app.state.auth_engine = engine
     app.state.session_factory = build_session_factory(engine)
 
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=app_settings.cors_origins,
+        allow_origin_regex=(
+            r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
+            if app_settings.environment == "development"
+            else None
+        ),
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Accept", "Authorization", "Content-Type"],
+    )
     register_exception_handlers(app)
     app.include_router(auth_router, prefix="/api/v1")
 

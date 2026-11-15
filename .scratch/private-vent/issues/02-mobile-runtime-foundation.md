@@ -1,7 +1,7 @@
 # Task 02: Create the Expo mobile walking skeleton
 
 Type: task
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 01
 
 ## Description
@@ -10,17 +10,17 @@ Create the React Native application under `apps/mobile` using Expo, Expo Router,
 
 ## Acceptance Criteria
 
-- [ ] The application starts and renders a Chinese-language placeholder screen.
-- [ ] The API base URL comes from Expo public environment configuration.
-- [ ] The screen distinguishes loading, healthy, and unavailable backend states.
-- [ ] One component test covers the unavailable and healthy states.
+- [x] The application starts and renders a Chinese-language placeholder screen.
+- [x] The API base URL comes from Expo public environment configuration.
+- [x] The screen distinguishes loading, healthy, and unavailable backend states.
+- [x] One component test covers the unavailable and healthy states.
 
 ## Verification
 
-- [ ] `npm --prefix apps/mobile run typecheck`
-- [ ] `npm --prefix apps/mobile test -- --runInBand`
-- [ ] `npm --prefix apps/mobile run lint`
-- [ ] Manual check: start the API and application, then observe the healthy state.
+- [x] `npm --prefix apps/mobile run typecheck`
+- [x] `npm --prefix apps/mobile test -- --runInBand`
+- [x] `npm --prefix apps/mobile run lint`
+- [x] Manual check: start the API and application, then observe the healthy state.
 
 ## Dependencies
 

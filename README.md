@@ -5,12 +5,15 @@ TimeMate is a private emotional companion for two partners in a long-distance re
 ## Run The Prototype
 
 ```powershell
+Copy-Item apps/mobile/.env.example apps/mobile/.env.local
 cd apps/mobile
 npm install
 npm run web
 ```
 
-No API, database, provider key, or backend service is required.
+The Home screen checks the backend and shows `API 正常`, `连接中`, or `服务不可用`. Web and the iOS simulator use `http://127.0.0.1:8000`; the Android emulator uses `http://10.0.2.2:8000`. For a physical device, set `EXPO_PUBLIC_API_BASE_URL` in `apps/mobile/.env.local` to the computer's LAN address.
+
+No database, provider key, or backend service is required to review the fixture-backed prototype flows.
 
 ## Verify
 
@@ -33,10 +36,11 @@ The repository path contains Chinese characters, so this Windows workspace keeps
 $env:UV_CACHE_DIR = (Join-Path $PWD '.uv-cache')
 $env:UV_PROJECT_ENVIRONMENT = 'C:\Users\junwen\AppData\Local\Temp\timemate-api-venv'
 uv sync
-uv run uvicorn app.main:app --app-dir apps/api --port 8000
+uv run uvicorn app.main:app --app-dir apps/api --host 0.0.0.0 --port 8000
 ```
 
 Open `http://127.0.0.1:8000/api/v1/health` or `http://127.0.0.1:8000/docs`.
+In development, the API accepts CORS requests only from loopback Expo origins.
 
 ```powershell
 uv run pytest apps/api/tests -q

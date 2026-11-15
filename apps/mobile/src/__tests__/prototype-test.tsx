@@ -16,6 +16,12 @@ jest.mock('expo-router', () => ({
   },
 }));
 
+const healthyCheck = jest.fn().mockResolvedValue({
+  status: 'ok',
+  service: 'timemate-api',
+  version: '0.1.0',
+});
+
 const metrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
   insets: { top: 44, left: 0, right: 0, bottom: 34 },
@@ -35,7 +41,7 @@ describe('TimeMate prototype', () => {
   });
 
   it('opens the Status Card flow from Home', async () => {
-    const screen = await renderWithPrototype(<HomeScreen />);
+    const screen = await renderWithPrototype(<HomeScreen checkHealth={healthyCheck} />);
 
     expect(screen.getByText('今天过得怎么样？')).toBeTruthy();
     fireEvent.press(screen.getByText('状态卡片'));
