@@ -32,6 +32,10 @@ _Avoid_: Love score, intimacy score, psychological diagnosis
 A user-facing classification of communication as normal, warning, conflict, or high risk. It never measures love, intimacy, or the worth of the Couple.
 _Avoid_: Relationship score, intimacy score, love grade
 
+**Analyzable Contribution**:
+A message in an Authorized Conversation that contains user-authored text, a transcript, or a text-bearing Emotion Card, AI Emotion Capsule, or media caption.
+_Avoid_: Attachment-only message, system event
+
 **Safety Event**:
 Authorized conversation content that indicates self-harm, suicide, violence, abuse, or another immediate personal-safety concern.
 _Avoid_: High-risk score, negative emotion
