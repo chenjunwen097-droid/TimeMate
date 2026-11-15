@@ -94,6 +94,10 @@ _Avoid_: Partner-visible label, system tag override
 A private record with one editable entry per date, containing a user's thoughts, feelings, and explicitly associated media.
 _Avoid_: Public journal, shared diary
 
+**Common Memories**:
+A shared chronological collection of explicitly saved messages from a Couple Conversation; either partner may add or remove a memory without the other's approval, and removal never deletes the original conversation content.
+_Avoid_: Shared diary, automatic archive, private media library
+
 ## Scope
 
 **Explore**:
