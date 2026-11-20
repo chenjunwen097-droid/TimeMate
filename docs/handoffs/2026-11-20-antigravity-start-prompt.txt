@@ -1,0 +1,23 @@
+You are continuing the TimeMate project on branch `master` after the 2026-11-20 real-device acceptance fixes, two-axis `/code-review`, and logical explicit-path commits.
+
+First read:
+1. AGENTS.md
+2. docs/handoffs/2026-11-20-antigravity-handoff.md
+3. `%TEMP%\timemate-handoff-2026-11-20.md`
+4. Only the ADRs and verification documents that the handoff names (`0016`, `0017`, `0018`, `chat-composer-media-stt.md`, `status-cards.md`).
+
+Note repo skills setup (`setup-matt-pocock-skills` is configured with Local Markdown under `.scratch/<feature>/`, 5 canonical triage labels, and single-context `GLOSSARY.md` / `docs/adr/`).
+
+Then check status before touching code:
+- `git status --short --branch` and `git log -n 6 --oneline`
+- Check if `:8001` (FastAPI), `:8002` (SSH STT tunnel), `:8091` (Expo Metro/Web), and `adb reverse` are active if real-device or web testing is needed.
+- Run `.\scripts\verify.ps1` after making edits or before creating commits.
+
+Preserve the product rules in `GLOSSARY.md` and accepted ADRs, and keep the protected reference files (`prd.md`, `技术文档.md`, `ui参考图.png`) untouched. Stage explicit paths only; never use `git add .` or `git add -A`.
+
+Priorities for the next session:
+1. Fix the non-blocking `/code-review` follow-ups using TDD (`tdd` skill):
+   - Sign `CommonMemoryResponse.media` URLs via `media_storage.create_download_url` and omit raw `object_key` / `photo_object_key` fields from API responses (`apps/api/app/common_memories/`, `status_cards/`, `messages/`).
+   - Render Status Card photos and attachment previews in `apps/mobile/src/app/memories/index.tsx`.
+   - Upload album multi-selected assets sequentially in `ConversationScreen.tsx` and show `uploading` spinner in empty-draft voice-to-text mode in `MessageComposer.tsx`.
+2. Optionally run `/retro` to convert session learnings (Android `TextInput` focus/IME races, `expo-camera` seconds units, junction sandbox notes) into permanent guardrails.
