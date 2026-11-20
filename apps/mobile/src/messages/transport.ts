@@ -1,12 +1,34 @@
 import type { UnderstandingFeedback } from '@/understandingFeedback/types';
 
+export type MessageType =
+  | 'text'
+  | 'capsule'
+  | 'image'
+  | 'file'
+  | 'sticker'
+  | 'voice'
+  | 'video';
+
+export interface MessageReplyPreview {
+  id: string;
+  sender_id: string;
+  content: string;
+  message_type: string;
+  recalled_at: string | null;
+}
+
 export interface RealtimeMessage {
   id: string;
   couple_id: string;
   sender_id: string;
   content: string;
-  message_type: 'text';
+  message_type: MessageType;
+  metadata?: Record<string, unknown>;
+  reply_to?: MessageReplyPreview | null;
+  favorite?: boolean;
   created_at: string;
+  edited_at?: string | null;
+  recalled_at?: string | null;
   understanding_feedback?: UnderstandingFeedback | null;
 }
 
@@ -19,6 +41,11 @@ export interface RealtimeMessageRead {
 export interface MessagePage {
   items: RealtimeMessage[];
   next_cursor: string | null;
+}
+
+export interface ChatSummary {
+  latest: RealtimeMessage | null;
+  unread_count: number;
 }
 
 export type RealtimeMessageEvent =
@@ -35,6 +62,18 @@ export interface MessageEventHandlers {
 export interface ConversationTransport {
   loadPage: (cursor?: string) => Promise<MessagePage>;
   sendMessage: (content: string, idempotencyKey: string) => Promise<RealtimeMessage>;
+  sendRichMessage?: (
+    message: {
+      content?: string;
+      message_type?: MessageType;
+      metadata?: Record<string, unknown>;
+      reply_to_id?: string | null;
+    },
+    idempotencyKey: string,
+  ) => Promise<RealtimeMessage>;
+  editMessage?: (messageId: string, content: string) => Promise<RealtimeMessage>;
+  setFavorite?: (messageId: string, favorite: boolean) => Promise<RealtimeMessage>;
+  deleteMessage?: (messageId: string, scope: 'me' | 'everyone') => Promise<void>;
   markRead: (messageId: string) => Promise<RealtimeMessageRead>;
   subscribe: (handlers: MessageEventHandlers) => () => void;
 }

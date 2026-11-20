@@ -1,0 +1,434 @@
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { useState } from 'react';
+import { Dimensions, Keyboard, StyleSheet, TextInput } from 'react-native';
+
+import {
+  MessageComposer,
+  resolveVoiceZone,
+} from '@/messages/components/MessageComposer';
+import { colors } from '@/theme';
+
+function ComposerHarness({
+  onSend = jest.fn(),
+  onAlbum = jest.fn(),
+  onCamera = jest.fn(),
+  onFile = jest.fn(),
+  onStatus = jest.fn(),
+  onVoiceStart = jest.fn(async () => true),
+  onVoiceRelease = jest.fn(),
+  initialValue = '',
+}: {
+  onSend?: jest.Mock;
+  onAlbum?: jest.Mock;
+  onCamera?: jest.Mock;
+  onFile?: jest.Mock;
+  onStatus?: jest.Mock;
+  onVoiceStart?: jest.Mock;
+  onVoiceRelease?: jest.Mock;
+  initialValue?: string;
+}) {
+  const [value, setValue] = useState(initialValue);
+  return (
+    <MessageComposer
+      value={value}
+      onChangeText={setValue}
+      onSend={onSend}
+      onVoiceStart={onVoiceStart}
+      onVoiceRelease={onVoiceRelease}
+      onVoiceCancel={jest.fn()}
+      onVoiceTranscribe={jest.fn()}
+      onAlbum={onAlbum}
+      onCamera={onCamera}
+      onFile={onFile}
+      onStatus={onStatus}
+      recording={false}
+      uploading={false}
+    />
+  );
+}
+
+describe('MessageComposer', () => {
+  it('resolves the release action from left/right screen halves and upward slide', () => {
+    expect(resolveVoiceZone(0, -50, 120, 390)).toBe('cancel');
+    expect(resolveVoiceZone(0, -50, 260, 390)).toBe('transcribe');
+    expect(resolveVoiceZone(0, -15, 120, 390)).toBe('send');
+    expect(resolveVoiceZone(-70, -90)).toBe('cancel');
+    expect(resolveVoiceZone(70, -90)).toBe('transcribe');
+    expect(resolveVoiceZone(10, -90)).toBe('send');
+    expect(resolveVoiceZone(-70, -20)).toBe('send');
+  });
+
+  it('starts only after a hold and sends immediately on release', async () => {
+    jest.useFakeTimers();
+    const onVoiceStart = jest.fn(async () => true);
+    const onVoiceRelease = jest.fn();
+    const screen = await render(
+      <ComposerHarness
+        onVoiceStart={onVoiceStart}
+        onVoiceRelease={onVoiceRelease}
+      />,
+    );
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
+    const voiceButton = screen.getByLabelText('按住说话');
+    expect(screen.getByLabelText('展开键盘')).toBeTruthy();
+    expect(screen.queryByLabelText('打开表情')).toBeNull();
+    expect(screen.queryByLabelText('更多操作')).toBeNull();
+    const touchHistory = {
+      touchBank: [
+        {
+          touchActive: true,
+          currentTimeStamp: 1,
+          currentPageX: 300,
+          currentPageY: 700,
+          previousPageX: 300,
+          previousPageY: 700,
+        },
+      ],
+      numberActiveTouches: 1,
+      indexOfSingleActiveTouch: 0,
+      mostRecentTimeStamp: 1,
+    };
+
+    await fireEvent(voiceButton, 'responderGrant', {
+      nativeEvent: { touches: [{ pageX: 300, pageY: 700 }] },
+      touchHistory,
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(230);
+    });
+    expect(onVoiceStart).toHaveBeenCalledTimes(1);
+
+    await fireEvent(voiceButton, 'responderRelease', {
+      nativeEvent: { touches: [] },
+      touchHistory,
+    });
+    expect(onVoiceRelease).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
+  it('keeps recording after sliding into cancel and cancels only on release', async () => {
+    jest.useFakeTimers();
+    const onVoiceStart = jest.fn(async () => true);
+    const onVoiceCancel = jest.fn();
+    const voiceProps = {
+      value: '',
+      onChangeText: jest.fn(),
+      onSend: jest.fn(),
+      onVoiceCancel,
+      onAlbum: jest.fn(),
+      onCamera: jest.fn(),
+      onFile: jest.fn(),
+      onStatus: jest.fn(),
+      uploading: false,
+    };
+    function RecordingHarness() {
+      const [recording, setRecording] = useState(false);
+      return (
+        <MessageComposer
+          {...voiceProps}
+          recording={recording}
+          onVoiceStart={async () => {
+            setRecording(true);
+            return onVoiceStart();
+          }}
+          onVoiceRelease={() => setRecording(false)}
+          onVoiceCancel={() => {
+            setRecording(false);
+            onVoiceCancel();
+          }}
+          onVoiceTranscribe={() => setRecording(false)}
+        />
+      );
+    }
+    const screen = await render(
+      <RecordingHarness />,
+    );
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
+    const voiceButton = screen.getByLabelText('按住说话');
+    expect(screen.getByLabelText('展开键盘')).toBeTruthy();
+    expect(screen.queryByLabelText('打开表情')).toBeNull();
+    expect(screen.queryByLabelText('更多操作')).toBeNull();
+    const initialHistory = {
+      touchBank: [
+        {
+          touchActive: true,
+          currentTimeStamp: 1,
+          currentPageX: 300,
+          currentPageY: 700,
+          previousPageX: 300,
+          previousPageY: 700,
+        },
+      ],
+      numberActiveTouches: 1,
+      indexOfSingleActiveTouch: 0,
+      mostRecentTimeStamp: 1,
+    };
+    await fireEvent(voiceButton, 'responderGrant', {
+      nativeEvent: { touches: [{ pageX: 300, pageY: 700 }] },
+      touchHistory: initialHistory,
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(230);
+    });
+
+    await fireEvent(voiceButton, 'responderMove', {
+      nativeEvent: { touches: [{ pageX: 230, pageY: 610 }] },
+      touchHistory: {
+        ...initialHistory,
+        touchBank: [
+          {
+            ...initialHistory.touchBank[0],
+            currentTimeStamp: 2,
+            currentPageX: 230,
+            currentPageY: 610,
+          },
+        ],
+        mostRecentTimeStamp: 2,
+      },
+    });
+    expect(screen.getByText('松开取消')).toBeTruthy();
+    expect(onVoiceCancel).not.toHaveBeenCalled();
+
+    await fireEvent(voiceButton, 'responderRelease', {
+      nativeEvent: { touches: [] },
+      touchHistory: initialHistory,
+    });
+    expect(onVoiceCancel).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
+  it('highlights cancel zone in red and transcribe zone in blue when sliding up', async () => {
+    jest.useFakeTimers();
+    const onVoiceStart = jest.fn(async () => true);
+    const onVoiceCancel = jest.fn();
+    const onVoiceTranscribe = jest.fn();
+    function RecordingHarness() {
+      const [recording, setRecording] = useState(false);
+      return (
+        <MessageComposer
+          value=""
+          onChangeText={jest.fn()}
+          onSend={jest.fn()}
+          onVoiceStart={async () => {
+            setRecording(true);
+            return onVoiceStart();
+          }}
+          onVoiceRelease={() => setRecording(false)}
+          onVoiceCancel={() => {
+            setRecording(false);
+            onVoiceCancel();
+          }}
+          onVoiceTranscribe={() => {
+            setRecording(false);
+            onVoiceTranscribe();
+          }}
+          onAlbum={jest.fn()}
+          onCamera={jest.fn()}
+          onFile={jest.fn()}
+          onStatus={jest.fn()}
+          recording={recording}
+          uploading={false}
+        />
+      );
+    }
+    const screen = await render(<RecordingHarness />);
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
+    const voiceButton = screen.getByLabelText('按住说话');
+    const initialHistory = {
+      touchBank: [
+        {
+          touchActive: true,
+          currentTimeStamp: 1,
+          currentPageX: 200,
+          currentPageY: 700,
+          previousPageX: 200,
+          previousPageY: 700,
+        },
+      ],
+      numberActiveTouches: 1,
+      indexOfSingleActiveTouch: 0,
+      mostRecentTimeStamp: 1,
+    };
+    await fireEvent(voiceButton, 'responderGrant', {
+      nativeEvent: { touches: [{ pageX: 200, pageY: 700 }] },
+      touchHistory: initialHistory,
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+
+    const screenWidth = Dimensions.get('window').width;
+    const leftX = Math.round(screenWidth * 0.25);
+    const rightX = Math.round(screenWidth * 0.75);
+    await fireEvent(voiceButton, 'responderMove', {
+      nativeEvent: { touches: [{ pageX: leftX, pageY: 610 }] },
+      touchHistory: {
+        ...initialHistory,
+        touchBank: [
+          {
+            ...initialHistory.touchBank[0],
+            currentTimeStamp: 2,
+            currentPageX: leftX,
+            currentPageY: 610,
+          },
+        ],
+        mostRecentTimeStamp: 2,
+      },
+    });
+    expect(screen.getByText('松开取消')).toBeTruthy();
+    expect(
+      StyleSheet.flatten(screen.getByLabelText('左半屏取消区').props.style)
+        .backgroundColor,
+    ).toBe(colors.danger);
+    expect(
+      StyleSheet.flatten(screen.getByLabelText('按住说话').props.style)
+        .backgroundColor,
+    ).toBe(colors.danger);
+
+    await fireEvent(voiceButton, 'responderMove', {
+      nativeEvent: { touches: [{ pageX: rightX, pageY: 610 }] },
+      touchHistory: {
+        ...initialHistory,
+        touchBank: [
+          {
+            ...initialHistory.touchBank[0],
+            currentTimeStamp: 3,
+            currentPageX: rightX,
+            currentPageY: 610,
+          },
+        ],
+        mostRecentTimeStamp: 3,
+      },
+    });
+    expect(screen.getByText('松开转文字')).toBeTruthy();
+    expect(
+      StyleSheet.flatten(screen.getByLabelText('右半屏转文字区').props.style)
+        .backgroundColor,
+    ).toBe('#2B6FD6');
+    expect(
+      StyleSheet.flatten(screen.getByLabelText('按住说话').props.style)
+        .backgroundColor,
+    ).toBe('#2B6FD6');
+
+    await fireEvent(voiceButton, 'responderRelease', {
+      nativeEvent: { touches: [] },
+      touchHistory: initialHistory,
+    });
+    expect(onVoiceTranscribe).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
+
+  it('shows voice toggle, emoji, and add actions when the draft is empty', async () => {
+    const focusSpy = jest.spyOn(TextInput.prototype, 'focus');
+    const blurSpy = jest.spyOn(TextInput.prototype, 'blur');
+    const screen = await render(<ComposerHarness />);
+
+    expect(screen.getByLabelText('切换语音输入')).toBeTruthy();
+    expect(screen.getByLabelText('打开表情')).toBeTruthy();
+    expect(screen.getByLabelText('更多操作')).toBeTruthy();
+    expect(screen.queryByLabelText('发送消息')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
+    expect(screen.getByLabelText('按住说话')).toBeTruthy();
+    expect(screen.getByLabelText('展开键盘')).toBeTruthy();
+    expect(screen.queryByLabelText('消息输入框')).toBeNull();
+    expect(screen.queryByLabelText('打开表情')).toBeNull();
+
+    focusSpy.mockClear();
+    blurSpy.mockClear();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByLabelText('展开键盘'));
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    jest.useRealTimers();
+    expect(screen.getByLabelText('消息输入框').props.editable).toBe(true);
+    expect(screen.getByLabelText('切换语音输入')).toBeTruthy();
+    expect(blurSpy).toHaveBeenCalled();
+    expect(focusSpy).toHaveBeenCalled();
+    focusSpy.mockRestore();
+    blurSpy.mockRestore();
+  });
+
+  it('shows emoji and send actions when the draft has content', async () => {
+    const screen = await render(<ComposerHarness />);
+    await fireEvent.changeText(screen.getByLabelText('消息输入框'), '你好');
+
+    expect(screen.queryByLabelText('切换语音输入')).toBeNull();
+    expect(screen.queryByLabelText('按住说话')).toBeNull();
+    expect(screen.getByLabelText('打开表情')).toBeTruthy();
+    expect(screen.getByLabelText('发送消息')).toBeTruthy();
+    expect(screen.queryByLabelText('更多操作')).toBeNull();
+  });
+
+  it('opens the emoji panel without focusing the input and inserts emoji at selection', async () => {
+    jest.useFakeTimers();
+    const dismissSpy = jest.spyOn(Keyboard, 'dismiss');
+    const focusSpy = jest.spyOn(TextInput.prototype, 'focus');
+    const screen = await render(<ComposerHarness initialValue="你好" />);
+    const input = screen.getByLabelText('消息输入框');
+    await fireEvent(input, 'selectionChange', {
+      nativeEvent: { selection: { start: 1, end: 1 } },
+    });
+    focusSpy.mockClear();
+    dismissSpy.mockClear();
+
+    await fireEvent.press(screen.getByLabelText('打开表情'));
+    await act(async () => {
+      jest.advanceTimersByTime(120);
+    });
+    expect(dismissSpy).toHaveBeenCalled();
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('消息输入框').props.showSoftInputOnFocus).not.toBe(false);
+
+    await fireEvent.press(screen.getByLabelText('插入表情 😊'));
+    await act(async () => {
+      jest.advanceTimersByTime(120);
+    });
+
+    const updatedInput = screen.getByLabelText('消息输入框');
+    expect(updatedInput.props.value).toBe('你😊好');
+    expect(updatedInput.props.selection).toEqual({ start: 3, end: 3 });
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Unicode 表情面板')).toBeTruthy();
+    focusSpy.mockRestore();
+    dismissSpy.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it('exposes only the agreed add-menu destinations', async () => {
+    const onAlbum = jest.fn();
+    const onCamera = jest.fn();
+    const onFile = jest.fn();
+    const onStatus = jest.fn();
+    const screen = await render(
+      <ComposerHarness
+        onAlbum={onAlbum}
+        onCamera={onCamera}
+        onFile={onFile}
+        onStatus={onStatus}
+      />,
+    );
+
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    expect(screen.getByText('相册')).toBeTruthy();
+    expect(screen.getByText('拍照')).toBeTruthy();
+    expect(screen.getByText('文件')).toBeTruthy();
+    expect(screen.getByText('沟通状态')).toBeTruthy();
+    expect(screen.queryByText('图片')).toBeNull();
+    expect(screen.queryByText('视频')).toBeNull();
+
+    await fireEvent.press(screen.getByText('相册'));
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    await fireEvent.press(screen.getByText('拍照'));
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    await fireEvent.press(screen.getByText('文件'));
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    await fireEvent.press(screen.getByText('沟通状态'));
+
+    expect(onAlbum).toHaveBeenCalledTimes(1);
+    expect(onCamera).toHaveBeenCalledTimes(1);
+    expect(onFile).toHaveBeenCalledTimes(1);
+    expect(onStatus).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,10 +1,9 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Linking, Pressable, ScrollView, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { ConversationScreen } from '@/app/conversation';
+import { ConversationScreen } from '@/messages/ConversationScreen';
 import {
   ConversationTransport,
   MessageEventHandlers,
@@ -13,6 +12,30 @@ import {
   RealtimeMessageRead,
 } from '@/messages/transport';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
+
+const mockVoicePlayer = {
+  pause: jest.fn(),
+  play: jest.fn(),
+  replace: jest.fn(),
+};
+
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: () => mockVoicePlayer,
+  useAudioPlayerStatus: () => ({
+    currentTime: 0,
+    didJustFinish: false,
+    duration: 2.4,
+    playing: false,
+  }),
+}));
+
+jest.mock('expo-video', () => ({
+  VideoView: () => null,
+  useVideoPlayer: () => ({
+    loop: false,
+    play: jest.fn(),
+  }),
+}));
 
 jest.mock('expo-router', () => ({
   router: {
@@ -64,7 +87,26 @@ function createTransport(
   };
 }
 
-async function renderConversation(transport: ConversationTransport) {
+async function renderConversation(
+  transport: ConversationTransport,
+  props: Partial<{
+    filePicker: () => Promise<never>;
+    mediaPicker: () => Promise<{
+      kind: 'image' | 'video';
+      uri: string;
+      content_type: string;
+      file_name: string;
+      size_bytes: number;
+    }[]>;
+    mediaUploader: (asset: {
+      kind: 'image' | 'video';
+      uri: string;
+      content_type: string;
+      file_name: string;
+      size_bytes: number;
+    }) => Promise<never>;
+  }> = {},
+) {
   return await render(
     <SafeAreaProvider initialMetrics={metrics}>
       <PrototypeProvider>
@@ -72,6 +114,7 @@ async function renderConversation(transport: ConversationTransport) {
           transport={transport}
           currentUserId={aliceId}
           partnerName="林屿"
+          {...props}
         />
       </PrototypeProvider>
     </SafeAreaProvider>,
@@ -250,13 +293,307 @@ describe('Couple Conversation', () => {
     );
   });
 
-  it('opens Private Vent from the composer plus menu', async () => {
+  it('opens the compact add menu with album, camera, file, and status', async () => {
     const screen = await renderConversation(createTransport());
     await fireEvent.press(screen.getByLabelText('更多操作'));
 
-    expect(await screen.findByText('Private Vent')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Private Vent'));
+    expect(await screen.findByText('相册')).toBeTruthy();
+    expect(screen.getByText('拍照')).toBeTruthy();
+    expect(screen.getByText('文件')).toBeTruthy();
+    expect(screen.getByText('沟通状态')).toBeTruthy();
+    expect(screen.queryByText('图片')).toBeNull();
+    expect(screen.queryByText('视频')).toBeNull();
+    expect(screen.queryByText('表情')).toBeNull();
+    expect(screen.queryByText('Private Vent')).toBeNull();
+  });
 
-    expect(router.push).toHaveBeenCalledWith('/private-vent');
+  it('keeps a failed album item visible with retry and remove actions', async () => {
+    const screen = await renderConversation(
+      createTransport({ sendRichMessage: jest.fn() }),
+      {
+      mediaPicker: jest.fn(async () => [
+        {
+          kind: 'image' as const,
+          uri: 'file:///cache/failed.jpg',
+          content_type: 'image/jpeg',
+          file_name: 'failed.jpg',
+          size_bytes: 12,
+        },
+      ]),
+      mediaUploader: jest.fn(async () => {
+        throw new Error('upload failed');
+      }),
+      },
+    );
+
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    await fireEvent.press(screen.getByText('相册'));
+
+    expect(await screen.findByLabelText('正在发送的照片')).toBeTruthy();
+    expect(await screen.findByLabelText('重试媒体发送')).toBeTruthy();
+    expect(screen.getByLabelText('移除失败媒体')).toBeTruthy();
+  });
+
+  it('plays a voice message inside the conversation instead of opening an external app', async () => {
+    const voice: RealtimeMessage = {
+      ...message('voice-1', bobId, ''),
+      message_type: 'voice',
+      metadata: {
+        url: 'https://media.example/voice.m4a',
+        duration_ms: 2400,
+      },
+    };
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn().mockResolvedValue({
+          items: [voice],
+          next_cursor: null,
+        }),
+      }),
+    );
+
+    await fireEvent.press(await screen.findByLabelText('播放语音 2 秒'));
+
+    expect(openURL).not.toHaveBeenCalled();
+    expect(await screen.findByLabelText('暂停语音')).toBeTruthy();
+    openURL.mockRestore();
+  });
+
+  it('opens a video message in the in-app player with permanent minimal controls', async () => {
+    const video: RealtimeMessage = {
+      ...message('video-1', bobId, ''),
+      message_type: 'video',
+      metadata: {
+        url: 'https://media.example/video.mp4',
+        file_name: '旅行.mp4',
+        duration_ms: 8000,
+      },
+    };
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn().mockResolvedValue({
+          items: [video],
+          next_cursor: null,
+        }),
+      }),
+    );
+
+    expect(await screen.findByLabelText('视频消息封面')).toBeTruthy();
+    expect(screen.getByText('0:08')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('收到的消息：video'));
+
+    expect(openURL).not.toHaveBeenCalled();
+    expect(await screen.findByLabelText('视频播放器')).toBeTruthy();
+    expect(screen.getByLabelText('视频播放控制栏')).toBeTruthy();
+    expect(screen.getByLabelText('暂停视频')).toBeTruthy();
+    expect(screen.getByLabelText('视频进度条')).toBeTruthy();
+    expect(screen.getByText('00:00 / 00:00')).toBeTruthy();
+    openURL.mockRestore();
+  });
+
+  it('scrolls to the bottom on entry and after sending messages', async () => {
+    const scrollToEndSpy = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+    let resolveSend!: (value: RealtimeMessage) => void;
+    const sendMessage = jest.fn(
+      () =>
+        new Promise<RealtimeMessage>((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn().mockResolvedValue({
+          items: [message('m-1', bobId, '历史消息一')],
+          next_cursor: null,
+        }),
+        sendMessage,
+      }),
+    );
+
+    expect(await screen.findByText('历史消息一')).toBeTruthy();
+    await waitFor(() => expect(scrollToEndSpy).toHaveBeenCalled());
+
+    const scrollView = screen.getByTestId('conversation-scroll-view');
+    scrollToEndSpy.mockClear();
+    await fireEvent(scrollView, 'layout', {
+      nativeEvent: { layout: { width: 390, height: 500 } },
+    });
+    expect(scrollToEndSpy).toHaveBeenCalled();
+
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { y: 100 },
+        contentSize: { height: 1200, width: 390 },
+        layoutMeasurement: { height: 500, width: 390 },
+      },
+    });
+    expect(await screen.findByLabelText('回到底部')).toBeTruthy();
+
+    scrollToEndSpy.mockClear();
+    await fireEvent.changeText(screen.getByLabelText('消息输入框'), '新发出一条');
+    await fireEvent.press(screen.getByLabelText('发送消息'));
+
+    expect(screen.queryByLabelText('回到底部')).toBeNull();
+    await waitFor(() => expect(scrollToEndSpy).toHaveBeenCalled());
+
+    scrollToEndSpy.mockClear();
+    await act(async () => {
+      resolveSend(message('server-new', aliceId, '新发出一条'));
+    });
+    await waitFor(() => expect(screen.getByText('已发送')).toBeTruthy());
+    expect(scrollToEndSpy).toHaveBeenCalled();
+    scrollToEndSpy.mockRestore();
+  });
+
+  it('shows a bottom arrow when scrolled up and replaces it with unread message count on new partner messages', async () => {
+    let handlers: MessageEventHandlers | null = null;
+    const initial = message('m-1', bobId, '第一条消息');
+    const live1 = message('m-2', bobId, '新来的第一条', '2026-11-15T10:02:00Z');
+    const live2 = message('m-3', bobId, '新来的第二条', '2026-11-15T10:03:00Z');
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn().mockResolvedValue({
+          items: [initial],
+          next_cursor: null,
+        }),
+        subscribe: jest.fn((nextHandlers: MessageEventHandlers) => {
+          handlers = nextHandlers;
+          return jest.fn();
+        }),
+      }),
+    );
+
+    expect(await screen.findByText('第一条消息')).toBeTruthy();
+    await waitFor(() => expect(handlers).not.toBeNull());
+    expect(screen.queryByLabelText('回到底部')).toBeNull();
+
+    const scrollView = screen.getByTestId('conversation-scroll-view');
+    await fireEvent.scroll(scrollView, {
+      nativeEvent: {
+        contentOffset: { y: 100 },
+        contentSize: { height: 1200, width: 390 },
+        layoutMeasurement: { height: 600, width: 390 },
+      },
+    });
+    expect(await screen.findByLabelText('回到底部')).toBeTruthy();
+
+    await act(async () => {
+      handlers?.onMessage(live1);
+      handlers?.onMessage(live2);
+    });
+    expect(screen.queryByLabelText('回到底部')).toBeNull();
+    expect(await screen.findByLabelText('2条未读消息')).toBeTruthy();
+    expect(screen.getByText('2条未读消息')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('2条未读消息'));
+    expect(screen.queryByLabelText('2条未读消息')).toBeNull();
+  });
+
+  it('supports quoting, favoriting, and deleting a received message', async () => {
+    const received = message('partner-action', bobId, '今天有点累。');
+    const setFavorite = jest.fn(async () => ({
+      ...received,
+      favorite: true,
+    }));
+    const deleteMessage = jest.fn(async () => undefined);
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn().mockResolvedValue({
+          items: [received],
+          next_cursor: null,
+        }),
+        setFavorite,
+        deleteMessage,
+      }),
+    );
+
+    await fireEvent(
+      await screen.findByLabelText('收到的消息：今天有点累。'),
+      'longPress',
+    );
+    expect(await screen.findByText('引用')).toBeTruthy();
+    await fireEvent.press(screen.getByText('引用'));
+    expect(screen.getByText('正在引用')).toBeTruthy();
+
+    await fireEvent(
+      screen.getByLabelText('收到的消息：今天有点累。'),
+      'longPress',
+    );
+    await fireEvent.press(screen.getByText('收藏'));
+    await waitFor(() =>
+      expect(setFavorite).toHaveBeenCalledWith('partner-action', true),
+    );
+
+    await fireEvent(
+      screen.getByLabelText('收到的消息：今天有点累。'),
+      'longPress',
+    );
+    await fireEvent.press(screen.getByText('删除'));
+    expect(deleteMessage).not.toHaveBeenCalled();
+    expect(screen.getByText('确认从你的聊天中删除？')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('确认删除'));
+    await waitFor(() =>
+      expect(deleteMessage).toHaveBeenCalledWith('partner-action', 'me'),
+    );
+  });
+
+  it('edits an owned text message from the long-press menu', async () => {
+    const mine = message('mine-action', aliceId, '原来的表达');
+    const editMessage = jest.fn(async (_messageId: string, content: string) => ({
+      ...mine,
+      content,
+      edited_at: '2026-11-15T10:02:00Z',
+    }));
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn().mockResolvedValue({
+          items: [mine],
+          next_cursor: null,
+        }),
+        editMessage,
+      }),
+    );
+
+    await fireEvent(
+      await screen.findByLabelText('我发送的消息：原来的表达'),
+      'longPress',
+    );
+    await fireEvent.press(screen.getByText('编辑'));
+    await fireEvent.changeText(screen.getByLabelText('编辑消息'), '更清楚的表达');
+    await fireEvent.press(screen.getByText('保存修改'));
+
+    await waitFor(() =>
+      expect(editMessage).toHaveBeenCalledWith('mine-action', '更清楚的表达'),
+    );
+    expect(await screen.findByText('更清楚的表达')).toBeTruthy();
+  });
+
+  it('requires confirmation before recalling an owned message', async () => {
+    const mine = message('mine-recall', aliceId, '这条准备撤回');
+    const deleteMessage = jest.fn(async () => undefined);
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn().mockResolvedValue({
+          items: [mine],
+          next_cursor: null,
+        }),
+        deleteMessage,
+      }),
+    );
+
+    await fireEvent(
+      await screen.findByLabelText('我发送的消息：这条准备撤回'),
+      'longPress',
+    );
+    await fireEvent.press(screen.getByText('撤回'));
+    expect(deleteMessage).not.toHaveBeenCalled();
+    expect(screen.getByText('确认撤回这条消息？')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('确认撤回'));
+
+    await waitFor(() =>
+      expect(deleteMessage).toHaveBeenCalledWith('mine-recall', 'everyone'),
+    );
   });
 });

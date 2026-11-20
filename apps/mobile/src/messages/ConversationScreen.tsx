@@ -1,9 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
+  Image,
   KeyboardAvoidingView,
+  Linking,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -14,12 +20,36 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BottomSheet, PrimaryButton, Screen } from '@/components/AppChrome';
+import {
+  BottomSheet,
+  ConfirmDialog,
+  Screen,
+} from '@/components/AppChrome';
+import {
+  composerBottomPadding,
+  manualKeyboardPadding,
+  useKeyboardMetrics,
+} from '@/components/keyboardOverlap';
+import { UserAvatar } from '@/components/UserAvatar';
+import type { AvatarKey } from '@/auth/types';
+import {
+  type ComposerPanel,
+  MessageComposer,
+} from '@/messages/components/MessageComposer';
+import { VoiceMessageBubble } from '@/messages/components/VoiceMessageBubble';
+import { CameraCaptureModal } from '@/messages/components/CameraCaptureModal';
+import { MediaViewerModal } from '@/messages/components/MediaViewerModal';
+import {
+  PermissionDialog,
+  type PermissionScope,
+} from '@/messages/components/PermissionDialog';
 import type { ConversationTransport, RealtimeMessage } from '@/messages/transport';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { CommunicationStatusKind } from '@/prototype/types';
 import { ResponseGuidanceSheet } from '@/responseGuidance/ResponseGuidanceSheet';
 import type { ResponseGuidanceTransport } from '@/responseGuidance/types';
+import type { RecordedAudio, VoiceRecorder } from '@/privateVent/types';
+import type { SpeechToTextTransport } from '@/speechToText/types';
 import type {
   PartnerStatus,
   PartnerStatusCollection,
@@ -27,10 +57,9 @@ import type {
   PartnerStatusTransport,
 } from '@/status/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
-import type {
-  UnderstandingFeedbackState,
-  UnderstandingFeedbackTransport,
-} from '@/understandingFeedback/types';
+import { useVoicePlayback } from './useVoicePlayback';
+import { MediaPermissionError } from './attachments';
+import type { LocalMediaAsset, UploadedAttachment } from './attachments';
 
 const statusOptions: {
   kind: PartnerStatusKind;
@@ -74,33 +103,21 @@ const statusOptions: {
   },
 ];
 
-const feedbackOptions: {
-  value: UnderstandingFeedbackState;
-  title: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}[] = [
-  { value: 'understood', title: '我听懂了', icon: 'checkmark-circle-outline' },
-  {
-    value: 'need_clarification',
-    title: '想再确认一下',
-    icon: 'help-circle-outline',
-  },
-  {
-    value: 'need_more_time',
-    title: '需要一点时间',
-    icon: 'hourglass-outline',
-  },
-];
-
 interface ConversationScreenProps {
   transport: ConversationTransport;
   guidanceTransport?: ResponseGuidanceTransport;
   statusTransport?: PartnerStatusTransport;
-  feedbackTransport?: UnderstandingFeedbackTransport;
   now?: () => Date;
   statusRefreshMs?: number;
   currentUserId: string;
   partnerName: string;
+  partnerAvatarKey?: AvatarKey;
+  filePicker?: () => Promise<UploadedAttachment | null>;
+  mediaPicker?: () => Promise<LocalMediaAsset[]>;
+  mediaUploader?: (asset: LocalMediaAsset) => Promise<UploadedAttachment>;
+  voiceRecorder?: VoiceRecorder;
+  voiceUploader?: (audio: RecordedAudio) => Promise<UploadedAttachment>;
+  speechToTextTransport?: SpeechToTextTransport;
 }
 
 type LoadState = 'loading' | 'ready' | 'error';
@@ -110,7 +127,9 @@ interface PendingMessage {
   localId: string;
   idempotencyKey: string;
   content: string;
+  replyToId: string | null;
   state: PendingState;
+  localMedia?: LocalMediaAsset;
 }
 
 function formatMessageTime(value: string): string {
@@ -125,6 +144,10 @@ function formatMessageTime(value: string): string {
 
 function newIdempotencyKey(): string {
   return `mobile-message-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function newLocalId(): string {
+  return `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function activePartnerCommunicationStatus(
@@ -184,13 +207,20 @@ export function ConversationScreen({
   transport,
   guidanceTransport,
   statusTransport,
-  feedbackTransport,
   now = () => new Date(),
   statusRefreshMs = 30_000,
   currentUserId,
   partnerName,
+  partnerAvatarKey,
+  filePicker,
+  mediaPicker,
+  mediaUploader,
+  voiceRecorder,
+  voiceUploader,
+  speechToTextTransport,
 }: ConversationScreenProps) {
   const insets = useSafeAreaInsets();
+  const keyboardMetrics = useKeyboardMetrics();
   const {
     composerDraft,
     setComposerDraft,
@@ -199,6 +229,7 @@ export function ConversationScreen({
     clearPartnerStatus,
     guidanceDraft,
     setGuidanceDraft,
+    refreshCommonMemories,
   } = usePrototype();
   const [messages, setMessages] = useState<RealtimeMessage[]>([]);
   const [pendingMessages, setPendingMessages] = useState<PendingMessage[]>([]);
@@ -208,19 +239,62 @@ export function ConversationScreen({
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [readMessageIds, setReadMessageIds] = useState<Set<string>>(() => new Set());
   const [isReconnecting, setIsReconnecting] = useState(false);
+  const [isAtBottom, setIsAtBottom] = useState(true);
+  const [unreadBelowCount, setUnreadBelowCount] = useState(0);
+  const isAtBottomRef = useRef(true);
+  const isLoadingOlderRef = useRef(false);
+  const initialScrolledRef = useRef(false);
+  const pendingScrollToBottomRef = useRef(false);
   const markedReadIds = useRef(new Set<string>());
-  const [composerMenu, setComposerMenu] = useState(false);
+  const recordingVoiceRef = useRef(false);
+  const recordingStartedAt = useRef<number | null>(null);
+  const recordingInterval = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordingLimitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const finishVoiceRef = useRef<(action: 'send' | 'cancel' | 'transcribe') => void>(
+    () => undefined,
+  );
+  const sendDraftRef = useRef<() => void>(() => undefined);
+  const startVoiceRef = useRef<() => Promise<boolean>>(async () => false);
+  const pickAlbumRef = useRef<() => Promise<void>>(async () => undefined);
+  const pickFileRef = useRef<() => Promise<void>>(async () => undefined);
+  const lastDurationSecRef = useRef(-1);
+  const lastMeteringBucketRef = useRef(-999);
+  const [composerPanel, setComposerPanel] = useState<ComposerPanel>(null);
+  const messageListRef = useRef<{
+    scrollToEnd: (options?: { animated?: boolean }) => void;
+  } | null>(null);
   const [statusSheet, setStatusSheet] = useState(false);
   const [showReplyTimes, setShowReplyTimes] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [messageSheet, setMessageSheet] = useState<RealtimeMessage | null>(null);
+  const [replyingTo, setReplyingTo] = useState<RealtimeMessage | null>(null);
+  const [editingMessage, setEditingMessage] = useState<RealtimeMessage | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+  const [messageActionError, setMessageActionError] = useState<string | null>(null);
+  const [pendingMessageDeletion, setPendingMessageDeletion] = useState<
+    'me' | 'everyone' | null
+  >(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [recordingDurationMs, setRecordingDurationMs] = useState(0);
+  const [recordingMetering, setRecordingMetering] = useState(-45);
+  const [cameraVisible, setCameraVisible] = useState(false);
+  const [permissionScope, setPermissionScope] = useState<PermissionScope | null>(null);
+  const { player: voicePlayer, status: voicePlayerStatus } = useVoicePlayback();
+  const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  const effectivePlayingVoiceId = voicePlayerStatus.didJustFinish
+    ? null
+    : playingVoiceId;
+  const [mediaViewer, setMediaViewer] = useState<{
+    kind: 'image' | 'video';
+    url: string;
+  } | null>(null);
   const [guidanceTarget, setGuidanceTarget] = useState<RealtimeMessage | null>(null);
   const [guidanceVisible, setGuidanceVisible] = useState(false);
   const [remoteStatuses, setRemoteStatuses] =
     useState<PartnerStatusCollection | null>(null);
   const [, setStatusClockTick] = useState(0);
-  const partnerInitial = partnerName.trim().slice(0, 1).toUpperCase() || '伴';
   const currentTime = now();
   const activePartnerStatus = activePartnerCommunicationStatus(
     remoteStatuses?.partner ?? null,
@@ -242,6 +316,10 @@ export function ConversationScreen({
   const loadMessages = useCallback(async () => {
     try {
       const page = await transport.loadPage();
+      if (!initialScrolledRef.current || isAtBottomRef.current) {
+        initialScrolledRef.current = true;
+        pendingScrollToBottomRef.current = true;
+      }
       setMessages((current) => mergeServerMessages(current, page.items));
       setNextCursor(page.next_cursor);
       setLoadError(null);
@@ -284,7 +362,24 @@ export function ConversationScreen({
   useEffect(() => {
     return transport.subscribe({
       onMessage: (serverMessage) => {
-        setMessages((current) => mergeServerMessages(current, [serverMessage]));
+        setMessages((current) => {
+          const alreadyExists = current.some(
+            (item) => item.id === serverMessage.id,
+          );
+          if (
+            !alreadyExists &&
+            serverMessage.sender_id !== currentUserId &&
+            !isAtBottomRef.current
+          ) {
+            setUnreadBelowCount((count) => count + 1);
+          } else if (
+            serverMessage.sender_id === currentUserId ||
+            isAtBottomRef.current
+          ) {
+            pendingScrollToBottomRef.current = true;
+          }
+          return mergeServerMessages(current, [serverMessage]);
+        });
       },
       onRead: (read) => {
         setReadMessageIds((current) => {
@@ -301,7 +396,7 @@ export function ConversationScreen({
         setIsReconnecting(true);
       },
     });
-  }, [loadMessages, transport]);
+  }, [currentUserId, loadMessages, transport]);
 
   useEffect(() => {
     messages.forEach((message) => {
@@ -320,6 +415,7 @@ export function ConversationScreen({
 
   const loadOlderMessages = async () => {
     if (!nextCursor || isLoadingOlder) return;
+    isLoadingOlderRef.current = true;
     setIsLoadingOlder(true);
     try {
       const page = await transport.loadPage(nextCursor);
@@ -329,6 +425,7 @@ export function ConversationScreen({
     } catch {
       setLoadError('更早的消息暂时无法加载，请稍后重试。');
     } finally {
+      isLoadingOlderRef.current = false;
       setIsLoadingOlder(false);
     }
   };
@@ -381,43 +478,13 @@ export function ConversationScreen({
     }
   };
 
-  const updateUnderstandingFeedback = async (
-    state: UnderstandingFeedbackState,
-  ) => {
-    if (!messageSheet || !feedbackTransport) return;
-    setFeedbackError(null);
-    try {
-      const feedback = await feedbackTransport.set(messageSheet.id, state);
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === feedback.message_id
-            ? { ...message, understanding_feedback: feedback }
-            : message,
-        ),
-      );
-      setMessageSheet(null);
-    } catch {
-      setFeedbackError('理解反馈暂时没有保存成功，可以再试一次。');
-    }
-  };
-
-  const withdrawUnderstandingFeedback = async () => {
-    if (!messageSheet || !feedbackTransport) return;
-    setFeedbackError(null);
-    try {
-      await feedbackTransport.withdraw(messageSheet.id);
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === messageSheet.id
-            ? { ...message, understanding_feedback: null }
-            : message,
-        ),
-      );
-      setMessageSheet(null);
-    } catch {
-      setFeedbackError('理解反馈暂时没有撤回成功，可以再试一次。');
-    }
-  };
+  const pinScrollToBottom = useCallback((animated = false) => {
+    isAtBottomRef.current = true;
+    pendingScrollToBottomRef.current = true;
+    setIsAtBottom(true);
+    setUnreadBelowCount(0);
+    messageListRef.current?.scrollToEnd({ animated });
+  }, []);
 
   const submitPendingMessage = async (pending: PendingMessage) => {
     setPendingMessages((current) =>
@@ -426,10 +493,17 @@ export function ConversationScreen({
       ),
     );
     try {
-      const serverMessage = await transport.sendMessage(
-        pending.content,
-        pending.idempotencyKey,
-      );
+      const serverMessage =
+        pending.replyToId && transport.sendRichMessage
+          ? await transport.sendRichMessage(
+              {
+                content: pending.content,
+                reply_to_id: pending.replyToId,
+              },
+              pending.idempotencyKey,
+            )
+          : await transport.sendMessage(pending.content, pending.idempotencyKey);
+      pinScrollToBottom(false);
       setMessages((current) => mergeServerMessages(current, [serverMessage]));
       setPendingMessages((current) =>
         current.filter((item) => item.localId !== pending.localId),
@@ -443,24 +517,474 @@ export function ConversationScreen({
     }
   };
 
+  const scrollToBottom = useCallback(() => {
+    pinScrollToBottom(true);
+  }, [pinScrollToBottom]);
+
+  useEffect(() => {
+    if (
+      loadState === 'ready' &&
+      !isLoadingOlder &&
+      (pendingScrollToBottomRef.current || isAtBottomRef.current)
+    ) {
+      pendingScrollToBottomRef.current = false;
+      messageListRef.current?.scrollToEnd({ animated: false });
+      const frame = requestAnimationFrame(() => {
+        if (
+          !isLoadingOlderRef.current &&
+          (pendingScrollToBottomRef.current || isAtBottomRef.current)
+        ) {
+          messageListRef.current?.scrollToEnd({ animated: false });
+        }
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    return undefined;
+  }, [isLoadingOlder, loadState, messages.length, pendingMessages.length]);
+
+  const handleListScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+      const distanceFromBottom =
+        contentSize.height - (contentOffset.y + layoutMeasurement.height);
+      const atBottom = distanceFromBottom <= 48;
+      if (isAtBottomRef.current !== atBottom) {
+        isAtBottomRef.current = atBottom;
+        setIsAtBottom(atBottom);
+      }
+      if (atBottom) {
+        setUnreadBelowCount((count) => (count === 0 ? count : 0));
+      }
+    },
+    [],
+  );
+
   const sendComposerDraft = () => {
     const content = composerDraft.trim();
     if (!content) return;
     const pending: PendingMessage = {
-      localId: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      localId: newLocalId(),
       idempotencyKey: newIdempotencyKey(),
       content,
+      replyToId: replyingTo?.id ?? null,
       state: 'sending',
     };
     setComposerDraft('');
+    setReplyingTo(null);
+    pinScrollToBottom(true);
     setPendingMessages((current) => [...current, pending]);
     void submitPendingMessage(pending);
   };
 
+  const toggleVoicePlayback = (message: RealtimeMessage) => {
+    const url = message.metadata?.url;
+    if (typeof url !== 'string') return;
+    if (effectivePlayingVoiceId === message.id) {
+      if (voicePlayerStatus.playing) {
+        voicePlayer.pause();
+        setPlayingVoiceId(null);
+      } else {
+        voicePlayer.play();
+        setPlayingVoiceId(message.id);
+      }
+      return;
+    }
+    voicePlayer.replace(url);
+    voicePlayer.play();
+    setPlayingVoiceId(message.id);
+  };
+
+  const applyUpdatedMessage = (message: RealtimeMessage) => {
+    setMessages((current) => mergeServerMessages(current, [message]));
+  };
+
+  const toggleMessageFavorite = async (message: RealtimeMessage) => {
+    if (!transport.setFavorite) return;
+    setMessageActionError(null);
+    try {
+      const updated = await transport.setFavorite(message.id, !message.favorite);
+      applyUpdatedMessage(updated);
+      await refreshCommonMemories();
+      setMessageSheet(null);
+    } catch {
+      setMessageActionError('收藏状态没有保存成功，请稍后重试。');
+    }
+  };
+
+  const saveEditedMessage = async () => {
+    if (!editingMessage || !transport.editMessage) return;
+    const content = editDraft.trim();
+    if (!content) return;
+    setMessageActionError(null);
+    try {
+      const updated = await transport.editMessage(editingMessage.id, content);
+      applyUpdatedMessage(updated);
+      setEditingMessage(null);
+      setMessageSheet(null);
+    } catch {
+      setMessageActionError('消息没有修改成功，请稍后重试。');
+    }
+  };
+
+  const deleteSelectedMessage = async (scope: 'me' | 'everyone') => {
+    if (!messageSheet || !transport.deleteMessage) return;
+    setMessageActionError(null);
+    try {
+      await transport.deleteMessage(messageSheet.id, scope);
+      if (scope === 'me') {
+        setMessages((current) =>
+          current.filter((message) => message.id !== messageSheet.id),
+        );
+      }
+      setMessageSheet(null);
+    } catch {
+      setMessageActionError('消息没有删除成功，请稍后重试。');
+    }
+  };
+
+  const sendUploadedAttachment = useCallback(async (attachment: UploadedAttachment) => {
+    if (!transport.sendRichMessage) return;
+    const pending: PendingMessage = {
+      localId: newLocalId(),
+      idempotencyKey: newIdempotencyKey(),
+      content: '',
+      replyToId: replyingTo?.id ?? null,
+      state: 'sending',
+    };
+    pinScrollToBottom(true);
+    setPendingMessages((current) => [...current, pending]);
+    setReplyingTo(null);
+    try {
+      const message = await transport.sendRichMessage(
+        {
+          content: '',
+          message_type: attachment.message_type,
+          metadata: attachment.metadata,
+          reply_to_id: pending.replyToId,
+        },
+        pending.idempotencyKey,
+      );
+      pinScrollToBottom(false);
+      setMessages((current) => mergeServerMessages(current, [message]));
+      setPendingMessages((current) =>
+        current.filter((item) => item.localId !== pending.localId),
+      );
+    } catch {
+      setPendingMessages((current) =>
+        current.filter((item) => item.localId !== pending.localId),
+      );
+      throw new Error('Attachment message failed');
+    }
+  }, [pinScrollToBottom, replyingTo?.id, transport]);
+
+  const submitPendingMedia = async (pending: PendingMessage): Promise<boolean> => {
+    if (!pending.localMedia || !mediaUploader || !transport.sendRichMessage) {
+      return false;
+    }
+    setPendingMessages((current) => {
+      const next = { ...pending, state: 'sending' as const };
+      return current.some((item) => item.localId === pending.localId)
+        ? current.map((item) => (item.localId === pending.localId ? next : item))
+        : [...current, next];
+    });
+    try {
+      const attachment = await mediaUploader(pending.localMedia);
+      const message = await transport.sendRichMessage(
+        {
+          content: '',
+          message_type: attachment.message_type,
+          metadata: attachment.metadata,
+          reply_to_id: pending.replyToId,
+        },
+        pending.idempotencyKey,
+      );
+      pinScrollToBottom(false);
+      setMessages((current) => mergeServerMessages(current, [message]));
+      setPendingMessages((current) =>
+        current.filter((item) => item.localId !== pending.localId),
+      );
+      return true;
+    } catch {
+      setPendingMessages((current) =>
+        current.map((item) =>
+          item.localId === pending.localId ? { ...item, state: 'failed' } : item,
+        ),
+      );
+      return false;
+    }
+  };
+
+  const sendLocalMedia = async (asset: LocalMediaAsset): Promise<boolean> => {
+    const pending: PendingMessage = {
+      localId: newLocalId(),
+      idempotencyKey: newIdempotencyKey(),
+      content: '',
+      replyToId: replyingTo?.id ?? null,
+      state: 'sending',
+      localMedia: asset,
+    };
+    setReplyingTo(null);
+    pinScrollToBottom(true);
+    return submitPendingMedia(pending);
+  };
+
+  const uploadAndSendMedia = async (asset: LocalMediaAsset) => {
+    const sent = await sendLocalMedia(asset);
+    if (!sent) throw new Error('Media message failed');
+  };
+
+  const pickAlbum = async () => {
+    if (!mediaPicker || !mediaUploader || uploadingAttachment) return;
+    setAttachmentError(null);
+    setUploadingAttachment(true);
+    try {
+      const assets = await mediaPicker();
+      if (assets.length === 0) return;
+      const results = await Promise.allSettled(assets.map(uploadAndSendMedia));
+      const failed = results.filter((result) => result.status === 'rejected').length;
+      if (failed > 0) {
+        setAttachmentError(
+          failed === assets.length
+            ? '照片或视频没有发送成功，请稍后重试。'
+            : `有 ${failed} 个照片或视频没有发送成功，其余内容已发出。`,
+        );
+      }
+    } catch (error) {
+      if (error instanceof MediaPermissionError) setPermissionScope('library');
+      else setAttachmentError('照片或视频没有发送成功，请稍后重试。');
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const pickFile = async () => {
+    if (!filePicker || uploadingAttachment) return;
+    setAttachmentError(null);
+    setUploadingAttachment(true);
+    try {
+      const attachment = await filePicker();
+      if (attachment) await sendUploadedAttachment(attachment);
+    } catch {
+      setAttachmentError('文件没有发送成功，请稍后重试。');
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const sendCameraMedia = async (asset: LocalMediaAsset) => {
+    if (!mediaUploader || uploadingAttachment) return;
+    setAttachmentError(null);
+    setUploadingAttachment(true);
+    try {
+      await uploadAndSendMedia(asset);
+    } catch {
+      setAttachmentError('刚拍摄的内容没有发送成功，请稍后重试。');
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const clearRecordingTimers = useCallback(() => {
+    if (recordingInterval.current) clearInterval(recordingInterval.current);
+    if (recordingLimitTimer.current) clearTimeout(recordingLimitTimer.current);
+    recordingInterval.current = null;
+    recordingLimitTimer.current = null;
+  }, []);
+
+  const finishVoiceRecording = useCallback(async (
+    action: 'send' | 'cancel' | 'transcribe',
+  ) => {
+    if (!recordingVoiceRef.current || !voiceRecorder) return;
+    recordingVoiceRef.current = false;
+    clearRecordingTimers();
+    const elapsed = recordingStartedAt.current
+      ? Date.now() - recordingStartedAt.current
+      : recordingDurationMs;
+    recordingStartedAt.current = null;
+    setRecordingVoice(false);
+    setRecordingDurationMs(0);
+    setRecordingMetering(-45);
+    setAttachmentError(null);
+
+    if (action === 'cancel') {
+      await voiceRecorder.cancel();
+      return;
+    }
+
+    let audio: RecordedAudio;
+    try {
+      audio = await voiceRecorder.stop();
+    } catch {
+      setAttachmentError('录音没有保存成功，请重试。');
+      return;
+    }
+
+    const effectiveDurationMs = Math.max(audio.duration_ms, elapsed);
+    if (effectiveDurationMs < 1000) {
+      await voiceRecorder.discard(audio);
+      setAttachmentError('说话时间太短。');
+      return;
+    }
+    const normalizedAudio: RecordedAudio = {
+      ...audio,
+      duration_ms: effectiveDurationMs,
+    };
+
+    if (action === 'transcribe') {
+      if (!speechToTextTransport) {
+        await voiceRecorder.discard(audio);
+        setAttachmentError('语音转文字服务暂时不可用。');
+        return;
+      }
+      setUploadingAttachment(true);
+      try {
+        const result = await speechToTextTransport.transcribe(
+          normalizedAudio,
+          () => undefined,
+        );
+        setComposerDraft(result.transcript);
+      } catch {
+        setAttachmentError('语音没有转成文字，请重试。');
+      } finally {
+        await voiceRecorder.discard(audio);
+        setUploadingAttachment(false);
+      }
+      return;
+    }
+
+    if (!voiceUploader) {
+      await voiceRecorder.discard(audio);
+      setAttachmentError('语音消息暂时不可用。');
+      return;
+    }
+
+    setUploadingAttachment(true);
+    try {
+      await sendUploadedAttachment(await voiceUploader(normalizedAudio));
+    } catch {
+      setAttachmentError('语音消息没有发送成功，请稍后重试。');
+    } finally {
+      await voiceRecorder.discard(audio);
+      setUploadingAttachment(false);
+    }
+  }, [
+    clearRecordingTimers,
+    recordingDurationMs,
+    sendUploadedAttachment,
+    setComposerDraft,
+    speechToTextTransport,
+    voiceRecorder,
+    voiceUploader,
+  ]);
+  useEffect(() => {
+    finishVoiceRef.current = (action) => {
+      void finishVoiceRecording(action);
+    };
+  }, [finishVoiceRecording]);
+
+  const startVoiceRecording = async (): Promise<boolean> => {
+    if (!voiceRecorder) return false;
+    setAttachmentError(null);
+    const granted = await voiceRecorder.requestPermission();
+    if (!granted) {
+      setPermissionScope('microphone');
+      return false;
+    }
+    await voiceRecorder.start();
+    recordingVoiceRef.current = true;
+    recordingStartedAt.current = Date.now();
+    lastDurationSecRef.current = 0;
+    lastMeteringBucketRef.current = -45;
+    setRecordingVoice(true);
+    setRecordingDurationMs(0);
+    setRecordingMetering(-45);
+    if (recordingInterval.current) clearInterval(recordingInterval.current);
+    recordingInterval.current = setInterval(() => {
+      if (!recordingVoiceRef.current || !recordingStartedAt.current) return;
+      const status = voiceRecorder.getStatus?.();
+      const elapsed = status?.duration_ms ?? Date.now() - recordingStartedAt.current;
+      const elapsedSec = Math.floor(elapsed / 1000);
+      if (elapsedSec !== lastDurationSecRef.current) {
+        lastDurationSecRef.current = elapsedSec;
+        setRecordingDurationMs(elapsed);
+      }
+      if (typeof status?.metering === 'number') {
+        const bucket = Math.round(status.metering / 4) * 4;
+        if (bucket !== lastMeteringBucketRef.current) {
+          lastMeteringBucketRef.current = bucket;
+          setRecordingMetering(bucket);
+        }
+      }
+    }, 250);
+    recordingLimitTimer.current = setTimeout(() => {
+      finishVoiceRef.current('send');
+    }, 60_000);
+    return true;
+  };
+
+  useEffect(() => {
+    sendDraftRef.current = sendComposerDraft;
+    startVoiceRef.current = startVoiceRecording;
+    pickAlbumRef.current = pickAlbum;
+    pickFileRef.current = pickFile;
+  });
+
+  const handleSendDraft = useCallback(() => sendDraftRef.current(), []);
+  const handleVoiceStart = useCallback(() => startVoiceRef.current(), []);
+  const handleVoiceRelease = useCallback(() => finishVoiceRef.current('send'), []);
+  const handleVoiceCancel = useCallback(() => finishVoiceRef.current('cancel'), []);
+  const handleVoiceTranscribe = useCallback(
+    () => finishVoiceRef.current('transcribe'),
+    [],
+  );
+  const handleAlbum = useCallback(() => void pickAlbumRef.current(), []);
+  const handleCamera = useCallback(() => setCameraVisible(true), []);
+  const handleFile = useCallback(() => void pickFileRef.current(), []);
+  const handleStatus = useCallback(() => {
+    setStatusError(null);
+    setShowReplyTimes(false);
+    setStatusSheet(true);
+  }, []);
+  const handlePanelChange = useCallback((next: ComposerPanel) => {
+    setComposerPanel(next);
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' && recordingVoiceRef.current) {
+        finishVoiceRef.current('cancel');
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(
+    () => () => {
+      clearRecordingTimers();
+      if (recordingVoiceRef.current) {
+        recordingVoiceRef.current = false;
+        void voiceRecorder?.cancel();
+      }
+    },
+    [clearRecordingTimers, voiceRecorder],
+  );
+
   return (
     <Screen scroll={false} padded={false} bottomInset={false}>
       <KeyboardAvoidingView
-        style={styles.flex}
+        style={[
+          styles.flex,
+          {
+            paddingBottom:
+              composerPanel !== null
+                ? 0
+                : manualKeyboardPadding(
+                    Platform.OS,
+                    keyboardMetrics.visible,
+                    keyboardMetrics.height,
+                  ),
+          },
+        ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.header}>
@@ -469,7 +993,7 @@ export function ConversationScreen({
           </Pressable>
           <View style={styles.partnerIdentity}>
             <View style={styles.partnerAvatar}>
-              <Text style={styles.partnerLetter}>{partnerInitial}</Text>
+              <UserAvatar avatarKey={partnerAvatarKey} size={42} />
               <View style={styles.onlineDot} />
             </View>
             <View>
@@ -477,9 +1001,7 @@ export function ConversationScreen({
               <Text style={styles.partnerMeta}>你的伴侣</Text>
             </View>
           </View>
-          <Pressable accessibilityLabel="对话选项" style={styles.headerButton}>
-            <Ionicons name="ellipsis-horizontal" size={21} color={colors.ink} />
-          </Pressable>
+          <View style={styles.headerSpacer} />
         </View>
 
         <View style={styles.statusStrip}>
@@ -528,11 +1050,42 @@ export function ConversationScreen({
           </View>
         ) : null}
 
-        <ScrollView
-          style={styles.flex}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.messages}
-        >
+        <View style={styles.listStage}>
+          <ScrollView
+            testID="conversation-scroll-view"
+            ref={(node) => {
+              messageListRef.current = node as unknown as {
+                scrollToEnd: (options?: { animated?: boolean }) => void;
+              } | null;
+            }}
+            style={styles.flex}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.messages}
+            onScroll={handleListScroll}
+            scrollEventThrottle={16}
+            onContentSizeChange={() => {
+              if (
+                loadState === 'ready' &&
+                !isLoadingOlderRef.current &&
+                (pendingScrollToBottomRef.current || isAtBottomRef.current)
+              ) {
+                pendingScrollToBottomRef.current = false;
+                messageListRef.current?.scrollToEnd({ animated: false });
+              }
+            }}
+            onLayout={() => {
+              if (
+                loadState === 'ready' &&
+                !isLoadingOlderRef.current &&
+                (pendingScrollToBottomRef.current || isAtBottomRef.current)
+              ) {
+                pendingScrollToBottomRef.current = false;
+                messageListRef.current?.scrollToEnd({ animated: false });
+              }
+            }}
+          >
           <Text style={styles.dayLabel}>今天</Text>
           {loadState === 'loading' ? (
             <View accessibilityLabel="正在加载对话" style={styles.loadingState}>
@@ -587,12 +1140,11 @@ export function ConversationScreen({
           ) : null}
           {messages.map((message) => {
             const mine = message.sender_id === currentUserId;
-            const feedback = message.understanding_feedback;
             return (
               <View key={message.id} style={[styles.messageRow, mine && styles.messageRowMine]}>
                 {!mine ? (
                   <View style={styles.smallAvatar}>
-                    <Text style={styles.smallAvatarText}>{partnerInitial}</Text>
+                    <UserAvatar avatarKey={partnerAvatarKey} size={30} />
                   </View>
                 ) : null}
                 <View style={[styles.messageColumn, mine && styles.messageColumnMine]}>
@@ -600,45 +1152,137 @@ export function ConversationScreen({
                     accessibilityRole="button"
                     accessibilityLabel={
                       mine
-                        ? `我发送的消息：${message.content}`
-                        : `收到的消息：${message.content}`
+                        ? `我发送的消息：${message.content || message.message_type}`
+                        : `收到的消息：${message.content || message.message_type}`
                     }
-                    onLongPress={() => !mine && setMessageSheet(message)}
+                    onPress={() => {
+                      const url = message.metadata?.url;
+                      if (typeof url !== 'string') return;
+                      if (message.message_type === 'file') {
+                        void Linking.openURL(url);
+                      } else if (
+                        message.message_type === 'image' ||
+                        message.message_type === 'video'
+                      ) {
+                        setMediaViewer({
+                          kind: message.message_type,
+                          url,
+                        });
+                      }
+                    }}
+                    onLongPress={() => setMessageSheet(message)}
                     delayLongPress={260}
                     style={({ pressed }) => [
                       styles.bubble,
                       mine ? styles.myBubble : styles.partnerBubble,
+                      (message.message_type === 'image' ||
+                        message.message_type === 'video') &&
+                        !message.recalled_at &&
+                        styles.mediaBubble,
+                      message.message_type === 'sticker' && styles.stickerBubble,
+                      message.message_type === 'capsule' && styles.capsuleBubble,
+                      message.message_type === 'voice' && styles.voiceContainer,
                       pressed && styles.pressed,
                     ]}
                   >
-                    <Text style={[styles.messageText, mine && styles.myMessageText]}>
-                      {message.content}
-                    </Text>
+                    {message.reply_to ? (
+                      <View style={styles.replyQuote}>
+                        <Text numberOfLines={2} style={styles.replyQuoteText}>
+                          {message.reply_to.recalled_at
+                            ? '引用了一条已撤回的消息'
+                            : message.reply_to.content || '引用了一条附件消息'}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {message.recalled_at ? (
+                      <Text style={styles.recalledText}>消息已撤回</Text>
+                    ) : message.message_type === 'image' ? (
+                      typeof message.metadata?.url === 'string' ? (
+                        <Image
+                          source={{ uri: message.metadata.url }}
+                          style={styles.messageImage}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View style={styles.attachmentFallback}>
+                          <Ionicons name="image-outline" size={26} color={colors.lavenderDark} />
+                          <Text style={styles.attachmentFallbackText}>图片</Text>
+                        </View>
+                      )
+                    ) : message.message_type === 'video' ? (
+                      <VideoThumbnailBubble
+                        url={
+                          typeof message.metadata?.url === 'string'
+                            ? message.metadata.url
+                            : null
+                        }
+                        durationMs={Number(message.metadata?.duration_ms ?? 0)}
+                      />
+                    ) : message.message_type === 'file' ? (
+                      <View style={styles.attachmentCard}>
+                        <Ionicons name="document-text" size={30} color={colors.lavenderDark} />
+                        <View style={styles.attachmentCopy}>
+                          <Text style={styles.attachmentTitle}>
+                            {String(message.metadata?.file_name ?? '文件')}
+                          </Text>
+                          <Text style={styles.attachmentMeta}>文件消息</Text>
+                        </View>
+                      </View>
+                    ) : message.message_type === 'voice' ? (
+                      <VoiceMessageBubble
+                        durationMs={Number(message.metadata?.duration_ms ?? 0)}
+                        mine={mine}
+                        playing={effectivePlayingVoiceId === message.id}
+                        progress={
+                          effectivePlayingVoiceId === message.id
+                            ? voicePlayerStatus.currentTime /
+                              Math.max(
+                                1,
+                                voicePlayerStatus.duration ||
+                                  Number(message.metadata?.duration_ms ?? 0) / 1000,
+                              )
+                            : 0
+                        }
+                        onPress={() => toggleVoicePlayback(message)}
+                      />
+                    ) : message.message_type === 'sticker' ? (
+                      <Text style={styles.stickerText}>{message.content}</Text>
+                    ) : message.message_type === 'capsule' ? (
+                      <View style={styles.capsuleMessage}>
+                        <View style={styles.capsuleMessageHeader}>
+                          <Ionicons name="sparkles" size={16} color="#C76878" />
+                          <Text style={styles.capsuleMessageLabel}>情感胶囊</Text>
+                          <Pressable
+                            accessibilityLabel={
+                              message.favorite ? '取消收藏胶囊' : '收藏胶囊'
+                            }
+                            onPress={() => void toggleMessageFavorite(message)}
+                            style={styles.capsuleFavorite}
+                          >
+                            <Ionicons
+                              name={message.favorite ? 'star' : 'star-outline'}
+                              size={18}
+                              color={message.favorite ? '#D49A34' : '#FFF6F7'}
+                            />
+                          </Pressable>
+                        </View>
+                        <Text style={[styles.messageText, styles.capsuleMessageText]}>
+                          {message.content}
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text style={[styles.messageText, mine && styles.myMessageText]}>
+                        {message.content}
+                      </Text>
+                    )}
                   </Pressable>
                   <View style={[styles.messageMeta, mine && styles.messageMetaMine]}>
                     <Text style={styles.time}>{formatMessageTime(message.created_at)}</Text>
                     {mine ? (
                       <Text style={styles.deliveryText}>
+                        {message.edited_at ? '已编辑 · ' : ''}
                         {readMessageIds.has(message.id) ? '已读' : '已发送'}
                       </Text>
-                    ) : null}
-                    {feedback ? (
-                      <View style={styles.feedbackBadge}>
-                        <Ionicons name="checkmark" size={11} color={colors.mintDark} />
-                        <Text style={styles.feedbackText}>
-                          {feedback.state === 'understood'
-                            ? mine
-                              ? '对方已理解'
-                              : '你已理解'
-                            : feedback.state === 'need_clarification'
-                              ? mine
-                                ? '对方想再确认'
-                                : '你想再确认'
-                              : mine
-                                ? '对方需要时间'
-                                : '你需要时间'}
-                        </Text>
-                      </View>
                     ) : null}
                   </View>
                 </View>
@@ -651,95 +1295,171 @@ export function ConversationScreen({
               style={[styles.messageRow, styles.messageRowMine]}
             >
               <View style={[styles.messageColumn, styles.messageColumnMine]}>
-                <View style={[styles.bubble, styles.myBubble]}>
-                  <Text style={[styles.messageText, styles.myMessageText]}>
-                    {pending.content}
-                  </Text>
+                <View
+                  style={[
+                    styles.bubble,
+                    pending.localMedia ? styles.mediaBubble : styles.myBubble,
+                  ]}
+                >
+                  {pending.localMedia?.kind === 'image' ? (
+                    <Image
+                      accessibilityLabel="正在发送的照片"
+                      source={{ uri: pending.localMedia.uri }}
+                      resizeMode="cover"
+                      style={styles.messageImage}
+                    />
+                  ) : pending.localMedia?.kind === 'video' ? (
+                    <VideoThumbnailBubble
+                      url={pending.localMedia.uri}
+                      durationMs={pending.localMedia.duration_ms ?? 0}
+                    />
+                  ) : (
+                    <Text style={[styles.messageText, styles.myMessageText]}>
+                      {pending.content}
+                    </Text>
+                  )}
                 </View>
                 {pending.state === 'failed' ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="重试发送"
-                    onPress={() => void submitPendingMessage(pending)}
-                    style={styles.failedDelivery}
-                  >
-                    <Ionicons name="alert-circle-outline" size={13} color={colors.danger} />
-                    <Text style={styles.failedDeliveryText}>未发送，点此重试</Text>
-                  </Pressable>
+                  <View style={styles.failedActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={pending.localMedia ? '重试媒体发送' : '重试发送'}
+                      onPress={() =>
+                        pending.localMedia
+                          ? void submitPendingMedia(pending)
+                          : void submitPendingMessage(pending)
+                      }
+                      style={styles.failedDelivery}
+                    >
+                      <Ionicons name="alert-circle-outline" size={13} color={colors.danger} />
+                      <Text style={styles.failedDeliveryText}>未发送，点此重试</Text>
+                    </Pressable>
+                    {pending.localMedia ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="移除失败媒体"
+                        onPress={() =>
+                          setPendingMessages((current) =>
+                            current.filter((item) => item.localId !== pending.localId),
+                          )
+                        }
+                        style={styles.removeFailedMedia}
+                      >
+                        <Ionicons name="close" size={14} color={colors.inkSoft} />
+                      </Pressable>
+                    ) : null}
+                  </View>
                 ) : (
-                  <Text style={styles.deliveryText}>发送中…</Text>
+                  <Text style={styles.deliveryText}>
+                    {pending.localMedia ? '上传中…' : '发送中…'}
+                  </Text>
                 )}
               </View>
             </View>
           ))}
         </ScrollView>
+          {!isAtBottom ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                unreadBelowCount > 0 ? `${unreadBelowCount}条未读消息` : '回到底部'
+              }
+              onPress={scrollToBottom}
+              style={({ pressed }) => [
+                unreadBelowCount > 0
+                  ? styles.scrollUnreadPill
+                  : styles.scrollBottomButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons
+                name="arrow-down"
+                size={unreadBelowCount > 0 ? 15 : 19}
+                color={unreadBelowCount > 0 ? colors.white : colors.lavenderDark}
+              />
+              {unreadBelowCount > 0 ? (
+                <Text style={styles.scrollUnreadText}>
+                  {unreadBelowCount}条未读消息
+                </Text>
+              ) : null}
+            </Pressable>
+          ) : null}
+        </View>
 
-        <View style={[styles.composerArea, { paddingBottom: Math.max(insets.bottom + 10, 18) }]}>
-          <Pressable
-            accessibilityLabel="更多操作"
-            hitSlop={4}
-            onPress={() => setComposerMenu(true)}
-            style={styles.plusButton}
-          >
-            <Ionicons name="add" size={23} color={colors.lavenderDark} />
-          </Pressable>
-          <TextInput
-            accessibilityLabel="消息输入框"
-            multiline
+        {replyingTo ? (
+          <View style={styles.replyComposerPreview}>
+            <View style={styles.replyComposerLine} />
+            <View style={styles.replyComposerCopy}>
+              <Text style={styles.replyComposerLabel}>正在引用</Text>
+              <Text numberOfLines={1} style={styles.replyComposerText}>
+                {replyingTo.recalled_at
+                  ? '消息已撤回'
+                  : replyingTo.content || '一条附件消息'}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityLabel="取消引用"
+              onPress={() => setReplyingTo(null)}
+              style={styles.replyComposerClose}
+            >
+              <Ionicons name="close" size={18} color={colors.inkSoft} />
+            </Pressable>
+          </View>
+        ) : null}
+        <View
+          style={[
+            styles.composerDock,
+            {
+              paddingBottom:
+                keyboardMetrics.visible || composerPanel !== null
+                  ? 8
+                  : composerBottomPadding(insets.bottom),
+            },
+          ]}
+        >
+          {attachmentError ? (
+            <Text accessibilityRole="alert" style={styles.composerError}>
+              {attachmentError}
+            </Text>
+          ) : null}
+          <MessageComposer
             value={composerDraft}
             onChangeText={setComposerDraft}
-            placeholder="说点什么..."
-            placeholderTextColor="rgba(102,99,126,0.54)"
-            style={styles.composerInput}
+            onSend={handleSendDraft}
+            onVoiceStart={handleVoiceStart}
+            onVoiceRelease={handleVoiceRelease}
+            onVoiceCancel={handleVoiceCancel}
+            onVoiceTranscribe={handleVoiceTranscribe}
+            onAlbum={handleAlbum}
+            onCamera={handleCamera}
+            onFile={handleFile}
+            onStatus={handleStatus}
+            recording={recordingVoice}
+            recordingDurationMs={recordingDurationMs}
+            recordingMetering={recordingMetering}
+            uploading={uploadingAttachment}
+            panelHeight={keyboardMetrics.panelHeight}
+            keyboardVisible={keyboardMetrics.visible}
+            onPanelChange={handlePanelChange}
           />
-          <Pressable
-            accessibilityLabel="发送消息"
-            hitSlop={4}
-            disabled={!composerDraft.trim()}
-            onPress={sendComposerDraft}
-            style={[styles.sendButton, !composerDraft.trim() && styles.sendButtonDisabled]}
-          >
-            <Ionicons name="arrow-up" size={20} color={colors.white} />
-          </Pressable>
         </View>
       </KeyboardAvoidingView>
 
-      <BottomSheet visible={composerMenu} onClose={() => setComposerMenu(false)} title="想怎么表达？">
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            setComposerMenu(false);
-            router.push('/private-vent');
-          }}
-          style={styles.sheetAction}
-        >
-          <View style={[styles.sheetActionIcon, { backgroundColor: colors.lavenderPale }]}>
-            <Ionicons name="leaf-outline" size={22} color={colors.lavenderDark} />
-          </View>
-          <View style={styles.sheetActionCopy}>
-            <Text style={styles.sheetActionTitle}>Private Vent</Text>
-            <Text style={styles.sheetActionBody}>先只对自己说，整理好再决定是否分享</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.inkSoft} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            setComposerMenu(false);
-            setStatusSheet(true);
-          }}
-          style={styles.sheetAction}
-        >
-          <View style={[styles.sheetActionIcon, { backgroundColor: colors.peachPale }]}>
-            <Ionicons name="alarm-outline" size={22} color="#A96167" />
-          </View>
-          <View style={styles.sheetActionCopy}>
-            <Text style={styles.sheetActionTitle}>沟通状态</Text>
-            <Text style={styles.sheetActionBody}>让对方知道你现在能不能聊</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.inkSoft} />
-        </Pressable>
-      </BottomSheet>
+      <CameraCaptureModal
+        visible={cameraVisible}
+        onClose={() => setCameraVisible(false)}
+        onCaptured={sendCameraMedia}
+      />
+      <PermissionDialog
+        scope={permissionScope}
+        onClose={() => setPermissionScope(null)}
+      />
+      <MediaViewerModal
+        visible={mediaViewer !== null}
+        kind={mediaViewer?.kind ?? null}
+        url={mediaViewer?.url ?? null}
+        onClose={() => setMediaViewer(null)}
+      />
 
       <BottomSheet visible={statusSheet} onClose={() => setStatusSheet(false)} title="现在的沟通状态">
         <Text style={styles.sheetDescription}>状态会显示具体结束时间，不产生催促提醒。</Text>
@@ -849,51 +1569,154 @@ export function ConversationScreen({
 
       <BottomSheet
         visible={Boolean(messageSheet)}
-        onClose={() => setMessageSheet(null)}
-        title="这条消息对你意味着什么？"
+        onClose={() => {
+          setMessageSheet(null);
+          setEditingMessage(null);
+          setMessageActionError(null);
+        }}
       >
-        <View style={styles.quoteBubble}>
-          <Text numberOfLines={3} style={styles.quoteText}>
-            {messageSheet?.content}
-          </Text>
-        </View>
-        <PrimaryButton label="请麦麦帮我回应" icon="sparkles-outline" onPress={openGuidance} />
-        <View style={styles.feedbackOptions}>
-          {feedbackOptions.map((option) => (
-            <Pressable
-              key={option.value}
-              accessibilityRole="button"
-              accessibilityLabel={`理解反馈：${option.title}`}
-              onPress={() => void updateUnderstandingFeedback(option.value)}
-              style={({ pressed }) => [
-                styles.feedbackOption,
-                messageSheet?.understanding_feedback?.state === option.value &&
-                  styles.feedbackOptionSelected,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Ionicons name={option.icon} size={19} color={colors.mintDark} />
-              <Text style={styles.feedbackOptionText}>{option.title}</Text>
-            </Pressable>
-          ))}
-        </View>
-        {messageSheet?.understanding_feedback ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="撤回理解反馈"
-            onPress={() => void withdrawUnderstandingFeedback()}
-            style={styles.withdrawFeedback}
-          >
-            <Text style={styles.withdrawFeedbackText}>撤回当前理解反馈</Text>
-          </Pressable>
+        {messageSheet ? (
+          <>
+            <View style={styles.quoteBubble}>
+              <Text numberOfLines={3} style={styles.quoteText}>
+                {messageSheet.recalled_at
+                  ? '这条消息已撤回'
+                  : messageSheet.content || '一条附件消息'}
+              </Text>
+            </View>
+            {editingMessage?.id === messageSheet.id ? (
+              <View style={styles.editPanel}>
+                <TextInput
+                  accessibilityLabel="编辑消息"
+                  multiline
+                  value={editDraft}
+                  onChangeText={setEditDraft}
+                  style={[styles.composerInput, styles.editInput]}
+                />
+                <View style={styles.editActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setEditingMessage(null)}
+                    style={styles.textAction}
+                  >
+                    <Text style={styles.textActionMuted}>取消</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void saveEditedMessage()}
+                    style={styles.textAction}
+                  >
+                    <Text style={styles.textActionPrimary}>保存修改</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.messageActions}>
+                {!messageSheet.recalled_at ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setReplyingTo(messageSheet);
+                      setMessageSheet(null);
+                    }}
+                    style={styles.messageAction}
+                  >
+                    <Ionicons name="return-up-back-outline" size={20} color={colors.lavenderDark} />
+                    <Text style={styles.messageActionText}>引用</Text>
+                  </Pressable>
+                ) : null}
+                {!messageSheet.recalled_at ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void toggleMessageFavorite(messageSheet)}
+                    style={styles.messageAction}
+                  >
+                    <Ionicons
+                      name={messageSheet.favorite ? 'star' : 'star-outline'}
+                      size={20}
+                      color="#C28A2C"
+                    />
+                    <Text style={styles.messageActionText}>
+                      {messageSheet.favorite ? '取消收藏' : '收藏'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {messageSheet.sender_id === currentUserId &&
+                messageSheet.message_type === 'text' &&
+                !messageSheet.recalled_at ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setEditingMessage(messageSheet);
+                      setEditDraft(messageSheet.content);
+                    }}
+                    style={styles.messageAction}
+                  >
+                    <Ionicons name="create-outline" size={20} color={colors.lavenderDark} />
+                    <Text style={styles.messageActionText}>编辑</Text>
+                  </Pressable>
+                ) : null}
+                {messageSheet.sender_id !== currentUserId ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={openGuidance}
+                    style={styles.messageAction}
+                  >
+                    <Ionicons name="sparkles-outline" size={20} color={colors.lavenderDark} />
+                    <Text style={styles.messageActionText}>请麦麦帮我回应</Text>
+                  </Pressable>
+                ) : null}
+                {messageSheet.sender_id === currentUserId && !messageSheet.recalled_at ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setPendingMessageDeletion('everyone')}
+                    style={styles.messageAction}
+                  >
+                    <Ionicons name="arrow-undo-outline" size={20} color={colors.danger} />
+                    <Text style={[styles.messageActionText, styles.dangerText]}>撤回</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setPendingMessageDeletion('me')}
+                  style={styles.messageAction}
+                >
+                  <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                  <Text style={[styles.messageActionText, styles.dangerText]}>删除</Text>
+                </Pressable>
+              </View>
+            )}
+            {messageActionError ? (
+              <Text accessibilityRole="alert" style={styles.actionError}>
+                {messageActionError}
+              </Text>
+            ) : null}
+          </>
         ) : null}
-        {feedbackError ? (
-          <Text accessibilityRole="alert" style={styles.statusError}>
-            {feedbackError}
-          </Text>
-        ) : null}
-        <Text style={styles.sheetDescription}>理解反馈只显示最新状态，不会通知，也不计分。</Text>
       </BottomSheet>
+
+      <ConfirmDialog
+        visible={pendingMessageDeletion !== null}
+        title={
+          pendingMessageDeletion === 'everyone'
+            ? '确认撤回这条消息？'
+            : '确认从你的聊天中删除？'
+        }
+        body={
+          pendingMessageDeletion === 'everyone'
+            ? '双方聊天中都会显示“消息已撤回”。已保存到共同回忆的内容仍会保留。'
+            : '这条消息只会从你的聊天列表隐藏，对方的聊天不会被修改。'
+        }
+        confirmLabel={
+          pendingMessageDeletion === 'everyone' ? '确认撤回' : '确认删除'
+        }
+        onCancel={() => setPendingMessageDeletion(null)}
+        onConfirm={() => {
+          const scope = pendingMessageDeletion;
+          setPendingMessageDeletion(null);
+          if (scope) void deleteSelectedMessage(scope);
+        }}
+      />
 
       {guidanceTarget && guidanceTransport ? (
         <ResponseGuidanceSheet
@@ -916,9 +1739,106 @@ export function ConversationScreen({
   );
 }
 
+function formatDurationChip(durationMs: number): string {
+  const totalSeconds = Math.max(0, Math.round(durationMs / 1000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+const VideoThumbnailPreview = memo(function VideoThumbnailPreview({
+  url,
+}: {
+  url: string;
+}) {
+  const player = useVideoPlayer(url, (instance) => {
+    instance.loop = false;
+    instance.muted = true;
+    instance.pause?.();
+  });
+  return (
+    <VideoView
+      contentFit="cover"
+      nativeControls={false}
+      player={player}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+});
+
+const VideoThumbnailBubble = memo(function VideoThumbnailBubble({
+  url,
+  durationMs,
+}: {
+  url: string | null;
+  durationMs: number;
+}) {
+  return (
+    <View accessibilityLabel="视频消息封面" style={styles.videoThumbnail}>
+      {url ? <VideoThumbnailPreview url={url} /> : null}
+      <View style={styles.videoPlayBadge}>
+        <Ionicons name="play" size={24} color={colors.white} style={styles.videoPlayIcon} />
+      </View>
+      {durationMs > 0 ? (
+        <View style={styles.videoDurationChip}>
+          <Text style={styles.videoDurationText}>
+            {formatDurationChip(durationMs)}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+});
+
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
+  },
+  listStage: {
+    flex: 1,
+    position: 'relative',
+  },
+  scrollBottomButton: {
+    position: 'absolute',
+    bottom: spacing.x3,
+    alignSelf: 'center',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderWidth: 1,
+    borderColor: 'rgba(111,116,216,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#363265',
+    shadowOpacity: 0.14,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  scrollUnreadPill: {
+    position: 'absolute',
+    bottom: spacing.x3,
+    alignSelf: 'center',
+    minHeight: 36,
+    borderRadius: 18,
+    paddingHorizontal: spacing.x3,
+    backgroundColor: colors.lavenderDark,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    shadowColor: '#363265',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  scrollUnreadText: {
+    color: colors.white,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
   },
   header: {
     minHeight: 68,
@@ -935,6 +1855,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.64)',
   },
+  headerSpacer: {
+    width: 44,
+    height: 44,
+  },
   partnerIdentity: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -944,15 +1868,8 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: colors.peach,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  partnerLetter: {
-    color: '#704746',
-    fontFamily: fonts.display,
-    fontSize: 17,
-    fontWeight: '700',
   },
   onlineDot: {
     position: 'absolute',
@@ -1153,12 +2070,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  smallAvatarText: {
-    color: '#704746',
-    fontFamily: fonts.body,
-    fontSize: 10,
-    fontWeight: '700',
-  },
   messageColumn: {
     maxWidth: '76%',
     gap: 5,
@@ -1179,6 +2090,66 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 7,
     backgroundColor: colors.lavender,
   },
+  stickerBubble: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+  },
+  mediaBubble: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    borderRadius: 16,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    overflow: 'hidden',
+  },
+  videoThumbnail: {
+    width: 220,
+    height: 165,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#171522',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoPlayBadge: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: 'rgba(15,13,25,0.56)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoPlayIcon: {
+    marginLeft: 3,
+  },
+  videoDurationChip: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 10,
+    backgroundColor: 'rgba(15,13,25,0.62)',
+  },
+  videoDurationText: {
+    color: colors.white,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  voiceContainer: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+  },
+  capsuleBubble: {
+    minWidth: 240,
+    backgroundColor: '#FFE9E8',
+    borderWidth: 1,
+    borderColor: 'rgba(199,104,120,0.18)',
+  },
   messageText: {
     color: colors.ink,
     fontFamily: fonts.body,
@@ -1187,6 +2158,97 @@ const styles = StyleSheet.create({
   },
   myMessageText: {
     color: colors.white,
+  },
+  capsuleMessage: {
+    gap: spacing.x2,
+  },
+  capsuleMessageHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  capsuleMessageLabel: {
+    flex: 1,
+    color: '#9D4E5D',
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  capsuleFavorite: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.48)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  capsuleMessageText: {
+    color: '#5E3942',
+  },
+  stickerText: {
+    fontSize: 48,
+    lineHeight: 58,
+  },
+  replyQuote: {
+    borderLeftWidth: 3,
+    borderLeftColor: 'rgba(255,255,255,0.56)',
+    paddingLeft: spacing.x2,
+    marginBottom: spacing.x2,
+    opacity: 0.78,
+  },
+  replyQuoteText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    lineHeight: 15,
+  },
+  recalledText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontStyle: 'italic',
+  },
+  messageImage: {
+    width: 220,
+    height: 180,
+    borderRadius: radius.medium,
+  },
+  attachmentCard: {
+    minWidth: 210,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+    padding: spacing.x2,
+  },
+  attachmentCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  attachmentTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  attachmentMeta: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+  },
+  attachmentFallback: {
+    width: 210,
+    height: 150,
+    borderRadius: radius.medium,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x2,
+    backgroundColor: 'rgba(255,255,255,0.45)',
+  },
+  attachmentFallbackText: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '600',
   },
   messageMeta: {
     flexDirection: 'row',
@@ -1212,26 +2274,49 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
+  failedActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x1,
+  },
+  removeFailedMedia: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.72)',
+  },
   failedDeliveryText: {
     color: colors.danger,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '600',
   },
-  feedbackBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(223,244,235,0.9)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+  pendingMediaBubble: {
+    paddingHorizontal: 3,
+    paddingVertical: 3,
+    overflow: 'hidden',
   },
-  feedbackText: {
-    color: colors.mintDark,
+  pendingMediaImage: {
+    width: 180,
+    height: 180,
+    borderRadius: 15,
+  },
+  pendingVideo: {
+    width: 180,
+    height: 120,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x2,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  pendingVideoText: {
+    color: colors.white,
     fontFamily: fonts.body,
-    fontSize: 9,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '700',
   },
   composerArea: {
     paddingTop: spacing.x3,
@@ -1242,6 +2327,56 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(250,249,255,0.92)',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
+  },
+  composerDock: {
+    backgroundColor: 'rgba(250,249,255,0.96)',
+  },
+  composerError: {
+    paddingHorizontal: spacing.x4,
+    paddingTop: spacing.x2,
+    color: colors.danger,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    textAlign: 'center',
+  },
+  replyComposerPreview: {
+    marginHorizontal: spacing.x4,
+    marginBottom: spacing.x1,
+    minHeight: 48,
+    borderRadius: radius.medium,
+    backgroundColor: 'rgba(255,255,255,0.86)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.x3,
+    gap: spacing.x2,
+  },
+  replyComposerLine: {
+    width: 3,
+    alignSelf: 'stretch',
+    marginVertical: spacing.x2,
+    borderRadius: 2,
+    backgroundColor: colors.lavender,
+  },
+  replyComposerCopy: {
+    flex: 1,
+    gap: 1,
+  },
+  replyComposerLabel: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  replyComposerText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  replyComposerClose: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   plusButton: {
     width: 42,
@@ -1282,6 +2417,68 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
+  },
+  attachmentGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.x2,
+  },
+  attachmentAction: {
+    width: '18%',
+    minWidth: 62,
+    minHeight: 78,
+    flexGrow: 1,
+    borderRadius: radius.medium,
+    backgroundColor: 'rgba(242,240,255,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x1,
+  },
+  attachmentActionRecording: {
+    backgroundColor: 'rgba(255,229,233,0.94)',
+  },
+  attachmentActionIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.76)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attachmentActionLabel: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  stickerPicker: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.x1,
+  },
+  stickerChoice: {
+    width: '22%',
+    minHeight: 50,
+    flexGrow: 1,
+    borderRadius: radius.medium,
+    backgroundColor: 'rgba(255,255,255,0.8)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stickerChoiceText: {
+    fontSize: 25,
+  },
+  uploadingRow: {
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x2,
+  },
+  uploadingText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
   },
   sheetActionIcon: {
     width: 46,
@@ -1406,44 +2603,65 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     ...typeScale.body,
   },
-  feedbackOptions: {
+  messageActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.x2,
   },
-  feedbackOption: {
-    flex: 1,
-    minHeight: 76,
-    borderRadius: 18,
-    backgroundColor: 'rgba(223,244,235,0.65)',
+  messageAction: {
+    minWidth: '30%',
+    minHeight: 52,
+    flexGrow: 1,
+    borderRadius: radius.medium,
+    backgroundColor: colors.lavenderPale,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x1,
     paddingHorizontal: spacing.x2,
   },
-  feedbackOptionSelected: {
-    borderWidth: 1,
-    borderColor: 'rgba(59,121,103,0.32)',
-    backgroundColor: 'rgba(203,235,221,0.9)',
-  },
-  feedbackOptionText: {
-    color: colors.mintDark,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  withdrawFeedback: {
-    minHeight: 42,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  withdrawFeedbackText: {
-    color: colors.inkSoft,
+  messageActionText: {
+    color: colors.lavenderDark,
     fontFamily: fonts.body,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  dangerText: {
+    color: colors.danger,
+  },
+  editPanel: {
+    gap: spacing.x3,
+  },
+  editInput: {
+    minHeight: 100,
+    textAlignVertical: 'top',
+  },
+  editActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.x4,
+  },
+  textAction: {
+    minHeight: 42,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.x3,
+  },
+  textActionMuted: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+  },
+  textActionPrimary: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  actionError: {
+    color: colors.danger,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    textAlign: 'center',
   },
   pressed: {
     opacity: 0.8,

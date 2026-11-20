@@ -1,14 +1,22 @@
+import { RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import type { Couple } from '@/api/couples';
 import { createPartnerStatusTransport } from '@/api/partnerStatus';
 import { createResponseGuidanceTransport } from '@/api/responseGuidance';
-import { createUnderstandingFeedbackTransport } from '@/api/understandingFeedback';
 import { useAuth } from '@/auth/AuthContext';
 import { useCouple } from '@/couples/CoupleContext';
 import { ConversationScreen } from '@/messages/ConversationScreen';
+import {
+  pickFileAttachment,
+  pickMediaLibraryAssets,
+  uploadMediaAsset,
+  uploadVoiceAttachment,
+} from '@/messages/attachments';
 import { createLiveConversationTransport } from '@/messages/liveTransport';
+import { createExpoVoiceRecorder } from '@/privateVent/recorder';
+import { createSpeechToTextTransport } from '@/speechToText/transport';
 import { colors, fonts, spacing } from '@/theme';
 
 export { ConversationScreen } from '@/messages/ConversationScreen';
@@ -64,20 +72,46 @@ function LiveConversation({
     () => createPartnerStatusTransport(request),
     [request],
   );
-  const feedbackTransport = useMemo(
-    () => createUnderstandingFeedbackTransport(request),
+  const audioRecorder = useAudioRecorder({
+    ...RecordingPresets.HIGH_QUALITY,
+    isMeteringEnabled: true,
+  });
+  const voiceRecorder = useMemo(
+    () => createExpoVoiceRecorder(audioRecorder),
+    [audioRecorder],
+  );
+  const speechToTextTransport = useMemo(
+    () => createSpeechToTextTransport(request),
     [request],
   );
-  const partnerName = couple.partner.email.split('@')[0] || '你的伴侣';
+  const filePicker = useMemo(() => () => pickFileAttachment(request), [request]);
+  const mediaPicker = useMemo(() => pickMediaLibraryAssets, []);
+  const mediaUploader = useMemo(
+    () => (asset: Parameters<typeof uploadMediaAsset>[1]) =>
+      uploadMediaAsset(request, asset),
+    [request],
+  );
+  const voiceUploader = useMemo(
+    () => (audio: Parameters<typeof uploadVoiceAttachment>[1]) =>
+      uploadVoiceAttachment(request, audio),
+    [request],
+  );
+  const partnerName = couple.partner.nickname || '你的伴侣';
 
   return (
     <ConversationScreen
       transport={transport}
       guidanceTransport={guidanceTransport}
       statusTransport={statusTransport}
-      feedbackTransport={feedbackTransport}
       currentUserId={currentUserId}
       partnerName={partnerName}
+      partnerAvatarKey={couple.partner.avatar_key}
+      filePicker={filePicker}
+      mediaPicker={mediaPicker}
+      mediaUploader={mediaUploader}
+      voiceRecorder={voiceRecorder}
+      voiceUploader={voiceUploader}
+      speechToTextTransport={speechToTextTransport}
     />
   );
 }

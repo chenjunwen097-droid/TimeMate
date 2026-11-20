@@ -1,6 +1,8 @@
 import type { AuthenticatedRequest } from './client';
 import type {
+  ChatSummary,
   MessagePage,
+  MessageType,
   RealtimeMessage,
   RealtimeMessageRead,
 } from '@/messages/transport';
@@ -22,11 +24,67 @@ export function sendTextMessage(
   content: string,
   idempotencyKey: string,
 ): Promise<RealtimeMessage> {
+  return sendSharedMessage(
+    request,
+    { content, message_type: 'text' },
+    idempotencyKey,
+  );
+}
+
+export function sendSharedMessage(
+  request: AuthenticatedRequest,
+  message: {
+    content?: string;
+    message_type?: MessageType;
+    metadata?: Record<string, unknown>;
+    reply_to_id?: string | null;
+  },
+  idempotencyKey: string,
+): Promise<RealtimeMessage> {
   return request<RealtimeMessage>('/api/v1/messages', {
     method: 'POST',
     headers: { 'Idempotency-Key': idempotencyKey },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify(message),
   });
+}
+
+export function editTextMessage(
+  request: AuthenticatedRequest,
+  messageId: string,
+  content: string,
+): Promise<RealtimeMessage> {
+  return request<RealtimeMessage>(
+    `/api/v1/messages/${encodeURIComponent(messageId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ content }),
+    },
+  );
+}
+
+export function setMessageFavorite(
+  request: AuthenticatedRequest,
+  messageId: string,
+  favorite: boolean,
+): Promise<RealtimeMessage> {
+  return request<RealtimeMessage>(
+    `/api/v1/messages/${encodeURIComponent(messageId)}/favorite`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ favorite }),
+    },
+  );
+}
+
+export function deleteMessage(
+  request: AuthenticatedRequest,
+  messageId: string,
+  scope: 'me' | 'everyone',
+): Promise<void> {
+  return request<void>(
+    `/api/v1/messages/${encodeURIComponent(messageId)}?scope=${scope}`,
+    { method: 'DELETE' },
+  );
 }
 
 export function markTextMessageRead(
@@ -37,4 +95,10 @@ export function markTextMessageRead(
     `/api/v1/messages/${encodeURIComponent(messageId)}/read`,
     { method: 'POST' },
   );
+}
+
+export function getChatSummary(
+  request: AuthenticatedRequest,
+): Promise<ChatSummary> {
+  return request<ChatSummary>('/api/v1/messages/summary');
 }

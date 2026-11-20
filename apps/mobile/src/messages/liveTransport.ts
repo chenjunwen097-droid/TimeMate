@@ -1,8 +1,12 @@
 import { Platform } from 'react-native';
 
 import {
+  deleteMessage,
+  editTextMessage,
   getMessagePage,
   markTextMessageRead,
+  sendSharedMessage,
+  setMessageFavorite,
   sendTextMessage,
 } from '@/api/messages';
 import { apiBaseUrl } from '@/api/client';
@@ -33,6 +37,7 @@ interface LiveConversationTransportOptions {
   accessToken: string;
   coupleId: string;
   apiBaseUrl?: string;
+  platform?: string;
   reconnectDelayMs?: number;
   socketFactory?: SocketFactory;
 }
@@ -76,6 +81,7 @@ export function createLiveConversationTransport({
   accessToken,
   coupleId,
   apiBaseUrl: baseUrl = apiBaseUrl,
+  platform = Platform.OS,
   reconnectDelayMs = 1200,
   socketFactory,
 }: LiveConversationTransportOptions): ConversationTransport {
@@ -87,12 +93,17 @@ export function createLiveConversationTransport({
     loadPage: (cursor) => getMessagePage(request, cursor),
     sendMessage: (content, idempotencyKey) =>
       sendTextMessage(request, content, idempotencyKey),
+    sendRichMessage: (message, idempotencyKey) =>
+      sendSharedMessage(request, message, idempotencyKey),
+    editMessage: (messageId, content) =>
+      editTextMessage(request, messageId, content),
+    setFavorite: (messageId, favorite) =>
+      setMessageFavorite(request, messageId, favorite),
+    deleteMessage: (messageId, scope) =>
+      deleteMessage(request, messageId, scope),
     markRead: (messageId) => markTextMessageRead(request, messageId),
     subscribe(handlers: MessageEventHandlers) {
-      if (
-        !effectiveSocketFactory ||
-        (Platform.OS === 'web' && socketFactory === undefined)
-      ) {
+      if (!effectiveSocketFactory) {
         return () => undefined;
       }
 
@@ -102,10 +113,15 @@ export function createLiveConversationTransport({
 
       const connect = () => {
         if (isClosed) return;
+        const isWeb = platform === 'web';
         socket = effectiveSocketFactory(
           websocketUrl(baseUrl, coupleId),
-          undefined,
-          { headers: { Authorization: `Bearer ${accessToken}` } },
+          isWeb
+            ? ['timemate', `access-token.${accessToken}`]
+            : undefined,
+          isWeb
+            ? undefined
+            : { headers: { Authorization: `Bearer ${accessToken}` } },
         );
         socket.addEventListener('open', () => {
           handlers.onConnected?.();

@@ -66,7 +66,7 @@ describe('live conversation transport', () => {
     expect(request).toHaveBeenNthCalledWith(2, '/api/v1/messages', {
       method: 'POST',
       headers: { 'Idempotency-Key': 'idempotency-1' },
-      body: JSON.stringify({ content: '发送这一条。' }),
+      body: JSON.stringify({ content: '发送这一条。', message_type: 'text' }),
     });
   });
 
@@ -138,5 +138,28 @@ describe('live conversation transport', () => {
     sockets[1].emit('close');
     jest.advanceTimersByTime(500);
     expect(socketFactory).toHaveBeenCalledTimes(2);
+  });
+
+  it('connects in a web browser using token subprotocols', () => {
+    const socketFactory = jest.fn(() => new FakeSocket() as unknown as WebSocket);
+    const transport = createLiveConversationTransport({
+      request: jest.fn(),
+      accessToken: 'web-access-token',
+      coupleId: 'couple-1',
+      apiBaseUrl: 'http://127.0.0.1:8000',
+      platform: 'web',
+      socketFactory,
+    });
+
+    transport.subscribe({
+      onMessage: jest.fn(),
+      onRead: jest.fn(),
+    });
+
+    expect(socketFactory).toHaveBeenCalledWith(
+      'ws://127.0.0.1:8000/api/v1/messages/live/couple-1',
+      ['timemate', 'access-token.web-access-token'],
+      undefined,
+    );
   });
 });
