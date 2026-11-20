@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { PropsWithChildren, ReactNode } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -15,6 +16,10 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import {
+  manualKeyboardPadding,
+  useKeyboardMetrics,
+} from './keyboardOverlap';
 import { colors, fonts, radius, shadow, spacing, typeScale } from '../theme';
 
 interface ScreenProps extends PropsWithChildren {
@@ -32,6 +37,14 @@ export function Screen({
   style,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
+  const keyboardMetrics = useKeyboardMetrics();
+  const keyboardPadding = scroll
+    ? manualKeyboardPadding(
+        Platform.OS,
+        keyboardMetrics.visible,
+        keyboardMetrics.height,
+      )
+    : 0;
   const contentStyle = [
     styles.content,
     padded && styles.contentPadded,
@@ -50,13 +63,18 @@ export function Screen({
       <View style={styles.glowB} />
       <SafeAreaView style={styles.surface} edges={['top', 'left', 'right']}>
         {scroll ? (
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={contentStyle}
+          <KeyboardAvoidingView
+            style={[styles.surface, { paddingBottom: keyboardPadding }]}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
-            {children}
-          </ScrollView>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={contentStyle}
+            >
+              {children}
+            </ScrollView>
+          </KeyboardAvoidingView>
         ) : (
           <View style={contentStyle}>{children}</View>
         )}
@@ -204,11 +222,13 @@ export function Pill({
   selected,
   icon,
   onPress,
+  testID,
 }: {
   label: string;
   selected?: boolean;
   icon?: keyof typeof Ionicons.glyphMap;
   onPress?: () => void;
+  testID?: string;
 }) {
   const content = (
     <>
@@ -219,17 +239,30 @@ export function Pill({
           color={selected ? colors.white : colors.lavenderDark}
         />
       ) : null}
-      <Text style={[styles.pillLabel, selected && styles.pillLabelSelected]}>{label}</Text>
+      <Text
+        numberOfLines={1}
+        style={[styles.pillLabel, selected && styles.pillLabelSelected]}
+      >
+        {label}
+      </Text>
     </>
   );
 
   if (!onPress) {
-    return <View style={[styles.pill, selected && styles.pillSelected]}>{content}</View>;
+    return (
+      <View
+        testID={testID}
+        style={[styles.pill, selected && styles.pillSelected]}
+      >
+        {content}
+      </View>
+    );
   }
 
   return (
     <Pressable
       accessibilityRole="button"
+      testID={testID}
       onPress={onPress}
       style={({ pressed }) => [
         styles.pill,
@@ -258,6 +291,59 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
           <View style={styles.sheetHandle} />
           {title ? <Text style={styles.sheetTitle}>{title}</Text> : null}
           {children}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function ConfirmDialog({
+  visible,
+  title,
+  body,
+  confirmLabel,
+  onConfirm,
+  onCancel,
+}: {
+  visible: boolean;
+  title: string;
+  body: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <View style={styles.confirmRoot}>
+        <Pressable
+          accessibilityLabel="取消操作"
+          onPress={onCancel}
+          style={styles.backdrop}
+        />
+        <View accessibilityRole="alert" style={styles.confirmCard}>
+          <View style={styles.confirmIcon}>
+            <Ionicons name="alert-circle-outline" size={25} color={colors.danger} />
+          </View>
+          <Text style={styles.confirmTitle}>{title}</Text>
+          <Text style={styles.confirmBody}>{body}</Text>
+          <View style={styles.confirmActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="取消"
+              onPress={onCancel}
+              style={styles.confirmCancel}
+            >
+              <Text style={styles.confirmCancelText}>取消</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={confirmLabel}
+              onPress={onConfirm}
+              style={styles.confirmDanger}
+            >
+              <Text style={styles.confirmDangerText}>{confirmLabel}</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     </Modal>
@@ -468,8 +554,12 @@ const styles = StyleSheet.create({
     ...typeScale.small,
   },
   pill: {
-    minHeight: 38,
-    borderRadius: radius.pill,
+    height: 40,
+    flexGrow: 0,
+    flexShrink: 0,
+    alignSelf: 'center',
+    boxSizing: 'border-box',
+    borderRadius: 20,
     paddingHorizontal: spacing.x3,
     flexDirection: 'row',
     alignItems: 'center',
@@ -497,6 +587,81 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     alignItems: 'center',
+  },
+  confirmRoot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.x5,
+  },
+  confirmCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 28,
+    padding: spacing.x5,
+    backgroundColor: colors.paper,
+    alignItems: 'center',
+    gap: spacing.x3,
+    shadowColor: '#29233F',
+    shadowOpacity: 0.18,
+    shadowRadius: 30,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 14,
+  },
+  confirmIcon: {
+    width: 50,
+    height: 50,
+    borderRadius: 20,
+    backgroundColor: '#FCE9EC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmTitle: {
+    color: colors.ink,
+    fontFamily: fonts.display,
+    ...typeScale.subtitle,
+    textAlign: 'center',
+  },
+  confirmBody: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  confirmActions: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: spacing.x3,
+    marginTop: spacing.x1,
+  },
+  confirmCancel: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.lavenderPale,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmCancelText: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  confirmDanger: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmDangerText: {
+    color: colors.white,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '700',
   },
   backdrop: {
     position: 'absolute',

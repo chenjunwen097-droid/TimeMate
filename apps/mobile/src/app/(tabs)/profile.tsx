@@ -1,8 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
 import { Screen, SecondaryButton, SectionTitle } from '@/components/AppChrome';
+import { UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
@@ -15,24 +17,29 @@ const settings = [
 export default function ProfileScreen() {
   const { user, logout } = useAuth();
   const { couple } = useCouple();
-  const partnerName = couple?.partner.email.split('@')[0] ?? '等待伴侣';
+  const userName =
+    user?.nickname || user?.email.split('@')[0] || '你';
+  const partnerName = couple?.partner.nickname ?? '等待伴侣';
 
   return (
     <Screen>
       <View style={styles.header}>
         <Text style={styles.title}>我的</Text>
       </View>
-      <View style={styles.profile}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarLetter}>晚</Text>
-        </View>
+      <Pressable
+        accessibilityLabel="编辑个人资料"
+        accessibilityRole="button"
+        onPress={() => router.push('/profile/edit' as Href)}
+        style={({ pressed }) => [styles.profile, pressed && styles.pressed]}
+      >
+        <UserAvatar avatarKey={user?.avatar_key} size={62} />
         <View style={styles.profileCopy}>
-          <Text style={styles.name}>晚晚</Text>
+          <Text style={styles.name}>{userName}</Text>
           <Text style={styles.account}>{user?.email}</Text>
           <Text style={styles.partner}>已和 {partnerName} 完成连接</Text>
         </View>
         <Ionicons name="chevron-forward" size={20} color={colors.inkSoft} />
-      </View>
+      </Pressable>
 
       <View style={styles.quote}>
         <Ionicons name="heart-outline" size={20} color="#A96167" />
@@ -79,20 +86,6 @@ const styles = StyleSheet.create({
     padding: spacing.x5,
     borderRadius: 28,
     backgroundColor: 'rgba(255,255,255,0.7)',
-  },
-  avatar: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    backgroundColor: colors.peach,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarLetter: {
-    color: '#704746',
-    fontFamily: fonts.display,
-    fontSize: 24,
-    fontWeight: '700',
   },
   profileCopy: {
     flex: 1,
@@ -162,5 +155,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 17,
+  },
+  pressed: {
+    opacity: 0.78,
   },
 });

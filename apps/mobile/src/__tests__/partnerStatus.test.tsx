@@ -1,7 +1,7 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { ConversationScreen } from '@/app/conversation';
+import { ConversationScreen } from '@/messages/ConversationScreen';
 import type {
   ConversationTransport,
   MessageEventHandlers,

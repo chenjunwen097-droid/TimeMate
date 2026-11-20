@@ -1,4 +1,6 @@
-import { act, render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HomeScreen from '@/app/(tabs)/index';
@@ -17,41 +19,157 @@ const metrics = {
   insets: { top: 44, left: 0, right: 0, bottom: 34 },
 };
 
-async function renderHome(checkHealth: jest.Mock) {
+async function renderHome() {
   return await render(
     <SafeAreaProvider initialMetrics={metrics}>
       <PrototypeProvider>
-        <HomeScreen checkHealth={checkHealth} />
+        <HomeScreen />
       </PrototypeProvider>
     </SafeAreaProvider>,
   );
 }
 
-describe('Home backend health', () => {
-  it('moves from loading to healthy after the API responds', async () => {
-    let resolveHealth: (value: { status: string; service: string; version: string }) => void =
-      () => {};
-    const checkHealth = jest.fn(
-      () =>
-        new Promise<{ status: string; service: string; version: string }>((resolve) => {
-          resolveHealth = resolve;
-        }),
-    );
-    const screen = await renderHome(checkHealth);
-
-    expect(screen.getByText('连接中')).toBeTruthy();
-
-    await act(async () => {
-      resolveHealth({ status: 'ok', service: 'timemate-api', version: '0.1.0' });
-    });
-
-    expect(await screen.findByText('API 正常')).toBeTruthy();
+describe('Home', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
   });
 
-  it('shows an unavailable state when the API cannot be reached', async () => {
-    const checkHealth = jest.fn().mockRejectedValue(new Error('network unavailable'));
-    const screen = await renderHome(checkHealth);
+  it('keeps developer-only backend health out of the user interface', async () => {
+    const screen = await renderHome();
 
-    await waitFor(() => expect(screen.getByText('服务不可用')).toBeTruthy());
+    expect(screen.queryByText('API 正常')).toBeNull();
+    expect(screen.queryByText('服务不可用')).toBeNull();
+    expect(screen.queryByText('连接中')).toBeNull();
+    expect(screen.getByText('现在就做')).toBeTruthy();
+    expect(
+      StyleSheet.flatten(
+        screen.getByLabelText('TimeMate 品牌图标').props.style,
+      ).transform,
+    ).toEqual([{ rotate: '-5deg' }]);
+  });
+
+  it('shows a shared status photo directly on Home', async () => {
+    const partnerCard = {
+      id: 'status-photo',
+      owner_id: 'partner',
+      owner_name: '林屿',
+      owner_avatar_key: 'sky' as const,
+      emotion: 'missing' as const,
+      note: '今天的晚霞想给你看。',
+      has_photo: true,
+      photo_object_key: 'shared/status.jpg',
+      photo_url: 'http://media.test/status.jpg',
+      published_at: '2026-11-17T10:00:00Z',
+      expires_at: '2099-11-19T10:00:00Z',
+    };
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider
+          statusSync={{
+            load: async () => ({
+              mine: null,
+              partner: partnerCard,
+              memories: [partnerCard],
+            }),
+            publish: async () => partnerCard,
+            removeMemory: async () => undefined,
+          }}
+          memorySync={{
+            load: async () => ({ items: [] }),
+            setFavorite: async () => ({
+              id: 'status:status-photo',
+              source_id: 'status-photo',
+              kind: 'status',
+              title: '林屿的状态',
+              body: '今天的晚霞想给你看。',
+              owner_id: 'partner',
+              owner_name: '林屿',
+              owner_avatar_key: 'sky',
+              created_at: '2026-11-17T10:00:00Z',
+              favorite: false,
+              has_photo: true,
+              media: null,
+            }),
+            remove: async () => undefined,
+          }}
+          useFixtureStatusCards={false}
+        >
+          <HomeScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('林屿的状态照片')).toBeTruthy(),
+    );
+  });
+
+  it('opens a Status Card showcase modal when tapping a card under 你们的状态', async () => {
+    const partnerCard = {
+      id: 'status-partner',
+      owner_id: 'partner',
+      owner_name: '林屿',
+      owner_avatar_key: 'sky' as const,
+      emotion: 'missing' as const,
+      note: '今天路过海边，看到很像你喜欢的晚霞。',
+      has_photo: true,
+      photo_object_key: 'shared/sunset.jpg',
+      photo_url: 'http://media.test/sunset.jpg',
+      published_at: '2026-11-17T10:00:00Z',
+      expires_at: '2099-11-19T10:00:00Z',
+    };
+    const myCard = {
+      id: 'status-mine',
+      owner_id: 'me',
+      owner_name: '晚晚',
+      owner_avatar_key: 'lavender' as const,
+      emotion: 'calm' as const,
+      note: '晚上想早点和你视频聊聊天。',
+      has_photo: false,
+      photo_object_key: null,
+      photo_url: null,
+      published_at: '2026-11-17T11:00:00Z',
+      expires_at: '2099-11-19T11:00:00Z',
+    };
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider
+          statusSync={{
+            load: async () => ({
+              mine: myCard,
+              partner: partnerCard,
+              memories: [myCard, partnerCard],
+            }),
+            publish: async () => myCard,
+            removeMemory: async () => undefined,
+          }}
+          memorySync={{
+            load: async () => ({ items: [] }),
+            setFavorite: jest.fn(),
+            remove: jest.fn(),
+          }}
+          useFixtureStatusCards={false}
+        >
+          <HomeScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    const partnerCardButton = await screen.findByLabelText('查看林屿的状态卡片');
+    await fireEvent.press(partnerCardButton);
+
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('状态卡片详情弹窗')).toBeTruthy();
+    expect(screen.getByText('来自林屿')).toBeTruthy();
+    expect(screen.queryByText('更换状态')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('关闭状态卡片'));
+    expect(screen.queryByLabelText('状态卡片详情弹窗')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('查看晚晚的状态卡片'));
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('状态卡片详情弹窗')).toBeTruthy();
+    expect(screen.getByText('来自晚晚')).toBeTruthy();
+    expect(screen.getByText('更换状态')).toBeTruthy();
   });
 });

@@ -12,7 +12,7 @@ import {
   sessionFromAuthResponse,
 } from './authClient';
 import { authSessionStorage } from './tokenStorage';
-import { AuthSession, AuthUser } from './types';
+import { AuthSession, AuthUser, ProfileChanges } from './types';
 
 export { AUTH_STORAGE_KEY } from './tokenStorage';
 
@@ -23,7 +23,8 @@ interface AuthContextValue {
   user: AuthUser | null;
   accessToken: string | null;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string) => Promise<void>;
+  register: (nickname: string, email: string, password: string) => Promise<void>;
+  updateProfile: (changes: ProfileChanges) => Promise<AuthUser>;
   logout: () => Promise<void>;
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
 }
@@ -91,8 +92,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
     await applyAuthResponse(response);
   }
 
-  async function register(email: string, password: string) {
-    const response = await authApi.register(email.trim(), password);
+  async function register(nickname: string, email: string, password: string) {
+    const response = await authApi.register(nickname.trim(), email.trim(), password);
     await applyAuthResponse(response);
   }
 
@@ -115,6 +116,27 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
   }
 
+  async function updateProfile(changes: ProfileChanges) {
+    if (!session) throw new Error('Authentication is required');
+    let nextSession = session;
+    const updated = await requestWithAuth<AuthUser>(
+      '/api/v1/auth/me',
+      session,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(changes),
+      },
+      async (refreshedSession) => {
+        nextSession = refreshedSession;
+        await authSessionStorage.save(refreshedSession);
+        setSession(refreshedSession);
+      },
+    );
+    setSession(nextSession);
+    setUser(updated.data);
+    return updated.data;
+  }
+
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!session) throw new Error('Authentication is required');
     const result = await requestWithAuth<T>(path, session, init, async (nextSession) => {
@@ -130,6 +152,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     accessToken: session?.accessToken ?? null,
     login,
     register,
+    updateProfile,
     logout,
     request,
   };
@@ -141,4 +164,8 @@ export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth must be used inside AuthProvider');
   return context;
+}
+
+export function useOptionalAuth() {
+  return useContext(AuthContext);
 }

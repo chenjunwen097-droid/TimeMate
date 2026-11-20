@@ -38,7 +38,14 @@ export interface AudioUploadTarget {
 
 export interface RecordedAudio {
   uri: string;
-  content_type: 'audio/m4a';
+  content_type:
+    | 'audio/aac'
+    | 'audio/m4a'
+    | 'audio/mp4'
+    | 'audio/mpeg'
+    | 'audio/wav'
+    | 'audio/webm'
+    | 'audio/x-wav';
   size_bytes: number;
   duration_ms: number;
 }
@@ -49,6 +56,10 @@ export interface VoiceRecorder {
   stop: () => Promise<RecordedAudio>;
   cancel: () => Promise<void>;
   discard: (audio: RecordedAudio) => Promise<void>;
+  getStatus?: () => {
+    duration_ms: number;
+    metering?: number;
+  };
 }
 
 export interface PrivateVentVoiceTransport {

@@ -1,6 +1,6 @@
 import { apiBaseUrl } from '@/api/client';
 
-import { AuthResponse, AuthSession, AuthUser } from './types';
+import { AuthResponse, AuthSession, AuthUser, ProfileChanges } from './types';
 
 export class AuthApiError extends Error {
   readonly status: number;
@@ -64,10 +64,10 @@ export function sessionFromAuthResponse(response: AuthResponse): AuthSession {
 }
 
 export const authApi = {
-  register(email: string, password: string): Promise<AuthResponse> {
+  register(nickname: string, email: string, password: string): Promise<AuthResponse> {
     return requestJson<AuthResponse>('/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ nickname, email, password }),
     });
   },
 
@@ -87,6 +87,17 @@ export const authApi = {
 
   me(accessToken: string): Promise<AuthUser> {
     return requestJson<AuthUser>('/api/v1/auth/me', {}, accessToken);
+  },
+
+  updateProfile(accessToken: string, changes: ProfileChanges): Promise<AuthUser> {
+    return requestJson<AuthUser>(
+      '/api/v1/auth/me',
+      {
+        method: 'PATCH',
+        body: JSON.stringify(changes),
+      },
+      accessToken,
+    );
   },
 
   logout(accessToken: string, refreshToken: string): Promise<void> {

@@ -1,7 +1,7 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { ConversationScreen } from '@/app/conversation';
+import { ConversationScreen } from '@/messages/ConversationScreen';
 import type {
   ConversationTransport,
   MessageEventHandlers,
@@ -66,28 +66,12 @@ function createConversationTransport(
   };
 }
 
-function createFeedbackTransport() {
-  return {
-    set: jest.fn(async (messageId, state) => ({
-      message_id: messageId,
-      receiver_id: aliceId,
-      state,
-      updated_at: '2026-11-15T10:02:00Z',
-    })),
-    withdraw: jest.fn(async () => undefined),
-  };
-}
-
-async function renderConversation(
-  conversationTransport: ConversationTransport,
-  feedbackTransport: ReturnType<typeof createFeedbackTransport>,
-) {
+async function renderConversation(conversationTransport: ConversationTransport) {
   return await render(
     <SafeAreaProvider initialMetrics={metrics}>
       <PrototypeProvider>
         <ConversationScreen
           transport={conversationTransport}
-          feedbackTransport={feedbackTransport}
           currentUserId={aliceId}
           partnerName="林屿"
         />
@@ -101,7 +85,7 @@ describe('Understanding Feedback', () => {
     jest.clearAllMocks();
   });
 
-  it('shows only the latest feedback label to the sender after reload', async () => {
+  it('does not show a feedback label to the sender', async () => {
     const sent = message(
       'mine-1',
       aliceId,
@@ -109,17 +93,13 @@ describe('Understanding Feedback', () => {
       'understood',
     );
     const conversationTransport = createConversationTransport([sent]);
-    const feedbackTransport = createFeedbackTransport();
-    const screen = await renderConversation(
-      conversationTransport,
-      feedbackTransport,
-    );
+    const screen = await renderConversation(conversationTransport);
 
-    expect(await screen.findByText('对方已理解')).toBeTruthy();
-    expect(screen.queryByText(/%|score|完成度/i)).toBeNull();
+    expect(await screen.findByText('我想确认你有没有听懂。')).toBeTruthy();
+    expect(screen.queryByText('对方已理解')).toBeNull();
   });
 
-  it('lets the receiver revise and withdraw without sending a message', async () => {
+  it('does not expose feedback actions on a received message', async () => {
     const received = message(
       'partner-1',
       bobId,
@@ -127,45 +107,19 @@ describe('Understanding Feedback', () => {
       'need_more_time',
     );
     const conversationTransport = createConversationTransport([received]);
-    const feedbackTransport = createFeedbackTransport();
-    const screen = await renderConversation(
-      conversationTransport,
-      feedbackTransport,
-    );
+    const screen = await renderConversation(conversationTransport);
 
-    expect(await screen.findByText('你需要时间')).toBeTruthy();
+    expect(await screen.findByText('我想确认你现在怎么理解这件事。')).toBeTruthy();
     await fireEvent(
       screen.getByLabelText(`收到的消息：${received.content}`),
       'longPress',
     );
 
-    expect(await screen.findByText('我听懂了')).toBeTruthy();
-    expect(screen.getByText('想再确认一下')).toBeTruthy();
-    expect(screen.getByText('需要一点时间')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('理解反馈：我听懂了'));
-
-    await waitFor(() =>
-      expect(feedbackTransport.set).toHaveBeenCalledWith(
-        received.id,
-        'understood',
-      ),
-    );
-    expect(await screen.findByText('你已理解')).toBeTruthy();
-    expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
-
-    await fireEvent(
-      screen.getByLabelText(`收到的消息：${received.content}`),
-      'longPress',
-    );
-    await fireEvent.press(
-      await screen.findByLabelText('撤回理解反馈'),
-    );
-
-    await waitFor(() =>
-      expect(feedbackTransport.withdraw).toHaveBeenCalledWith(received.id),
-    );
+    expect(await screen.findByText('请麦麦帮我回应')).toBeTruthy();
+    expect(screen.queryByText('我听懂了')).toBeNull();
+    expect(screen.queryByText('想再确认一下')).toBeNull();
+    expect(screen.queryByText('需要一点时间')).toBeNull();
+    expect(screen.queryByLabelText('撤回理解反馈')).toBeNull();
     expect(screen.queryByText('你已理解')).toBeNull();
-    expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
-    expect(screen.queryByText(/%|score|完成度|逾期/)).toBeNull();
   });
 });

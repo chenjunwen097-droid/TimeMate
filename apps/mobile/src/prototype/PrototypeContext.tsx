@@ -1,6 +1,24 @@
-import { createContext, PropsWithChildren, useCallback, useContext, useMemo, useState } from 'react';
+import {
+  createContext,
+  PropsWithChildren,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
+import type {
+  CommonMemoryTransport,
+  SharedCommonMemory,
+} from '@/commonMemories/types';
 import type { PrivateReflection } from '@/privateVent/types';
+import type {
+  SharedStatusCard,
+  SharedStatusCardCollection,
+  SharedStatusCardTransport,
+} from '@/statusCards/types';
 
 import {
   initialCommonMemories,
@@ -26,19 +44,33 @@ interface PrototypeContextValue {
   setCardNote: (note: string) => void;
   statusPhotoSelected: boolean;
   setStatusPhotoSelected: (selected: boolean) => void;
-  currentStatusCard: StatusCard;
-  partnerStatusCard: StatusCard;
-  publishStatusCard: () => void;
+  statusPhotoUri: string | null;
+  setStatusPhotoUri: (uri: string | null) => void;
+  statusPhotoObjectKey: string | null;
+  setStatusPhotoObjectKey: (key: string | null) => void;
+  currentStatusCard: StatusCard | null;
+  partnerStatusCard: StatusCard | null;
+  publishStatusCard: () => Promise<void>;
+  statusSyncState: 'fixture' | 'loading' | 'ready' | 'error';
+  statusSyncError: string | null;
   commonMemories: MemoryEntry[];
-  removeMemory: (id: string) => void;
+  commonMemorySyncState: 'fixture' | 'loading' | 'ready' | 'error';
+  refreshCommonMemories: () => Promise<void>;
+  toggleMemoryFavorite: (entry: MemoryEntry) => Promise<void>;
+  removeMemory: (entry: MemoryEntry) => Promise<void>;
   mamaiMessages: MaMaiMessage[];
   sendMaMaiMessage: (text: string) => void;
+  mamaiUnread: boolean;
+  markMaMaiRead: () => void;
   capsuleInput: string;
   setCapsuleInput: (value: string) => void;
+  capsuleVoiceReady: boolean;
+  capsuleVoiceDurationMs: number | null;
+  setCapsuleVoiceTranscript: (value: string, durationMs: number) => void;
   capsuleResult: string;
   setCapsuleResult: (value: string) => void;
   capsuleSent: boolean;
-  sendCapsule: () => void;
+  sendCapsule: () => Promise<void>;
   messages: ChatMessage[];
   composerDraft: string;
   setComposerDraft: (value: string) => void;
@@ -67,17 +99,183 @@ interface PrototypeContextValue {
 
 const PrototypeContext = createContext<PrototypeContextValue | null>(null);
 
-export function PrototypeProvider({ children }: PropsWithChildren) {
-  const [selectedEmotion, setSelectedEmotion] = useState<EmotionKey>('missing');
-  const [cardNote, setCardNote] = useState('今天有点想你，希望很快一起看一次日落。');
-  const [statusPhotoSelected, setStatusPhotoSelected] = useState(true);
-  const [currentStatusCard, setCurrentStatusCard] = useState<StatusCard>(initialMyStatusCard);
-  const [commonMemories, setCommonMemories] = useState<MemoryEntry[]>(initialCommonMemories);
-  const [mamaiMessages, setMaMaiMessages] = useState<MaMaiMessage[]>(initialMaMaiMessages);
-  const [capsuleInput, setCapsuleInput] = useState('最近有点忙，但一想到你就觉得很暖。');
-  const [capsuleResult, setCapsuleResult] = useState(
-    '亲爱的，最近我们都有点忙。我还是很想你，也希望忙完以后能好好听听彼此今天发生了什么。',
+const STATUS_REFRESH_MS = 5_000;
+
+function formatPublishedAt(value: string): string {
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(value));
+}
+
+function formatMemoryDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+function formatExpiresAt(value: string): string {
+  const remainingHours = Math.max(
+    0,
+    Math.ceil((new Date(value).getTime() - Date.now()) / 3_600_000),
   );
+  if (remainingHours === 0) return '即将下线';
+  if (remainingHours >= 48) return '48 小时后';
+  return `剩余 ${remainingHours} 小时`;
+}
+
+function toStatusCard(
+  card: SharedStatusCard,
+  ownerId: StatusCard['ownerId'],
+): StatusCard {
+  return {
+    id: card.id,
+    ownerId,
+    ownerName: card.owner_name,
+    ownerAvatarKey: card.owner_avatar_key,
+    emotion: card.emotion,
+    note: card.note,
+    publishedAt: formatPublishedAt(card.published_at),
+    expiresAt: formatExpiresAt(card.expires_at),
+    hasPhoto: card.has_photo,
+    photoUrl: card.photo_url ?? null,
+  };
+}
+
+function toStatusMemory(card: SharedStatusCard): MemoryEntry {
+  return {
+    id: `memory-status-${card.id}`,
+    sourceId: card.id,
+    kind: 'status',
+    title: `${card.owner_name}的状态`,
+    body: card.note,
+    date: formatPublishedAt(card.published_at),
+    createdAt: card.published_at,
+    ownerName: card.owner_name,
+    icon: 'cloud-outline',
+    tint: '#E7E5FF',
+    favorite: false,
+    hasPhoto: card.has_photo,
+    media: null,
+  };
+}
+
+function toCommonMemory(entry: SharedCommonMemory): MemoryEntry {
+  const icon =
+    entry.kind === 'status'
+      ? 'cloud-outline'
+      : entry.kind === 'capsule'
+        ? 'sparkles-outline'
+        : 'chatbubble-ellipses-outline';
+  const tint =
+    entry.kind === 'status'
+      ? '#E7E5FF'
+      : entry.kind === 'capsule'
+        ? '#FFE5DE'
+        : '#DFF1E9';
+  return {
+    id: entry.id,
+    sourceId: entry.source_id,
+    kind: entry.kind,
+    title: entry.title,
+    body: entry.body,
+    date: formatMemoryDate(entry.created_at),
+    createdAt: entry.created_at,
+    ownerName: entry.owner_name,
+    icon,
+    tint,
+    favorite: entry.favorite,
+    hasPhoto: entry.has_photo,
+    media: entry.media,
+  };
+}
+
+function statusCardFingerprint(card: SharedStatusCard | null): string {
+  if (!card) return 'null';
+  return JSON.stringify([
+    card.id,
+    card.owner_id,
+    card.owner_name,
+    card.owner_avatar_key,
+    card.emotion,
+    card.note,
+    card.has_photo,
+    card.published_at,
+    card.expires_at,
+  ]);
+}
+
+function memoriesFingerprint(items: SharedCommonMemory[]): string {
+  return JSON.stringify(
+    items.map((item) => [
+      item.id,
+      item.source_id,
+      item.kind,
+      item.title,
+      item.body,
+      item.created_at,
+      item.owner_name,
+      item.favorite,
+      item.has_photo,
+      item.media?.kind ?? null,
+    ]),
+  );
+}
+
+export function PrototypeProvider({
+  children,
+  statusSync,
+  memorySync,
+  sendCapsuleMessage,
+  useFixtureStatusCards = true,
+  currentNickname = '晚晚',
+}: PropsWithChildren<{
+  statusSync?: SharedStatusCardTransport;
+  memorySync?: CommonMemoryTransport;
+  sendCapsuleMessage?: (content: string, voiceDurationMs: number) => Promise<void>;
+  useFixtureStatusCards?: boolean;
+  currentNickname?: string;
+}>) {
+  const [selectedEmotion, setSelectedEmotion] = useState<EmotionKey>('missing');
+  const [cardNote, setCardNote] = useState(
+    useFixtureStatusCards ? '今天有点想你，希望很快一起看一次日落。' : '',
+  );
+  const [statusPhotoSelected, setStatusPhotoSelected] = useState(false);
+  const [statusPhotoUri, setStatusPhotoUri] = useState<string | null>(null);
+  const [statusPhotoObjectKey, setStatusPhotoObjectKey] = useState<string | null>(
+    null,
+  );
+  const [currentStatusCard, setCurrentStatusCard] = useState<StatusCard | null>(
+    useFixtureStatusCards ? initialMyStatusCard : null,
+  );
+  const [partnerStatusCard, setPartnerStatusCard] = useState<StatusCard | null>(
+    useFixtureStatusCards ? initialPartnerStatusCard : null,
+  );
+  const [statusSyncState, setStatusSyncState] = useState<
+    'fixture' | 'loading' | 'ready' | 'error'
+  >(statusSync && !useFixtureStatusCards ? 'loading' : 'fixture');
+  const [statusSyncError, setStatusSyncError] = useState<string | null>(null);
+  const [commonMemories, setCommonMemories] = useState<MemoryEntry[]>(
+    useFixtureStatusCards ? initialCommonMemories : [],
+  );
+  const [commonMemorySyncState, setCommonMemorySyncState] = useState<
+    'fixture' | 'loading' | 'ready' | 'error'
+  >(memorySync ? 'loading' : 'fixture');
+  const [mamaiMessages, setMaMaiMessages] = useState<MaMaiMessage[]>(initialMaMaiMessages);
+  const [mamaiUnread, setMamaiUnread] = useState(true);
+  const [capsuleInput, setCapsuleInput] = useState('');
+  const [capsuleVoiceReady, setCapsuleVoiceReady] = useState(false);
+  const [capsuleVoiceDurationMs, setCapsuleVoiceDurationMs] = useState<number | null>(
+    null,
+  );
+  const [capsuleResult, setCapsuleResult] = useState('');
   const [capsuleSent, setCapsuleSent] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [composerDraft, setComposerDraft] = useState('');
@@ -95,51 +293,290 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
   );
   const [diarySaved, setDiarySaved] = useState(false);
 
-  const publishStatusCard = useCallback(() => {
-    setCommonMemories((current) => [
-      {
-        id: `memory-status-${Date.now()}`,
-        kind: 'status',
-        title: `${currentStatusCard.ownerName}的状态`,
-        body: currentStatusCard.note,
-        date: currentStatusCard.publishedAt,
-        ownerName: currentStatusCard.ownerName,
-        icon: 'cloud-outline',
-        tint: '#E7E5FF',
-      },
-      ...current.filter((entry) => entry.id !== currentStatusCard.id),
-    ]);
+  const lastMemoriesSigRef = useRef<string | null>(null);
+  const lastStatusSigRef = useRef<string | null>(null);
+
+  const applySharedStatusCards = useCallback(
+    (collection: SharedStatusCardCollection) => {
+      const nextSig = [
+        statusCardFingerprint(collection.mine),
+        statusCardFingerprint(collection.partner),
+        collection.memories.map(statusCardFingerprint).join('|'),
+      ].join('::');
+      if (lastStatusSigRef.current === nextSig) {
+        return;
+      }
+      lastStatusSigRef.current = nextSig;
+      setCurrentStatusCard(
+        collection.mine === null ? null : toStatusCard(collection.mine, 'me'),
+      );
+      setPartnerStatusCard(
+        collection.partner === null
+          ? null
+          : toStatusCard(collection.partner, 'partner'),
+      );
+      if (!memorySync) {
+        setCommonMemories((current) =>
+          [
+            ...collection.memories.map(toStatusMemory),
+            ...current.filter(
+              (entry) =>
+                entry.kind !== 'status' ||
+                !collection.memories.some(
+                  (card) => `memory-status-${card.id}` === entry.id,
+                ),
+            ),
+          ].sort((first, second) =>
+            second.createdAt.localeCompare(first.createdAt),
+          ),
+        );
+      }
+      setStatusSyncState('ready');
+      setStatusSyncError(null);
+    },
+    [memorySync],
+  );
+
+  const refreshCommonMemories = useCallback(async () => {
+    if (!memorySync) return;
+    try {
+      const collection = await memorySync.load('all');
+      const nextSig = memoriesFingerprint(collection.items);
+      if (lastMemoriesSigRef.current !== nextSig) {
+        lastMemoriesSigRef.current = nextSig;
+        setCommonMemories(collection.items.map(toCommonMemory));
+      }
+      setCommonMemorySyncState('ready');
+    } catch {
+      setCommonMemorySyncState('error');
+      throw new Error('Common Memories could not be loaded');
+    }
+  }, [memorySync]);
+
+  useEffect(() => {
+    if (!memorySync) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const collection = await memorySync.load('all');
+        if (!active) return;
+        const nextSig = memoriesFingerprint(collection.items);
+        if (lastMemoriesSigRef.current !== nextSig) {
+          lastMemoriesSigRef.current = nextSig;
+          setCommonMemories(collection.items.map(toCommonMemory));
+        }
+        setCommonMemorySyncState((current) =>
+          current === 'ready' ? current : 'ready',
+        );
+      } catch {
+        if (active) {
+          setCommonMemorySyncState((current) =>
+            current === 'error' ? current : 'error',
+          );
+        }
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), STATUS_REFRESH_MS);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [memorySync]);
+
+  useEffect(() => {
+    if (!statusSync) return;
+
+    let active = true;
+
+    const refresh = async (showError: boolean) => {
+      try {
+        const collection = await statusSync.load();
+        if (active) applySharedStatusCards(collection);
+      } catch {
+        if (!active) return;
+        setStatusSyncState('error');
+        if (showError) {
+          setStatusSyncError('状态卡片暂时没有同步成功，请检查网络后重试。');
+        }
+      }
+    };
+
+    void refresh(true);
+    const timer = setInterval(() => {
+      void refresh(false);
+    }, STATUS_REFRESH_MS);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [applySharedStatusCards, statusSync]);
+
+  const resetStatusCardDraft = useCallback(() => {
+    setSelectedEmotion('missing');
+    setCardNote('');
+    setStatusPhotoSelected(false);
+    setStatusPhotoUri(null);
+    setStatusPhotoObjectKey(null);
+  }, []);
+
+  const resetCapsuleDraft = useCallback(() => {
+    setCapsuleInput('');
+    setCapsuleResult('');
+    setCapsuleVoiceReady(false);
+    setCapsuleVoiceDurationMs(null);
+    setCapsuleSent(false);
+  }, []);
+
+  const publishStatusCard = useCallback(async () => {
+    const noteToPublish = cardNote.trim() || '今天的心情，想让你知道。';
+    if (statusSync) {
+      setStatusSyncError(null);
+      try {
+        const published = await statusSync.publish({
+          emotion: selectedEmotion,
+          note: noteToPublish,
+          has_photo: statusPhotoSelected,
+          photo_object_key: statusPhotoObjectKey,
+        });
+        setCurrentStatusCard(toStatusCard(published, 'me'));
+        if (!memorySync) {
+          setCommonMemories((current) =>
+            [toStatusMemory(published), ...current].sort((first, second) =>
+              second.createdAt.localeCompare(first.createdAt),
+            ),
+          );
+        }
+        resetStatusCardDraft();
+        try {
+          const collection = await statusSync.load();
+          applySharedStatusCards(collection);
+          if (memorySync) await refreshCommonMemories();
+        } catch {
+          // Publish already succeeded; background polling will resync.
+        }
+        return;
+      } catch {
+        setStatusSyncState('error');
+        setStatusSyncError('状态卡片没有发布成功，请检查网络后重试。');
+        throw new Error('Status Card publication failed');
+      }
+    }
+
+    const now = new Date().toISOString();
+    const nextCardId = `status-${Date.now()}`;
+    setCommonMemories((current) =>
+      [
+        {
+          id: `memory-status-${nextCardId}`,
+          sourceId: nextCardId,
+          kind: 'status' as const,
+          title: `${currentStatusCard?.ownerName ?? '我'}的状态`,
+          body: noteToPublish,
+          date: currentStatusCard?.publishedAt ?? '刚刚',
+          createdAt: now,
+          ownerName: currentStatusCard?.ownerName ?? '我',
+          icon: 'cloud-outline',
+          tint: '#E7E5FF',
+          favorite: false,
+          hasPhoto: statusPhotoSelected,
+          photoUrl: statusPhotoUri,
+          media: null,
+        },
+        ...current,
+      ].sort((first, second) =>
+        second.createdAt.localeCompare(first.createdAt),
+      ),
+    );
     setCurrentStatusCard({
-      id: `status-${Date.now()}`,
+      id: nextCardId,
       ownerId: 'me',
-      ownerName: '晚晚',
+      ownerName: currentStatusCard?.ownerName ?? '我',
+      ownerAvatarKey: currentStatusCard?.ownerAvatarKey ?? 'lavender',
       emotion: selectedEmotion,
-      note: cardNote,
+      note: noteToPublish,
       publishedAt: '刚刚',
       expiresAt: '48 小时后',
       hasPhoto: statusPhotoSelected,
+      photoUrl: statusPhotoUri,
     });
-  }, [cardNote, currentStatusCard, selectedEmotion, statusPhotoSelected]);
+    resetStatusCardDraft();
+  }, [
+    applySharedStatusCards,
+    cardNote,
+    currentStatusCard,
+    memorySync,
+    refreshCommonMemories,
+    resetStatusCardDraft,
+    statusPhotoObjectKey,
+    statusPhotoUri,
+    selectedEmotion,
+    statusPhotoSelected,
+    statusSync,
+  ]);
 
-  const sendCapsule = useCallback(() => {
-    setCapsuleSent(true);
+  const sendCapsule = useCallback(async () => {
+    if (
+      !capsuleVoiceReady ||
+      capsuleVoiceDurationMs === null ||
+      capsuleVoiceDurationMs <= 0 ||
+      !capsuleResult.trim()
+    ) {
+      throw new Error('A recorded voice transcript is required');
+    }
+    if (sendCapsuleMessage) {
+      await sendCapsuleMessage(capsuleResult, capsuleVoiceDurationMs);
+      resetCapsuleDraft();
+      try {
+        await refreshCommonMemories();
+      } catch {
+        // Capsule send succeeded; background polling will resync Common Memories.
+      }
+      return;
+    }
     setCommonMemories((current) => {
       if (current.some((entry) => entry.id === 'memory-capsule-latest')) return current;
       return [
         {
           id: 'memory-capsule-latest',
+          sourceId: 'capsule-latest',
           kind: 'capsule',
-          title: '晚晚的情感胶囊',
+          title: `${currentNickname}的情感胶囊`,
           body: capsuleResult,
           date: '刚刚',
-          ownerName: '晚晚',
+          createdAt: new Date().toISOString(),
+          ownerName: currentNickname,
           icon: 'sparkles-outline',
           tint: '#FFE5DE',
+          favorite: false,
+          hasPhoto: false,
+          media: null,
         },
         ...current,
       ];
     });
-  }, [capsuleResult]);
+    resetCapsuleDraft();
+  }, [
+    capsuleResult,
+    currentNickname,
+    capsuleVoiceDurationMs,
+    capsuleVoiceReady,
+    refreshCommonMemories,
+    resetCapsuleDraft,
+    sendCapsuleMessage,
+  ]);
+
+  const setCapsuleVoiceTranscript = useCallback(
+    (value: string, durationMs: number) => {
+      const trimmed = value.trim();
+      setCapsuleInput(value);
+      setCapsuleResult(trimmed);
+      setCapsuleVoiceReady(trimmed.length > 0 && durationMs > 0);
+      setCapsuleVoiceDurationMs(durationMs);
+      setCapsuleSent(false);
+    },
+    [],
+  );
 
   const sendComposerDraft = useCallback(() => {
     const text = composerDraft.trim();
@@ -166,13 +603,49 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
         author: 'me',
         text: trimmed,
         time: '刚刚',
+        createdAt: new Date().toISOString(),
       },
     ]);
+    setMamaiUnread(false);
   }, []);
 
-  const removeMemory = useCallback((id: string) => {
-    setCommonMemories((current) => current.filter((entry) => entry.id !== id));
+  const markMaMaiRead = useCallback(() => {
+    setMamaiUnread(false);
   }, []);
+
+  const toggleMemoryFavorite = useCallback(
+    async (entry: MemoryEntry) => {
+      const favorite = !entry.favorite;
+      if (memorySync) {
+        await memorySync.setFavorite(entry.kind, entry.sourceId, favorite);
+        await refreshCommonMemories();
+        return;
+      }
+      setCommonMemories((current) =>
+        current.map((item) =>
+          item.id === entry.id ? { ...item, favorite } : item,
+        ),
+      );
+    },
+    [memorySync, refreshCommonMemories],
+  );
+
+  const removeMemory = useCallback(
+    async (entry: MemoryEntry) => {
+      if (memorySync) {
+        await memorySync.remove(entry.kind, entry.sourceId);
+        await refreshCommonMemories();
+        return;
+      }
+      setCommonMemories((current) =>
+        current.filter((item) => item.id !== entry.id),
+      );
+      if (statusSync && entry.kind === 'status') {
+        await statusSync.removeMemory(entry.sourceId);
+      }
+    },
+    [memorySync, refreshCommonMemories, statusSync],
+  );
 
   const clearPartnerStatus = useCallback(() => {
     setPartnerStatus({ kind: 'available', expiresAt: '未设置' });
@@ -208,15 +681,29 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       setCardNote,
       statusPhotoSelected,
       setStatusPhotoSelected,
+      statusPhotoUri,
+      setStatusPhotoUri,
+      statusPhotoObjectKey,
+      setStatusPhotoObjectKey,
       currentStatusCard,
-      partnerStatusCard: initialPartnerStatusCard,
+      partnerStatusCard,
       publishStatusCard,
+      statusSyncState,
+      statusSyncError,
       commonMemories,
+      commonMemorySyncState,
+      refreshCommonMemories,
+      toggleMemoryFavorite,
       removeMemory,
       mamaiMessages,
       sendMaMaiMessage,
+      mamaiUnread,
+      markMaMaiRead,
       capsuleInput,
       setCapsuleInput,
+      capsuleVoiceReady,
+      capsuleVoiceDurationMs,
+      setCapsuleVoiceTranscript,
       capsuleResult,
       setCapsuleResult,
       capsuleSent,
@@ -248,11 +735,14 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
     }),
     [
       capsuleInput,
+      capsuleVoiceDurationMs,
+      capsuleVoiceReady,
       capsuleResult,
       capsuleSent,
       cardNote,
       clearPartnerStatus,
       commonMemories,
+      commonMemorySyncState,
       composerDraft,
       currentStatusCard,
       customTag,
@@ -260,21 +750,31 @@ export function PrototypeProvider({ children }: PropsWithChildren) {
       diaryText,
       guidanceDraft,
       mamaiMessages,
+      mamaiUnread,
+      markMaMaiRead,
       messages,
       partnerStatus,
+      partnerStatusCard,
       primaryTags,
       privateInput,
       publishStatusCard,
+      refreshCommonMemories,
       voiceReflection,
       saveDiary,
       selectedEmotion,
       sendCapsule,
       sendComposerDraft,
       sendMaMaiMessage,
+      setCapsuleVoiceTranscript,
       statusPhotoSelected,
+      statusPhotoObjectKey,
+      statusPhotoUri,
+      statusSyncError,
+      statusSyncState,
       supportingTags,
       togglePrimaryTag,
       toggleSupportingTag,
+      toggleMemoryFavorite,
       transferDraft,
       removeMemory,
     ],

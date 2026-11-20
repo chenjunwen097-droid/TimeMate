@@ -119,7 +119,7 @@ export function ResponseGuidanceSheet({
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="帮你想怎么回应">
+    <BottomSheet visible={visible} onClose={onClose}>
       <ScrollView
         style={styles.scroll}
         showsVerticalScrollIndicator={false}

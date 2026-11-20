@@ -1,4 +1,5 @@
 import type { AuthenticatedRequest } from './client';
+import type { AvatarKey, Gender } from '@/auth/types';
 
 export interface CoupleInvitation {
   id: string;
@@ -10,6 +11,9 @@ export interface CoupleInvitation {
 export interface CouplePartner {
   id: string;
   email: string;
+  nickname: string;
+  avatar_key: AvatarKey;
+  gender: Gender | null;
 }
 
 export interface Couple {

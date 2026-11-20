@@ -1,3 +1,5 @@
+import type { AvatarKey } from '@/auth/types';
+
 export type EmotionKey =
   | 'joy'
   | 'missing'
@@ -40,24 +42,31 @@ export interface StatusCard {
   id: string;
   ownerId: 'me' | 'partner';
   ownerName: string;
+  ownerAvatarKey: AvatarKey;
   emotion: EmotionKey;
   note: string;
   publishedAt: string;
   expiresAt: string;
   hasPhoto: boolean;
+  photoUrl?: string | null;
 }
 
 export type MemoryKind = 'status' | 'capsule' | 'message';
 
 export interface MemoryEntry {
   id: string;
+  sourceId: string;
   kind: MemoryKind;
   title: string;
   body: string;
   date: string;
+  createdAt: string;
   ownerName: string;
   icon: string;
   tint: string;
+  favorite: boolean;
+  hasPhoto: boolean;
+  media: Record<string, unknown> | null;
 }
 
 export interface MaMaiMessage {
@@ -65,6 +74,7 @@ export interface MaMaiMessage {
   author: 'mamai' | 'me';
   text: string;
   time: string;
+  createdAt: string;
   kind?: 'text' | 'systemCard';
 }
 

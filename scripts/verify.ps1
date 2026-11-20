@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $env:UV_CACHE_DIR = Join-Path $repoRoot '.uv-cache'
 $env:UV_PROJECT_ENVIRONMENT = Join-Path $env:TEMP 'timemate-api-venv'
+$pytestBaseTemp = Join-Path $env:UV_CACHE_DIR 'pytest-basetemp'
+New-Item -ItemType Directory -Force -Path $pytestBaseTemp | Out-Null
 
 function Invoke-Checked {
     param(
@@ -21,7 +23,9 @@ function Invoke-Checked {
 
 Push-Location $repoRoot
 try {
-    Invoke-Checked 'Backend tests' { uv run pytest apps/api/tests -q }
+    Invoke-Checked 'Backend tests' {
+        uv run pytest apps/api/tests -q --basetemp $pytestBaseTemp -p no:cacheprovider
+    }
     Invoke-Checked 'Backend Ruff check' { uv run ruff check apps/api }
     Invoke-Checked 'Backend Ruff format check' { uv run ruff format --check apps/api }
     Invoke-Checked 'Mobile tests' {

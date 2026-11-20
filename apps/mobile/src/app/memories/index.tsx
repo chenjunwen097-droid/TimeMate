@@ -1,8 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { PageHeader, Screen } from '@/components/AppChrome';
+import {
+  ConfirmDialog,
+  PageHeader,
+  Pill,
+  Screen,
+} from '@/components/AppChrome';
+import { UserAvatar } from '@/components/UserAvatar';
 import { usePrototype } from '@/prototype/PrototypeContext';
+import type { StatusCard } from '@/prototype/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 const kindLabels = {
@@ -11,8 +19,41 @@ const kindLabels = {
   message: '聊天收藏',
 };
 
+const filters = [
+  { key: 'all', label: '全部' },
+  { key: 'status', label: '状态卡片' },
+  { key: 'capsule', label: '情感胶囊' },
+  { key: 'favorite', label: '收藏' },
+] as const;
+
+type MemoryFilter = (typeof filters)[number]['key'];
+
 export default function CommonMemoriesScreen() {
-  const { commonMemories, removeMemory, currentStatusCard, partnerStatusCard } = usePrototype();
+  const {
+    commonMemories,
+    removeMemory,
+    currentStatusCard,
+    partnerStatusCard,
+    statusSyncError,
+    commonMemorySyncState,
+    toggleMemoryFavorite,
+  } = usePrototype();
+  const [filter, setFilter] = useState<MemoryFilter>('all');
+  const [pendingRemoval, setPendingRemoval] = useState<
+    (typeof commonMemories)[number] | null
+  >(null);
+  const activeCards = [partnerStatusCard, currentStatusCard].filter(
+    (card): card is StatusCard => card !== null,
+  );
+  const visibleMemories = useMemo(
+    () =>
+      commonMemories.filter((entry) => {
+        if (filter === 'all') return true;
+        if (filter === 'favorite') return entry.favorite;
+        return entry.kind === filter;
+      }),
+    [commonMemories, filter],
+  );
 
   return (
     <Screen>
@@ -27,16 +68,34 @@ export default function CommonMemoriesScreen() {
         }
       />
 
+      {statusSyncError || commonMemorySyncState === 'error' ? (
+        <View accessibilityRole="alert" style={styles.syncWarning}>
+          <Ionicons name="cloud-offline-outline" size={17} color={colors.danger} />
+          <Text style={styles.syncWarningText}>
+            {statusSyncError ?? '共同回忆暂时没有同步成功，请检查网络后重试。'}
+          </Text>
+        </View>
+      ) : null}
+
       <View style={styles.activeRow}>
-        {[partnerStatusCard, currentStatusCard].map((card) => (
+        {activeCards.map((card) => (
           <View key={card.id} style={styles.activeCard}>
             <View style={styles.activeTop}>
-              <Text style={styles.activeOwner}>{card.ownerName}</Text>
+              <View style={styles.activeIdentity}>
+                <UserAvatar avatarKey={card.ownerAvatarKey} size={26} />
+                <Text style={styles.activeOwner}>{card.ownerName}</Text>
+              </View>
               <Text style={styles.activeTime}>{card.expiresAt}</Text>
             </View>
             <Text numberOfLines={2} style={styles.activeNote}>{card.note}</Text>
           </View>
         ))}
+        {activeCards.length === 0 ? (
+          <View style={styles.noActiveCard}>
+            <Text style={styles.activeOwner}>现在还没有共享状态</Text>
+            <Text style={styles.activeNote}>发布新状态后，你们都会在这里看到。</Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.timelineHeader}>
@@ -44,8 +103,20 @@ export default function CommonMemoriesScreen() {
         <Text style={styles.timelineHint}>任一方都可以移除</Text>
       </View>
 
+      <View style={styles.filterViewport}>
+        {filters.map((item) => (
+          <Pill
+            key={item.key}
+            label={item.label}
+            selected={filter === item.key}
+            onPress={() => setFilter(item.key)}
+            testID={`memory-filter-${item.key}`}
+          />
+        ))}
+      </View>
+
       <View style={styles.timeline}>
-        {commonMemories.map((entry, index) => (
+        {visibleMemories.map((entry, index) => (
           <View key={entry.id} style={styles.memoryRow}>
             <View style={styles.rail}>
               <View style={[styles.memoryIcon, { backgroundColor: entry.tint }]}>
@@ -55,7 +126,7 @@ export default function CommonMemoriesScreen() {
                   color={colors.lavenderDark}
                 />
               </View>
-              {index < commonMemories.length - 1 ? <View style={styles.line} /> : null}
+              {index < visibleMemories.length - 1 ? <View style={styles.line} /> : null}
             </View>
             <View style={styles.memoryCopy}>
               <View style={styles.memoryMeta}>
@@ -68,8 +139,22 @@ export default function CommonMemoriesScreen() {
                 <Text style={styles.memoryOwner}>来自 {entry.ownerName}</Text>
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityLabel={
+                    entry.favorite ? `取消收藏${entry.title}` : `收藏${entry.title}`
+                  }
+                  onPress={() => void toggleMemoryFavorite(entry)}
+                  style={styles.favoriteButton}
+                >
+                  <Ionicons
+                    name={entry.favorite ? 'star' : 'star-outline'}
+                    size={17}
+                    color={entry.favorite ? '#D49A34' : colors.inkSoft}
+                  />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
                   accessibilityLabel={`移除${entry.title}`}
-                  onPress={() => removeMemory(entry.id)}
+                  onPress={() => setPendingRemoval(entry)}
                   style={styles.removeButton}
                 >
                   <Ionicons name="trash-outline" size={15} color={colors.inkSoft} />
@@ -81,13 +166,32 @@ export default function CommonMemoriesScreen() {
         ))}
       </View>
 
-      {commonMemories.length === 0 ? (
+      {visibleMemories.length === 0 ? (
         <View style={styles.empty}>
           <Ionicons name="images-outline" size={30} color={colors.lavenderDark} />
-          <Text style={styles.emptyTitle}>还没有共同回忆</Text>
-          <Text style={styles.emptyBody}>发布一张状态卡片，或给 TA 发送一枚情感胶囊。</Text>
+          <Text style={styles.emptyTitle}>
+            {filter === 'favorite' ? '还没有收藏的回忆' : '还没有共同回忆'}
+          </Text>
+          <Text style={styles.emptyBody}>
+            {filter === 'favorite'
+              ? '在 TA 的聊天里点亮收藏，或直接收藏一条回忆。'
+              : '发布一张状态卡片，或给 TA 发送一枚情感胶囊。'}
+          </Text>
         </View>
       ) : null}
+
+      <ConfirmDialog
+        visible={pendingRemoval !== null}
+        title="确认移除这条共同回忆？"
+        body="这只会把它从双方的共同回忆中移除，不会删除原始消息或状态。"
+        confirmLabel="确认移除"
+        onCancel={() => setPendingRemoval(null)}
+        onConfirm={() => {
+          const entry = pendingRemoval;
+          setPendingRemoval(null);
+          if (entry) void removeMemory(entry);
+        }}
+      />
     </Screen>
   );
 }
@@ -120,10 +224,40 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.67)',
     gap: spacing.x2,
   },
+  noActiveCard: {
+    flex: 1,
+    minHeight: 104,
+    borderRadius: 20,
+    padding: spacing.x3,
+    backgroundColor: 'rgba(255,255,255,0.5)',
+    justifyContent: 'center',
+    gap: spacing.x2,
+  },
+  syncWarning: {
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,230,234,0.86)',
+    minHeight: 44,
+    paddingHorizontal: spacing.x3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+  },
+  syncWarningText: {
+    flex: 1,
+    color: colors.danger,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    lineHeight: 17,
+  },
   activeTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: spacing.x1,
+  },
+  activeIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   activeOwner: {
     color: colors.ink,
@@ -159,6 +293,13 @@ const styles = StyleSheet.create({
   },
   timeline: {
     gap: 0,
+  },
+  filterViewport: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.x2,
+    alignItems: 'center',
+    minHeight: 40,
   },
   memoryRow: {
     flexDirection: 'row',
@@ -222,6 +363,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: spacing.x1,
+  },
+  favoriteButton: {
+    width: 36,
+    minHeight: 36,
+    marginLeft: 'auto',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   memoryOwner: {
     color: colors.inkSoft,

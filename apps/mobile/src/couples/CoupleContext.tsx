@@ -88,6 +88,25 @@ export function CoupleProvider({ children }: PropsWithChildren) {
     return () => clearInterval(timer);
   }, [authStatus, request, status]);
 
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || status !== 'paired') return;
+    const timer = setInterval(() => {
+      void getCurrentCouple(request)
+        .then((current) => {
+          setCouple((previous) =>
+            previous && JSON.stringify(previous) === JSON.stringify(current)
+              ? previous
+              : current,
+          );
+          setError((previous) => (previous === null ? previous : null));
+        })
+        .catch(() => {
+          // Keep the last known partner profile during transient failures.
+        });
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [authStatus, request, status]);
+
   async function createInvitation() {
     const created = await createCoupleInvitation(request);
     setInvitation(created);

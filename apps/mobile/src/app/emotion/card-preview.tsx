@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
+import { useAuth } from '@/auth/AuthContext';
 import { PageHeader, PrimaryButton, Screen, SecondaryButton } from '@/components/AppChrome';
 import { SunsetScene } from '@/components/Illustrations';
+import { UserAvatar } from '@/components/UserAvatar';
 import { emotions } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { colors, fonts, spacing, typeScale } from '@/theme';
@@ -14,19 +16,53 @@ export default function CardPreviewScreen() {
     selectedEmotion,
     cardNote,
     statusPhotoSelected,
+    statusPhotoUri,
     publishStatusCard,
+    currentStatusCard,
   } = usePrototype();
-  const [published, setPublished] = useState(false);
-  const emotion = emotions.find((item) => item.key === selectedEmotion) ?? emotions[0];
+  const { user } = useAuth();
+  const [publishing, setPublishing] = useState(false);
+  const [publishedSnapshot, setPublishedSnapshot] = useState<{
+    emotion: (typeof emotions)[number];
+    note: string;
+    hasPhoto: boolean;
+    photoUri: string | null;
+  } | null>(null);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const emotion =
+    publishedSnapshot?.emotion ??
+    emotions.find((item) => item.key === selectedEmotion) ??
+    emotions[0];
+  const displayHasPhoto = publishedSnapshot?.hasPhoto ?? statusPhotoSelected;
+  const displayPhotoUri =
+    publishedSnapshot?.photoUri ??
+    statusPhotoUri ??
+    currentStatusCard?.photoUrl ??
+    null;
+  const displayNote =
+    publishedSnapshot?.note ?? (cardNote || '今天的心情，想让你知道。');
+  const ownerName =
+    currentStatusCard?.ownerName ??
+    user?.nickname ??
+    user?.email.split('@')[0] ??
+    '你';
 
   return (
     <Screen>
-      <PageHeader title="预览状态" subtitle="发布后会共享给林屿，并保存到共同回忆" />
+      <PageHeader title="预览状态" subtitle="发布后会共享给伴侣，并保存到共同回忆" />
 
       <View style={styles.card}>
         <View style={styles.tape} />
-        {statusPhotoSelected ? (
-          <SunsetScene tall />
+        {displayHasPhoto ? (
+          displayPhotoUri ? (
+            <Image
+              source={{ uri: displayPhotoUri }}
+              style={styles.photo}
+              resizeMode="cover"
+            />
+          ) : (
+            <SunsetScene tall />
+          )
         ) : (
           <View style={[styles.noPhoto, { backgroundColor: emotion.tint }]}>
             <Ionicons
@@ -46,38 +82,55 @@ export default function CardPreviewScreen() {
             />
             <Text style={[styles.emotionBadgeText, { color: emotion.color }]}>{emotion.label}</Text>
           </View>
-          <Text style={styles.noteText}>{cardNote || '今天的心情，想让你知道。'}</Text>
+          <Text style={styles.noteText}>{displayNote}</Text>
           <View style={styles.signature}>
-            <Ionicons name="heart" size={14} color="#D97784" />
-            <Text style={styles.signatureText}>来自晚晚</Text>
+            <UserAvatar
+              avatarKey={currentStatusCard?.ownerAvatarKey ?? user?.avatar_key}
+              size={24}
+            />
+            <Text style={styles.signatureText}>来自{ownerName}</Text>
           </View>
         </View>
       </View>
 
-      {published ? (
-        <View style={styles.toast}>
-          <Ionicons
-            name="checkmark-circle-outline"
-            size={18}
-            color={colors.mintDark}
-          />
-          <Text style={styles.toastText}>状态已发布，48 小时后自动下线，并已保存到共同回忆。</Text>
+      {publishError ? (
+        <View accessibilityRole="alert" style={styles.errorToast}>
+          <Ionicons name="cloud-offline-outline" size={18} color={colors.danger} />
+          <Text style={styles.errorToastText}>{publishError}</Text>
         </View>
       ) : null}
 
       <View style={styles.actions}>
         <SecondaryButton
-          label={published ? '查看共同回忆' : '返回修改'}
-          icon={published ? 'images-outline' : 'create-outline'}
-          onPress={() => (published ? router.push('/memories') : router.back())}
+          label="返回修改"
+          icon="create-outline"
+          onPress={() => router.back()}
         />
         <PrimaryButton
-          label={published ? '已发布' : '发布新状态'}
+          label={publishing ? '正在发布…' : '发布新状态'}
           icon="cloud-upload-outline"
-          disabled={published}
+          disabled={publishing}
           onPress={() => {
-            publishStatusCard();
-            setPublished(true);
+            setPublishError(null);
+            setPublishing(true);
+            setPublishedSnapshot({
+              emotion,
+              note: cardNote || '今天的心情，想让你知道。',
+              hasPhoto: statusPhotoSelected,
+              photoUri: statusPhotoUri ?? currentStatusCard?.photoUrl ?? null,
+            });
+            void publishStatusCard()
+              .then(() => {
+                if (typeof router.dismissAll === 'function') {
+                  router.dismissAll();
+                }
+                router.replace('/');
+              })
+              .catch(() => {
+                setPublishedSnapshot(null);
+                setPublishError('状态卡片没有发布成功，请检查网络后重试。');
+              })
+              .finally(() => setPublishing(false));
           }}
         />
       </View>
@@ -106,6 +159,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x3,
+  },
+  photo: {
+    width: '100%',
+    height: 300,
+    borderRadius: 26,
   },
   noPhotoText: {
     fontFamily: fonts.display,
@@ -159,20 +217,21 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     ...typeScale.small,
   },
-  toast: {
+  errorToast: {
     borderRadius: 18,
-    backgroundColor: 'rgba(223,244,235,0.9)',
+    backgroundColor: 'rgba(255,230,234,0.9)',
     minHeight: 46,
     paddingHorizontal: spacing.x4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
   },
-  toastText: {
-    color: colors.mintDark,
+  errorToastText: {
+    flex: 1,
+    color: colors.danger,
     fontFamily: fonts.body,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 18,
     fontWeight: '600',
   },
   actions: {

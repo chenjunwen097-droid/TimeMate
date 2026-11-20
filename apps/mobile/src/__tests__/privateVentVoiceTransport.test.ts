@@ -47,6 +47,7 @@ describe('Private Vent voice transport', () => {
     });
     const progress: number[] = [];
     const transport = createPrivateVentVoiceTransport(request, {
+      platform: 'web',
       loadBlob: async () => new Blob(['private audio'], { type: 'audio/m4a' }),
       uploadBlob,
     });
@@ -72,5 +73,77 @@ describe('Private Vent voice transport', () => {
       { method: 'POST' },
     );
     expect(progress).toEqual([40, 100]);
+  });
+
+  it('requests upload metadata using the recorded blob MIME type', async () => {
+    const request = jest
+      .fn()
+      .mockResolvedValueOnce({
+        attempt_id: 'attempt-webm',
+        upload_url: 'https://private.example/upload?signature=temporary',
+        method: 'PUT',
+        headers: { 'Content-Type': 'audio/webm' },
+        expires_at: '2026-11-15T10:10:00Z',
+      })
+      .mockResolvedValueOnce(reflection) as unknown as AuthenticatedRequest;
+    const transport = createPrivateVentVoiceTransport(request, {
+      platform: 'web',
+      loadBlob: async () =>
+        new Blob(['browser recording'], { type: 'audio/webm;codecs=opus' }),
+      uploadBlob: async (_target, _blob, onProgress) => onProgress(100),
+    });
+
+    await transport.transcribe(audio, () => undefined);
+
+    expect(request).toHaveBeenNthCalledWith(
+      1,
+      '/api/v1/private-vents/audio/uploads',
+      expect.objectContaining({
+        body: JSON.stringify({
+          content_type: 'audio/webm',
+          size_bytes: 17,
+        }),
+      }),
+    );
+  });
+
+  it('uploads the native recording bytes and reports progress', async () => {
+    const request = jest
+      .fn()
+      .mockResolvedValueOnce({
+        attempt_id: 'attempt-native',
+        upload_url: 'http://127.0.0.1:9000/upload',
+        method: 'PUT',
+        headers: { 'Content-Type': 'audio/m4a' },
+        expires_at: '2026-11-15T10:10:00Z',
+      })
+      .mockResolvedValueOnce(reflection) as unknown as AuthenticatedRequest;
+    const preparedFile = {
+      uri: 'file:///cache/prepared-voice.m4a',
+      sizeBytes: 4096,
+      cleanup: jest.fn().mockResolvedValue(undefined),
+    };
+    const prepareNativeFile = jest.fn().mockResolvedValue(preparedFile);
+    const uploadNativeFile = jest.fn().mockResolvedValue(undefined);
+    const transport = createPrivateVentVoiceTransport(request, {
+      platform: 'native',
+      prepareNativeFile,
+      uploadNativeFile,
+    });
+    const progress: number[] = [];
+
+    await transport.transcribe(audio, (percent) => progress.push(percent));
+
+    expect(prepareNativeFile).toHaveBeenCalledWith({
+      uri: audio.uri,
+      contentType: audio.content_type,
+    });
+    expect(uploadNativeFile).toHaveBeenCalledWith({
+      file: preparedFile,
+      target: expect.objectContaining({ attempt_id: 'attempt-native' }),
+      contentType: audio.content_type,
+    });
+    expect(preparedFile.cleanup).toHaveBeenCalledTimes(1);
+    expect(progress).toEqual([100]);
   });
 });

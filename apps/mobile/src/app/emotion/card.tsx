@@ -1,8 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
+import { useAuth } from '@/auth/AuthContext';
 import { PageHeader, PrimaryButton, Screen, SectionTitle, sharedStyles } from '@/components/AppChrome';
+import { uploadLocalMedia } from '@/media/uploadLocalMedia';
 import { emotions } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { EmotionKey } from '@/prototype/types';
@@ -16,7 +28,52 @@ export default function EmotionCardScreen() {
     setCardNote,
     statusPhotoSelected,
     setStatusPhotoSelected,
+    statusPhotoUri,
+    setStatusPhotoUri,
+    setStatusPhotoObjectKey,
   } = usePrototype();
+  const { request } = useAuth();
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+
+  const choosePhoto = async () => {
+    if (statusPhotoSelected) {
+      setStatusPhotoSelected(false);
+      setStatusPhotoUri(null);
+      setStatusPhotoObjectKey(null);
+      return;
+    }
+    setPhotoError(null);
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setPhotoError('需要相册权限才能选择状态照片。');
+      return;
+    }
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.85,
+    });
+    if (picked.canceled) return;
+    setUploadingPhoto(true);
+    try {
+      const asset = picked.assets[0];
+      const contentType = asset.mimeType || 'image/jpeg';
+      const uploaded = await uploadLocalMedia(request, {
+        kind: 'image',
+        uri: asset.uri,
+        contentType,
+        sizeBytes: asset.fileSize ?? 1,
+        fileName: asset.fileName || `status-${Date.now()}.jpg`,
+      });
+      setStatusPhotoUri(asset.uri);
+      setStatusPhotoObjectKey(uploaded.object_key);
+      setStatusPhotoSelected(true);
+    } catch {
+      setPhotoError('照片没有上传成功，请检查网络后重试。');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   return (
     <Screen>
@@ -76,21 +133,39 @@ export default function EmotionCardScreen() {
 
       <Pressable
         accessibilityRole="button"
-        onPress={() => setStatusPhotoSelected(!statusPhotoSelected)}
+        disabled={uploadingPhoto}
+        onPress={() => void choosePhoto()}
         style={[styles.photoSlot, statusPhotoSelected && styles.photoSlotSelected]}
       >
-        <Ionicons
-          name={statusPhotoSelected ? 'checkmark-circle' : 'camera-outline'}
-          size={24}
-          color={statusPhotoSelected ? colors.mintDark : colors.lavenderDark}
-        />
+        {statusPhotoUri ? (
+          <Image source={{ uri: statusPhotoUri }} style={styles.photoPreview} />
+        ) : uploadingPhoto ? (
+          <ActivityIndicator color={colors.lavenderDark} />
+        ) : (
+          <Ionicons
+            name={statusPhotoSelected ? 'checkmark-circle' : 'camera-outline'}
+            size={24}
+            color={statusPhotoSelected ? colors.mintDark : colors.lavenderDark}
+          />
+        )}
         <View>
-          <Text style={styles.photoTitle}>{statusPhotoSelected ? '已选择一张照片' : '加一张照片'}</Text>
+          <Text style={styles.photoTitle}>
+            {uploadingPhoto
+              ? '正在上传照片'
+              : statusPhotoSelected
+                ? '已选择一张照片'
+                : '加一张照片'}
+          </Text>
           <Text style={styles.photoBody}>
-            {statusPhotoSelected ? '点按可移除，正式版本将支持相册上传' : '可选，让状态更有画面'}
+            {statusPhotoSelected ? '点按可移除' : '可选，让状态更有画面'}
           </Text>
         </View>
       </Pressable>
+      {photoError ? (
+        <Text accessibilityRole="alert" style={styles.photoError}>
+          {photoError}
+        </Text>
+      ) : null}
 
       <PrimaryButton
         label="预览我的状态"
@@ -180,6 +255,16 @@ const styles = StyleSheet.create({
     borderStyle: 'solid',
     borderColor: 'rgba(59,121,103,0.22)',
     backgroundColor: 'rgba(223,244,235,0.62)',
+  },
+  photoPreview: {
+    width: 54,
+    height: 54,
+    borderRadius: 16,
+  },
+  photoError: {
+    color: colors.danger,
+    fontFamily: fonts.body,
+    fontSize: 11,
   },
   photoTitle: {
     color: colors.ink,

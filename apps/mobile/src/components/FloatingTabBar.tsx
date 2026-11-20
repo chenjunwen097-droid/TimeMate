@@ -89,14 +89,16 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   iconWrap: {
-    width: 36,
-    height: 31,
-    borderRadius: 16,
+    width: 44,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   iconWrapFocused: {
     backgroundColor: colors.lavender,
+    borderRadius: 15,
   },
   label: {
     color: colors.inkSoft,

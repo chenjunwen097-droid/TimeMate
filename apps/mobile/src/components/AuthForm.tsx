@@ -6,27 +6,42 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/AuthContext';
 import { authenticationErrorMessage } from '@/auth/errors';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
 import { PrimaryButton, Screen, sharedStyles } from './AppChrome';
+import {
+  composerBottomPadding,
+  manualKeyboardPadding,
+  useKeyboardMetrics,
+} from './keyboardOverlap';
 
 type AuthMode = 'login' | 'register';
 
 export function AuthForm({ mode }: { mode: AuthMode }) {
   const auth = useAuth();
+  const insets = useSafeAreaInsets();
+  const keyboardMetrics = useKeyboardMetrics();
+  const [nickname, setNickname] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isLogin = mode === 'login';
+  const keyboardPadding = manualKeyboardPadding(
+    Platform.OS,
+    keyboardMetrics.visible,
+    keyboardMetrics.height,
+  );
 
   async function submit() {
     if (submitting) return;
@@ -36,7 +51,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
       if (isLogin) {
         await auth.login(email, password);
       } else {
-        await auth.register(email, password);
+        await auth.register(nickname, email, password);
       }
     } catch (submissionError) {
       setError(authenticationErrorMessage(submissionError));
@@ -46,12 +61,29 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   }
 
   return (
-    <Screen bottomInset={false} padded={false} style={styles.screen}>
+    <Screen scroll={false} bottomInset={false} padded={false} style={styles.screen}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}
+        style={[styles.keyboardView, { paddingBottom: keyboardPadding }]}
       >
-        <View style={styles.content}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingBottom: keyboardMetrics.visible
+                ? spacing.x4
+                : composerBottomPadding(insets.bottom),
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.content,
+              keyboardMetrics.visible && styles.contentKeyboardOpen,
+            ]}
+          >
           <View style={styles.brandRow}>
             <LinearGradient colors={['#8796F2', '#686FD4']} style={styles.brandMark}>
               <Ionicons name="heart" size={19} color={colors.white} />
@@ -72,6 +104,23 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
           </View>
 
           <View style={styles.form}>
+            {!isLogin ? (
+              <View style={styles.field}>
+                <Text style={styles.label}>昵称</Text>
+                <TextInput
+                  accessibilityLabel="昵称"
+                  autoCapitalize="none"
+                  autoComplete="name"
+                  maxLength={20}
+                  onChangeText={setNickname}
+                  placeholder="伴侣会看到这个名字"
+                  placeholderTextColor="#AAA6BC"
+                  style={sharedStyles.input}
+                  value={nickname}
+                />
+              </View>
+            ) : null}
+
             <View style={styles.field}>
               <Text style={styles.label}>邮箱</Text>
               <TextInput
@@ -110,7 +159,12 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             ) : null}
 
             <PrimaryButton
-              disabled={submitting || !email.trim() || !password}
+              disabled={
+                submitting ||
+                !email.trim() ||
+                !password ||
+                (!isLogin && !nickname.trim())
+              }
               label={submitting ? '请稍候…' : isLogin ? '登录' : '创建账号'}
               onPress={() => void submit()}
             />
@@ -127,7 +181,8 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               <Text style={styles.switchAction}>{isLogin ? '去注册' : '去登录'}</Text>
             </Pressable>
           </View>
-        </View>
+          </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </Screen>
   );
@@ -140,16 +195,24 @@ const styles = StyleSheet.create({
   keyboardView: {
     flex: 1,
   },
+  scrollContent: {
+    flexGrow: 1,
+  },
   content: {
-    flex: 1,
+    flexGrow: 1,
     maxWidth: 430,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x6,
-    paddingBottom: spacing.x8,
+    paddingBottom: spacing.x6,
     justifyContent: 'center',
     gap: spacing.x7,
+  },
+  contentKeyboardOpen: {
+    justifyContent: 'flex-start',
+    paddingTop: spacing.x3,
+    gap: spacing.x4,
   },
   brandRow: {
     flexDirection: 'row',

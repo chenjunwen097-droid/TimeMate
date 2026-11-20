@@ -1,8 +1,15 @@
+import { Platform } from 'react-native';
+
 import type { AuthenticatedRequest } from '@/api/client';
 import {
   requestPrivateAudioUpload,
   transcribePrivateAudio,
 } from '@/api/privateVent';
+import {
+  prepareNativeLocalFile,
+  uploadNativeLocalFile,
+} from '@/media/nativeLocalFile';
+import { readLocalFileBlob } from '@/media/readLocalFileBlob';
 
 import type {
   AudioUploadTarget,
@@ -16,6 +23,26 @@ type UploadFunction = (
   blob: Blob,
   onProgress: (percent: number) => void,
 ) => Promise<void>;
+
+const supportedAudioTypes = new Set<RecordedAudio['content_type']>([
+  'audio/aac',
+  'audio/m4a',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/webm',
+  'audio/x-wav',
+]);
+
+function normalizedMimeType(
+  blobType: string,
+  fallback: RecordedAudio['content_type'],
+): RecordedAudio['content_type'] {
+  const mimeType = blobType.split(';', 1)[0].trim().toLowerCase();
+  return supportedAudioTypes.has(mimeType as RecordedAudio['content_type'])
+    ? (mimeType as RecordedAudio['content_type'])
+    : fallback;
+}
 
 export function uploadBlobWithProgress(
   target: AudioUploadTarget,
@@ -50,6 +77,7 @@ export function uploadBlobWithProgress(
 export function createPrivateVentVoiceTransport(
   request: AuthenticatedRequest,
   {
+    platform = Platform.OS === 'web' ? 'web' : 'native',
     loadBlob = async (uri: string) => {
       const response = await fetch(uri);
       if (!response.ok && response.status !== 0) {
@@ -58,9 +86,14 @@ export function createPrivateVentVoiceTransport(
       return response.blob();
     },
     uploadBlob = uploadBlobWithProgress,
+    prepareNativeFile = prepareNativeLocalFile,
+    uploadNativeFile = uploadNativeLocalFile,
   }: {
+    platform?: 'web' | 'native';
     loadBlob?: (uri: string) => Promise<Blob>;
     uploadBlob?: UploadFunction;
+    prepareNativeFile?: typeof prepareNativeLocalFile;
+    uploadNativeFile?: typeof uploadNativeLocalFile;
   } = {},
 ): PrivateVentVoiceTransport {
   return {
@@ -68,9 +101,37 @@ export function createPrivateVentVoiceTransport(
       audio: RecordedAudio,
       onProgress: (percent: number) => void,
     ): Promise<PrivateReflection> {
-      const blob = await loadBlob(audio.uri);
+      if (platform === 'native') {
+        const file = await prepareNativeFile({
+          uri: audio.uri,
+          contentType: audio.content_type,
+        });
+        try {
+          const target = await requestPrivateAudioUpload(request, {
+            content_type: audio.content_type,
+            size_bytes: file.sizeBytes,
+          });
+          await uploadNativeFile({
+            file,
+            target,
+            contentType: audio.content_type,
+          });
+          onProgress(100);
+          return await transcribePrivateAudio(request, target.attempt_id);
+        } finally {
+          await file.cleanup();
+        }
+      }
+
+      const blob = await readLocalFileBlob({
+        uri: audio.uri,
+        contentType: audio.content_type,
+        sizeBytes: audio.size_bytes,
+        fetchBlob: loadBlob,
+      });
+      const contentType = normalizedMimeType(blob.type, audio.content_type);
       const target = await requestPrivateAudioUpload(request, {
-        content_type: audio.content_type,
+        content_type: contentType,
         size_bytes: blob.size,
       });
       await uploadBlob(target, blob, onProgress);

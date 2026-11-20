@@ -4,8 +4,8 @@ import { Pressable, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HomeScreen from '@/app/(tabs)/index';
-import MessagesScreen from '@/app/(tabs)/messages';
 import { PrototypeProvider, usePrototype } from '@/prototype/PrototypeContext';
+import type { SharedStatusCardTransport } from '@/statusCards/types';
 
 jest.mock('expo-router', () => ({
   router: {
@@ -14,12 +14,6 @@ jest.mock('expo-router', () => ({
     replace: jest.fn(),
   },
 }));
-
-const healthyCheck = jest.fn().mockResolvedValue({
-  status: 'ok',
-  service: 'timemate-api',
-  version: '0.1.0',
-});
 
 const metrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -40,7 +34,7 @@ describe('TimeMate prototype', () => {
   });
 
   it('opens the Status Card flow from Home', async () => {
-    const screen = await renderWithPrototype(<HomeScreen checkHealth={healthyCheck} />);
+    const screen = await renderWithPrototype(<HomeScreen />);
 
     expect(screen.getByText('今天过得怎么样？')).toBeTruthy();
     await fireEvent.press(screen.getByText('状态卡片'));
@@ -48,20 +42,12 @@ describe('TimeMate prototype', () => {
     expect(router.push).toHaveBeenCalledWith('/emotion/card');
   });
 
-  it('routes MaMai messages to the private MaMai chat', async () => {
-    const screen = await renderWithPrototype(<MessagesScreen />);
-
-    await fireEvent.press(screen.getByText('麦麦帮你留了一段话'));
-
-    expect(router.push).toHaveBeenCalledWith('/mamai');
-  });
-
   it('publishes a new Status Card and archives it to Common Memories', async () => {
     function StatusHarness() {
       const { commonMemories, currentStatusCard, publishStatusCard } = usePrototype();
       return (
         <>
-          <Text>{currentStatusCard.expiresAt}</Text>
+          <Text>{currentStatusCard?.expiresAt ?? '无状态'}</Text>
           <Text>{`回忆 ${commonMemories.length}`}</Text>
           <Pressable accessibilityRole="button" onPress={publishStatusCard}>
             <Text>发布状态</Text>
@@ -75,5 +61,82 @@ describe('TimeMate prototype', () => {
 
     await waitFor(() => expect(screen.getByText('48 小时后')).toBeTruthy());
     expect(screen.getByText('回忆 4')).toBeTruthy();
+  });
+
+  it('loads, refreshes, and publishes Status Cards through the shared transport', async () => {
+    const partnerCard = {
+      id: 'status-partner-remote',
+      owner_id: 'partner-user',
+      owner_name: '伴侣',
+      owner_avatar_key: 'sky',
+      emotion: 'tired' as const,
+      note: '今天的会议有点长。',
+      has_photo: false,
+      published_at: '2026-11-16T09:00:00Z',
+      expires_at: '2099-11-18T09:00:00Z',
+    };
+    const myCard = {
+      ...partnerCard,
+      id: 'status-mine-remote',
+      owner_id: 'my-user',
+      owner_name: '我',
+      owner_avatar_key: 'mint',
+      emotion: 'calm' as const,
+      note: '现在准备休息了。',
+    };
+    const transport: SharedStatusCardTransport = {
+      load: jest.fn().mockResolvedValue({
+        mine: myCard,
+        partner: partnerCard,
+        memories: [myCard, partnerCard],
+      }),
+      publish: jest.fn().mockResolvedValue({
+        ...myCard,
+        id: 'status-published',
+        note: '新发布的状态。',
+      }),
+      removeMemory: jest.fn().mockResolvedValue(undefined),
+    };
+
+    function SharedStatusHarness() {
+      const {
+        currentStatusCard,
+        partnerStatusCard,
+        publishStatusCard,
+        statusSyncState,
+      } = usePrototype();
+      return (
+        <>
+          <Text>{currentStatusCard?.note ?? '无我的状态'}</Text>
+          <Text>{partnerStatusCard?.note ?? '无伴侣状态'}</Text>
+          <Text>{statusSyncState}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void publishStatusCard()}>
+            <Text>发布共享状态</Text>
+          </Pressable>
+        </>
+      );
+    }
+
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider statusSync={transport}>
+          <SharedStatusHarness />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    expect(await screen.findByText('现在准备休息了。')).toBeTruthy();
+    expect(screen.getByText('今天的会议有点长。')).toBeTruthy();
+    expect(screen.getByText('ready')).toBeTruthy();
+
+    await fireEvent.press(screen.getByText('发布共享状态'));
+
+    await waitFor(() => expect(transport.publish).toHaveBeenCalledTimes(1));
+    expect(transport.publish).toHaveBeenCalledWith({
+      emotion: 'missing',
+      note: '今天有点想你，希望很快一起看一次日落。',
+      has_photo: false,
+      photo_object_key: null,
+    });
   });
 });

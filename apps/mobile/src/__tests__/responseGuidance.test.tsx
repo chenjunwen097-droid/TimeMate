@@ -1,7 +1,7 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { ConversationScreen } from '@/app/conversation';
+import { ConversationScreen } from '@/messages/ConversationScreen';
 import type {
   ConversationTransport,
   MessageEventHandlers,
@@ -108,6 +108,8 @@ describe('Response Guidance sheet', () => {
     );
 
     await fireEvent(screen.getByText(source.content), 'longPress');
+    expect(screen.queryByText('这条消息对你意味着什么？')).toBeNull();
+    expect(screen.queryByLabelText('关闭')).toBeNull();
     expect(await screen.findByText('请麦麦帮我回应')).toBeTruthy();
     await fireEvent.press(screen.getByText('请麦麦帮我回应'));
 
@@ -123,6 +125,8 @@ describe('Response Guidance sheet', () => {
     expect(
       screen.getByText('晚一点方便的时候再聊，我们可以按你的节奏来。'),
     ).toBeTruthy();
+    expect(screen.queryByText('帮你想怎么回应')).toBeNull();
+    expect(screen.queryByLabelText('关闭')).toBeNull();
     expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
   });
 

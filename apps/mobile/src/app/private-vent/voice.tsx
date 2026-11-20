@@ -3,6 +3,7 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from 'expo-audio';
+import { useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
@@ -10,12 +11,14 @@ import { useAuth } from '@/auth/AuthContext';
 import { PrivateVentVoiceScreen } from '@/privateVent/VoiceScreen';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import { createPrivateVentVoiceTransport } from '@/privateVent/voiceTransport';
+import { createSpeechToTextTransport } from '@/speechToText/transport';
 import { colors, fonts, spacing } from '@/theme';
 
 export { PrivateVentVoiceScreen } from '@/privateVent/VoiceScreen';
 
 export default function PrivateVentVoiceRoute() {
   const { request, user } = useAuth();
+  const { target } = useLocalSearchParams<{ target?: string }>();
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(audioRecorder, 250);
   const recorder = useMemo(
@@ -24,6 +27,10 @@ export default function PrivateVentVoiceRoute() {
   );
   const transport = useMemo(
     () => createPrivateVentVoiceTransport(request),
+    [request],
+  );
+  const capsuleTransport = useMemo(
+    () => createSpeechToTextTransport(request),
     [request],
   );
 
@@ -40,7 +47,9 @@ export default function PrivateVentVoiceRoute() {
     <PrivateVentVoiceScreen
       recorder={recorder}
       transport={transport}
+      capsuleTransport={capsuleTransport}
       elapsedSeconds={Math.floor(recorderState.durationMillis / 1000)}
+      mode={target === 'capsule' ? 'capsule' : 'private-vent'}
     />
   );
 }

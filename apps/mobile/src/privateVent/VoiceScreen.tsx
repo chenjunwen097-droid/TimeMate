@@ -9,7 +9,9 @@ import type {
   RecordedAudio,
   VoiceRecorder,
 } from '@/privateVent/types';
+import { privateVentTranscriptionErrorMessage } from '@/privateVent/errors';
 import { usePrototype } from '@/prototype/PrototypeContext';
+import type { SpeechToTextTransport } from '@/speechToText/types';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
 type VoiceState =
@@ -24,18 +26,25 @@ type VoiceState =
 export function PrivateVentVoiceScreen({
   recorder,
   transport,
+  capsuleTransport,
   elapsedSeconds = 0,
+  mode = 'private-vent',
 }: {
   recorder: VoiceRecorder;
   transport: PrivateVentVoiceTransport;
+  capsuleTransport?: SpeechToTextTransport;
   elapsedSeconds?: number;
+  mode?: 'private-vent' | 'capsule';
 }) {
   const [state, setState] = useState<VoiceState>('intro');
   const [recordedAudio, setRecordedAudio] = useState<RecordedAudio | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [transcript, setTranscript] = useState<string | null>(null);
   const {
     setPrivateInput,
+    setCapsuleInput,
+    setCapsuleVoiceTranscript,
     setVoiceReflection,
     voiceReflection,
   } = usePrototype();
@@ -70,16 +79,33 @@ export function PrivateVentVoiceScreen({
     setErrorMessage(null);
     setState('uploading');
     try {
-      const reflection = await transport.transcribe(audio, (percent) => {
-        setUploadProgress(percent);
-        if (percent >= 100) setState('transcribing');
-      });
-      setVoiceReflection(reflection);
-      setPrivateInput(reflection.transcript ?? reflection.source_text);
+      let nextTranscript: string;
+      if (mode === 'capsule') {
+        if (!capsuleTransport) {
+          throw new Error('Capsule transcription transport is unavailable');
+        }
+        const result = await capsuleTransport.transcribe(audio, (percent) => {
+          setUploadProgress(percent);
+          if (percent >= 100) setState('transcribing');
+        });
+        nextTranscript = result.transcript;
+      } else {
+        const reflection = await transport.transcribe(audio, (percent) => {
+          setUploadProgress(percent);
+          if (percent >= 100) setState('transcribing');
+        });
+        nextTranscript = reflection.transcript ?? reflection.source_text;
+        setVoiceReflection(reflection);
+        setPrivateInput(nextTranscript);
+      }
+      setTranscript(nextTranscript);
+      if (mode === 'capsule') {
+        setCapsuleVoiceTranscript(nextTranscript, audio.duration_ms);
+      }
       setState('ready');
       await recorder.discard(audio).catch(() => undefined);
-    } catch {
-      setErrorMessage('这段语音没有成功转写。录音仍可保留到你重试或改为手动输入。');
+    } catch (transcriptionError) {
+      setErrorMessage(privateVentTranscriptionErrorMessage(transcriptionError));
       setState('error');
     }
   };
@@ -95,17 +121,21 @@ export function PrivateVentVoiceScreen({
   };
 
   const continueToAnalysis = () => {
-    if (voiceReflection) {
-      setPrivateInput(voiceReflection.transcript ?? voiceReflection.source_text);
+    if (transcript) {
+      if (mode === 'capsule') {
+        setCapsuleInput(transcript);
+      } else {
+        setPrivateInput(transcript);
+      }
     }
-    router.replace('/private-vent');
+    router.replace(mode === 'capsule' ? '/emotion/capsule' : '/private-vent');
   };
 
   const switchToManualInput = async () => {
     if (recordedAudio) {
       await recorder.discard(recordedAudio).catch(() => undefined);
     }
-    router.replace('/private-vent');
+    router.replace(mode === 'capsule' ? '/emotion/capsule' : '/private-vent');
   };
 
   return (
@@ -201,7 +231,7 @@ export function PrivateVentVoiceScreen({
             <View style={styles.errorOrb}>
               <Ionicons name="cloud-offline-outline" size={30} color={colors.danger} />
             </View>
-            <Text style={styles.stageTitle}>这段语音没有成功转写</Text>
+            <Text style={styles.stageTitle}>这段语音没有成功处理</Text>
             <Text style={styles.stageBody}>
               {errorMessage ?? '可以重新试一次，已经输入的文字不会被清空。'}
             </Text>
@@ -214,12 +244,14 @@ export function PrivateVentVoiceScreen({
                   : void startRecording()
               }
             />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void switchToManualInput()}
-            >
-              <Text style={styles.link}>改为手动输入</Text>
-            </Pressable>
+            {mode === 'private-vent' ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void switchToManualInput()}
+              >
+                <Text style={styles.link}>改为手动输入</Text>
+              </Pressable>
+            ) : null}
           </>
         ) : null}
 
@@ -237,9 +269,13 @@ export function PrivateVentVoiceScreen({
               </View>
             </View>
             <Text style={styles.transcriptText}>
-              {voiceReflection?.transcript ?? voiceReflection?.source_text}
+              {transcript ?? voiceReflection?.transcript ?? voiceReflection?.source_text}
             </Text>
-            <PrimaryButton label="继续整理心情" icon="sparkles-outline" onPress={continueToAnalysis} />
+            <PrimaryButton
+              label={mode === 'capsule' ? '用在情感胶囊' : '继续整理心情'}
+              icon="sparkles-outline"
+              onPress={continueToAnalysis}
+            />
             <SecondaryButton
               label="重新录一次"
               icon="mic-outline"

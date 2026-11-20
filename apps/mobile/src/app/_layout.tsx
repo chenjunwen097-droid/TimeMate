@@ -1,8 +1,12 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { createCommonMemoryTransport } from '@/api/commonMemories';
+import { sendSharedMessage } from '@/api/messages';
+import { createStatusCardTransport } from '@/api/statusCards';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
 import { CoupleProvider, useCouple } from '@/couples/CoupleContext';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
@@ -13,10 +17,10 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AuthProvider>
         <CoupleBoundary>
-          <PrototypeProvider>
+          <PrototypeBoundary>
             <StatusBar style="dark" />
             <RootNavigator />
-          </PrototypeProvider>
+          </PrototypeBoundary>
         </CoupleBoundary>
       </AuthProvider>
     </SafeAreaProvider>
@@ -26,6 +30,58 @@ export default function RootLayout() {
 function CoupleBoundary({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   return <CoupleProvider key={user?.id ?? 'anonymous'}>{children}</CoupleProvider>;
+}
+
+function PrototypeBoundary({ children }: { children: React.ReactNode }) {
+  const { status: authStatus, request, user } = useAuth();
+  const { status: coupleStatus } = useCouple();
+  const statusSync = useMemo(
+    () =>
+      authStatus === 'authenticated' && coupleStatus === 'paired'
+        ? createStatusCardTransport(request)
+        : undefined,
+    [authStatus, coupleStatus, request],
+  );
+  const memorySync = useMemo(
+    () =>
+      authStatus === 'authenticated' && coupleStatus === 'paired'
+        ? createCommonMemoryTransport(request)
+        : undefined,
+    [authStatus, coupleStatus, request],
+  );
+  const sendCapsuleMessage = useMemo(
+    () =>
+      authStatus === 'authenticated' && coupleStatus === 'paired'
+        ? async (content: string, voiceDurationMs: number) => {
+            await sendSharedMessage(
+              request,
+              {
+                content,
+                message_type: 'capsule',
+                metadata: {
+                  emotion: 'missing',
+                  source: 'voice',
+                  duration_ms: voiceDurationMs,
+                },
+              },
+              `capsule-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+            );
+          }
+        : undefined,
+    [authStatus, coupleStatus, request],
+  );
+  return (
+    <PrototypeProvider
+      key={memorySync ? 'shared-memories' : 'local-placeholder'}
+      statusSync={statusSync}
+      memorySync={memorySync}
+      sendCapsuleMessage={sendCapsuleMessage}
+      useFixtureStatusCards={false}
+      currentNickname={user?.nickname}
+    >
+      {children}
+    </PrototypeProvider>
+  );
 }
 
 function RootNavigator() {
@@ -71,6 +127,7 @@ function RootNavigator() {
         <Stack.Screen name="emotion/diary" />
         <Stack.Screen name="emotion/tags" />
         <Stack.Screen name="emotion/assets" />
+        <Stack.Screen name="profile/edit" />
       </Stack.Protected>
 
       <Stack.Protected

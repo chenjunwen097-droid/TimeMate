@@ -13,6 +13,7 @@ import type {
   VoiceRecorder,
 } from '@/privateVent/types';
 import { PrototypeProvider, usePrototype } from '@/prototype/PrototypeContext';
+import type { SpeechToTextTransport } from '@/speechToText/types';
 
 jest.mock('expo-router', () => ({
   router: {
@@ -166,7 +167,7 @@ describe('Private Vent voice journey', () => {
     await screen.findByText('正在听你说');
     await fireEvent.press(screen.getByText('说完了'));
 
-    expect(await screen.findByText('这段语音没有成功转写')).toBeTruthy();
+    expect(await screen.findByText('这段语音没有成功处理')).toBeTruthy();
     expect(screen.getByTestId('composer-text').props.children).toBe(
       '这段普通消息草稿不能丢',
     );
@@ -238,5 +239,41 @@ describe('Private Vent voice journey', () => {
     expect(screen.getByText('可能的需要')).toBeTruthy();
     expect(screen.getByText('期望的回应')).toBeTruthy();
     expect(screen.getByText('只说心情')).toBeTruthy();
+  });
+
+  it('uses transcript-only speech input for a capsule without creating a Private Vent reflection', async () => {
+    const recorder = createRecorder();
+    const privateTransport = createTransport();
+    const capsuleTransport: SpeechToTextTransport = {
+      transcribe: jest.fn(async (_audio, onProgress) => {
+        onProgress(100);
+        return { transcript: '这是情感胶囊的语音转写。' };
+      }),
+    };
+
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <PrivateVentVoiceScreen
+            recorder={recorder}
+            transport={privateTransport}
+            capsuleTransport={capsuleTransport}
+            mode="capsule"
+          />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+    await fireEvent.press(screen.getByText('允许麦克风并开始录音'));
+    await screen.findByText('正在听你说');
+    await fireEvent.press(screen.getByText('说完了'));
+
+    expect(await screen.findByText('这是情感胶囊的语音转写。')).toBeTruthy();
+    expect(capsuleTransport.transcribe).toHaveBeenCalledWith(
+      recording,
+      expect.any(Function),
+    );
+    expect(privateTransport.transcribe).not.toHaveBeenCalled();
+    expect(screen.getByText('用在情感胶囊')).toBeTruthy();
+    expect(screen.queryByText('改为手动写胶囊')).toBeNull();
   });
 });

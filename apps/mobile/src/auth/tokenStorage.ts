@@ -23,7 +23,21 @@ function isAuthSession(value: unknown): value is AuthSession {
 
 export const authSessionStorage = {
   async load(): Promise<AuthSession | null> {
-    if (Platform.OS === 'web') return webSession;
+    if (Platform.OS === 'web') {
+      try {
+        const serialized = globalThis.localStorage?.getItem(AUTH_STORAGE_KEY);
+        if (serialized) {
+          const parsed: unknown = JSON.parse(serialized);
+          if (isAuthSession(parsed)) {
+            webSession = parsed;
+            return parsed;
+          }
+        }
+      } catch {
+        // Fall back to in-memory session when web storage is unavailable.
+      }
+      return webSession;
+    }
 
     const serialized = await SecureStore.getItemAsync(AUTH_STORAGE_KEY);
     if (!serialized) return null;
@@ -39,6 +53,11 @@ export const authSessionStorage = {
   async save(session: AuthSession): Promise<void> {
     if (Platform.OS === 'web') {
       webSession = session;
+      try {
+        globalThis.localStorage?.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+      } catch {
+        // Ignore web storage write errors (e.g. private browsing / quota exceeded).
+      }
       return;
     }
     await SecureStore.setItemAsync(AUTH_STORAGE_KEY, JSON.stringify(session), secureOptions);
@@ -47,6 +66,11 @@ export const authSessionStorage = {
   async clear(): Promise<void> {
     if (Platform.OS === 'web') {
       webSession = null;
+      try {
+        globalThis.localStorage?.removeItem(AUTH_STORAGE_KEY);
+      } catch {
+        // Ignore web storage removal errors.
+      }
       return;
     }
     await SecureStore.deleteItemAsync(AUTH_STORAGE_KEY, secureOptions);

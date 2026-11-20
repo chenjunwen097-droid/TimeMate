@@ -1,44 +1,115 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { PageHeader, PrimaryButton, Screen, SecondaryButton, sharedStyles } from '@/components/AppChrome';
+import {
+  PageHeader,
+  PrimaryButton,
+  Screen,
+  SecondaryButton,
+} from '@/components/AppChrome';
 import { CapsuleArtifact } from '@/components/Illustrations';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import { colors, fonts, spacing, typeScale } from '@/theme';
+import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 export default function CapsuleResultScreen() {
-  const { capsuleResult, setCapsuleResult, capsuleSent, sendCapsule } = usePrototype();
-  const [copied, setCopied] = useState(false);
+  const {
+    capsuleResult,
+    capsuleSent,
+    capsuleVoiceDurationMs,
+    capsuleVoiceReady,
+    sendCapsule,
+  } = usePrototype();
+  const [sending, setSending] = useState(false);
+  const [sentSnapshot, setSentSnapshot] = useState<{
+    text: string;
+    voiceSeconds: number;
+  } | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+
+  const canSend =
+    capsuleVoiceReady &&
+    capsuleVoiceDurationMs !== null &&
+    capsuleVoiceDurationMs > 0 &&
+    capsuleResult.trim().length > 0;
+  const voiceSeconds =
+    sentSnapshot?.voiceSeconds ??
+    Math.max(1, Math.round((capsuleVoiceDurationMs ?? 1000) / 1000));
+  const previewText = sentSnapshot?.text ?? capsuleResult.trim();
+  const showVoiceTag =
+    Boolean(sentSnapshot) || Boolean(capsuleVoiceReady && capsuleVoiceDurationMs);
+
+  const submit = async () => {
+    if (sending || !canSend) return;
+    const snapshot = { text: capsuleResult.trim(), voiceSeconds };
+    setSendError(null);
+    setSending(true);
+    try {
+      setSentSnapshot(snapshot);
+      await sendCapsule();
+      if (typeof router.dismissAll === 'function') {
+        router.dismissAll();
+      }
+      router.replace('/');
+    } catch {
+      setSentSnapshot(null);
+      setSendError('胶囊没有发送成功，请检查网络后再试一次。');
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <Screen>
-      <PageHeader title="情感胶囊" subtitle="读一遍，再决定它是不是你的语气" />
+      <PageHeader title="情感胶囊预览" subtitle="这是 TA 收到时的样子，预览界面不可修改" />
       <CapsuleArtifact />
-      <Text style={styles.resultTitle}>你的情感胶囊已经准备好</Text>
-      <TextInput
-        accessibilityLabel="情感胶囊结果"
-        multiline
-        value={capsuleResult}
-        onChangeText={setCapsuleResult}
-        style={[sharedStyles.input, styles.resultInput]}
-      />
-      <Text style={styles.hint}>你可以继续修改，发送前不会让 TA 看到。</Text>
+      <Text style={styles.resultTitle}>对方看到的胶囊预览</Text>
+
+      <View style={styles.previewCard}>
+        <View style={styles.previewHeader}>
+          <View style={styles.badge}>
+            <Ionicons name="sparkles" size={13} color={colors.lavenderDark} />
+            <Text style={styles.badgeText}>情感胶囊</Text>
+          </View>
+          {showVoiceTag ? (
+            <View style={styles.voiceTag}>
+              <Ionicons name="mic-outline" size={13} color={colors.inkSoft} />
+              <Text style={styles.voiceTagText}>源自 {voiceSeconds}″ 真实语音</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <Text accessibilityLabel="情感胶囊结果" style={styles.resultText}>
+          {previewText || '暂无胶囊内容'}
+        </Text>
+      </View>
+
+      <Text style={styles.hint}>预览界面不可修改文字或语音；如需调整请返回上一步。</Text>
+
+      {!canSend && !sentSnapshot ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          这枚胶囊没有有效语音来源，请返回重新录音并确认文字后再发送。
+        </Text>
+      ) : null}
+      {sendError ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {sendError}
+        </Text>
+      ) : null}
+
       <View style={styles.actions}>
         <SecondaryButton
-          label={copied ? '已复制' : '复制内容'}
-          icon="copy-outline"
-          onPress={() => setCopied(true)}
+          label="返回修改"
+          icon="arrow-back-outline"
+          onPress={() => router.back()}
         />
         <PrimaryButton
-          label={capsuleSent ? '已发送' : '发送给 TA'}
+          label={capsuleSent ? '已发送' : sending ? '正在发送…' : '发送给 TA'}
           icon="paper-plane-outline"
-          onPress={sendCapsule}
+          disabled={!canSend || sending || capsuleSent}
+          onPress={() => void submit()}
         />
-      </View>
-      <View style={styles.swipeHint}>
-        <Ionicons name="refresh-outline" size={16} color={colors.inkSoft} />
-        <Text style={styles.swipeText}>想换个表达，可以返回重新生成</Text>
       </View>
     </Screen>
   );
@@ -51,10 +122,49 @@ const styles = StyleSheet.create({
     ...typeScale.title,
     textAlign: 'center',
   },
-  resultInput: {
+  previewCard: {
     minHeight: 190,
-    textAlignVertical: 'top',
-    backgroundColor: 'rgba(255,252,249,0.86)',
+    borderRadius: radius.large,
+    padding: spacing.x4,
+    backgroundColor: 'rgba(255,252,249,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(111,116,216,0.16)',
+    gap: spacing.x3,
+  },
+  previewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.x2,
+  },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(236,240,255,0.95)',
+  },
+  badgeText: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  voiceTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  voiceTagText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  resultText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
     fontSize: 16,
     lineHeight: 26,
   },
@@ -69,15 +179,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.x3,
   },
-  swipeHint: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing.x1,
-  },
-  swipeText: {
-    color: colors.inkSoft,
+  error: {
+    color: colors.danger,
     fontFamily: fonts.body,
     fontSize: 11,
+    lineHeight: 17,
+    textAlign: 'center',
   },
 });

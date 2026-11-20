@@ -11,6 +11,7 @@
       "supportsTablet": true
     },
     "android": {
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#EEF1FF",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -30,14 +31,29 @@
       "expo-font",
       "expo-secure-store",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "TimeMate 只在你选择图片或视频消息时读取相册。"
+        }
+      ],
+      [
         "expo-audio",
         {
-          "microphonePermission": "TimeMate 只在你选择语音整理时使用麦克风，录音仅用于生成私密转写。",
+          "microphonePermission": "TimeMate 只在你按住语音按钮时使用麦克风，用于发送语音或转成文字草稿。",
           "enableBackgroundRecording": false,
           "enableBackgroundPlayback": false,
           "recordAudioAndroid": true
         }
-      ]
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "TimeMate 只在你打开拍摄页面时使用相机，用于拍摄要发送给伴侣的照片和视频。",
+          "microphonePermission": "TimeMate 在你按住快门录像时使用麦克风，为视频录制声音。",
+          "recordAudioAndroid": true
+        }
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true

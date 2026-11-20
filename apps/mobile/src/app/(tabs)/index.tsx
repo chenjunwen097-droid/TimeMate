@@ -1,15 +1,29 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useState } from 'react';
+import {
+  Image,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
-import { BackendHealth, checkBackendHealth } from '@/api/client';
-import { useBackendHealth } from '@/api/useBackendHealth';
-import { PrimaryButton, Screen, SectionTitle } from '@/components/AppChrome';
-import { RelationshipOrbs } from '@/components/Illustrations';
+import {
+  PrimaryButton,
+  Screen,
+  SecondaryButton,
+  SectionTitle,
+} from '@/components/AppChrome';
+import { RelationshipOrbs, SunsetScene } from '@/components/Illustrations';
+import { UserAvatar } from '@/components/UserAvatar';
 import { emotions } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import { colors, fonts, radius, spacing } from '@/theme';
+import type { StatusCard } from '@/prototype/types';
+import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 const quickEntries = [
   {
@@ -42,25 +56,33 @@ const quickEntries = [
   },
 ];
 
-interface HomeScreenProps {
-  checkHealth?: () => Promise<BackendHealth>;
-}
-
-const healthCopy = {
-  loading: { label: '连接中', dot: '#A29EB7', text: colors.inkSoft, fill: 'rgba(255,255,255,0.7)' },
-  healthy: { label: 'API 正常', dot: '#57A48B', text: colors.mintDark, fill: 'rgba(223,244,236,0.82)' },
-  unavailable: { label: '服务不可用', dot: '#C45E72', text: colors.danger, fill: 'rgba(255,230,234,0.86)' },
-} as const;
-
-export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScreenProps) {
-  const { currentStatusCard, partnerStatusCard } = usePrototype();
-  const backendHealth = useBackendHealth(checkHealth);
+export default function HomeScreen() {
+  const {
+    currentStatusCard,
+    partnerStatusCard,
+    statusSyncError,
+    statusSyncState,
+  } = usePrototype();
   const { height } = useWindowDimensions();
   const compact = height < 760;
-  const currentHealth = healthCopy[backendHealth.state];
-  const myEmotion = emotions.find((emotion) => emotion.key === currentStatusCard.emotion) ?? emotions[0];
-  const partnerEmotion =
-    emotions.find((emotion) => emotion.key === partnerStatusCard.emotion) ?? emotions[0];
+  const [selectedStatusCard, setSelectedStatusCard] = useState<{
+    card: StatusCard;
+    emotion: (typeof emotions)[number];
+  } | null>(null);
+  const myEmotion = currentStatusCard
+    ? emotions.find((emotion) => emotion.key === currentStatusCard.emotion) ?? emotions[0]
+    : null;
+  const partnerEmotion = partnerStatusCard
+    ? emotions.find((emotion) => emotion.key === partnerStatusCard.emotion) ?? emotions[0]
+    : null;
+  const visibleStatusCards = [
+    partnerStatusCard && partnerEmotion
+      ? { card: partnerStatusCard, emotion: partnerEmotion }
+      : null,
+    currentStatusCard && myEmotion
+      ? { card: currentStatusCard, emotion: myEmotion }
+      : null,
+  ].filter((item): item is NonNullable<typeof item> => item !== null);
 
   return (
     <Screen
@@ -70,8 +92,16 @@ export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScr
     >
       <View style={styles.brandRow}>
         <View style={styles.brand}>
-          <LinearGradient colors={['#8796F2', '#686FD4']} style={styles.brandMark}>
-            <Ionicons name="heart" size={17} color={colors.white} />
+          <LinearGradient
+            accessibilityLabel="TimeMate 品牌图标"
+            colors={['#8796F2', '#686FD4']}
+            style={styles.brandMark}
+          >
+            <Ionicons name="heart" size={30} color={colors.white} />
+            <Ionicons name="heart" size={22} color="#E95668" style={styles.brandHeart} />
+            <View style={[styles.brandDot, styles.brandDotOne]} />
+            <View style={[styles.brandDot, styles.brandDotTwo]} />
+            <View style={[styles.brandDot, styles.brandDotThree]} />
           </LinearGradient>
           <View>
             <Text style={styles.brandName}>TimeMate</Text>
@@ -79,39 +109,12 @@ export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScr
           </View>
         </View>
         <View style={styles.brandActions}>
-          {backendHealth.state === 'unavailable' ? (
-            <Pressable
-              accessibilityHint="点击重新检查后端服务"
-              accessibilityLabel="服务不可用"
-              accessibilityLiveRegion="polite"
-              accessibilityRole="button"
-              onPress={backendHealth.retry}
-              style={[styles.healthChip, { backgroundColor: currentHealth.fill }]}
-            >
-              <View style={[styles.healthDot, { backgroundColor: currentHealth.dot }]} />
-              <Text style={[styles.healthLabel, { color: currentHealth.text }]}>
-                {currentHealth.label}
-              </Text>
-            </Pressable>
-          ) : (
-            <View
-              accessibilityLabel={currentHealth.label}
-              accessibilityLiveRegion="polite"
-              style={[styles.healthChip, { backgroundColor: currentHealth.fill }]}
-            >
-              <View style={[styles.healthDot, { backgroundColor: currentHealth.dot }]} />
-              <Text style={[styles.healthLabel, { color: currentHealth.text }]}>
-                {currentHealth.label}
-              </Text>
-            </View>
-          )}
           <Pressable
             accessibilityLabel="打开麦麦聊天"
             onPress={() => router.push('/mamai')}
             style={styles.bell}
           >
             <Ionicons name="chatbubble-ellipses-outline" size={21} color={colors.ink} />
-            <View style={styles.bellDot} />
           </Pressable>
         </View>
       </View>
@@ -127,12 +130,14 @@ export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScr
           <Text numberOfLines={2} style={styles.heroBody}>
             选一张照片和心情，分享你此刻的状态。
           </Text>
-          <PrimaryButton
-            compact
-            icon="create-outline"
-            label="写下此刻心情"
-            onPress={() => router.push('/emotion/card')}
-          />
+          <View style={[styles.heroAction, compact && styles.heroActionCompact]}>
+            <PrimaryButton
+              compact
+              icon="create-outline"
+              label="写下此刻心情"
+              onPress={() => router.push('/emotion/card')}
+            />
+          </View>
         </View>
         <View style={styles.heroArt}>
           <RelationshipOrbs compact />
@@ -145,14 +150,12 @@ export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScr
           <Text style={styles.statusHint}>双方可见 · 48 小时后下线</Text>
         </View>
         <View style={styles.statusRow}>
-          {[
-            { card: partnerStatusCard, emotion: partnerEmotion },
-            { card: currentStatusCard, emotion: myEmotion },
-          ].map(({ card, emotion }) => (
+          {visibleStatusCards.map(({ card, emotion }) => (
             <Pressable
               key={card.id}
+              accessibilityLabel={`查看${card.ownerName}的状态卡片`}
               accessibilityRole="button"
-              onPress={() => router.push(card.ownerId === 'me' ? '/emotion/card' : '/memories')}
+              onPress={() => setSelectedStatusCard({ card, emotion })}
               style={({ pressed }) => [
                 styles.statusCard,
                 compact && styles.statusCardCompact,
@@ -161,13 +164,19 @@ export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScr
               ]}
             >
               <View style={styles.statusCardTop}>
-                <View style={[styles.statusAvatar, { backgroundColor: emotion.color }]}>
-                  <Text style={styles.statusAvatarText}>{card.ownerName.slice(0, 1)}</Text>
-                </View>
+                <UserAvatar avatarKey={card.ownerAvatarKey} size={32} />
                 <View style={styles.statusOwner}>
                   <Text style={styles.statusOwnerName}>{card.ownerName}</Text>
                   <Text style={styles.statusExpiry}>{card.expiresAt}</Text>
                 </View>
+                {card.photoUrl ? (
+                  <Image
+                    accessibilityLabel={`${card.ownerName}的状态照片`}
+                    source={{ uri: card.photoUrl }}
+                    style={styles.statusPhoto}
+                    resizeMode="cover"
+                  />
+                ) : null}
               </View>
               <View style={styles.statusMood}>
                 <Ionicons
@@ -182,13 +191,33 @@ export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScr
               </Text>
             </Pressable>
           ))}
+          {visibleStatusCards.length === 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/emotion/card')}
+              style={({ pressed }) => [
+                styles.statusEmpty,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons name="cloud-upload-outline" size={21} color={colors.lavenderDark} />
+              <View style={styles.statusEmptyCopy}>
+                <Text style={styles.statusEmptyTitle}>
+                  {statusSyncState === 'loading' ? '正在同步你们的状态' : '还没有共享状态'}
+                </Text>
+                <Text style={styles.statusEmptyBody}>
+                  {statusSyncError ?? '写下一张状态卡片，TA 打开首页就能看到。'}
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
       <View style={styles.section}>
         <SectionTitle title="现在就做" hint="轻轻开始就好" />
         <View style={styles.quickGrid}>
-          {quickEntries.map((entry, index) => (
+          {quickEntries.map((entry) => (
             <Pressable
               key={entry.title}
               accessibilityRole="button"
@@ -196,7 +225,6 @@ export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScr
               style={({ pressed }) => [
                 styles.quickTile,
                 compact && styles.quickTileCompact,
-                index === 1 && styles.quickTileLifted,
                 pressed && styles.pressed,
               ]}
             >
@@ -211,6 +239,131 @@ export default function HomeScreen({ checkHealth = checkBackendHealth }: HomeScr
           ))}
         </View>
       </View>
+      <Modal
+        visible={selectedStatusCard !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedStatusCard(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            accessibilityLabel="关闭状态卡片背景"
+            onPress={() => setSelectedStatusCard(null)}
+            style={StyleSheet.absoluteFill}
+          />
+          {selectedStatusCard ? (
+            <View
+              accessibilityLabel="状态卡片详情弹窗"
+              style={styles.showcaseWrap}
+            >
+              <View style={styles.showcaseCard}>
+                <View style={styles.showcaseTape} />
+                {selectedStatusCard.card.hasPhoto ? (
+                  selectedStatusCard.card.photoUrl ? (
+                    <Image
+                      source={{ uri: selectedStatusCard.card.photoUrl }}
+                      style={styles.showcasePhoto}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <SunsetScene tall />
+                  )
+                ) : (
+                  <View
+                    style={[
+                      styles.showcaseNoPhoto,
+                      { backgroundColor: selectedStatusCard.emotion.tint },
+                    ]}
+                  >
+                    <Ionicons
+                      name={
+                        selectedStatusCard.emotion
+                          .icon as keyof typeof Ionicons.glyphMap
+                      }
+                      size={52}
+                      color={selectedStatusCard.emotion.color}
+                    />
+                    <Text
+                      style={[
+                        styles.showcaseNoPhotoText,
+                        { color: selectedStatusCard.emotion.color },
+                      ]}
+                    >
+                      {selectedStatusCard.emotion.label}
+                    </Text>
+                  </View>
+                )}
+                <View style={styles.showcaseCopy}>
+                  <View style={styles.showcaseBadges}>
+                    <View
+                      style={[
+                        styles.showcaseEmotionBadge,
+                        { backgroundColor: selectedStatusCard.emotion.tint },
+                      ]}
+                    >
+                      <Ionicons
+                        name={
+                          selectedStatusCard.emotion
+                            .icon as keyof typeof Ionicons.glyphMap
+                        }
+                        size={15}
+                        color={selectedStatusCard.emotion.color}
+                      />
+                      <Text
+                        style={[
+                          styles.showcaseEmotionText,
+                          { color: selectedStatusCard.emotion.color },
+                        ]}
+                      >
+                        {selectedStatusCard.emotion.label}
+                      </Text>
+                    </View>
+                    <Text style={styles.showcaseExpiry}>
+                      {selectedStatusCard.card.publishedAt} ·{' '}
+                      {selectedStatusCard.card.expiresAt}
+                    </Text>
+                  </View>
+                  <Text style={styles.showcaseNote}>
+                    {selectedStatusCard.card.note || '今天的心情，想让你知道。'}
+                  </Text>
+                  <View style={styles.showcaseSignature}>
+                    <UserAvatar
+                      avatarKey={selectedStatusCard.card.ownerAvatarKey}
+                      size={24}
+                    />
+                    <Text style={styles.showcaseSignatureText}>
+                      来自{selectedStatusCard.card.ownerName}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+              <View style={styles.showcaseActions}>
+                <Pressable
+                  accessibilityLabel="关闭状态卡片"
+                  accessibilityRole="button"
+                  onPress={() => setSelectedStatusCard(null)}
+                  style={({ pressed }) => [
+                    styles.showcaseCloseButton,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.showcaseCloseText}>关闭</Text>
+                </Pressable>
+                {selectedStatusCard.card.ownerId === 'me' ? (
+                  <SecondaryButton
+                    label="更换状态"
+                    icon="create-outline"
+                    onPress={() => {
+                      setSelectedStatusCard(null);
+                      router.push('/emotion/card');
+                    }}
+                  />
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -237,12 +390,39 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   brandMark: {
-    width: 38,
-    height: 38,
-    borderRadius: 14,
+    width: 44,
+    height: 40,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
     transform: [{ rotate: '-5deg' }],
+  },
+  brandHeart: {
+    position: 'absolute',
+  },
+  brandDot: {
+    position: 'absolute',
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#F0C64C',
+  },
+  brandDotOne: {
+    top: 1,
+    right: 2,
+  },
+  brandDotTwo: {
+    top: 10,
+    left: 1,
+    width: 3,
+    height: 3,
+  },
+  brandDotThree: {
+    right: 4,
+    bottom: 4,
+    width: 3,
+    height: 3,
   },
   brandName: {
     color: colors.lavenderDark,
@@ -263,25 +443,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  healthChip: {
-    minHeight: 30,
-    borderRadius: 15,
-    paddingHorizontal: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  healthDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  healthLabel: {
-    fontFamily: fonts.body,
-    fontSize: 9,
-    lineHeight: 12,
-    fontWeight: '700',
-  },
   bell: {
     width: 44,
     height: 44,
@@ -289,17 +450,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.66)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  bellDot: {
-    position: 'absolute',
-    top: 11,
-    right: 11,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: '#F08386',
-    borderWidth: 1.5,
-    borderColor: colors.white,
   },
   hero: {
     minHeight: 184,
@@ -340,6 +490,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     marginBottom: spacing.x1,
+  },
+  heroAction: {
+    width: 190,
+    maxWidth: '76%',
+    alignSelf: 'flex-start',
+    marginLeft: -4,
+    marginTop: 4,
+    transform: [{ translateY: 4 }],
+  },
+  heroActionCompact: {
+    width: 176,
   },
   heroArt: {
     position: 'absolute',
@@ -382,27 +543,47 @@ const styles = StyleSheet.create({
   statusCardCompact: {
     minHeight: 86,
   },
+  statusEmpty: {
+    flex: 1,
+    minHeight: 86,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.75)',
+    backgroundColor: 'rgba(255,255,255,0.56)',
+    paddingHorizontal: spacing.x4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+  },
+  statusEmptyCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  statusEmptyTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  statusEmptyBody: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    lineHeight: 16,
+  },
   statusCardTop: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
   },
-  statusAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statusAvatarText: {
-    color: colors.white,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
-  },
   statusOwner: {
     flex: 1,
     gap: 1,
+  },
+  statusPhoto: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
   },
   statusOwnerName: {
     color: colors.ink,
@@ -507,10 +688,6 @@ const styles = StyleSheet.create({
   quickTileCompact: {
     minHeight: 78,
   },
-  quickTileLifted: {
-    backgroundColor: 'rgba(244,241,255,0.86)',
-    transform: [{ translateY: 3 }],
-  },
   quickIcon: {
     width: 38,
     height: 38,
@@ -577,5 +754,120 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.75,
     transform: [{ scale: 0.985 }],
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(26, 22, 46, 0.56)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.x5,
+  },
+  showcaseWrap: {
+    width: '100%',
+    maxWidth: 360,
+    gap: spacing.x4,
+  },
+  showcaseCard: {
+    borderRadius: 30,
+    backgroundColor: '#FFFDFB',
+    padding: spacing.x4,
+    gap: spacing.x4,
+    shadowColor: '#251F47',
+    shadowOpacity: 0.24,
+    shadowRadius: 28,
+    shadowOffset: { width: 0, height: 16 },
+    elevation: 9,
+  },
+  showcaseTape: {
+    position: 'absolute',
+    width: 74,
+    height: 24,
+    backgroundColor: 'rgba(255,238,195,0.85)',
+    top: -10,
+    alignSelf: 'center',
+    transform: [{ rotate: '4deg' }],
+    zIndex: 2,
+  },
+  showcasePhoto: {
+    width: '100%',
+    height: 260,
+    borderRadius: 24,
+  },
+  showcaseNoPhoto: {
+    height: 240,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x2,
+  },
+  showcaseNoPhotoText: {
+    fontFamily: fonts.display,
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  showcaseCopy: {
+    paddingHorizontal: spacing.x1,
+    paddingBottom: spacing.x1,
+    gap: spacing.x3,
+  },
+  showcaseBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.x2,
+  },
+  showcaseEmotionBadge: {
+    borderRadius: 999,
+    paddingHorizontal: spacing.x3,
+    minHeight: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x1,
+  },
+  showcaseEmotionText: {
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  showcaseExpiry: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  showcaseNote: {
+    color: colors.ink,
+    fontFamily: fonts.display,
+    fontSize: 19,
+    lineHeight: 28,
+    fontWeight: '600',
+  },
+  showcaseSignature: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x1,
+  },
+  showcaseSignatureText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    ...typeScale.small,
+  },
+  showcaseActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+  },
+  showcaseCloseButton: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  showcaseCloseText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

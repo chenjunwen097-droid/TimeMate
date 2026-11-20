@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import LoginScreen from '@/app/(auth)/login';
+import RegisterScreen from '@/app/(auth)/register';
 import { AUTH_STORAGE_KEY, AuthProvider, useAuth } from '@/auth/AuthContext';
 
 jest.mock('expo-secure-store', () => ({
@@ -30,6 +31,7 @@ const metrics = {
 const user = {
   id: 'user-1',
   email: 'lin@example.com',
+  nickname: '小林',
   created_at: '2026-11-15T10:00:00Z',
 };
 
@@ -55,7 +57,9 @@ function AuthHarness() {
       </Pressable>
       <Pressable
         accessibilityLabel="执行注册"
-        onPress={() => void register('new@example.com', 'correct horse battery staple')}
+        onPress={() =>
+          void register('新朋友', 'new@example.com', 'correct horse battery staple')
+        }
       >
         <Text>执行注册</Text>
       </Pressable>
@@ -186,6 +190,46 @@ describe('mobile authentication', () => {
         method: 'POST',
         body: JSON.stringify({
           email: 'lin@example.com',
+          password: 'correct horse battery staple',
+        }),
+      }),
+    );
+  });
+
+  it('requires and submits a nickname from the registration screen', async () => {
+    mockedSecureStore.getItemAsync.mockResolvedValue(null);
+    (globalThis.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse({
+        access_token: 'register-access',
+        refresh_token: 'register-refresh',
+        token_type: 'bearer',
+        user: { ...user, email: 'new@example.com', nickname: '小满' },
+      }),
+    );
+
+    const screen = await renderAuth(<RegisterScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('昵称'), '小满');
+    await fireEvent.changeText(screen.getByLabelText('邮箱'), 'new@example.com');
+    await fireEvent.changeText(
+      screen.getByLabelText('密码'),
+      'correct horse battery staple',
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: '创建账号' }).props.accessibilityState.disabled,
+      ).toBe(false),
+    );
+    await fireEvent.press(screen.getByRole('button', { name: '创建账号' }));
+
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(1));
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/auth/register'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          nickname: '小满',
+          email: 'new@example.com',
           password: 'correct horse battery staple',
         }),
       }),
