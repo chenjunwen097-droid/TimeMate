@@ -1,0 +1,64 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request, Response, status
+
+from app.auth.dependencies import CurrentUser, SessionDependency
+from app.common_memories.schemas import (
+    CommonMemoryCollectionResponse,
+    CommonMemoryResponse,
+    MemoryFavoriteRequest,
+    MemoryFilter,
+    MemoryKind,
+)
+from app.common_memories.service import CommonMemoryService
+
+router = APIRouter(prefix="/common-memories", tags=["common-memories"])
+
+
+@router.get("", response_model=CommonMemoryCollectionResponse)
+def list_common_memories(
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+    filter_by: Annotated[MemoryFilter, Query(alias="filter")] = "all",
+) -> CommonMemoryCollectionResponse:
+    items = CommonMemoryService(
+        session,
+        request.app.state.memory_clock,
+    ).list(user_id=user.id, filter_by=filter_by)
+    return CommonMemoryCollectionResponse(items=items)
+
+
+@router.patch("/{kind}/{source_id}/favorite", response_model=CommonMemoryResponse)
+def favorite_common_memory(
+    kind: MemoryKind,
+    source_id: str,
+    payload: MemoryFavoriteRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> CommonMemoryResponse:
+    return CommonMemoryService(
+        session,
+        request.app.state.memory_clock,
+    ).set_favorite(
+        user_id=user.id,
+        kind=kind,
+        source_id=source_id,
+        favorite=payload.favorite,
+    )
+
+
+@router.delete("/{kind}/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_common_memory(
+    kind: MemoryKind,
+    source_id: str,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> Response:
+    CommonMemoryService(
+        session,
+        request.app.state.memory_clock,
+    ).remove(user_id=user.id, kind=kind, source_id=source_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -4,6 +4,7 @@ from app.auth.dependencies import CurrentUser, SessionDependency, SettingsDepend
 from app.auth.schemas import (
     AuthResponse,
     LoginRequest,
+    ProfileUpdateRequest,
     RefreshRequest,
     RegisterRequest,
     UserResponse,
@@ -34,6 +35,7 @@ def register(
     user, tokens = AuthService(session, settings).register(
         payload.email,
         payload.password,
+        payload.nickname,
     )
     return _auth_response(user, tokens)
 
@@ -72,3 +74,17 @@ def logout(
 @router.get("/me", response_model=UserResponse)
 def current_user(user: CurrentUser) -> UserResponse:
     return UserResponse.model_validate(user)
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_current_user(
+    payload: ProfileUpdateRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> UserResponse:
+    updated = AuthService(session, settings).update_profile(
+        user,
+        payload.model_dump(exclude_unset=True),
+    )
+    return UserResponse.model_validate(updated)

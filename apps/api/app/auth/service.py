@@ -23,7 +23,12 @@ class AuthService:
         self.session = session
         self.settings = settings
 
-    def register(self, email: str, password: str) -> tuple[User, IssuedTokenPair]:
+    def register(
+        self,
+        email: str,
+        password: str,
+        nickname: str | None = None,
+    ) -> tuple[User, IssuedTokenPair]:
         normalized_email = email.strip().casefold()
         existing = self.session.scalar(select(User).where(User.email == normalized_email))
         if existing is not None:
@@ -32,7 +37,14 @@ class AuthService:
                 detail="Email is already registered",
             )
 
-        user = User(email=normalized_email, password_hash=hash_password(password))
+        normalized_nickname = (
+            nickname.strip() if nickname is not None else normalized_email.partition("@")[0]
+        )
+        user = User(
+            email=normalized_email,
+            nickname=normalized_nickname,
+            password_hash=hash_password(password),
+        )
         self.session.add(user)
         try:
             self.session.flush()
@@ -64,6 +76,16 @@ class AuthService:
         tokens = self._issue_session(user)
         self.session.commit()
         return user, tokens
+
+    def update_profile(self, user: User, changes: dict) -> User:
+        if "nickname" in changes and changes["nickname"] is not None:
+            user.nickname = changes["nickname"]
+        if "avatar_key" in changes and changes["avatar_key"] is not None:
+            user.avatar_key = changes["avatar_key"]
+        if "gender" in changes:
+            user.gender = changes["gender"]
+        self.session.commit()
+        return user
 
     def refresh(self, refresh_token: str) -> tuple[User, IssuedTokenPair]:
         claims = self._decode(refresh_token, expected_type="refresh")

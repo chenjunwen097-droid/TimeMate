@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -38,11 +39,25 @@ class Message(Base):
     )
     content: Mapped[str] = mapped_column(Text)
     message_type: Mapped[str] = mapped_column(String(20), default="text", server_default="text")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     idempotency_key: Mapped[str] = mapped_column(String(128))
+    reply_to_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("messages.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
+    )
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recalled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    favorite_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    memory_removed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     read_events: Mapped[list[MessageRead]] = relationship(
@@ -54,6 +69,19 @@ class Message(Base):
         uselist=False,
         cascade="all, delete-orphan",
     )
+    reply_to: Mapped[Message | None] = relationship(
+        remote_side="Message.id",
+        foreign_keys=[reply_to_id],
+        lazy="joined",
+    )
+
+    @property
+    def message_metadata(self) -> dict:
+        try:
+            value = json.loads(self.metadata_json or "{}")
+        except (TypeError, json.JSONDecodeError):
+            return {}
+        return value if isinstance(value, dict) else {}
 
 
 class MessageRead(Base):
@@ -76,3 +104,23 @@ class MessageRead(Base):
     )
 
     message: Mapped[Message] = relationship(back_populates="read_events")
+
+
+class MessageDeletion(Base):
+    __tablename__ = "message_deletions"
+
+    message_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("messages.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+    )

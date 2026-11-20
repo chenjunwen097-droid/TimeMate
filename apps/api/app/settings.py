@@ -34,6 +34,11 @@ class Settings(BaseSettings):
         default="development-only-invitation-secret-change-me",
         min_length=32,
     )
+    stt_base_url: str = ""
+    stt_model: str = "sensevoice"
+    stt_language: str = "zh"
+    stt_timeout_seconds: float = 90
+    stt_api_key: str | None = None
 
 
 @lru_cache

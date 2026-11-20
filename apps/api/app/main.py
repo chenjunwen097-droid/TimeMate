@@ -6,16 +6,18 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
 from app.auth.router import router as auth_router
+from app.common_memories.router import router as common_memories_router
 from app.couples.router import router as couples_router
 from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.errors import register_exception_handlers
+from app.media.router import router as media_router
 from app.messages.router import router as messages_router
 from app.partner_status.router import router as partner_status_router
 from app.private_vent.router import router as private_vent_router
 from app.providers.speech_to_text import (
-    LocalSpeechToTextProvider,
     SpeechToTextProvider,
+    create_speech_to_text_provider,
 )
 from app.providers.text_analysis import (
     LocalChineseResponseGuidanceProvider,
@@ -26,7 +28,10 @@ from app.providers.text_analysis import (
 from app.realtime.broker import CoupleEventBroker
 from app.response_guidance.router import router as response_guidance_router
 from app.settings import Settings, get_settings
+from app.speech_to_text.router import router as speech_to_text_router
+from app.status_cards.router import router as status_cards_router
 from app.storage.private_audio import PrivateAudioStorage, S3PrivateAudioStorage
+from app.storage.shared_media import S3SharedMediaStorage, SharedMediaStorage
 from app.understanding_feedback.router import (
     router as understanding_feedback_router,
 )
@@ -40,6 +45,7 @@ def create_app(
     private_audio_storage: PrivateAudioStorage | None = None,
     speech_to_text_provider: SpeechToTextProvider | None = None,
     response_guidance_provider: ResponseGuidanceProvider | None = None,
+    media_storage: SharedMediaStorage | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
     engine = auth_engine or build_engine(app_settings.database_url)
@@ -54,12 +60,21 @@ def create_app(
     app.state.session_factory = build_session_factory(engine)
     app.state.realtime_broker = CoupleEventBroker()
     app.state.partner_status_clock = lambda: datetime.now(UTC)
+    app.state.status_card_clock = lambda: datetime.now(UTC)
+    app.state.memory_clock = lambda: datetime.now(UTC)
     app.state.private_vent_provider = private_vent_provider or LocalChineseTextAnalysisProvider()
     app.state.private_audio_storage = private_audio_storage or S3PrivateAudioStorage(app_settings)
-    app.state.speech_to_text_provider = speech_to_text_provider or LocalSpeechToTextProvider()
+    app.state.speech_to_text_provider = speech_to_text_provider or create_speech_to_text_provider(
+        base_url=app_settings.stt_base_url,
+        model=app_settings.stt_model,
+        language=app_settings.stt_language,
+        timeout_seconds=app_settings.stt_timeout_seconds,
+        api_key=app_settings.stt_api_key,
+    )
     app.state.response_guidance_provider = (
         response_guidance_provider or LocalChineseResponseGuidanceProvider()
     )
+    app.state.media_storage = media_storage or S3SharedMediaStorage(app_settings)
 
     app.add_middleware(
         CORSMiddleware,
@@ -70,15 +85,19 @@ def create_app(
             else None
         ),
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Accept", "Authorization", "Content-Type"],
+        allow_headers=["Accept", "Authorization", "Content-Type", "Idempotency-Key"],
     )
     register_exception_handlers(app)
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(couples_router, prefix="/api/v1")
     app.include_router(messages_router, prefix="/api/v1")
+    app.include_router(media_router, prefix="/api/v1")
+    app.include_router(common_memories_router, prefix="/api/v1")
     app.include_router(partner_status_router, prefix="/api/v1")
+    app.include_router(status_cards_router, prefix="/api/v1")
     app.include_router(private_vent_router, prefix="/api/v1")
     app.include_router(response_guidance_router, prefix="/api/v1")
+    app.include_router(speech_to_text_router, prefix="/api/v1")
     app.include_router(understanding_feedback_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])

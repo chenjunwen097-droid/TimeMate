@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.auth.schemas import AvatarKey, Gender
+
 
 class CoupleInvitationResponse(BaseModel):
     id: str
@@ -17,6 +19,9 @@ class BindCoupleRequest(BaseModel):
 class CouplePartnerResponse(BaseModel):
     id: str
     email: str
+    nickname: str
+    avatar_key: AvatarKey
+    gender: Gender | None
 
 
 class CoupleResponse(BaseModel):

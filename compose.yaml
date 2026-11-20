@@ -91,7 +91,27 @@ services:
         exit 0
     restart: "no"
 
+  funasr:
+    profiles: ["stt"]
+    build:
+      context: ./infra/funasr
+    ports:
+      - "8002:8000"
+    volumes:
+      - funasr_models:/models
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/docs', timeout=3)\"",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 10m
+
 volumes:
   postgres_data:
   redis_data:
   minio_data:
+  funasr_models:

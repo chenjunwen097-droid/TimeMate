@@ -65,6 +65,17 @@ def test_authenticated_member_can_open_live_channel(
         websocket.send_text("ping")
         assert websocket.receive_json() == {"type": "pong"}
 
+    browser_protocols = [
+        "timemate",
+        f"access-token.{alice['access_token']}",
+    ]
+    with client.websocket_connect(
+        live_path,
+        subprotocols=browser_protocols,
+    ) as websocket:
+        websocket.send_text("ping")
+        assert websocket.receive_json() == {"type": "pong"}
+
 
 def test_non_member_cannot_subscribe_to_another_couples_events(
     auth_runtime: tuple[TestClient, sessionmaker[Session]],

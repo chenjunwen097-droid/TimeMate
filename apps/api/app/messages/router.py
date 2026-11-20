@@ -1,13 +1,26 @@
 import asyncio
 from contextlib import suppress
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Header, Query, Request, WebSocket, WebSocketDisconnect, status
+from fastapi import (
+    APIRouter,
+    Header,
+    Query,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.messages.schemas import (
+    ChatSummaryResponse,
+    EditMessageRequest,
+    FavoriteMessageRequest,
     MessageListResponse,
     MessageReadResponse,
+    MessageReplyPreview,
     MessageResponse,
     SendMessageRequest,
 )
@@ -24,14 +37,38 @@ IdempotencyKey = Annotated[
 ]
 
 
-def _message_response(message, *, include_feedback: bool = True) -> MessageResponse:
+def _message_response(
+    message,
+    *,
+    include_feedback: bool = True,
+    media_storage=None,
+) -> MessageResponse:
+    metadata = dict(message.message_metadata)
+    object_key = metadata.get("object_key")
+    if media_storage is not None and isinstance(object_key, str) and object_key:
+        metadata["url"] = media_storage.create_download_url(object_key=object_key)
     return MessageResponse(
         id=message.id,
         couple_id=message.couple_id,
         sender_id=message.sender_id,
         content=message.content,
         message_type=message.message_type,
+        metadata=metadata,
+        reply_to=(
+            None
+            if message.reply_to is None
+            else MessageReplyPreview(
+                id=message.reply_to.id,
+                sender_id=message.reply_to.sender_id,
+                content=message.reply_to.content,
+                message_type=message.reply_to.message_type,
+                recalled_at=message.reply_to.recalled_at,
+            )
+        ),
+        favorite=message.favorite_at is not None,
         created_at=message.created_at,
+        edited_at=message.edited_at,
+        recalled_at=message.recalled_at,
         understanding_feedback=(
             None
             if not include_feedback or message.understanding_feedback is None
@@ -40,10 +77,14 @@ def _message_response(message, *, include_feedback: bool = True) -> MessageRespo
     )
 
 
-def _message_event(message) -> dict[str, Any]:
+def _message_event(message, media_storage=None) -> dict[str, Any]:
     return {
         "type": "message.new",
-        "data": _message_response(message, include_feedback=False).model_dump(mode="json"),
+        "data": _message_response(
+            message,
+            include_feedback=False,
+            media_storage=media_storage,
+        ).model_dump(mode="json"),
     }
 
 
@@ -69,24 +110,34 @@ async def _forward_events(
 @router.websocket("/live/{couple_id}")
 async def live_messages(websocket: WebSocket, couple_id: str) -> None:
     session_factory = websocket.app.state.session_factory
+    requested_protocols = tuple(
+        protocol.strip()
+        for protocol in websocket.headers.get(
+            "sec-websocket-protocol",
+            "",
+        ).split(",")
+        if protocol.strip()
+    )
+    accepted_protocol = "timemate" if "timemate" in requested_protocols else None
     with session_factory() as session:
         user = authenticate_websocket(
             session,
             websocket.app.state.settings,
             websocket.headers.get("authorization"),
+            requested_protocols,
         )
         membership = session.get(CoupleMember, user.id) if user is not None else None
 
     if user is None:
-        await websocket.accept()
+        await websocket.accept(subprotocol=accepted_protocol)
         await websocket.close(code=4401)
         return
     if membership is None or membership.couple_id != couple_id:
-        await websocket.accept()
+        await websocket.accept(subprotocol=accepted_protocol)
         await websocket.close(code=4403)
         return
 
-    await websocket.accept()
+    await websocket.accept(subprotocol=accepted_protocol)
     broker: CoupleEventBroker = websocket.app.state.realtime_broker
     token, queue = broker.subscribe(couple_id, asyncio.get_running_loop())
     sender = asyncio.create_task(_forward_events(websocket, queue))
@@ -120,16 +171,27 @@ def send_message(
         user_id=user.id,
         content=payload.content,
         idempotency_key=idempotency_key,
+        message_type=payload.message_type,
+        metadata=payload.metadata,
+        reply_to_id=payload.reply_to_id,
     )
     broker: CoupleEventBroker = request.app.state.realtime_broker
-    broker.publish(message.couple_id, _message_event(message))
-    return _message_response(message, include_feedback=False)
+    broker.publish(
+        message.couple_id,
+        _message_event(message, request.app.state.media_storage),
+    )
+    return _message_response(
+        message,
+        include_feedback=False,
+        media_storage=request.app.state.media_storage,
+    )
 
 
 @router.get("", response_model=MessageListResponse)
 def list_messages(
     user: CurrentUser,
     session: SessionDependency,
+    request: Request,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     cursor: str | None = None,
 ) -> MessageListResponse:
@@ -139,8 +201,33 @@ def list_messages(
         cursor=cursor,
     )
     return MessageListResponse(
-        items=[_message_response(message) for message in items],
+        items=[
+            _message_response(
+                message,
+                media_storage=request.app.state.media_storage,
+            )
+            for message in items
+        ],
         next_cursor=next_cursor,
+    )
+
+
+@router.get("/summary", response_model=ChatSummaryResponse)
+def chat_summary(
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> ChatSummaryResponse:
+    latest, unread_count = MessageService(session).chat_summary(user_id=user.id)
+    return ChatSummaryResponse(
+        latest=None
+        if latest is None
+        else _message_response(
+            latest,
+            include_feedback=False,
+            media_storage=request.app.state.media_storage,
+        ),
+        unread_count=unread_count,
     )
 
 
@@ -149,9 +236,84 @@ def message_detail(
     message_id: str,
     user: CurrentUser,
     session: SessionDependency,
+    request: Request,
 ) -> MessageResponse:
     message = MessageService(session).detail(user_id=user.id, message_id=message_id)
-    return _message_response(message)
+    return _message_response(
+        message,
+        media_storage=request.app.state.media_storage,
+    )
+
+
+@router.patch("/{message_id}", response_model=MessageResponse)
+def edit_message(
+    message_id: str,
+    payload: EditMessageRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> MessageResponse:
+    message = MessageService(session).edit(
+        user_id=user.id,
+        message_id=message_id,
+        content=payload.content,
+    )
+    broker: CoupleEventBroker = request.app.state.realtime_broker
+    broker.publish(
+        message.couple_id,
+        _message_event(message, request.app.state.media_storage),
+    )
+    return _message_response(
+        message,
+        include_feedback=False,
+        media_storage=request.app.state.media_storage,
+    )
+
+
+@router.patch("/{message_id}/favorite", response_model=MessageResponse)
+def favorite_message(
+    message_id: str,
+    payload: FavoriteMessageRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> MessageResponse:
+    message = MessageService(session).set_favorite(
+        user_id=user.id,
+        message_id=message_id,
+        favorite=payload.favorite,
+    )
+    broker: CoupleEventBroker = request.app.state.realtime_broker
+    broker.publish(
+        message.couple_id,
+        _message_event(message, request.app.state.media_storage),
+    )
+    return _message_response(
+        message,
+        include_feedback=False,
+        media_storage=request.app.state.media_storage,
+    )
+
+
+@router.delete("/{message_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_message(
+    message_id: str,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+    scope: Literal["me", "everyone"] = Query(default="everyone"),
+) -> Response:
+    service = MessageService(session)
+    if scope == "me":
+        service.delete_for_me(user_id=user.id, message_id=message_id)
+    else:
+        message = service.recall(user_id=user.id, message_id=message_id)
+        broker: CoupleEventBroker = request.app.state.realtime_broker
+        broker.publish(
+            message.couple_id,
+            _message_event(message, request.app.state.media_storage),
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{message_id}/read", response_model=MessageReadResponse)

@@ -1,12 +1,14 @@
+import json
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.errors import APIError
-from app.models import CoupleMember, Message, MessageRead
+from app.models import CoupleMember, Message, MessageDeletion, MessageRead
 
 
 class MessageService:
@@ -19,8 +21,14 @@ class MessageService:
         user_id: str,
         content: str,
         idempotency_key: str,
+        message_type: str = "text",
+        metadata: dict[str, Any] | None = None,
+        reply_to_id: str | None = None,
     ) -> Message:
         membership = self._require_membership(user_id)
+        normalized_metadata = metadata or {}
+        if reply_to_id is not None:
+            self._message_for_member(user_id, reply_to_id)
         existing = self.session.scalar(
             select(Message).where(
                 Message.couple_id == membership.couple_id,
@@ -29,15 +37,27 @@ class MessageService:
             )
         )
         if existing is not None:
-            return self._validate_replay(existing, content)
+            return self._validate_replay(
+                existing,
+                content,
+                message_type,
+                normalized_metadata,
+                reply_to_id,
+            )
 
         message = Message(
             id=str(uuid4()),
             couple_id=membership.couple_id,
             sender_id=user_id,
             content=content,
-            message_type="text",
+            message_type=message_type,
+            metadata_json=json.dumps(
+                normalized_metadata,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
             idempotency_key=idempotency_key,
+            reply_to_id=reply_to_id,
             created_at=datetime.now(UTC),
         )
         self.session.add(message)
@@ -56,7 +76,13 @@ class MessageService:
                 raise APIError(
                     409, "message_conflict", "Message could not be stored"
                 ) from exception
-            return self._validate_replay(existing, content)
+            return self._validate_replay(
+                existing,
+                content,
+                message_type,
+                normalized_metadata,
+                reply_to_id,
+            )
         return message
 
     def list_page(
@@ -69,7 +95,13 @@ class MessageService:
         membership = self._require_membership(user_id)
         query = (
             select(Message)
-            .where(Message.couple_id == membership.couple_id)
+            .where(
+                Message.couple_id == membership.couple_id,
+                ~exists().where(
+                    MessageDeletion.message_id == Message.id,
+                    MessageDeletion.user_id == user_id,
+                ),
+            )
             .options(selectinload(Message.understanding_feedback))
         )
         if cursor is not None:
@@ -99,6 +131,96 @@ class MessageService:
 
     def detail(self, *, user_id: str, message_id: str) -> Message:
         return self._message_for_member(user_id, message_id)
+
+    def chat_summary(self, *, user_id: str) -> tuple[Message | None, int]:
+        membership = self._require_membership(user_id)
+        latest = self.session.scalar(
+            select(Message)
+            .where(Message.couple_id == membership.couple_id)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(1)
+        )
+        unread_count = self.session.scalar(
+            select(func.count())
+            .select_from(Message)
+            .where(
+                Message.couple_id == membership.couple_id,
+                Message.sender_id != user_id,
+                ~exists().where(
+                    MessageDeletion.message_id == Message.id,
+                    MessageDeletion.user_id == user_id,
+                ),
+                ~exists().where(
+                    MessageRead.message_id == Message.id,
+                    MessageRead.reader_id == user_id,
+                ),
+            )
+        )
+        return latest, int(unread_count or 0)
+
+    def edit(self, *, user_id: str, message_id: str, content: str) -> Message:
+        message = self._message_for_member(user_id, message_id)
+        self._require_sender(message, user_id)
+        if message.recalled_at is not None:
+            raise APIError(409, "message_recalled", "Recalled messages cannot be edited")
+        if message.message_type != "text":
+            raise APIError(
+                409,
+                "message_type_not_editable",
+                "Only text messages can be edited",
+            )
+        message.content = content
+        message.edited_at = datetime.now(UTC)
+        self.session.commit()
+        return message
+
+    def set_favorite(
+        self,
+        *,
+        user_id: str,
+        message_id: str,
+        favorite: bool,
+    ) -> Message:
+        message = self._message_for_member(user_id, message_id)
+        message.favorite_at = datetime.now(UTC) if favorite else None
+        if favorite:
+            message.memory_removed_at = None
+        self.session.commit()
+        return message
+
+    def delete_for_me(self, *, user_id: str, message_id: str) -> None:
+        message = self._message_for_member(user_id, message_id)
+        deletion = self.session.get(MessageDeletion, (message.id, user_id))
+        if deletion is not None:
+            return
+        self.session.add(
+            MessageDeletion(
+                message_id=message.id,
+                user_id=user_id,
+                deleted_at=datetime.now(UTC),
+            )
+        )
+        try:
+            self.session.commit()
+        except IntegrityError:
+            self.session.rollback()
+
+    def recall(self, *, user_id: str, message_id: str) -> Message:
+        message = self._message_for_member(user_id, message_id)
+        self._require_sender(message, user_id)
+        if message.recalled_at is None:
+            if message.message_type == "capsule" or message.favorite_at is not None:
+                metadata = message.message_metadata
+                metadata["memory_body"] = message.content
+                message.metadata_json = json.dumps(
+                    metadata,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            message.recalled_at = datetime.now(UTC)
+            message.content = ""
+            self.session.commit()
+        return message
 
     def mark_read(self, *, user_id: str, message_id: str) -> MessageRead:
         message = self._message_for_member(user_id, message_id)
@@ -144,8 +266,20 @@ class MessageService:
             raise self._message_not_found()
         return message
 
-    def _validate_replay(self, message: Message, content: str) -> Message:
-        if message.content != content or message.message_type != "text":
+    def _validate_replay(
+        self,
+        message: Message,
+        content: str,
+        message_type: str,
+        metadata: dict[str, Any],
+        reply_to_id: str | None,
+    ) -> Message:
+        if (
+            message.content != content
+            or message.message_type != message_type
+            or message.message_metadata != metadata
+            or message.reply_to_id != reply_to_id
+        ):
             raise APIError(
                 409,
                 "idempotency_conflict",
@@ -156,3 +290,12 @@ class MessageService:
     @staticmethod
     def _message_not_found() -> APIError:
         return APIError(404, "message_not_found", "Message not found")
+
+    @staticmethod
+    def _require_sender(message: Message, user_id: str) -> None:
+        if message.sender_id != user_id:
+            raise APIError(
+                403,
+                "message_sender_required",
+                "Only the sender can perform this action",
+            )

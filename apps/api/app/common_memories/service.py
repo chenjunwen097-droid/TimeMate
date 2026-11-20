@@ -1,0 +1,235 @@
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.common_memories.schemas import (
+    CommonMemoryResponse,
+    MemoryFilter,
+    MemoryKind,
+)
+from app.errors import APIError
+from app.models import CoupleMember, Message, StatusCard, User
+
+
+class CommonMemoryService:
+    def __init__(self, session: Session, clock) -> None:
+        self.session = session
+        self.clock = clock
+
+    def list(
+        self,
+        *,
+        user_id: str,
+        filter_by: MemoryFilter,
+    ) -> list[CommonMemoryResponse]:
+        membership = self._require_membership(user_id)
+        status_cards = list(
+            self.session.scalars(
+                select(StatusCard).where(
+                    StatusCard.couple_id == membership.couple_id,
+                    StatusCard.memory_removed_at.is_(None),
+                )
+            )
+        )
+        messages = list(
+            self.session.scalars(
+                select(Message).where(
+                    Message.couple_id == membership.couple_id,
+                    Message.memory_removed_at.is_(None),
+                    (Message.message_type == "capsule") | Message.favorite_at.is_not(None),
+                )
+            )
+        )
+        owner_ids = {card.owner_id for card in status_cards} | {
+            message.sender_id for message in messages
+        }
+        profiles = self._owner_profiles(owner_ids)
+        entries = [
+            self._status_memory(card, profiles)
+            for card in status_cards
+            if filter_by in {"all", "status", "favorite"}
+            and (filter_by != "favorite" or card.favorite_at is not None)
+        ]
+        entries.extend(
+            self._message_memory(message, profiles)
+            for message in messages
+            if filter_by in {"all", "capsule", "favorite"}
+            and (filter_by != "capsule" or message.message_type == "capsule")
+            and (filter_by != "favorite" or message.favorite_at is not None)
+        )
+        entries.sort(key=lambda item: (item.created_at, item.id), reverse=True)
+        return entries
+
+    def set_favorite(
+        self,
+        *,
+        user_id: str,
+        kind: MemoryKind,
+        source_id: str,
+        favorite: bool,
+    ) -> CommonMemoryResponse:
+        membership = self._require_membership(user_id)
+        now = self._as_utc(self.clock())
+        if kind == "status":
+            card = self._status_card(membership.couple_id, source_id)
+            card.favorite_at = now if favorite else None
+            if favorite:
+                card.memory_removed_at = None
+            source = card
+        else:
+            message = self._message(membership.couple_id, source_id)
+            if kind == "capsule" and message.message_type != "capsule":
+                raise APIError(404, "memory_source_not_found", "Memory source was not found")
+            message.favorite_at = now if favorite else None
+            if favorite:
+                message.memory_removed_at = None
+            source = message
+        self.session.commit()
+        owner_ids = {source.owner_id} if kind == "status" else {source.sender_id}
+        profiles = self._owner_profiles(owner_ids)
+        return (
+            self._status_memory(source, profiles)
+            if kind == "status"
+            else self._message_memory(source, profiles)
+        )
+
+    def remove(
+        self,
+        *,
+        user_id: str,
+        kind: MemoryKind,
+        source_id: str,
+    ) -> None:
+        membership = self._require_membership(user_id)
+        now = self._as_utc(self.clock())
+        if kind == "status":
+            source = self._status_card(membership.couple_id, source_id)
+        else:
+            source = self._message(membership.couple_id, source_id)
+            if kind == "capsule" and source.message_type != "capsule":
+                raise APIError(404, "memory_source_not_found", "Memory source was not found")
+        if source.memory_removed_at is None:
+            source.memory_removed_at = now
+            self.session.commit()
+
+    def _status_memory(
+        self,
+        card: StatusCard,
+        profiles: dict[str, tuple[str, str]],
+    ) -> CommonMemoryResponse:
+        owner_name, avatar_key = profiles.get(card.owner_id, ("伴侣", "lavender"))
+        return CommonMemoryResponse(
+            id=f"status:{card.id}",
+            source_id=card.id,
+            kind="status",
+            title=f"{owner_name}的状态",
+            body=card.note,
+            owner_id=card.owner_id,
+            owner_name=owner_name,
+            owner_avatar_key=avatar_key,
+            created_at=self._as_utc(card.published_at),
+            favorite=card.favorite_at is not None,
+            has_photo=card.has_photo,
+            media=(
+                {"object_key": card.photo_object_key} if card.photo_object_key is not None else None
+            ),
+        )
+
+    def _message_memory(
+        self,
+        message: Message,
+        profiles: dict[str, tuple[str, str]],
+    ) -> CommonMemoryResponse:
+        owner_name, avatar_key = profiles.get(message.sender_id, ("伴侣", "lavender"))
+        if message.message_type == "capsule":
+            kind: MemoryKind = "capsule"
+            title = f"{owner_name}的情感胶囊"
+        else:
+            kind = "message"
+            type_label = {
+                "image": "图片",
+                "file": "文件",
+                "sticker": "表情",
+                "voice": "语音",
+                "video": "视频",
+            }.get(message.message_type, "一句话")
+            title = f"你们收藏的{type_label}"
+        metadata = message.message_metadata
+        media_keys = {
+            "object_key",
+            "url",
+            "content_type",
+            "file_name",
+            "size_bytes",
+            "duration_ms",
+        }
+        media = {key: value for key, value in metadata.items() if key in media_keys}
+        if "object_key" not in media and "url" not in media:
+            media = {}
+        media = media or None
+        fallback_body = str(
+            metadata.get("memory_body")
+            or metadata.get("file_name")
+            or metadata.get("caption")
+            or ""
+        )
+        return CommonMemoryResponse(
+            id=f"{kind}:{message.id}",
+            source_id=message.id,
+            kind=kind,
+            title=title,
+            body=message.content or fallback_body,
+            owner_id=message.sender_id,
+            owner_name=owner_name,
+            owner_avatar_key=avatar_key,
+            created_at=self._as_utc(message.created_at),
+            favorite=message.favorite_at is not None,
+            media=media,
+        )
+
+    def _status_card(self, couple_id: str, source_id: str) -> StatusCard:
+        card = self.session.scalar(
+            select(StatusCard).where(
+                StatusCard.id == source_id,
+                StatusCard.couple_id == couple_id,
+            )
+        )
+        if card is None:
+            raise APIError(404, "memory_source_not_found", "Memory source was not found")
+        return card
+
+    def _message(self, couple_id: str, source_id: str) -> Message:
+        message = self.session.scalar(
+            select(Message).where(
+                Message.id == source_id,
+                Message.couple_id == couple_id,
+            )
+        )
+        if message is None:
+            raise APIError(404, "memory_source_not_found", "Memory source was not found")
+        return message
+
+    def _owner_profiles(self, user_ids: set[str]) -> dict[str, tuple[str, str]]:
+        if not user_ids:
+            return {}
+        users = self.session.scalars(select(User).where(User.id.in_(user_ids)))
+        return {
+            user.id: (
+                user.nickname or user.email.partition("@")[0] or user.email,
+                user.avatar_key or "lavender",
+            )
+            for user in users
+        }
+
+    def _require_membership(self, user_id: str) -> CoupleMember:
+        membership = self.session.get(CoupleMember, user_id)
+        if membership is None:
+            raise APIError(403, "not_couple_member", "Couple membership is required")
+        return membership
+
+    @staticmethod
+    def _as_utc(value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)

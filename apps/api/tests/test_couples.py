@@ -7,10 +7,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 
-def register(client: TestClient, email: str) -> dict:
+def register(client: TestClient, email: str, nickname: str | None = None) -> dict:
+    body = {"email": email, "password": "correct horse battery staple"}
+    if nickname is not None:
+        body["nickname"] = nickname
     response = client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": "correct horse battery staple"},
+        json=body,
     )
     assert response.status_code == 201
     return response.json()
@@ -116,6 +119,32 @@ def test_different_unpaired_user_redeems_invitation_once_and_can_lookup_couple(
     with session_factory() as session:
         assert session.scalar(select(func.count()).select_from(Couple)) == 1
         assert session.scalar(select(func.count()).select_from(CoupleMember)) == 2
+
+
+def test_pairing_exposes_each_partner_chosen_nickname(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+    alice = register(client, "alice@example.com", nickname="阿梨")
+    bob = register(client, "bob@example.com", nickname="小柏")
+    client.patch(
+        "/api/v1/auth/me",
+        headers=headers(bob),
+        json={"avatar_key": "sky", "gender": "male"},
+    )
+    invitation = create_invitation(client, alice)
+
+    client.post(
+        "/api/v1/couples/bind",
+        headers=headers(bob),
+        json={"code": invitation["code"]},
+    )
+    alice_view = client.get("/api/v1/couples/me", headers=headers(alice))
+    bob_view = client.get("/api/v1/couples/me", headers=headers(bob))
+
+    assert alice_view.json()["partner"]["nickname"] == "小柏"
+    assert alice_view.json()["partner"]["avatar_key"] == "sky"
+    assert bob_view.json()["partner"]["nickname"] == "阿梨"
 
 
 def test_user_cannot_redeem_their_own_invitation(

@@ -18,6 +18,9 @@ def _couple_response(current: CurrentCouple) -> CoupleResponse:
         partner=CouplePartnerResponse(
             id=current.partner.id,
             email=current.partner.email,
+            nickname=current.partner.nickname,
+            avatar_key=current.partner.avatar_key,
+            gender=current.partner.gender,
         ),
         created_at=current.couple.created_at,
     )

@@ -12,6 +12,9 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    nickname: Mapped[str] = mapped_column(String(20))
+    avatar_key: Mapped[str] = mapped_column(String(24), default="lavender")
+    gender: Mapped[str | None] = mapped_column(String(24), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

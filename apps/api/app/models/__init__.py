@@ -1,9 +1,10 @@
 from app.models.couple import Couple, CoupleInvitation, CoupleMember
-from app.models.message import Message, MessageRead
+from app.models.message import Message, MessageDeletion, MessageRead
 from app.models.partner_status import PartnerCommunicationStatus
 from app.models.private_vent import PrivateVentSession
 from app.models.private_vent_audio import PrivateVentAudioAttempt
 from app.models.refresh_token import RefreshToken
+from app.models.status_card import StatusCard
 from app.models.understanding_feedback import UnderstandingFeedback
 from app.models.user import User
 
@@ -12,11 +13,13 @@ __all__ = [
     "CoupleInvitation",
     "CoupleMember",
     "Message",
+    "MessageDeletion",
     "MessageRead",
     "PartnerCommunicationStatus",
     "PrivateVentSession",
     "PrivateVentAudioAttempt",
     "RefreshToken",
+    "StatusCard",
     "User",
     "UnderstandingFeedback",
 ]

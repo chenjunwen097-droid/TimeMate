@@ -174,3 +174,34 @@ def test_read_event_records_reader_without_duplicate_events(
     assert second_read_at.replace(tzinfo=None) == first_read_at.replace(tzinfo=None)
     with session_factory() as session:
         assert session.scalar(select(func.count()).select_from(MessageRead)) == 1
+
+
+def test_chat_summary_returns_latest_message_and_unread_count_for_each_viewer(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+    alice = register(client, "alice@example.com")
+    bob = register(client, "bob@example.com")
+    pair_users(client, alice, bob)
+
+    empty = client.get("/api/v1/messages/summary", headers=headers(alice))
+    first = send_message(client, alice, "第一条", "summary-message-0001")
+    second = send_message(client, bob, "第二条", "summary-message-0002")
+    third = send_message(client, alice, "第三条", "summary-message-0003")
+
+    bob_summary = client.get("/api/v1/messages/summary", headers=headers(bob))
+    alice_summary = client.get("/api/v1/messages/summary", headers=headers(alice))
+    client.post(f"/api/v1/messages/{second['id']}/read", headers=headers(alice))
+    alice_after_read = client.get(
+        "/api/v1/messages/summary",
+        headers=headers(alice),
+    )
+
+    assert empty.status_code == 200
+    assert empty.json() == {"latest": None, "unread_count": 0}
+    assert bob_summary.json()["latest"]["id"] == third["id"]
+    assert bob_summary.json()["unread_count"] == 2
+    assert alice_summary.json()["latest"]["id"] == third["id"]
+    assert alice_summary.json()["unread_count"] == 1
+    assert alice_after_read.json()["unread_count"] == 0
+    assert first["id"] != second["id"] != third["id"]

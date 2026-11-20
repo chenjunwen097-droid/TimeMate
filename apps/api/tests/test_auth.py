@@ -26,6 +26,8 @@ def test_register_returns_tokens_and_safe_current_user(
     assert payload["access_token"]
     assert payload["refresh_token"]
     assert payload["user"]["email"] == "lin@example.com"
+    assert payload["user"]["avatar_key"] == "lavender"
+    assert payload["user"]["gender"] is None
     assert "password" not in payload["user"]
 
     response = client.get(
@@ -37,6 +39,89 @@ def test_register_returns_tokens_and_safe_current_user(
     assert response.json()["email"] == "lin@example.com"
     assert "password" not in response.text.lower()
     assert "hash" not in response.text.lower()
+
+
+def test_registration_persists_the_chosen_nickname(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+
+    payload = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nickname": "小满",
+            "email": "nickname@example.com",
+            "password": "correct horse battery staple",
+        },
+    ).json()
+
+    assert payload["user"]["nickname"] == "小满"
+    current = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {payload['access_token']}"},
+    )
+    assert current.status_code == 200
+    assert current.json()["nickname"] == "小满"
+
+
+def test_user_can_update_nickname_avatar_and_optional_gender(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+    registered = register(client)
+
+    updated = client.patch(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {registered['access_token']}"},
+        json={
+            "nickname": "阿月",
+            "avatar_key": "mint",
+            "gender": "female",
+        },
+    )
+    current = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {registered['access_token']}"},
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["nickname"] == "阿月"
+    assert updated.json()["avatar_key"] == "mint"
+    assert updated.json()["gender"] == "female"
+    assert current.json() == updated.json()
+
+
+def test_user_can_clear_optional_gender_without_changing_nickname(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+    registered = register(client)
+    headers = {"Authorization": f"Bearer {registered['access_token']}"}
+    client.patch(
+        "/api/v1/auth/me",
+        headers=headers,
+        json={"gender": "male"},
+    )
+
+    cleared = client.patch(
+        "/api/v1/auth/me",
+        headers=headers,
+        json={"gender": None},
+    )
+
+    assert cleared.status_code == 200
+    assert cleared.json()["nickname"] == "lin"
+    assert cleared.json()["gender"] is None
+
+
+def test_registration_without_a_nickname_uses_the_email_prefix_for_compatibility(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+
+    payload = register(client, email="legacy-user@example.com")
+
+    assert payload["user"]["nickname"] == "legacy-user"
 
 
 def test_register_rejects_duplicate_email_with_normalized_case(
@@ -152,3 +237,51 @@ def test_auth_input_validation_rejects_invalid_email_and_weak_password(
 
     assert invalid_email.status_code == 422
     assert weak_password.status_code == 422
+
+
+def test_auth_input_validation_rejects_blank_or_overlong_nicknames(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+
+    blank = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nickname": "   ",
+            "email": "blank@example.com",
+            "password": "correct horse battery staple",
+        },
+    )
+    overlong = client.post(
+        "/api/v1/auth/register",
+        json={
+            "nickname": "这" * 21,
+            "email": "overlong@example.com",
+            "password": "correct horse battery staple",
+        },
+    )
+
+    assert blank.status_code == 422
+    assert overlong.status_code == 422
+
+
+def test_profile_validation_rejects_unknown_avatar_or_gender(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+    registered = register(client)
+    headers = {"Authorization": f"Bearer {registered['access_token']}"}
+
+    avatar = client.patch(
+        "/api/v1/auth/me",
+        headers=headers,
+        json={"avatar_key": "photo-upload"},
+    )
+    gender = client.patch(
+        "/api/v1/auth/me",
+        headers=headers,
+        json={"gender": "unknown"},
+    )
+
+    assert avatar.status_code == 422
+    assert gender.status_code == 422

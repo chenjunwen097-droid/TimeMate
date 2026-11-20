@@ -71,6 +71,25 @@ def test_cors_preflight_allows_loopback_expo_origin() -> None:
     assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:8082"
 
 
+def test_cors_preflight_allows_message_idempotency_header() -> None:
+    client = TestClient(create_app())
+
+    response = client.options(
+        "/api/v1/messages",
+        headers={
+            "Origin": "http://127.0.0.1:8081",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type,idempotency-key",
+        },
+    )
+
+    assert response.status_code == 200
+    allowed_headers = response.headers["access-control-allow-headers"].lower()
+    assert "authorization" in allowed_headers
+    assert "content-type" in allowed_headers
+    assert "idempotency-key" in allowed_headers
+
+
 def test_cors_preflight_rejects_unapproved_origin() -> None:
     client = TestClient(create_app())
 
