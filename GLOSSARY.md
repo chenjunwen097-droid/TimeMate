@@ -115,11 +115,11 @@ An immutable copy of published Status Card or sent Emotion Capsule content that 
 _Avoid_: Source reference, revocable attachment
 
 **Emotion Capsule**:
-An editable text expression generated from the user's written or transcribed input and saved or sent only after the user confirms it; original audio is disclosed separately.
+An editable text expression generated only after the user records a voice input and it is transcribed; the transcript may be edited, but a text-only capsule cannot be generated or sent, and original audio is disclosed separately.
 _Avoid_: Voice message, generated image, AI confession
 
 **Emotion Capsule Draft**:
-A generated expression that remains outside the user's saved content until the user explicitly saves or sends it.
+A post-transcription expression that remains outside the user's saved content until the user explicitly saves or sends it.
 _Avoid_: Saved capsule, automatic message
 
 **Emotion Tag**:

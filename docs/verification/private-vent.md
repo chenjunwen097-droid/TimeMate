@@ -16,7 +16,9 @@ This document records the automated and human checks for the first Private Vent 
 | Private data expires after 30 days | Cleanup tests delete the transcript/reflection/drafts at the exact expiry while preserving sent message copies. |
 | Response Guidance is private | Only the current Couple's received message can request guidance; non-members and other Couples receive the same non-disclosing 404. |
 | Partner Communication Status is bounded | Statuses default to eight hours, support an exact Reply-by time, cannot exceed 24 hours, and disappear without reminder or overdue copy. |
-| Understanding Feedback has no history | Repeated updates keep one latest-state row; withdrawal removes it; senders see the latest state only on reload. |
+| Understanding Feedback is absent from the reviewed UI | The conversation exposes no feedback choices, sender label, update, or withdrawal action. Legacy API compatibility remains server-side only. |
+| Realtime delivery works in web and native clients | Native clients authenticate with an Authorization header; browser clients use a dedicated WebSocket subprotocol and receive committed messages without reopening the conversation. |
+| Browser message writes pass CORS preflight | Development CORS allows `Idempotency-Key`; an isolated browser message was stored and rendered as sent. |
 | No safety intervention exists | Private Vent source, API responses, OpenAPI paths, and mobile production source contain no safety panel, emergency/hotline service, location selector, grounding exercise, external escalation, or Partner safety alert. |
 | No relationship monitoring integration exists | Private Vent has no Couple ownership column, no monitoring tables/routes are present, and Private Vent requests emit no Partner events. |
 
@@ -39,8 +41,8 @@ ADRs verified or intentionally covered by this suite:
 
 Latest completed run on 2026-11-15:
 
-- Backend: 71 passed.
-- Mobile: 51 passed across 16 suites.
+- Backend: 72 passed.
+- Mobile: 55 passed across 18 suites.
 - TypeScript and Expo lint: passed.
 - Ruff check and format check: passed.
 - Expo web production export: passed.
@@ -62,9 +64,8 @@ The script runs:
 4. Confirm the original audio is gone after successful transcription.
 5. Ask MaMai for Response Guidance from a received message, edit a suggestion, close and reopen it, and confirm the Partner UI is unchanged.
 6. Create each Communication Status, verify its exact end time, extend and clear it, then let it expire. Confirm there is no reminder, overdue state, or message.
-7. Set, revise, and withdraw Understanding Feedback. Confirm the sender sees only the latest label after reopening the conversation.
-8. Send an edited draft explicitly and confirm the Partner receives one ordinary text message.
-9. Inspect the database:
+7. Send an edited draft explicitly and confirm the Partner receives one ordinary text message.
+8. Inspect the database:
 
 ```sql
 SELECT id, user_id, input_mode, created_at, expires_at

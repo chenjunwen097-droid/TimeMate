@@ -11,3 +11,7 @@ Use the canonical strings `needs-triage`, `needs-info`, `ready-for-agent`, `read
 ### Domain docs
 
 This is a single-context repository using the root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+### Current handoff
+
+Before changing application behavior, read `docs/handoffs/2026-11-20-antigravity-handoff.md`; it defines the current dirty-tree snapshot, pending acceptance, and context-loading order.
