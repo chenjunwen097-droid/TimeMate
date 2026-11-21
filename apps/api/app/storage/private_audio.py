@@ -1,11 +1,10 @@
 from datetime import datetime
 from typing import Protocol
 
-import boto3
-from botocore.config import Config
 from pydantic import BaseModel
 
 from app.settings import Settings
+from app.storage.s3_clients import build_internal_s3_client, build_presign_s3_client
 
 
 class PresignedUpload(BaseModel):
@@ -34,14 +33,8 @@ class PrivateAudioStorage(Protocol):
 class S3PrivateAudioStorage:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.client = boto3.client(
-            "s3",
-            endpoint_url=settings.s3_endpoint,
-            aws_access_key_id=settings.s3_access_key,
-            aws_secret_access_key=settings.s3_secret_key,
-            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
-            region_name="us-east-1",
-        )
+        self.client = build_internal_s3_client(settings)
+        self.presign_client = build_presign_s3_client(settings)
 
     def create_upload_target(
         self,
@@ -52,7 +45,7 @@ class S3PrivateAudioStorage:
         expires_at: datetime,
     ) -> PresignedUpload:
         expires_in = max(1, int((expires_at - datetime.now(expires_at.tzinfo)).total_seconds()))
-        url = self.client.generate_presigned_url(
+        url = self.presign_client.generate_presigned_url(
             "put_object",
             Params={
                 "Bucket": self.settings.s3_bucket,

@@ -1,11 +1,9 @@
 from datetime import timedelta
 from typing import Protocol
 
-import boto3
-from botocore.config import Config
-
 from app.settings import Settings
 from app.storage.private_audio import PresignedUpload
+from app.storage.s3_clients import build_presign_s3_client
 
 
 class SharedMediaStorage(Protocol):
@@ -23,14 +21,7 @@ class SharedMediaStorage(Protocol):
 class S3SharedMediaStorage:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.client = boto3.client(
-            "s3",
-            endpoint_url=settings.s3_endpoint,
-            aws_access_key_id=settings.s3_access_key,
-            aws_secret_access_key=settings.s3_secret_key,
-            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
-            region_name="us-east-1",
-        )
+        self.presign_client = build_presign_s3_client(settings)
 
     def create_upload_target(
         self,
@@ -40,7 +31,7 @@ class S3SharedMediaStorage:
         size_bytes: int,
     ) -> PresignedUpload:
         return PresignedUpload(
-            url=self.client.generate_presigned_url(
+            url=self.presign_client.generate_presigned_url(
                 "put_object",
                 Params={
                     "Bucket": self.settings.s3_bucket,
@@ -54,7 +45,7 @@ class S3SharedMediaStorage:
         )
 
     def create_download_url(self, *, object_key: str) -> str:
-        return self.client.generate_presigned_url(
+        return self.presign_client.generate_presigned_url(
             "get_object",
             Params={"Bucket": self.settings.s3_bucket, "Key": object_key},
             ExpiresIn=int(timedelta(hours=1).total_seconds()),

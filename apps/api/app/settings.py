@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://timemate:timemate@localhost:5432/timemate"
     redis_url: str = "redis://localhost:6379/0"
     s3_endpoint: str = "http://localhost:9000"
+    # Public object-storage endpoint embedded in presigned URLs returned to clients,
+    # e.g. http://47.115.148.30:9000 now and https://media.<domain> after ICP filing.
+    # When unset, presigned URLs use s3_endpoint.
+    s3_public_endpoint: str | None = None
     s3_access_key: str = "timemate-local"
     s3_secret_key: str = "timemate-local-secret"
     s3_bucket: str = "timemate-private"
