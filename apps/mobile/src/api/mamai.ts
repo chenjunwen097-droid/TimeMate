@@ -22,7 +22,52 @@ export interface MaMaiApiMessage {
   quick_prompts: string[];
   skill_used?: string | null;
   safety_triggered?: boolean;
+  card_type?: string | null;
+  evaluation_id?: string | null;
+  state?: string | null;
+  signals?: string[];
   created_at: string;
+}
+
+export interface PrivateMemoryItem {
+  id: string;
+  category: 'communication_preference' | 'emotional_trigger' | 'soothing_style' | string;
+  summary: string;
+  confidence: number;
+  last_confirmed_at: string;
+  expires_at: string;
+}
+
+export interface MonitoringConsentStatus {
+  own_consent: boolean;
+  partner_consent: boolean;
+  monitoring_active: boolean;
+  active_since: string | null;
+  status_message: string;
+}
+
+export interface ConflictPerspective {
+  emotional_expression: string;
+  position: string;
+  underlying_need: string;
+}
+
+export interface ConflictAnalysisBody {
+  summary: string;
+  requester_perspective: ConflictPerspective;
+  partner_perspective: ConflictPerspective;
+  possible_misunderstandings: string[];
+  recommendations: string[];
+}
+
+export interface ConflictAnalysisRecord {
+  id: string;
+  evaluation_id: string | null;
+  sufficient_evidence: boolean;
+  evidence_gap_reason: string | null;
+  analysis: ConflictAnalysisBody | null;
+  created_at: string;
+  expires_at: string;
 }
 
 export interface MaMaiHistoryResponse {
@@ -64,6 +109,14 @@ export interface MaMaiTransport {
     content: string,
     handlers: MaMaiStreamHandlers,
   ) => Promise<MaMaiSendResponse>;
+  listMemories?: () => Promise<{ items: PrivateMemoryItem[] }>;
+  deleteMemory?: (memoryId: string) => Promise<void>;
+  clearMemories?: () => Promise<{ deleted_count: number }>;
+  getMonitoringConsent?: () => Promise<MonitoringConsentStatus>;
+  setMonitoringConsent?: (enabled: boolean) => Promise<MonitoringConsentStatus>;
+  requestConflictAnalysis?: (
+    evaluationId?: string | null,
+  ) => Promise<ConflictAnalysisRecord>;
 }
 
 function parseSseFrames(
@@ -219,10 +272,48 @@ export function createMaMaiTransport(
     });
   };
 
+  const listMemories = (): Promise<{ items: PrivateMemoryItem[] }> =>
+    request<{ items: PrivateMemoryItem[] }>('/api/v1/mamai/memories');
+
+  const deleteMemory = (memoryId: string): Promise<void> =>
+    request<void>(`/api/v1/mamai/memories/${encodeURIComponent(memoryId)}`, {
+      method: 'DELETE',
+    });
+
+  const clearMemories = (): Promise<{ deleted_count: number }> =>
+    request<{ deleted_count: number }>('/api/v1/mamai/memories', {
+      method: 'DELETE',
+    });
+
+  const getMonitoringConsent = (): Promise<MonitoringConsentStatus> =>
+    request<MonitoringConsentStatus>('/api/v1/couples/me/monitoring-consent');
+
+  const setMonitoringConsent = (
+    enabled: boolean,
+  ): Promise<MonitoringConsentStatus> =>
+    request<MonitoringConsentStatus>('/api/v1/couples/me/monitoring-consent', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    });
+
+  const requestConflictAnalysis = (
+    evaluationId?: string | null,
+  ): Promise<ConflictAnalysisRecord> =>
+    request<ConflictAnalysisRecord>('/api/v1/monitoring/conflict-analyses', {
+      method: 'POST',
+      body: JSON.stringify({ evaluation_id: evaluationId ?? null }),
+    });
+
   return {
     loadHistory,
     sendMessage,
     startNewTopic,
     streamMessage,
+    listMemories,
+    deleteMemory,
+    clearMemories,
+    getMonitoringConsent,
+    setMonitoringConsent,
+    requestConflictAnalysis,
   };
 }

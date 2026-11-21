@@ -65,7 +65,9 @@ function parseSocketEvent(data: string): RealtimeMessageEvent | null {
   try {
     const event = JSON.parse(data) as Partial<RealtimeMessageEvent>;
     if (
-      (event.type === 'message.new' || event.type === 'message.read') &&
+      (event.type === 'message.new' ||
+        event.type === 'message.read' ||
+        event.type === 'relationship.state_card') &&
       event.data
     ) {
       return event as RealtimeMessageEvent;
@@ -131,6 +133,9 @@ export function createLiveConversationTransport({
           const parsed = parseSocketEvent(event.data);
           if (parsed?.type === 'message.new') handlers.onMessage(parsed.data);
           if (parsed?.type === 'message.read') handlers.onRead(parsed.data);
+          if (parsed?.type === 'relationship.state_card') {
+            handlers.onRelationshipStateCard?.(parsed.data);
+          }
         });
         socket.addEventListener('close', () => {
           handlers.onDisconnected?.();

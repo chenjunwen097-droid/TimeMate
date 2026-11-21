@@ -13,12 +13,17 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { MaMaiApiMessage, MaMaiTransport } from '@/api/mamai';
+import type {
+  ConflictAnalysisRecord,
+  MaMaiApiMessage,
+  MaMaiTransport,
+} from '@/api/mamai';
 import {
   manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
 import { MaMaiAvatar } from '@/components/UserAvatar';
+import { MaMaiPreferencesPanel } from '@/mamai/MaMaiPreferencesPanel';
 import type { RealtimeMessage } from '@/messages/transport';
 import type {
   PrivateDraftKey,
@@ -27,7 +32,7 @@ import type {
 } from '@/privateVent/types';
 import { colors, fonts, radius, spacing } from '@/theme';
 
-type SheetTab = 'chat' | 'vent';
+type SheetTab = 'chat' | 'vent' | 'memories';
 
 const ANCHORED_PROMPTS = [
   '帮我听出 TA 可能的需要',
@@ -125,6 +130,15 @@ export function MaMaiSheet({
   const [ventDrafts, setVentDrafts] = useState<PrivateReflection['drafts'] | null>(null);
   const [selectedVentDraft, setSelectedVentDraft] =
     useState<PrivateDraftKey>('need_minimal');
+  const [analysisByMessageId, setAnalysisByMessageId] = useState<
+    Record<string, ConflictAnalysisRecord>
+  >({});
+  const [analyzingMessageId, setAnalyzingMessageId] = useState<string | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+
+  const showMemoriesTab = Boolean(
+    mamaiTransport?.listMemories || mamaiTransport?.getMonitoringConsent,
+  );
 
   const scrollRef = useRef<{
     scrollToEnd: (options?: { animated?: boolean }) => void;
@@ -311,6 +325,22 @@ export function MaMaiSheet({
     }
   };
 
+  const handleRequestConflictAnalysis = async (item: MaMaiApiMessage) => {
+    if (!mamaiTransport?.requestConflictAnalysis || analyzingMessageId) return;
+    setAnalyzingMessageId(item.id);
+    setAnalysisError(null);
+    try {
+      const record = await mamaiTransport.requestConflictAnalysis(
+        item.evaluation_id ?? null,
+      );
+      setAnalysisByMessageId((current) => ({ ...current, [item.id]: record }));
+    } catch {
+      setAnalysisError('暂时无法梳理双方视角，请稍后再试。');
+    } finally {
+      setAnalyzingMessageId(null);
+    }
+  };
+
   const showIcebreakerChips =
     Boolean(selectedMessage) ||
     messages.length === 0 ||
@@ -378,7 +408,7 @@ export function MaMaiSheet({
             </View>
           </View>
 
-          {privateVentTransport ? (
+          {privateVentTransport || showMemoriesTab ? (
             <View style={styles.tabRow}>
               <Pressable
                 accessibilityRole="button"
@@ -394,20 +424,41 @@ export function MaMaiSheet({
                   跟麦麦聊
                 </Text>
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setTab('vent')}
-                style={[styles.tabPill, tab === 'vent' && styles.tabPillActive]}
-              >
-                <Text
+              {privateVentTransport ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setTab('vent')}
+                  style={[styles.tabPill, tab === 'vent' && styles.tabPillActive]}
+                >
+                  <Text
+                    style={[
+                      styles.tabLabel,
+                      tab === 'vent' && styles.tabLabelActive,
+                    ]}
+                  >
+                    私密梳理
+                  </Text>
+                </Pressable>
+              ) : null}
+              {showMemoriesTab ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setTab('memories')}
                   style={[
-                    styles.tabLabel,
-                    tab === 'vent' && styles.tabLabelActive,
+                    styles.tabPill,
+                    tab === 'memories' && styles.tabPillActive,
                   ]}
                 >
-                  私密梳理
-                </Text>
-              </Pressable>
+                  <Text
+                    style={[
+                      styles.tabLabel,
+                      tab === 'memories' && styles.tabLabelActive,
+                    ]}
+                  >
+                    偏好
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
@@ -476,6 +527,107 @@ export function MaMaiSheet({
                           {item.content || '开始新话题'}
                         </Text>
                         <View style={styles.dividerLine} />
+                      </View>
+                    );
+                  }
+
+                  if (item.role === 'system_card') {
+                    const isStateCard = item.card_type === 'relationship_state';
+                    const analysisRecord = analysisByMessageId[item.id];
+                    return (
+                      <View key={item.id} style={styles.systemCard}>
+                        <View style={styles.systemCardHead}>
+                          <Ionicons
+                            name={
+                              isStateCard
+                                ? 'pulse-outline'
+                                : 'heart-outline'
+                            }
+                            size={15}
+                            color={colors.lavenderDark}
+                          />
+                          <Text style={styles.systemCardTitle}>
+                            {isStateCard ? '关系沟通状态卡片' : '安全支持提示'}
+                          </Text>
+                        </View>
+                        <Text style={styles.bubbleText}>{item.content}</Text>
+                        {isStateCard &&
+                        mamaiTransport?.requestConflictAnalysis &&
+                        !analysisRecord ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="请麦麦帮我梳理"
+                            disabled={analyzingMessageId === item.id}
+                            onPress={() =>
+                              void handleRequestConflictAnalysis(item)
+                            }
+                            style={styles.fillComposerButton}
+                          >
+                            {analyzingMessageId === item.id ? (
+                              <ActivityIndicator
+                                size="small"
+                                color={colors.white}
+                              />
+                            ) : (
+                              <Text style={styles.fillComposerText}>
+                                请麦麦帮我梳理
+                              </Text>
+                            )}
+                          </Pressable>
+                        ) : null}
+                        {analysisError ? (
+                          <Text style={styles.errorText}>{analysisError}</Text>
+                        ) : null}
+                        {analysisRecord ? (
+                          <View style={styles.analysisBox}>
+                            {!analysisRecord.sufficient_evidence ||
+                            !analysisRecord.analysis ? (
+                              <Text style={styles.draftCalloutText}>
+                                {analysisRecord.evidence_gap_reason ??
+                                  '当前对话证据尚不足以生成双方视角梳理。'}
+                              </Text>
+                            ) : (
+                              <>
+                                <Text style={styles.analysisSummary}>
+                                  {analysisRecord.analysis.summary}
+                                </Text>
+                                <Text style={styles.analysisDetail}>
+                                  你这边：
+                                  {
+                                    analysisRecord.analysis
+                                      .requester_perspective.underlying_need
+                                  }
+                                </Text>
+                                <Text style={styles.analysisDetail}>
+                                  {partnerName}那边：
+                                  {
+                                    analysisRecord.analysis.partner_perspective
+                                      .underlying_need
+                                  }
+                                </Text>
+                                {analysisRecord.analysis.recommendations.map(
+                                  (rec) => (
+                                    <View key={rec} style={styles.draftCallout}>
+                                      <Text style={styles.draftCalloutText}>
+                                        参考表达：「{rec}」
+                                      </Text>
+                                      <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel="填入聊天输入框"
+                                        onPress={() => onPutInComposer(rec)}
+                                        style={styles.fillComposerButton}
+                                      >
+                                        <Text style={styles.fillComposerText}>
+                                          填入聊天输入框
+                                        </Text>
+                                      </Pressable>
+                                    </View>
+                                  ),
+                                )}
+                              </>
+                            )}
+                          </View>
+                        ) : null}
                       </View>
                     );
                   }
@@ -621,6 +773,18 @@ export function MaMaiSheet({
                 </Pressable>
               </View>
             </View>
+          ) : tab === 'memories' && mamaiTransport ? (
+            <ScrollView
+              style={styles.scrollArea}
+              contentContainerStyle={styles.ventBody}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <MaMaiPreferencesPanel
+                transport={mamaiTransport}
+                active={visible && tab === 'memories'}
+              />
+            </ScrollView>
           ) : (
             <ScrollView
               style={styles.scrollArea}
@@ -1143,5 +1307,43 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 13,
     textAlignVertical: 'top',
+  },
+  systemCard: {
+    padding: spacing.x3,
+    borderRadius: 16,
+    backgroundColor: 'rgba(244, 242, 255, 0.96)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(111, 116, 216, 0.25)',
+    gap: spacing.x2,
+  },
+  systemCardHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  systemCardTitle: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  analysisBox: {
+    paddingTop: spacing.x1,
+    gap: spacing.x2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(102, 99, 126, 0.2)',
+  },
+  analysisSummary: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 19,
+  },
+  analysisDetail: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 18,
   },
 });

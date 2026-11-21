@@ -45,6 +45,10 @@ class MaMaiMessageResponse(BaseModel):
     quick_prompts: list[str] = Field(default_factory=list)
     skill_used: str | None = None
     safety_triggered: bool = False
+    card_type: str | None = None
+    evaluation_id: str | None = None
+    state: str | None = None
+    signals: list[str] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -65,3 +69,20 @@ class MaMaiNewTopicResponse(BaseModel):
     active_episode: MaMaiEpisodeResponse
     divider_message: MaMaiMessageResponse
     quick_prompts: list[str]
+
+
+class PrivateMemoryResponse(BaseModel):
+    id: str
+    category: str
+    summary: str
+    confidence: float
+    last_confirmed_at: datetime
+    expires_at: datetime
+
+
+class PrivateMemoryListResponse(BaseModel):
+    items: list[PrivateMemoryResponse]
+
+
+class ClearMemoriesResponse(BaseModel):
+    deleted_count: int

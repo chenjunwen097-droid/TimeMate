@@ -4,12 +4,20 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.couples.schemas import MonitoringConsentResponse
 from app.errors import APIError
-from app.models import Couple, CoupleInvitation, CoupleMember, User
+from app.models import (
+    ConflictAnalysis,
+    Couple,
+    CoupleInvitation,
+    CoupleMember,
+    RelationshipEvaluation,
+    User,
+)
 from app.settings import Settings
 
 INVITATION_LIFETIME = timedelta(hours=24)
@@ -154,6 +162,89 @@ class CoupleService:
         if partner is None:
             raise APIError(404, "couple_not_found", "No active Couple was found")
         return CurrentCouple(couple=couple, partner=partner)
+
+    def get_monitoring_consent(self, user_id: str) -> MonitoringConsentResponse:
+        own_member, partner_member = self._require_couple_members(user_id)
+        own_at = own_member.monitoring_consent_at
+        partner_at = partner_member.monitoring_consent_at
+        own_consent = own_at is not None
+        partner_consent = partner_at is not None
+        monitoring_active = own_consent and partner_consent
+        active_since = (
+            max(self._as_utc(own_at), self._as_utc(partner_at))
+            if own_at is not None and partner_at is not None
+            else None
+        )
+        if monitoring_active:
+            status_message = "麦麦沟通守护已双方同意开启（仅分析开启后的授权对话）"
+        elif own_consent:
+            status_message = "已开启，等待伴侣同意后生效"
+        elif partner_consent:
+            status_message = "伴侣邀请开启麦麦沟通守护，需双方同意后才从开启时刻起生效"
+        else:
+            status_message = "麦麦沟通守护未开启（仅在双方共同开启后才分析后续对话）"
+        return MonitoringConsentResponse(
+            own_consent=own_consent,
+            partner_consent=partner_consent,
+            monitoring_active=monitoring_active,
+            active_since=active_since,
+            status_message=status_message,
+        )
+
+    def set_monitoring_consent(
+        self,
+        user_id: str,
+        *,
+        enabled: bool,
+        now: datetime | None = None,
+    ) -> MonitoringConsentResponse:
+        own_member, _ = self._require_couple_members(user_id)
+        current_time = self._as_utc(now or datetime.now(UTC))
+        own_member.monitoring_consent_at = current_time if enabled else None
+        self.session.commit()
+        return self.get_monitoring_consent(user_id)
+
+    def unlink(self, user_id: str, *, now: datetime | None = None) -> None:
+        membership = self.session.get(CoupleMember, user_id)
+        if membership is None:
+            raise APIError(404, "couple_not_found", "No active Couple was found")
+        couple = self.session.get(Couple, membership.couple_id)
+        if couple is None:
+            raise APIError(404, "couple_not_found", "No active Couple was found")
+
+        current_time = self._as_utc(now or datetime.now(UTC))
+        retention_expiry = current_time + timedelta(days=30)
+        couple.unlinked_at = current_time
+        couple.retention_expires_at = retention_expiry
+
+        evaluations = self.session.scalars(
+            select(RelationshipEvaluation).where(RelationshipEvaluation.couple_id == couple.id)
+        ).all()
+        for item in evaluations:
+            item.expires_at = retention_expiry
+
+        analyses = self.session.scalars(
+            select(ConflictAnalysis).where(ConflictAnalysis.couple_id == couple.id)
+        ).all()
+        for item in analyses:
+            item.expires_at = retention_expiry
+
+        self.session.execute(delete(CoupleMember).where(CoupleMember.couple_id == couple.id))
+        self.session.commit()
+
+    def _require_couple_members(self, user_id: str) -> tuple[CoupleMember, CoupleMember]:
+        membership = self.session.get(CoupleMember, user_id)
+        if membership is None:
+            raise APIError(404, "couple_not_found", "No active Couple was found")
+        partner_membership = self.session.scalar(
+            select(CoupleMember).where(
+                CoupleMember.couple_id == membership.couple_id,
+                CoupleMember.user_id != user_id,
+            )
+        )
+        if partner_membership is None:
+            raise APIError(404, "couple_not_found", "No active Couple was found")
+        return membership, partner_membership
 
     def _new_code(self, now: datetime) -> tuple[str, str, str]:
         for _attempt in range(20):

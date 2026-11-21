@@ -4,17 +4,19 @@ import json
 from collections.abc import Iterator
 from typing import Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.ai.harness import MaMaiHarness
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.mamai.schemas import (
+    ClearMemoriesResponse,
     MaMaiHistoryResponse,
     MaMaiNewTopicRequest,
     MaMaiNewTopicResponse,
     MaMaiSendMessageRequest,
     MaMaiSendMessageResponse,
+    PrivateMemoryListResponse,
 )
 from app.mamai.service import MaMaiService
 
@@ -100,6 +102,7 @@ def stream_mamai_message(
         skill_used, chunks = harness.stream_mamai_chat(
             user_input=payload.content,
             episode_summary=prepared.episode_summary,
+            memory_items=prepared.memory_items,
             selected_context=prepared.selected_context,
             recent_turns=prepared.recent_turns,
             allow_film=prepared.allow_film,
@@ -145,3 +148,33 @@ def stream_mamai_message(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get("/memories", response_model=PrivateMemoryListResponse)
+def list_private_memories(
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> PrivateMemoryListResponse:
+    return _service(session, request).list_private_memories(user_id=user.id)
+
+
+@router.delete("/memories/{memory_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_private_memory(
+    memory_id: str,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> Response:
+    _service(session, request).delete_private_memory(user_id=user.id, memory_id=memory_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/memories", response_model=ClearMemoriesResponse)
+def clear_private_memories(
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> ClearMemoriesResponse:
+    deleted = _service(session, request).clear_private_memories(user_id=user.id)
+    return ClearMemoriesResponse(deleted_count=deleted)

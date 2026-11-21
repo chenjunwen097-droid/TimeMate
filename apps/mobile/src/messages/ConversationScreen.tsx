@@ -305,6 +305,7 @@ export function ConversationScreen({
   const [mamaiSheetVisible, setMaMaiSheetVisible] = useState(false);
   const [mamaiAnchorMessage, setMaMaiAnchorMessage] =
     useState<RealtimeMessage | null>(null);
+  const [hasUnreadStateCard, setHasUnreadStateCard] = useState(false);
   const [remoteStatuses, setRemoteStatuses] =
     useState<PartnerStatusCollection | null>(null);
   const [, setStatusClockTick] = useState(0);
@@ -400,6 +401,9 @@ export function ConversationScreen({
           next.add(read.message_id);
           return next;
         });
+      },
+      onRelationshipStateCard: () => {
+        setHasUnreadStateCard(true);
       },
       onConnected: () => {
         setIsReconnecting(false);
@@ -1026,6 +1030,7 @@ export function ConversationScreen({
             hitSlop={8}
             onPress={() => {
               setMaMaiAnchorMessage(null);
+              setHasUnreadStateCard(false);
               setMaMaiSheetVisible(true);
             }}
             style={({ pressed }) => [
@@ -1034,6 +1039,7 @@ export function ConversationScreen({
             ]}
           >
             <MaMaiAvatar size={30} />
+            {hasUnreadStateCard ? <View style={styles.mamaiUnreadDot} /> : null}
           </Pressable>
         </View>
 
@@ -1921,6 +1927,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.64)',
+  },
+  mamaiUnreadDot: {
+    position: 'absolute',
+    top: 7,
+    right: 7,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: '#E16D7A',
+    borderWidth: 1.5,
+    borderColor: colors.white,
   },
   partnerIdentity: {
     flexDirection: 'row',

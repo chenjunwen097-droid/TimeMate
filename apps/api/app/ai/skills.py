@@ -108,10 +108,47 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
         safety_intercept=True,
         instructions=(
             "【当前任务：伴侣沟通僵局温和梳理 (conflict-mediation)】\n"
-            "1. 仅基于已授权的对话窗口与沟通状态，"
-            "中立梳理双方的表层立场、各自情绪与未被满足的需要。\n"
-            "2. 不站队指责任何一方，不贴心理诊断词，不做读心术恶意揣测。\n"
-            "3. 给出 2~3 条用户可自行编辑的温和沟通起手句，绝不替用户自动发言。"
+            "仅基于已授权对话窗口与沟通状态，输出严格合法的 JSON 对象：\n"
+            "{\n"
+            '  "summary": "客观中立的对话局面概述（2句以内，不含情感分数）",\n'
+            '  "requester_perspective": {\n'
+            '    "emotional_expression": "提问方的表层情绪与表达方式",\n'
+            '    "position": "提问方当前守护的立场",\n'
+            '    "underlying_need": "底下可能未被满足的需要（不确定措辞）"\n'
+            "  },\n"
+            '  "partner_perspective": {\n'
+            '    "emotional_expression": "伴侣方的表层情绪与表达方式",\n'
+            '    "position": "伴侣方当前显现的立场",\n'
+            '    "underlying_need": "对方可能面临的压力或需要（用可能/也许/似乎）"\n'
+            "  },\n"
+            '  "possible_misunderstandings": ["最容易产生的1~2个误会点"],\n'
+            '  "recommendations": ["供用户自行编辑的温和沟通起手句1", "起手句2", "起手句3"]\n'
+            "}\n"
+            "要求：不站队批斗，不使用任何心理诊断词，不做读心术恶意揣测；"
+            "recommendations 至少 2 条且彼此不同。"
+        ),
+    ),
+    "sentinel-eval": SkillSpec(
+        name="sentinel-eval",
+        route="fast_async",
+        streaming=False,
+        safety_intercept=False,
+        instructions=(
+            "【当前任务：已授权伴侣沟通状态轻量化评估 (sentinel-eval)】\n"
+            "仅根据已授权对话窗口、沟通状态卡与理解反馈标记，输出严格合法的 JSON 对象：\n"
+            "{\n"
+            '  "state": "normal | warning | conflict | high_risk",\n'
+            '  "confidence": 0.0到1.0之间的浮点数,\n'
+            '  "signals": ["观察到的沟通信号短语，1~4条"],\n'
+            '  "rolling_summary": "不超过150字的客观过程摘要（不含私人吐槽隐私）",\n'
+            '  "should_notify": true或false\n'
+            "}\n"
+            "规则：\n"
+            "1. 绝不输出亲密分数或百分比。\n"
+            "2. 若伴侣已挂出暂时不方便回复/需要缓一缓等沟通状态卡且无恶意升级，"
+            "延迟回复不应判为 conflict/warning。\n"
+            "3. 若出现持续沉默筑墙叠加“需要澄清/需要更多时间”反馈或明显对撞冲突，"
+            "请评估为 warning 或 conflict。"
         ),
     ),
 }

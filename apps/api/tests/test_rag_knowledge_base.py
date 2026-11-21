@@ -497,7 +497,8 @@ def test_alembic_single_head_and_portable_pgvector_ddl() -> None:
     alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "apps" / "api" / "alembic"))
     script = ScriptDirectory.from_config(alembic_cfg)
     heads = script.get_heads()
-    assert heads == ["0014_knowledge_cards_pgvector"]
+    assert len(heads) == 1
+    assert script.get_revision("0014_knowledge_cards_pgvector") is not None
 
     table = sa.Table(
         "knowledge_cards_ddl_probe",

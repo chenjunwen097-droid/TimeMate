@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.harness import MaMaiHarness, MaMaiReplyResult
+from app.ai.memory import MemoryManager
 from app.ai.rag import FILM_COOLDOWN_TURNS, RetrievedKnowledgeCard
 from app.ai.verifier import contains_safety_risk, sanitize_chat_text, validate_safe_output
 from app.errors import APIError
@@ -20,6 +21,8 @@ from app.mamai.schemas import (
     MaMaiMessageResponse,
     MaMaiNewTopicResponse,
     MaMaiSendMessageResponse,
+    PrivateMemoryListResponse,
+    PrivateMemoryResponse,
 )
 from app.models import AssistantEpisode, AssistantMessage, CoupleMember, Message
 from app.settings import Settings
@@ -40,6 +43,7 @@ class PreparedStreamContext:
     has_anchor: bool
     allow_film: bool = True
     rag_cards: list[RetrievedKnowledgeCard] = field(default_factory=list)
+    memory_items: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -152,6 +156,7 @@ class MaMaiService:
         reply = self.harness.reply_mamai_chat(
             user_input=content,
             episode_summary=prepared.episode_summary,
+            memory_items=prepared.memory_items,
             selected_context=prepared.selected_context,
             recent_turns=prepared.recent_turns,
             allow_film=prepared.allow_film,
@@ -191,6 +196,11 @@ class MaMaiService:
         )
         selected_context = self._episode_selected_context(episode)
         allow_film = self._can_use_film_card(user_id=user_id)
+        memory_items = MemoryManager.format_l2_prompt_items(
+            self.session,
+            user_id=user_id,
+            now=now,
+        )
         rag_cards = (
             []
             if contains_safety_risk(content)
@@ -228,6 +238,7 @@ class MaMaiService:
             has_anchor=episode.anchor_message_id is not None,
             allow_film=allow_film,
             rag_cards=rag_cards,
+            memory_items=memory_items,
         )
 
     def finalize_stream_message(
@@ -310,6 +321,13 @@ class MaMaiService:
         self.session.add(assistant_msg)
         episode.turn_count = episode.turn_count + 1
         episode.updated_at = assistant_created
+        if not safety_triggered:
+            MemoryManager.extract_private_memories_from_turn(
+                self.session,
+                user_id=user_id,
+                user_text=user_message.content,
+                now=now,
+            )
         self.session.commit()
 
         return MaMaiSendMessageResponse(
@@ -318,6 +336,38 @@ class MaMaiService:
             active_episode=self._to_episode_response(episode),
             quick_prompts=quick_prompts,
         )
+
+    def list_private_memories(self, *, user_id: str) -> PrivateMemoryListResponse:
+        rows = MemoryManager.list_private_memories(
+            self.session,
+            user_id=user_id,
+            now=self.clock(),
+        )
+        return PrivateMemoryListResponse(
+            items=[
+                PrivateMemoryResponse(
+                    id=row.id,
+                    category=row.category,
+                    summary=row.summary,
+                    confidence=row.confidence,
+                    last_confirmed_at=row.last_confirmed_at,
+                    expires_at=row.expires_at,
+                )
+                for row in rows
+            ]
+        )
+
+    def delete_private_memory(self, *, user_id: str, memory_id: str) -> None:
+        deleted = MemoryManager.delete_private_memory(
+            self.session,
+            user_id=user_id,
+            memory_id=memory_id,
+        )
+        if not deleted:
+            raise APIError(404, "memory_not_found", "Private memory not found")
+
+    def clear_private_memories(self, *, user_id: str) -> int:
+        return MemoryManager.clear_private_memories(self.session, user_id=user_id)
 
     def _latest_active_episode(self, *, user_id: str) -> AssistantEpisode | None:
         return self.session.scalar(
@@ -551,6 +601,7 @@ class MaMaiService:
         if role_val not in {"user", "assistant", "divider", "system_card"}:
             role_val = "assistant"
         quick_prompts = meta.get("quick_prompts")
+        raw_signals = meta.get("signals")
         return MaMaiMessageResponse(
             id=message.id,
             episode_id=message.episode_id,
@@ -562,6 +613,10 @@ class MaMaiService:
             quick_prompts=quick_prompts if isinstance(quick_prompts, list) else [],
             skill_used=meta.get("skill_used"),
             safety_triggered=bool(meta.get("safety_triggered", False)),
+            card_type=meta.get("card_type"),
+            evaluation_id=meta.get("evaluation_id"),
+            state=meta.get("state"),
+            signals=raw_signals if isinstance(raw_signals, list) else [],
             created_at=message.created_at,
         )
 

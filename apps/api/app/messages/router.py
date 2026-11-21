@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Header,
     Query,
     Request,
@@ -13,6 +14,7 @@ from fastapi import (
     status,
 )
 
+from app.ai.harness import MaMaiHarness
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.messages.schemas import (
     ChatSummaryResponse,
@@ -26,6 +28,7 @@ from app.messages.schemas import (
 )
 from app.messages.service import MessageService
 from app.models import CoupleMember
+from app.monitoring.service import MonitoringService
 from app.realtime.auth import authenticate_websocket
 from app.realtime.broker import CoupleEventBroker
 from app.understanding_feedback.schemas import UnderstandingFeedbackResponse
@@ -155,6 +158,23 @@ async def live_messages(websocket: WebSocket, couple_id: str) -> None:
         broker.unsubscribe(couple_id, token)
 
 
+def _run_monitoring_hook(
+    session_factory,
+    harness: MaMaiHarness,
+    broker: CoupleEventBroker,
+    clock,
+    message_id: str,
+) -> None:
+    try:
+        with session_factory() as monitoring_session:
+            MonitoringService(monitoring_session, harness, clock=clock).on_authorized_message_saved(
+                message_id,
+                broker=broker,
+            )
+    except Exception:
+        return
+
+
 @router.post(
     "",
     response_model=MessageResponse,
@@ -166,6 +186,7 @@ def send_message(
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
+    background_tasks: BackgroundTasks,
 ) -> MessageResponse:
     message = MessageService(session).send(
         user_id=user.id,
@@ -179,6 +200,14 @@ def send_message(
     broker.publish(
         message.couple_id,
         _message_event(message, request.app.state.media_storage),
+    )
+    background_tasks.add_task(
+        _run_monitoring_hook,
+        request.app.state.session_factory,
+        request.app.state.ai_harness,
+        broker,
+        getattr(request.app.state, "monitoring_clock", None),
+        message.id,
     )
     return _message_response(
         message,

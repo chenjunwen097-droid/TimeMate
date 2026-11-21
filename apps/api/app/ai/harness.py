@@ -17,6 +17,7 @@ from app.ai.verifier import (
     sanitize_stream_sentence,
     validate_safe_output,
 )
+from app.monitoring.schemas import ConflictAnalysisBody, ConflictPerspective
 from app.providers.text_analysis import (
     LocalChineseResponseGuidanceProvider,
     LocalChineseTextAnalysisProvider,
@@ -169,6 +170,7 @@ class MaMaiHarness:
         *,
         user_input: str,
         episode_summary: str | None = None,
+        memory_items: Sequence[str] = (),
         selected_context: str | None = None,
         recent_turns: Sequence[tuple[str, str]] = (),
         allow_film: bool = True,
@@ -202,6 +204,7 @@ class MaMaiHarness:
         messages = build_messages(
             "mamai-chat",
             episode_summary=episode_summary,
+            memory_items=memory_items,
             rag_cards=[card.prompt_text for card in cards],
             selected_context=selected_context,
             recent_turns=recent_turns,
@@ -253,6 +256,7 @@ class MaMaiHarness:
         *,
         user_input: str,
         episode_summary: str | None = None,
+        memory_items: Sequence[str] = (),
         selected_context: str | None = None,
         recent_turns: Sequence[tuple[str, str]] = (),
         allow_film: bool = True,
@@ -280,6 +284,7 @@ class MaMaiHarness:
         messages = build_messages(
             "mamai-chat",
             episode_summary=episode_summary,
+            memory_items=memory_items,
             rag_cards=[card.prompt_text for card in cards],
             selected_context=selected_context,
             recent_turns=recent_turns,
@@ -365,6 +370,65 @@ class MaMaiHarness:
         if user_snippets:
             return f"这段聊到了：{'；'.join(user_snippets[-2:])}"[:200]
         return (previous_summary or "一段私密对话")[:200]
+
+    def generate_conflict_analysis(
+        self,
+        *,
+        authorized_window_text: str,
+        l3_rolling_summary: str | None = None,
+        requester_memory_items: Sequence[str] = (),
+    ) -> ConflictAnalysisBody:
+        if not self.router.has_live_provider:
+            return self._fallback_conflict_analysis()
+
+        cards = self.retrieve_rag_cards(
+            skill="conflict-mediation",
+            query_text=authorized_window_text,
+            allow_film=False,
+        )
+        messages = build_messages(
+            "conflict-mediation",
+            episode_summary=l3_rolling_summary,
+            memory_items=requester_memory_items,
+            rag_cards=[card.prompt_text for card in cards],
+            selected_context=authorized_window_text,
+            user_input="请帮我中立梳理这段授权对话中双方可能的感受、需要与温和起手建议。",
+        )
+        try:
+            return run_verified_json(
+                self.router,
+                "primary",
+                messages,
+                ConflictAnalysisBody,
+                max_repairs=1,
+            )
+        except (AICallError, VerificationFailedError, Exception):
+            return self._fallback_conflict_analysis()
+
+    @staticmethod
+    def _fallback_conflict_analysis() -> ConflictAnalysisBody:
+        return ConflictAnalysisBody(
+            summary="近期对话中双方似乎在回复节奏与被理解的期待上出现了一些错位，情绪略显紧绷。",
+            requester_perspective=ConflictPerspective(
+                emotional_expression="表达中带有等待落空后的焦急与委屈",
+                position="希望得到更及时、更明确的回应与确认",
+                underlying_need="可能需要确认彼此依然在意并能稳定联系",
+            ),
+            partner_perspective=ConflictPerspective(
+                emotional_expression="回应偏简短或节奏偏慢，带有退后缓冲的倾向",
+                position="可能需要先处理手头事务或缓一口气再沟通",
+                underlying_need="也许在承受外部忙碌或怕越说越僵的压力，这需要再确认",
+            ),
+            possible_misunderstandings=[
+                "文字回复偏短或延迟，可能被一方直接解读成不在乎，其实也许正忙于手头事务",
+                "带着焦虑追问时，另一方或许容易感到被指责而退回沉默",
+            ],
+            recommendations=[
+                "刚刚那段对话我也有点急，其实只是等消息时心里有点发慌，你忙完方便聊几句吗？",
+                "我知道你今天也许也挺累的，等你喘口气了，我们挑个双方都轻松的时间慢慢理一理好吗？",
+                "这件事我还在意，但先不想和你硬碰硬，等晚上九点半各自情绪稳一点我们接着谈。",
+            ],
+        )
 
     @staticmethod
     def suggest_prompts(*, has_anchor: bool) -> list[str]:

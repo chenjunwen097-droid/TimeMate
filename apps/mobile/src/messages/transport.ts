@@ -48,13 +48,23 @@ export interface ChatSummary {
   unread_count: number;
 }
 
+export interface RelationshipStateCardEvent {
+  evaluation_id: string;
+  state: string;
+  signals: string[];
+  summary: string;
+  evaluated_at: string;
+}
+
 export type RealtimeMessageEvent =
   | { type: 'message.new'; data: RealtimeMessage }
-  | { type: 'message.read'; data: RealtimeMessageRead };
+  | { type: 'message.read'; data: RealtimeMessageRead }
+  | { type: 'relationship.state_card'; data: RelationshipStateCardEvent };
 
 export interface MessageEventHandlers {
   onMessage: (message: RealtimeMessage) => void;
   onRead: (read: RealtimeMessageRead) => void;
+  onRelationshipStateCard?: (card: RelationshipStateCardEvent) => void;
   onConnected?: () => void;
   onDisconnected?: () => void;
 }

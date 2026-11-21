@@ -1,4 +1,4 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 
 from app.auth.dependencies import CurrentUser, SessionDependency, SettingsDependency
 from app.couples.schemas import (
@@ -6,6 +6,8 @@ from app.couples.schemas import (
     CoupleInvitationResponse,
     CouplePartnerResponse,
     CoupleResponse,
+    MonitoringConsentResponse,
+    UpdateMonitoringConsentRequest,
 )
 from app.couples.service import CoupleService, CurrentCouple
 
@@ -83,3 +85,35 @@ def current_couple(
 ) -> CoupleResponse:
     current = CoupleService(session, settings).get_current(user.id)
     return _couple_response(current)
+
+
+@router.get("/me/monitoring-consent", response_model=MonitoringConsentResponse)
+def get_monitoring_consent(
+    user: CurrentUser,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> MonitoringConsentResponse:
+    return CoupleService(session, settings).get_monitoring_consent(user.id)
+
+
+@router.put("/me/monitoring-consent", response_model=MonitoringConsentResponse)
+def update_monitoring_consent(
+    payload: UpdateMonitoringConsentRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> MonitoringConsentResponse:
+    return CoupleService(session, settings).set_monitoring_consent(
+        user.id,
+        enabled=payload.enabled,
+    )
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def unlink_couple(
+    user: CurrentUser,
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> Response:
+    CoupleService(session, settings).unlink(user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

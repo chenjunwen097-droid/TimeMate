@@ -2,7 +2,12 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from app.db import Base
-from app.models import Message, PrivateVentSession, UnderstandingFeedback
+from app.models import (
+    Message,
+    PrivateVentSession,
+    RelationshipEvaluation,
+    UnderstandingFeedback,
+)
 from app.private_vent.retention import cleanup_private_vent_data
 from app.providers.speech_to_text import TranscriptResult
 from fastapi.testclient import TestClient
@@ -255,6 +260,7 @@ def test_two_user_journey_enforces_private_vent_and_communication_boundaries(
         assert session.scalar(select(func.count()).select_from(Message)) == 2
         assert session.scalar(select(func.count()).select_from(PrivateVentSession)) == 0
         assert session.scalar(select(func.count()).select_from(UnderstandingFeedback)) == 1
+        assert session.scalar(select(func.count()).select_from(RelationshipEvaluation)) == 0
 
     openapi_paths = " ".join(client.get("/openapi.json").json()["paths"])
     forbidden_routes = (
@@ -268,7 +274,6 @@ def test_two_user_journey_enforces_private_vent_and_communication_boundaries(
     forbidden_tables = (
         "safety",
         "emergency",
-        "relationship_evaluation",
     )
     assert not any(
         marker in table_name for table_name in Base.metadata.tables for marker in forbidden_tables

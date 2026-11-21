@@ -28,3 +28,15 @@ class CoupleResponse(BaseModel):
     id: str
     partner: CouplePartnerResponse
     created_at: datetime
+
+
+class MonitoringConsentResponse(BaseModel):
+    own_consent: bool
+    partner_consent: bool
+    monitoring_active: bool
+    active_since: datetime | None = None
+    status_message: str
+
+
+class UpdateMonitoringConsentRequest(BaseModel):
+    enabled: bool

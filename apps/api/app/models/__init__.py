@@ -2,6 +2,7 @@ from app.models.couple import Couple, CoupleInvitation, CoupleMember
 from app.models.knowledge_card import KnowledgeCard
 from app.models.mamai import AssistantEpisode, AssistantMessage
 from app.models.message import Message, MessageDeletion, MessageRead
+from app.models.monitoring import ConflictAnalysis, RelationshipEvaluation, UserPrivateMemory
 from app.models.partner_status import PartnerCommunicationStatus
 from app.models.private_vent import PrivateVentSession
 from app.models.private_vent_audio import PrivateVentAudioAttempt
@@ -13,6 +14,7 @@ from app.models.user import User
 __all__ = [
     "AssistantEpisode",
     "AssistantMessage",
+    "ConflictAnalysis",
     "Couple",
     "CoupleInvitation",
     "CoupleMember",
@@ -24,7 +26,9 @@ __all__ = [
     "PrivateVentSession",
     "PrivateVentAudioAttempt",
     "RefreshToken",
+    "RelationshipEvaluation",
     "StatusCard",
     "User",
+    "UserPrivateMemory",
     "UnderstandingFeedback",
 ]

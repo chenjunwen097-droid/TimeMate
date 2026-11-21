@@ -22,6 +22,11 @@ class Couple(Base):
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
     )
+    unlinked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retention_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     members: Mapped[list[CoupleMember]] = relationship(
         back_populates="couple",
@@ -46,6 +51,10 @@ class CoupleMember(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
+    )
+    monitoring_consent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     couple: Mapped[Couple] = relationship(back_populates="members")

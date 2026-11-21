@@ -21,6 +21,7 @@ from app.errors import register_exception_handlers
 from app.mamai.router import router as mamai_router
 from app.media.router import router as media_router
 from app.messages.router import router as messages_router
+from app.monitoring.router import router as monitoring_router
 from app.partner_status.router import router as partner_status_router
 from app.private_vent.router import router as private_vent_router
 from app.providers.speech_to_text import (
@@ -69,6 +70,7 @@ def create_app(
     app.state.status_card_clock = lambda: datetime.now(UTC)
     app.state.memory_clock = lambda: datetime.now(UTC)
     app.state.mamai_clock = lambda: datetime.now(UTC)
+    app.state.monitoring_clock = lambda: datetime.now(UTC)
     ai_router = AIProviderRouter(app_settings)
     rag_retriever = KnowledgeRetriever(
         session_factory=app.state.session_factory,
@@ -120,6 +122,7 @@ def create_app(
     app.include_router(speech_to_text_router, prefix="/api/v1")
     app.include_router(understanding_feedback_router, prefix="/api/v1")
     app.include_router(mamai_router, prefix="/api/v1")
+    app.include_router(monitoring_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:
