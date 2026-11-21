@@ -106,6 +106,24 @@ class StatusCardService:
             card.memory_removed_at = self._now()
             self.session.commit()
 
+    def cancel_active(self, *, user_id: str) -> None:
+        membership = self._require_membership(user_id)
+        now = self._now()
+        active_cards = list(
+            self.session.scalars(
+                select(StatusCard).where(
+                    StatusCard.owner_id == user_id,
+                    StatusCard.couple_id == membership.couple_id,
+                    StatusCard.expires_at > now,
+                )
+            )
+        )
+        if not active_cards:
+            return
+        for card in active_cards:
+            card.expires_at = now
+        self.session.commit()
+
     def _active_status(
         self,
         *,

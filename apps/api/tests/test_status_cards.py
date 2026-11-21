@@ -196,3 +196,40 @@ def test_either_partner_can_remove_the_memory_copy_without_deleting_the_source(
     assert removed.status_code == 204
     assert bob_view["partner"] == card
     assert bob_view["memories"] == []
+
+
+def test_owner_can_cancel_active_status_without_removing_common_memory(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+    alice = register(client, "alice@example.com")
+    bob = register(client, "bob@example.com")
+    pair_users(client, alice, bob)
+    card = client.post(
+        "/api/v1/status-cards",
+        headers=headers(alice),
+        json={"emotion": "calm", "note": "晚风很舒服。"},
+    ).json()
+
+    bob_attempt = client.delete(
+        "/api/v1/status-cards/active",
+        headers=headers(bob),
+    )
+    assert bob_attempt.status_code == 204
+    assert client.get("/api/v1/status-cards", headers=headers(bob)).json()["partner"] == card
+
+    alice_cancel = client.delete(
+        "/api/v1/status-cards/active",
+        headers=headers(alice),
+    )
+    assert alice_cancel.status_code == 204
+
+    alice_view = client.get("/api/v1/status-cards", headers=headers(alice)).json()
+    bob_view = client.get("/api/v1/status-cards", headers=headers(bob)).json()
+    bob_memories = client.get("/api/v1/common-memories", headers=headers(bob)).json()
+
+    assert alice_view["mine"] is None
+    assert bob_view["partner"] is None
+    assert [item["id"] for item in alice_view["memories"]] == [card["id"]]
+    assert [item["id"] for item in bob_view["memories"]] == [card["id"]]
+    assert [item["source_id"] for item in bob_memories["items"]] == [card["id"]]
