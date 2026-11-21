@@ -4,6 +4,7 @@ import { Linking, Pressable, ScrollView, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ConversationScreen } from '@/messages/ConversationScreen';
+import type { UploadedAttachment } from '@/messages/attachments';
 import {
   ConversationTransport,
   MessageEventHandlers,
@@ -104,7 +105,7 @@ async function renderConversation(
       content_type: string;
       file_name: string;
       size_bytes: number;
-    }) => Promise<never>;
+    }) => Promise<UploadedAttachment>;
   }> = {},
 ) {
   return await render(
@@ -595,5 +596,148 @@ describe('Couple Conversation', () => {
     await waitFor(() =>
       expect(deleteMessage).toHaveBeenCalledWith('mine-recall', 'everyone'),
     );
+  });
+
+  it('uploads and sends multi-selected album assets sequentially in order', async () => {
+    let resolveFirst!: (value: UploadedAttachment) => void;
+    let resolveSecond!: (value: UploadedAttachment) => void;
+    const firstUpload = new Promise<UploadedAttachment>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondUpload = new Promise<UploadedAttachment>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const startedUploads: string[] = [];
+    const mediaUploader = jest.fn((asset: { file_name: string }) => {
+      startedUploads.push(asset.file_name);
+      return asset.file_name === 'first.jpg' ? firstUpload : secondUpload;
+    });
+    const sendRichMessage = jest.fn(
+      async (input: { metadata?: Record<string, unknown> }) => ({
+        ...message(`msg-${String(input.metadata?.file_name)}`, aliceId, ''),
+        message_type: 'image' as const,
+        metadata: input.metadata,
+      }),
+    );
+
+    const screen = await renderConversation(
+      createTransport({ sendRichMessage }),
+      {
+        mediaPicker: jest.fn(async () => [
+          {
+            kind: 'image' as const,
+            uri: 'file:///cache/first.jpg',
+            content_type: 'image/jpeg',
+            file_name: 'first.jpg',
+            size_bytes: 100,
+          },
+          {
+            kind: 'image' as const,
+            uri: 'file:///cache/second.jpg',
+            content_type: 'image/jpeg',
+            file_name: 'second.jpg',
+            size_bytes: 200,
+          },
+        ]),
+        mediaUploader,
+      },
+    );
+
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    await fireEvent.press(screen.getByText('相册'));
+
+    await waitFor(() => expect(startedUploads).toEqual(['first.jpg']));
+    expect(mediaUploader).toHaveBeenCalledTimes(1);
+    expect(sendRichMessage).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveFirst({
+        message_type: 'image',
+        metadata: {
+          url: 'https://media.example/first.jpg',
+          content_type: 'image/jpeg',
+          file_name: 'first.jpg',
+          size_bytes: 100,
+        },
+      });
+    });
+
+    await waitFor(() =>
+      expect(startedUploads).toEqual(['first.jpg', 'second.jpg']),
+    );
+    expect(sendRichMessage).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveSecond({
+        message_type: 'image',
+        metadata: {
+          url: 'https://media.example/second.jpg',
+          content_type: 'image/jpeg',
+          file_name: 'second.jpg',
+          size_bytes: 200,
+        },
+      });
+    });
+
+    await waitFor(() => expect(sendRichMessage).toHaveBeenCalledTimes(2));
+    expect(
+      sendRichMessage.mock.calls.map((call) => call[0].metadata?.file_name),
+    ).toEqual(['first.jpg', 'second.jpg']);
+  });
+
+  it('continues remaining sequential uploads and reports partial failure when an item fails', async () => {
+    const mediaUploader = jest.fn(async (asset: { file_name: string }) => {
+      if (asset.file_name === 'broken.jpg') {
+        throw new Error('upload failed');
+      }
+      return {
+        message_type: 'image' as const,
+        metadata: {
+          url: 'https://media.example/ok.jpg',
+          content_type: 'image/jpeg',
+          file_name: 'ok.jpg',
+          size_bytes: 200,
+        },
+      };
+    });
+    const sendRichMessage = jest.fn(
+      async (input: { metadata?: Record<string, unknown> }) => ({
+        ...message('msg-ok', aliceId, ''),
+        message_type: 'image' as const,
+        metadata: input.metadata,
+      }),
+    );
+
+    const screen = await renderConversation(
+      createTransport({ sendRichMessage }),
+      {
+        mediaPicker: jest.fn(async () => [
+          {
+            kind: 'image' as const,
+            uri: 'file:///cache/broken.jpg',
+            content_type: 'image/jpeg',
+            file_name: 'broken.jpg',
+            size_bytes: 100,
+          },
+          {
+            kind: 'image' as const,
+            uri: 'file:///cache/ok.jpg',
+            content_type: 'image/jpeg',
+            file_name: 'ok.jpg',
+            size_bytes: 200,
+          },
+        ]),
+        mediaUploader,
+      },
+    );
+
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    await fireEvent.press(screen.getByText('相册'));
+
+    expect(
+      await screen.findByText('有 1 个照片或视频没有发送成功，其余内容已发出。'),
+    ).toBeTruthy();
+    expect(sendRichMessage).toHaveBeenCalledTimes(1);
+    expect(sendRichMessage.mock.calls[0][0].metadata?.file_name).toBe('ok.jpg');
   });
 });

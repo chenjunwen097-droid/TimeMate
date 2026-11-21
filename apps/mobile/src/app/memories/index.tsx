@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   ConfirmDialog,
@@ -8,10 +8,150 @@ import {
   Pill,
   Screen,
 } from '@/components/AppChrome';
-import { UserAvatar } from '@/components/UserAvatar';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import type { StatusCard } from '@/prototype/types';
+import type { MemoryEntry } from '@/prototype/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+
+function isImageMessageMemory(entry: MemoryEntry): boolean {
+  if (entry.kind !== 'message' || !entry.media) return false;
+  const url =
+    typeof entry.media.url === 'string' && entry.media.url.length > 0
+      ? entry.media.url
+      : null;
+  if (!url) return false;
+  const contentType =
+    typeof entry.media.content_type === 'string' ? entry.media.content_type : '';
+  return contentType.startsWith('image/') || entry.title.includes('图片');
+}
+
+function shouldShowMemoryBody(entry: MemoryEntry): boolean {
+  const body = entry.body.trim();
+  if (body.length === 0) return false;
+  if (!isImageMessageMemory(entry)) return true;
+  const fileName =
+    typeof entry.media?.file_name === 'string' ? entry.media.file_name.trim() : '';
+  if (fileName && body === fileName) return false;
+  return !/^[\d_-]+\.(?:jpe?g|png|webp|gif|heic|heif)$/i.test(body);
+}
+
+function formatMediaSize(sizeBytes: number): string {
+  if (sizeBytes < 1024) return `${sizeBytes} B`;
+  if (sizeBytes < 1024 * 1024) return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
+  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDurationSeconds(durationMs: number): string {
+  return `${Math.max(1, Math.round(durationMs / 1000))} 秒`;
+}
+
+function renderMemoryMedia(entry: MemoryEntry) {
+  const media = entry.media;
+  if (!media) return null;
+
+  const url = typeof media.url === 'string' && media.url.length > 0 ? media.url : null;
+  const contentType =
+    typeof media.content_type === 'string' ? media.content_type : '';
+  const fileName =
+    typeof media.file_name === 'string' && media.file_name.length > 0
+      ? media.file_name
+      : null;
+  const sizeBytes =
+    typeof media.size_bytes === 'number' && Number.isFinite(media.size_bytes)
+      ? media.size_bytes
+      : null;
+  const durationMs =
+    typeof media.duration_ms === 'number' && Number.isFinite(media.duration_ms)
+      ? media.duration_ms
+      : null;
+
+  if (entry.kind === 'status' && url) {
+    return (
+      <Image
+        source={{ uri: url }}
+        accessibilityLabel={`${entry.title}照片`}
+        style={styles.memoryPhoto}
+        resizeMode="cover"
+      />
+    );
+  }
+
+  if (entry.kind !== 'message') return null;
+
+  if (isImageMessageMemory(entry) && url) {
+    return (
+      <Image
+        source={{ uri: url }}
+        accessibilityLabel={`${entry.title}预览`}
+        style={styles.memoryPhoto}
+        resizeMode="cover"
+      />
+    );
+  }
+
+  if (contentType.startsWith('video/') || entry.title.includes('视频')) {
+    return (
+      <View
+        accessibilityLabel={`${entry.title}预览`}
+        style={styles.attachmentPreview}
+      >
+        <View style={styles.attachmentIconWrap}>
+          <Ionicons name="videocam-outline" size={18} color={colors.lavenderDark} />
+        </View>
+        <View style={styles.attachmentTextWrap}>
+          <Text numberOfLines={1} style={styles.attachmentTitle}>
+            {fileName ?? '视频附件'}
+          </Text>
+          {durationMs !== null ? (
+            <Text style={styles.attachmentMeta}>{formatDurationSeconds(durationMs)}</Text>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
+  if (contentType.startsWith('audio/') || entry.title.includes('语音')) {
+    return (
+      <View
+        accessibilityLabel={`${entry.title}预览`}
+        style={styles.attachmentPreview}
+      >
+        <View style={styles.attachmentIconWrap}>
+          <Ionicons name="mic-outline" size={18} color={colors.lavenderDark} />
+        </View>
+        <View style={styles.attachmentTextWrap}>
+          <Text style={styles.attachmentTitle}>
+            {durationMs !== null
+              ? `语音 ${formatDurationSeconds(durationMs)}`
+              : '语音消息'}
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (url || fileName) {
+    return (
+      <View
+        accessibilityLabel={`${entry.title}预览`}
+        style={styles.attachmentPreview}
+      >
+        <View style={styles.attachmentIconWrap}>
+          <Ionicons name="document-outline" size={18} color={colors.lavenderDark} />
+        </View>
+        <View style={styles.attachmentTextWrap}>
+          <Text numberOfLines={1} style={styles.attachmentTitle}>
+            {fileName ?? '文件附件'}
+          </Text>
+          {sizeBytes !== null ? (
+            <Text style={styles.attachmentMeta}>{formatMediaSize(sizeBytes)}</Text>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
+  return null;
+}
 
 const kindLabels = {
   status: '状态卡片',
@@ -32,8 +172,6 @@ export default function CommonMemoriesScreen() {
   const {
     commonMemories,
     removeMemory,
-    currentStatusCard,
-    partnerStatusCard,
     statusSyncError,
     commonMemorySyncState,
     toggleMemoryFavorite,
@@ -42,9 +180,6 @@ export default function CommonMemoriesScreen() {
   const [pendingRemoval, setPendingRemoval] = useState<
     (typeof commonMemories)[number] | null
   >(null);
-  const activeCards = [partnerStatusCard, currentStatusCard].filter(
-    (card): card is StatusCard => card !== null,
-  );
   const visibleMemories = useMemo(
     () =>
       commonMemories.filter((entry) => {
@@ -76,27 +211,6 @@ export default function CommonMemoriesScreen() {
           </Text>
         </View>
       ) : null}
-
-      <View style={styles.activeRow}>
-        {activeCards.map((card) => (
-          <View key={card.id} style={styles.activeCard}>
-            <View style={styles.activeTop}>
-              <View style={styles.activeIdentity}>
-                <UserAvatar avatarKey={card.ownerAvatarKey} size={26} />
-                <Text style={styles.activeOwner}>{card.ownerName}</Text>
-              </View>
-              <Text style={styles.activeTime}>{card.expiresAt}</Text>
-            </View>
-            <Text numberOfLines={2} style={styles.activeNote}>{card.note}</Text>
-          </View>
-        ))}
-        {activeCards.length === 0 ? (
-          <View style={styles.noActiveCard}>
-            <Text style={styles.activeOwner}>现在还没有共享状态</Text>
-            <Text style={styles.activeNote}>发布新状态后，你们都会在这里看到。</Text>
-          </View>
-        ) : null}
-      </View>
 
       <View style={styles.timelineHeader}>
         <Text style={styles.timelineTitle}>一起留下的事</Text>
@@ -134,7 +248,10 @@ export default function CommonMemoriesScreen() {
                 <Text style={styles.memoryDate}>{entry.date}</Text>
               </View>
               <Text style={styles.memoryTitle}>{entry.title}</Text>
-              <Text style={styles.memoryBody}>{entry.body}</Text>
+              {shouldShowMemoryBody(entry) ? (
+                <Text style={styles.memoryBody}>{entry.body}</Text>
+              ) : null}
+              {renderMemoryMedia(entry)}
               <View style={styles.memoryFooter}>
                 <Text style={styles.memoryOwner}>来自 {entry.ownerName}</Text>
                 <Pressable
@@ -212,27 +329,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '600',
   },
-  activeRow: {
-    flexDirection: 'row',
-    gap: spacing.x2,
-  },
-  activeCard: {
-    flex: 1,
-    minHeight: 104,
-    borderRadius: 20,
-    padding: spacing.x3,
-    backgroundColor: 'rgba(255,255,255,0.67)',
-    gap: spacing.x2,
-  },
-  noActiveCard: {
-    flex: 1,
-    minHeight: 104,
-    borderRadius: 20,
-    padding: spacing.x3,
-    backgroundColor: 'rgba(255,255,255,0.5)',
-    justifyContent: 'center',
-    gap: spacing.x2,
-  },
   syncWarning: {
     borderRadius: 18,
     backgroundColor: 'rgba(255,230,234,0.86)',
@@ -245,33 +341,6 @@ const styles = StyleSheet.create({
   syncWarningText: {
     flex: 1,
     color: colors.danger,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 17,
-  },
-  activeTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: spacing.x1,
-  },
-  activeIdentity: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  activeOwner: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  activeTime: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 9,
-  },
-  activeNote: {
-    color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 17,
@@ -357,6 +426,43 @@ const styles = StyleSheet.create({
     padding: spacing.x3,
     borderRadius: radius.medium,
     backgroundColor: 'rgba(255,255,255,0.64)',
+  },
+  memoryPhoto: {
+    width: '100%',
+    height: 176,
+    borderRadius: radius.medium,
+    backgroundColor: 'rgba(231,227,255,0.45)',
+  },
+  attachmentPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+    padding: spacing.x3,
+    borderRadius: radius.medium,
+    backgroundColor: 'rgba(255,255,255,0.72)',
+  },
+  attachmentIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: colors.lavenderPale,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attachmentTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  attachmentTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  attachmentMeta: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
   },
   memoryFooter: {
     flexDirection: 'row',

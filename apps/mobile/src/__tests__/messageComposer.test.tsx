@@ -17,6 +17,7 @@ function ComposerHarness({
   onVoiceStart = jest.fn(async () => true),
   onVoiceRelease = jest.fn(),
   initialValue = '',
+  uploading = false,
 }: {
   onSend?: jest.Mock;
   onAlbum?: jest.Mock;
@@ -26,6 +27,7 @@ function ComposerHarness({
   onVoiceStart?: jest.Mock;
   onVoiceRelease?: jest.Mock;
   initialValue?: string;
+  uploading?: boolean;
 }) {
   const [value, setValue] = useState(initialValue);
   return (
@@ -42,7 +44,7 @@ function ComposerHarness({
       onFile={onFile}
       onStatus={onStatus}
       recording={false}
-      uploading={false}
+      uploading={uploading}
     />
   );
 }
@@ -430,5 +432,27 @@ describe('MessageComposer', () => {
     expect(onCamera).toHaveBeenCalledTimes(1);
     expect(onFile).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an uploading indicator in empty-draft mode while transcribing', async () => {
+    const screen = await render(<ComposerHarness initialValue="" uploading />);
+
+    expect(screen.getByTestId('composer-uploading-indicator')).toBeTruthy();
+    expect(screen.getByLabelText('正在处理')).toBeTruthy();
+    expect(screen.queryByLabelText('切换语音输入')).toBeNull();
+
+    await screen.rerender(<ComposerHarness initialValue="" uploading={false} />);
+    expect(screen.queryByTestId('composer-uploading-indicator')).toBeNull();
+    expect(screen.getByLabelText('切换语音输入')).toBeTruthy();
+  });
+
+  it('shows an uploading indicator inside the voice bar when uploading is true', async () => {
+    const screen = await render(<ComposerHarness initialValue="" uploading={false} />);
+
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
+    await screen.rerender(<ComposerHarness initialValue="" uploading />);
+
+    expect(screen.getByTestId('composer-uploading-indicator')).toBeTruthy();
+    expect(screen.getByText('正在处理…')).toBeTruthy();
   });
 });

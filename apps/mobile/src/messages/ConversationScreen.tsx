@@ -740,8 +740,14 @@ export function ConversationScreen({
     try {
       const assets = await mediaPicker();
       if (assets.length === 0) return;
-      const results = await Promise.allSettled(assets.map(uploadAndSendMedia));
-      const failed = results.filter((result) => result.status === 'rejected').length;
+      let failed = 0;
+      for (const asset of assets) {
+        try {
+          await uploadAndSendMedia(asset);
+        } catch {
+          failed += 1;
+        }
+      }
       if (failed > 0) {
         setAttachmentError(
           failed === assets.length

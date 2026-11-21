@@ -57,7 +57,6 @@ describe('Home', () => {
       emotion: 'missing' as const,
       note: '今天的晚霞想给你看。',
       has_photo: true,
-      photo_object_key: 'shared/status.jpg',
       photo_url: 'http://media.test/status.jpg',
       published_at: '2026-11-17T10:00:00Z',
       expires_at: '2099-11-19T10:00:00Z',
@@ -102,6 +101,68 @@ describe('Home', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('林屿的状态照片')).toBeTruthy(),
     );
+    const singlePhotoStyle = StyleSheet.flatten(
+      screen.getByLabelText('林屿的状态照片').props.style,
+    );
+    expect(singlePhotoStyle.width).toBe('100%');
+    expect(singlePhotoStyle.height).toBeGreaterThanOrEqual(140);
+  });
+
+  it('enlarges status card photos when both partners have active cards', async () => {
+    const partnerCard = {
+      id: 'status-partner-photo',
+      owner_id: 'partner',
+      owner_name: '林屿',
+      owner_avatar_key: 'sky' as const,
+      emotion: 'missing' as const,
+      note: '海边晚霞。',
+      has_photo: true,
+      photo_url: 'http://media.test/sunset.jpg',
+      published_at: '2026-11-17T10:00:00Z',
+      expires_at: '2099-11-19T10:00:00Z',
+    };
+    const myCard = {
+      id: 'status-mine-photo',
+      owner_id: 'me',
+      owner_name: '晚晚',
+      owner_avatar_key: 'lavender' as const,
+      emotion: 'calm' as const,
+      note: '散步回家。',
+      has_photo: true,
+      photo_url: 'http://media.test/walk.jpg',
+      published_at: '2026-11-17T11:00:00Z',
+      expires_at: '2099-11-19T11:00:00Z',
+    };
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider
+          statusSync={{
+            load: async () => ({
+              mine: myCard,
+              partner: partnerCard,
+              memories: [myCard, partnerCard],
+            }),
+            publish: async () => myCard,
+            removeMemory: async () => undefined,
+          }}
+          memorySync={{
+            load: async () => ({ items: [] }),
+            setFavorite: jest.fn(),
+            remove: jest.fn(),
+          }}
+          useFixtureStatusCards={false}
+        >
+          <HomeScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    const partnerPhoto = await screen.findByLabelText('林屿的状态照片');
+    const minePhoto = screen.getByLabelText('晚晚的状态照片');
+    expect(StyleSheet.flatten(partnerPhoto.props.style).width).toBe('100%');
+    expect(StyleSheet.flatten(partnerPhoto.props.style).height).toBeGreaterThanOrEqual(100);
+    expect(StyleSheet.flatten(minePhoto.props.style).width).toBe('100%');
+    expect(StyleSheet.flatten(minePhoto.props.style).height).toBeGreaterThanOrEqual(100);
   });
 
   it('opens a Status Card showcase modal when tapping a card under 你们的状态', async () => {
@@ -113,7 +174,6 @@ describe('Home', () => {
       emotion: 'missing' as const,
       note: '今天路过海边，看到很像你喜欢的晚霞。',
       has_photo: true,
-      photo_object_key: 'shared/sunset.jpg',
       photo_url: 'http://media.test/sunset.jpg',
       published_at: '2026-11-17T10:00:00Z',
       expires_at: '2099-11-19T10:00:00Z',
@@ -126,7 +186,6 @@ describe('Home', () => {
       emotion: 'calm' as const,
       note: '晚上想早点和你视频聊聊天。',
       has_photo: false,
-      photo_object_key: null,
       photo_url: null,
       published_at: '2026-11-17T11:00:00Z',
       expires_at: '2099-11-19T11:00:00Z',

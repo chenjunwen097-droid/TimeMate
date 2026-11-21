@@ -163,7 +163,7 @@ function toStatusMemory(card: SharedStatusCard): MemoryEntry {
     tint: '#E7E5FF',
     favorite: false,
     hasPhoto: card.has_photo,
-    media: null,
+    media: card.photo_url ? { url: card.photo_url } : null,
   };
 }
 
@@ -207,6 +207,7 @@ function statusCardFingerprint(card: SharedStatusCard | null): string {
     card.emotion,
     card.note,
     card.has_photo,
+    Boolean(card.photo_url),
     card.published_at,
     card.expires_at,
   ]);
@@ -224,7 +225,8 @@ function memoriesFingerprint(items: SharedCommonMemory[]): string {
       item.owner_name,
       item.favorite,
       item.has_photo,
-      item.media?.kind ?? null,
+      typeof item.media?.url === 'string' && item.media.url.length > 0,
+      item.media?.file_name ?? null,
     ]),
   );
 }

@@ -507,17 +507,26 @@ export const MessageComposer = memo(function MessageComposer({
                 recording && voiceZone === 'transcribe' && styles.voiceHoldBarTranscribe,
               ]}
             >
-              <Ionicons
-                name={
-                  recording && voiceZone === 'cancel'
-                    ? 'close-circle'
-                    : recording && voiceZone === 'transcribe'
-                      ? 'text-outline'
-                      : 'mic'
-                }
-                size={18}
-                color={voiceArmed || recording ? colors.white : colors.lavenderDark}
-              />
+              {uploading && !recording && !voiceArmed ? (
+                <ActivityIndicator
+                  testID="composer-uploading-indicator"
+                  accessibilityLabel="正在处理"
+                  color={colors.lavenderDark}
+                  size="small"
+                />
+              ) : (
+                <Ionicons
+                  name={
+                    recording && voiceZone === 'cancel'
+                      ? 'close-circle'
+                      : recording && voiceZone === 'transcribe'
+                        ? 'text-outline'
+                        : 'mic'
+                  }
+                  size={18}
+                  color={voiceArmed || recording ? colors.white : colors.lavenderDark}
+                />
+              )}
               <Text
                 style={[
                   styles.voiceHoldText,
@@ -532,7 +541,9 @@ export const MessageComposer = memo(function MessageComposer({
                       : '松开 结束'
                   : voiceArmed
                     ? '准备录音…'
-                    : '按住 说话'}
+                    : uploading
+                      ? '正在处理…'
+                      : '按住 说话'}
               </Text>
             </View>
             <ComposerIcon
@@ -568,12 +579,22 @@ export const MessageComposer = memo(function MessageComposer({
           </>
         ) : (
           <>
-            <ComposerIcon
-              label="切换语音输入"
-              icon="mic-outline"
-              tint={colors.lavenderDark}
-              onPress={enterVoiceMode}
-            />
+            {uploading ? (
+              <View
+                testID="composer-uploading-indicator"
+                accessibilityLabel="正在处理"
+                style={styles.iconButton}
+              >
+                <ActivityIndicator color={colors.lavenderDark} size="small" />
+              </View>
+            ) : (
+              <ComposerIcon
+                label="切换语音输入"
+                icon="mic-outline"
+                tint={colors.lavenderDark}
+                onPress={enterVoiceMode}
+              />
+            )}
             <ComposerIcon
               label={panel === 'emoji' ? '关闭表情' : '打开表情'}
               icon="happy-outline"

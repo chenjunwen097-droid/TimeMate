@@ -25,7 +25,6 @@ export function UserAvatar({
   const avatar = avatarStyles[avatarKey ?? 'lavender'];
   return (
     <View
-      accessibilityLabel="麦麦黄色玩偶头像"
       style={[
         styles.avatar,
         {
@@ -44,6 +43,7 @@ export function UserAvatar({
 export function MaMaiAvatar({ size = 48 }: { size?: number }) {
   return (
     <View
+      accessibilityLabel="麦麦黄色玩偶头像"
       style={[
         styles.mamai,
         {

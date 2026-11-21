@@ -9,7 +9,6 @@ export interface SharedStatusCard {
   emotion: EmotionKey;
   note: string;
   has_photo: boolean;
-  photo_object_key?: string | null;
   photo_url?: string | null;
   published_at: string;
   expires_at: string;

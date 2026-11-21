@@ -180,4 +180,151 @@ describe('Common Memories', () => {
       expect(transport.remove).toHaveBeenCalledWith('capsule', 'capsule-1'),
     );
   });
+
+  it('renders status card photos and message attachment previews', async () => {
+    const activePartnerCard = {
+      id: 'active-partner-1',
+      owner_id: 'bob',
+      owner_name: '小柏',
+      owner_avatar_key: 'sky' as const,
+      emotion: 'calm' as const,
+      note: '正在看夕阳',
+      has_photo: true,
+      photo_url: 'http://media.test/download/active.jpg',
+      published_at: '2026-11-16T10:00:00Z',
+      expires_at: '2099-11-18T10:00:00Z',
+    };
+    const items: SharedCommonMemory[] = [
+      {
+        ...statusMemory,
+        id: 'status:status-photo',
+        source_id: 'status-photo',
+        has_photo: true,
+        media: { url: 'http://media.test/download/status.jpg' },
+      },
+      {
+        id: 'message:img-1',
+        source_id: 'img-1',
+        kind: 'message',
+        title: '你们收藏的图片',
+        body: '1000117608.jpg',
+        owner_id: 'alice',
+        owner_name: '阿梨',
+        owner_avatar_key: 'lavender',
+        created_at: '2026-11-16T13:00:00Z',
+        favorite: true,
+        has_photo: false,
+        media: {
+          url: 'http://media.test/download/chat.jpg',
+          content_type: 'image/jpeg',
+          file_name: '1000117608.jpg',
+        },
+      },
+      {
+        id: 'message:vid-1',
+        source_id: 'vid-1',
+        kind: 'message',
+        title: '你们收藏的视频',
+        body: '',
+        owner_id: 'bob',
+        owner_name: '小柏',
+        owner_avatar_key: 'sky',
+        created_at: '2026-11-16T14:00:00Z',
+        favorite: true,
+        has_photo: false,
+        media: {
+          url: 'http://media.test/download/clip.mp4',
+          content_type: 'video/mp4',
+          file_name: 'clip.mp4',
+          duration_ms: 8000,
+        },
+      },
+      {
+        id: 'message:voice-1',
+        source_id: 'voice-1',
+        kind: 'message',
+        title: '你们收藏的语音',
+        body: '',
+        owner_id: 'alice',
+        owner_name: '阿梨',
+        owner_avatar_key: 'lavender',
+        created_at: '2026-11-16T15:00:00Z',
+        favorite: true,
+        has_photo: false,
+        media: {
+          url: 'http://media.test/download/voice.m4a',
+          content_type: 'audio/mp4',
+          duration_ms: 5000,
+        },
+      },
+      {
+        id: 'message:file-1',
+        source_id: 'file-1',
+        kind: 'message',
+        title: '你们收藏的文件',
+        body: 'plan.pdf',
+        owner_id: 'bob',
+        owner_name: '小柏',
+        owner_avatar_key: 'sky',
+        created_at: '2026-11-16T16:00:00Z',
+        favorite: true,
+        has_photo: false,
+        media: {
+          url: 'http://media.test/download/plan.pdf',
+          content_type: 'application/pdf',
+          file_name: 'plan.pdf',
+          size_bytes: 2048,
+        },
+      },
+    ];
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider
+          useFixtureStatusCards={false}
+          statusSync={{
+            load: jest.fn().mockResolvedValue({
+              mine: null,
+              partner: activePartnerCard,
+              memories: [],
+            }),
+            publish: jest.fn(),
+            removeMemory: jest.fn(),
+          }}
+          memorySync={{
+            load: jest.fn().mockResolvedValue({ items }),
+            setFavorite: jest.fn(),
+            remove: jest.fn(),
+          }}
+        >
+          <CommonMemoriesScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    const statusPhoto = await screen.findByLabelText('阿梨的状态照片');
+    expect(statusPhoto.props.source).toEqual({
+      uri: 'http://media.test/download/status.jpg',
+    });
+
+    expect(screen.queryByLabelText('小柏的当前状态照片')).toBeNull();
+    expect(screen.queryByText('正在看夕阳')).toBeNull();
+    expect(screen.queryByText('现在还没有共享状态')).toBeNull();
+    expect(screen.queryByText('1000117608.jpg')).toBeNull();
+
+    const imagePreview = screen.getByLabelText('你们收藏的图片预览');
+    expect(imagePreview.props.source).toEqual({
+      uri: 'http://media.test/download/chat.jpg',
+    });
+
+    expect(screen.getByLabelText('你们收藏的视频预览')).toBeTruthy();
+    expect(screen.getByText('clip.mp4')).toBeTruthy();
+    expect(screen.getByText('8 秒')).toBeTruthy();
+
+    expect(screen.getByLabelText('你们收藏的语音预览')).toBeTruthy();
+    expect(screen.getByText('语音 5 秒')).toBeTruthy();
+
+    expect(screen.getByLabelText('你们收藏的文件预览')).toBeTruthy();
+    expect(screen.getAllByText('plan.pdf').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('2 KB')).toBeTruthy();
+  });
 });

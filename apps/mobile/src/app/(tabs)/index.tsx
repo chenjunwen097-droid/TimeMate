@@ -83,10 +83,11 @@ export default function HomeScreen() {
       ? { card: currentStatusCard, emotion: myEmotion }
       : null,
   ].filter((item): item is NonNullable<typeof item> => item !== null);
+  const isSingleStatusCard = visibleStatusCards.length === 1;
 
   return (
     <Screen
-      scroll={false}
+      scroll
       bottomInset={false}
       style={[styles.homeLayout, compact && styles.homeLayoutCompact]}
     >
@@ -169,15 +170,24 @@ export default function HomeScreen() {
                   <Text style={styles.statusOwnerName}>{card.ownerName}</Text>
                   <Text style={styles.statusExpiry}>{card.expiresAt}</Text>
                 </View>
-                {card.photoUrl ? (
-                  <Image
-                    accessibilityLabel={`${card.ownerName}的状态照片`}
-                    source={{ uri: card.photoUrl }}
-                    style={styles.statusPhoto}
-                    resizeMode="cover"
-                  />
-                ) : null}
               </View>
+              {card.photoUrl ? (
+                <Image
+                  accessibilityLabel={`${card.ownerName}的状态照片`}
+                  source={{ uri: card.photoUrl }}
+                  style={[
+                    styles.statusPhoto,
+                    isSingleStatusCard
+                      ? styles.statusPhotoSingle
+                      : styles.statusPhotoPair,
+                    compact &&
+                      (isSingleStatusCard
+                        ? styles.statusPhotoSingleCompact
+                        : styles.statusPhotoPairCompact),
+                  ]}
+                  resizeMode="cover"
+                />
+              ) : null}
               <View style={styles.statusMood}>
                 <Ionicons
                   name={emotion.icon as keyof typeof Ionicons.glyphMap}
@@ -370,7 +380,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   homeLayout: {
-    flex: 1,
+    flexGrow: 1,
     gap: 12,
     paddingBottom: 100,
   },
@@ -581,9 +591,22 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   statusPhoto: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
+    width: '100%',
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.45)',
+  },
+  statusPhotoSingle: {
+    height: 176,
+    borderRadius: 16,
+  },
+  statusPhotoSingleCompact: {
+    height: 144,
+  },
+  statusPhotoPair: {
+    height: 128,
+  },
+  statusPhotoPairCompact: {
+    height: 108,
   },
   statusOwnerName: {
     color: colors.ink,

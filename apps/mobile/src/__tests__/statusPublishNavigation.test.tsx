@@ -83,7 +83,6 @@ describe('Status publication navigation', () => {
               emotion: 'missing',
               note: '准备发布的状态',
               has_photo: true,
-              photo_object_key: 'shared/status.jpg',
               photo_url: null,
               published_at: '2026-11-17T10:00:00Z',
               expires_at: '2099-11-19T10:00:00Z',
