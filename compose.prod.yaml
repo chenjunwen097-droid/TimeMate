@@ -1,0 +1,199 @@
+# TimeMate production stack for a single Aliyun ECS host (2 vCPU / 2 GiB + 2 GiB swap).
+#
+#   cp .env.prod.example .env.prod   # then fill in real secrets
+#   docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+#
+# Publicly reachable (open these in the Aliyun security group): 8001 (API), 9000 (MinIO).
+# Postgres, Redis and the MinIO console are bound to 127.0.0.1 only; FunASR stays on
+# the private compose network. Use an SSH tunnel to reach the loopback-only ports.
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    <<: [*restart, *logging]
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=50
+    environment:
+      POSTGRES_USER: ${TIMEMATE_POSTGRES_USER:?Set TIMEMATE_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${TIMEMATE_POSTGRES_PASSWORD:?Set TIMEMATE_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${TIMEMATE_POSTGRES_DB:?Set TIMEMATE_POSTGRES_DB}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    <<: [*restart, *logging]
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${TIMEMATE_REDIS_PASSWORD:?Set TIMEMATE_REDIS_PASSWORD}
+    environment:
+      TIMEMATE_REDIS_PASSWORD: ${TIMEMATE_REDIS_PASSWORD:?Set TIMEMATE_REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $${TIMEMATE_REDIS_PASSWORD} --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: elestio/minio@sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd
+    <<: [*restart, *logging]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${TIMEMATE_MINIO_ROOT_USER:?Set TIMEMATE_MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${TIMEMATE_MINIO_ROOT_PASSWORD:?Set TIMEMATE_MINIO_ROOT_PASSWORD}
+    ports:
+      - "9000:9000"            # S3 API: phones upload/download via presigned URLs
+      - "127.0.0.1:9001:9001"  # Console: ssh -L 9001:127.0.0.1:9001 root@<ecs-ip>
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mc alias set healthcheck http://localhost:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" >/dev/null && mc ready healthcheck >/dev/null",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio-init:
+    image: elestio/minio@sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd
+    <<: *logging
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${TIMEMATE_MINIO_ROOT_USER:?Set TIMEMATE_MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${TIMEMATE_MINIO_ROOT_PASSWORD:?Set TIMEMATE_MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${TIMEMATE_S3_BUCKET:?Set TIMEMATE_S3_BUCKET}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >
+        until mc alias set local http://minio:9000
+        "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 2; done;
+        mc mb --ignore-existing "local/$$MINIO_BUCKET";
+        mc anonymous set none "local/$$MINIO_BUCKET";
+        exit 0
+    restart: "no"
+
+  funasr:
+    build:
+      context: ./infra/funasr
+      args:
+        PIP_INDEX_URL: https://mirrors.aliyun.com/pypi/simple/
+    <<: [*restart, *logging]
+    # Private only: the API is the sole client (http://funasr:8000).
+    expose:
+      - "8000"
+    volumes:
+      - funasr_models:/models
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/docs', timeout=3)\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 20
+      start_period: 10m
+
+  api-migrate:
+    build: &api-build
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: timemate-api:prod
+    <<: *logging
+    env_file: .env.prod
+    environment: &api-environment
+      TIMEMATE_ENVIRONMENT: production
+      TIMEMATE_DATABASE_URL: postgresql+psycopg://${TIMEMATE_POSTGRES_USER}:${TIMEMATE_POSTGRES_PASSWORD}@postgres:5432/${TIMEMATE_POSTGRES_DB}
+      TIMEMATE_REDIS_URL: redis://:${TIMEMATE_REDIS_PASSWORD}@redis:6379/0
+      TIMEMATE_S3_ENDPOINT: http://minio:9000
+      TIMEMATE_S3_PUBLIC_ENDPOINT: ${TIMEMATE_S3_PUBLIC_ENDPOINT:?Set TIMEMATE_S3_PUBLIC_ENDPOINT}
+      TIMEMATE_S3_ACCESS_KEY: ${TIMEMATE_MINIO_ROOT_USER}
+      TIMEMATE_S3_SECRET_KEY: ${TIMEMATE_MINIO_ROOT_PASSWORD}
+      TIMEMATE_S3_BUCKET: ${TIMEMATE_S3_BUCKET}
+      TIMEMATE_STT_BASE_URL: http://funasr:8000
+    command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: *api-build
+    image: timemate-api:prod
+    <<: [*restart, *logging]
+    env_file: .env.prod
+    environment: *api-environment
+    ports:
+      - "8001:8001"
+    depends_on:
+      api-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  # --- HTTPS (enable after ICP filing) ------------------------------------------------
+  # 1. Point api.<domain> and media.<domain> A records at the ECS public IP.
+  # 2. Create infra/caddy/Caddyfile:
+  #      api.<domain>   { reverse_proxy api:8001 }
+  #      media.<domain> { reverse_proxy minio:9000 }
+  # 3. Set TIMEMATE_S3_PUBLIC_ENDPOINT=https://media.<domain> in .env.prod, uncomment
+  #    below, open 80/443 in the security group, and rebuild the APK with
+  #    EXPO_PUBLIC_API_BASE_URL=https://api.<domain>.
+  # caddy:
+  #   image: caddy:2-alpine
+  #   <<: [*restart, *logging]
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - api
+  #     - minio
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  funasr_models:
+  # caddy_data:
+  # caddy_config:

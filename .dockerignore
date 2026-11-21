@@ -1,0 +1,11 @@
+# Build context for apps/api/Dockerfile is the repository root.
+# Allowlist only what the API image needs; everything else (mobile node_modules,
+# .git, local .env files, caches, protected docs) stays out of the context.
+*
+!pyproject.toml
+!uv.lock
+!apps/api/app
+!apps/api/alembic
+!apps/api/alembic.ini
+**/__pycache__
+**/*.py[cod]
