@@ -16,9 +16,11 @@ class StatusCardService:
         self,
         session: Session,
         clock: Callable[[], datetime],
+        media_storage=None,
     ) -> None:
         self.session = session
         self.clock = clock
+        self.media_storage = media_storage
 
     def get_pair(
         self,
@@ -135,7 +137,11 @@ class StatusCardService:
             emotion=card.emotion,
             note=card.note,
             has_photo=card.has_photo,
-            photo_object_key=card.photo_object_key,
+            photo_url=(
+                self.media_storage.create_download_url(object_key=card.photo_object_key)
+                if card.photo_object_key is not None and self.media_storage is not None
+                else None
+            ),
             published_at=self._as_utc(card.published_at),
             expires_at=self._as_utc(card.expires_at),
         )

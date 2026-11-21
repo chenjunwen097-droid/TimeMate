@@ -13,9 +13,10 @@ from app.models import CoupleMember, Message, StatusCard, User
 
 
 class CommonMemoryService:
-    def __init__(self, session: Session, clock) -> None:
+    def __init__(self, session: Session, clock, media_storage=None) -> None:
         self.session = session
         self.clock = clock
+        self.media_storage = media_storage
 
     def list(
         self,
@@ -132,7 +133,9 @@ class CommonMemoryService:
             favorite=card.favorite_at is not None,
             has_photo=card.has_photo,
             media=(
-                {"object_key": card.photo_object_key} if card.photo_object_key is not None else None
+                {"url": self.media_storage.create_download_url(object_key=card.photo_object_key)}
+                if card.photo_object_key is not None and self.media_storage is not None
+                else None
             ),
         )
 
@@ -157,20 +160,23 @@ class CommonMemoryService:
             title = f"你们收藏的{type_label}"
         metadata = message.message_metadata
         media_keys = {
-            "object_key",
             "url",
             "content_type",
-            "file_name",
             "size_bytes",
             "duration_ms",
         }
+        if message.message_type != "image":
+            media_keys.add("file_name")
         media = {key: value for key, value in metadata.items() if key in media_keys}
-        if "object_key" not in media and "url" not in media:
+        object_key = metadata.get("object_key")
+        if self.media_storage is not None and isinstance(object_key, str) and object_key:
+            media["url"] = self.media_storage.create_download_url(object_key=object_key)
+        if "url" not in media:
             media = {}
         media = media or None
         fallback_body = str(
             metadata.get("memory_body")
-            or metadata.get("file_name")
+            or (metadata.get("file_name") if message.message_type == "file" else None)
             or metadata.get("caption")
             or ""
         )

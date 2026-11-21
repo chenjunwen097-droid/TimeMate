@@ -33,7 +33,6 @@ class StatusCardResponse(BaseModel):
     emotion: StatusCardEmotion
     note: str
     has_photo: bool
-    photo_object_key: str | None = None
     photo_url: str | None = None
     published_at: datetime
     expires_at: datetime

@@ -262,3 +262,99 @@ def test_capsule_cannot_be_sent_without_a_voice_source(
     )
 
     assert response.status_code == 422
+
+
+class _FakeMediaStorage:
+    def create_download_url(self, *, object_key: str) -> str:
+        return f"http://media.test/download/{object_key}"
+
+
+def test_common_memories_return_signed_media_urls_without_raw_object_keys(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+    client.app.state.media_storage = _FakeMediaStorage()
+    alice = register(client, "alice@example.com", "阿梨")
+    bob = register(client, "bob@example.com", "小柏")
+    pair_users(client, alice, bob)
+
+    status_key = "shared-media/couple/status-sunset.jpg"
+    card = client.post(
+        "/api/v1/status-cards",
+        headers=headers(alice),
+        json={
+            "emotion": "calm",
+            "note": "傍晚散步。",
+            "has_photo": True,
+            "photo_object_key": status_key,
+        },
+    ).json()
+
+    image_key = "shared-media/couple/chat-photo.jpg"
+    message = client.post(
+        "/api/v1/messages",
+        headers={**headers(alice), "Idempotency-Key": "memory-media-0001"},
+        json={
+            "message_type": "image",
+            "metadata": {
+                "object_key": image_key,
+                "content_type": "image/jpeg",
+                "file_name": "1000117608.jpg",
+                "size_bytes": 1024,
+            },
+        },
+    ).json()
+    client.patch(
+        f"/api/v1/messages/{message['id']}/favorite",
+        headers=headers(bob),
+        json={"favorite": True},
+    )
+
+    file_key = "shared-media/couple/plan.pdf"
+    file_message = client.post(
+        "/api/v1/messages",
+        headers={**headers(alice), "Idempotency-Key": "memory-media-0002"},
+        json={
+            "message_type": "file",
+            "metadata": {
+                "object_key": file_key,
+                "content_type": "application/pdf",
+                "file_name": "plan.pdf",
+                "size_bytes": 2048,
+            },
+        },
+    ).json()
+    client.patch(
+        f"/api/v1/messages/{file_message['id']}/favorite",
+        headers=headers(bob),
+        json={"favorite": True},
+    )
+
+    listed = client.get("/api/v1/common-memories", headers=headers(bob))
+    assert listed.status_code == 200
+    items = {item["id"]: item for item in listed.json()["items"]}
+
+    status_memory = items[f"status:{card['id']}"]
+    assert status_memory["media"] == {"url": f"http://media.test/download/{status_key}"}
+    assert "object_key" not in status_memory["media"]
+
+    message_memory = items[f"message:{message['id']}"]
+    assert message_memory["body"] == ""
+    assert message_memory["media"]["url"] == f"http://media.test/download/{image_key}"
+    assert "file_name" not in message_memory["media"]
+    assert "object_key" not in message_memory["media"]
+
+    file_memory = items[f"message:{file_message['id']}"]
+    assert file_memory["body"] == "plan.pdf"
+    assert file_memory["media"]["url"] == f"http://media.test/download/{file_key}"
+    assert file_memory["media"]["file_name"] == "plan.pdf"
+    assert "object_key" not in file_memory["media"]
+
+    favorited = client.patch(
+        f"/api/v1/common-memories/status/{card['id']}/favorite",
+        headers=headers(bob),
+        json={"favorite": True},
+    )
+    assert favorited.status_code == 200
+    assert favorited.json()["media"] == {"url": f"http://media.test/download/{status_key}"}
+    assert "object_key" not in favorited.json()["media"]

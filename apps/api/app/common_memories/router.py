@@ -25,6 +25,7 @@ def list_common_memories(
     items = CommonMemoryService(
         session,
         request.app.state.memory_clock,
+        media_storage=request.app.state.media_storage,
     ).list(user_id=user.id, filter_by=filter_by)
     return CommonMemoryCollectionResponse(items=items)
 
@@ -41,6 +42,7 @@ def favorite_common_memory(
     return CommonMemoryService(
         session,
         request.app.state.memory_clock,
+        media_storage=request.app.state.media_storage,
     ).set_favorite(
         user_id=user.id,
         kind=kind,

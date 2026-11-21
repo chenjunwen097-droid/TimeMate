@@ -87,7 +87,9 @@ def test_image_message_upload_target_and_signed_download(
     assert message.status_code == 201
     assert message.json()["message_type"] == "image"
     assert message.json()["metadata"]["url"].startswith("http://media.test/download/")
+    assert "object_key" not in message.json()["metadata"]
     assert bob_messages["items"][-1]["metadata"]["url"] == message.json()["metadata"]["url"]
+    assert "object_key" not in bob_messages["items"][-1]["metadata"]
 
 
 def test_status_card_photo_returns_a_signed_url_to_both_partners(
@@ -114,4 +116,7 @@ def test_status_card_photo_returns_a_signed_url_to_both_partners(
 
     assert published.status_code == 201
     assert published.json()["photo_url"] == f"http://media.test/download/{object_key}"
+    assert "photo_object_key" not in published.json()
     assert bob_view.json()["partner"]["photo_url"] == published.json()["photo_url"]
+    assert "photo_object_key" not in bob_view.json()["partner"]
+    assert "photo_object_key" not in bob_view.json()["memories"][0]

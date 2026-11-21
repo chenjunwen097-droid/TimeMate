@@ -44,7 +44,7 @@ def _message_response(
     media_storage=None,
 ) -> MessageResponse:
     metadata = dict(message.message_metadata)
-    object_key = metadata.get("object_key")
+    object_key = metadata.pop("object_key", None)
     if media_storage is not None and isinstance(object_key, str) and object_key:
         metadata["url"] = media_storage.create_download_url(object_key=object_key)
     return MessageResponse(
