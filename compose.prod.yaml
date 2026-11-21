@@ -63,7 +63,7 @@ services:
       retries: 20
 
   minio:
-    image: elestio/minio@sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd
+    image: ${TIMEMATE_MINIO_IMAGE:-elestio/minio@sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd}
     <<: [*restart, *logging]
     command: server /data --console-address ":9001"
     environment:
@@ -85,7 +85,7 @@ services:
       retries: 20
 
   minio-init:
-    image: elestio/minio@sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd
+    image: ${TIMEMATE_MINIO_IMAGE:-elestio/minio@sha256:25348a257f1ece1b192f25f6cd9854618fa86422ac87b494b5d4e629c556d4bd}
     <<: *logging
     depends_on:
       minio:
@@ -106,12 +106,17 @@ services:
     restart: "no"
 
   funasr:
+    profiles: ["bundled-stt"]
     build:
       context: ./infra/funasr
       args:
         PIP_INDEX_URL: https://mirrors.aliyun.com/pypi/simple/
     <<: [*restart, *logging]
-    # Private only: the API is the sole client (http://funasr:8000).
+    # Private only: the API is the sole client (http://timemate-funasr:8000).
+    networks:
+      default:
+        aliases:
+          - timemate-funasr
     expose:
       - "8000"
     volumes:
@@ -143,7 +148,7 @@ services:
       TIMEMATE_S3_ACCESS_KEY: ${TIMEMATE_MINIO_ROOT_USER}
       TIMEMATE_S3_SECRET_KEY: ${TIMEMATE_MINIO_ROOT_PASSWORD}
       TIMEMATE_S3_BUCKET: ${TIMEMATE_S3_BUCKET}
-      TIMEMATE_STT_BASE_URL: http://funasr:8000
+      TIMEMATE_STT_BASE_URL: ${TIMEMATE_STT_BASE_URL:-http://timemate-funasr:8000}
     command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
     depends_on:
       postgres:
@@ -197,3 +202,7 @@ volumes:
   funasr_models:
   # caddy_data:
   # caddy_config:
+
+networks:
+  default:
+    name: timemate-prod

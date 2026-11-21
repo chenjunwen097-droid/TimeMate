@@ -12,6 +12,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# Install ffmpeg so _normalize_audio_for_funasr can transcode mobile .m4a recordings
+# to 16kHz mono .wav before calling the GGUF FunASR service.
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+        sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN python -m pip install --index-url "${PIP_INDEX_URL}" "uv>=0.8,<1"
 
 WORKDIR /app

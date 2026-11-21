@@ -57,15 +57,24 @@ cp .env.prod.example .env.prod
 nano .env.prod
 chmod 600 .env.prod
 
+# 如果 ECS 无法直连 Docker Hub，可在有网机器构建/拉取 linux/amd64 镜像后通过 SSH 管道离线导入：
+# docker save timemate-api:prod postgres:16-alpine redis:7-alpine elestio/minio:latest | gzip | ssh root@47.115.148.30 'gunzip | docker load'
+# 并确保 .env.prod 中取消注释 TIMEMATE_MINIO_IMAGE=elestio/minio:latest，然后使用 --no-build 启动。
 docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
 docker compose --env-file .env.prod -f compose.prod.yaml ps
+
+# 若宿主机已在运行轻量 GGUF 版 timemate-funasr 容器，将其接入 timemate-prod 内网即可（无需重跑重型 PyTorch FunASR）：
+docker network connect timemate-prod timemate-funasr || true
+
+# 若开启了 UFW 防火墙，放行公网业务端口（不动既有 22/80/443 等规则）：
+sudo ufw allow 8001/tcp
+sudo ufw allow 9000/tcp
 ```
 
 - `api-migrate` 会在 `api` 启动前自动执行 `alembic upgrade head`；如需手动执行：
   `docker compose --env-file .env.prod -f compose.prod.yaml run --rm api-migrate`
 - `minio-init` 自动创建私有桶 `timemate-private`（禁止匿名访问，只能通过预签名 URL 访问）。
-- FunASR 首次构建需下载 CPU 版 torch，首次启动会下载 SenseVoice 模型（healthcheck 预留 10 分钟）；
-  在此期间 API 照常可用，只有语音转文字暂不可用。
+- 默认复用已有的轻量 `timemate-funasr` 容器；如需要在新主机上随 compose 一并构建重型 FunASR 容器，可加 `--profile bundled-stt`（首次启动会下载 SenseVoice 模型，healthcheck 预留 10 分钟）。在此期间 API 照常可用，只有语音转文字暂不可用。
 
 验证：
 
