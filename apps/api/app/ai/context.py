@@ -44,13 +44,15 @@ def build_messages(
         messages.append({"role": "system", "content": "\n".join(memory_lines)})
 
     if rag_cards:
-        trimmed_cards = [card.strip()[:500] for card in rag_cards[:3] if card.strip()]
+        trimmed_cards = [card.strip()[:420] for card in rag_cards[:3] if card.strip()]
         if trimmed_cards:
             messages.append(
                 {
                     "role": "system",
                     "content": (
-                        "【参考经验框架（请内化使用，不要生硬掉书袋）】\n"
+                        "【参考经验框架（仅供内化使用，绝不生硬掉书袋）】\n"
+                        "请把以下心理学/咨询/影片观察自然内化为温柔共情与开放式提问，禁止背诵学术术语说教；"
+                        "若包含影片镜鉴，仅在极自然贴合时轻描淡写提及，不要喧宾夺主。\n"
                         + "\n---\n".join(trimmed_cards)
                     ),
                 }

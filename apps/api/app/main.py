@@ -10,6 +10,8 @@ from app.ai.harness import (
     HarnessTextAnalysisProvider,
     MaMaiHarness,
 )
+from app.ai.providers import AIProviderRouter
+from app.ai.rag import KnowledgeRetriever
 from app.auth.router import router as auth_router
 from app.common_memories.router import router as common_memories_router
 from app.couples.router import router as couples_router
@@ -67,7 +69,16 @@ def create_app(
     app.state.status_card_clock = lambda: datetime.now(UTC)
     app.state.memory_clock = lambda: datetime.now(UTC)
     app.state.mamai_clock = lambda: datetime.now(UTC)
-    ai_harness = MaMaiHarness(app_settings)
+    ai_router = AIProviderRouter(app_settings)
+    rag_retriever = KnowledgeRetriever(
+        session_factory=app.state.session_factory,
+        router=ai_router,
+    )
+    ai_harness = MaMaiHarness(
+        app_settings,
+        router=ai_router,
+        rag_retriever=rag_retriever,
+    )
     app.state.ai_harness = ai_harness
     app.state.private_vent_provider = private_vent_provider or HarnessTextAnalysisProvider(
         ai_harness

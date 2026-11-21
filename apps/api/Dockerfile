@@ -34,6 +34,7 @@ RUN uv export --frozen --no-dev --no-emit-project --format requirements-txt -o /
 COPY apps/api/app ./apps/api/app
 COPY apps/api/alembic ./apps/api/alembic
 COPY apps/api/alembic.ini ./apps/api/alembic.ini
+COPY knowledge ./knowledge
 
 RUN useradd --system --uid 10001 --home-dir /app timemate \
     && chown -R timemate:timemate /app

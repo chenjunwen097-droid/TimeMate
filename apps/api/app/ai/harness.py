@@ -7,6 +7,7 @@ from typing import Any
 
 from app.ai.context import build_messages
 from app.ai.providers import AICallError, AIProviderRouter
+from app.ai.rag import KnowledgeRetriever, RetrievedKnowledgeCard
 from app.ai.skills import SAFETY_SUPPORT_MESSAGE
 from app.ai.verifier import (
     VerificationFailedError,
@@ -50,6 +51,8 @@ class MaMaiReplyResult:
     suggested_draft: str | None = None
     quick_prompts: list[str] = field(default_factory=lambda: list(DEFAULT_CHAT_PROMPTS))
     safety_triggered: bool = False
+    rag_card_ids: list[str] = field(default_factory=list)
+    rag_film_used: bool = False
 
 
 class MaMaiHarness:
@@ -60,21 +63,50 @@ class MaMaiHarness:
         settings: Settings,
         *,
         router: AIProviderRouter | None = None,
+        rag_retriever: KnowledgeRetriever | None = None,
         fallback_text_provider: TextAnalysisProvider | None = None,
         fallback_guidance_provider: ResponseGuidanceProvider | None = None,
     ) -> None:
         self.settings = settings
         self.router = router or AIProviderRouter(settings)
+        self.rag_retriever = rag_retriever
         self.fallback_text_provider = fallback_text_provider or LocalChineseTextAnalysisProvider()
         self.fallback_guidance_provider = (
             fallback_guidance_provider or LocalChineseResponseGuidanceProvider()
         )
 
+    def retrieve_rag_cards(
+        self,
+        *,
+        skill: str,
+        query_text: str,
+        allow_film: bool = True,
+    ) -> list[RetrievedKnowledgeCard]:
+        if self.rag_retriever is None or not query_text.strip():
+            return []
+        try:
+            return self.rag_retriever.retrieve(
+                skill=skill,
+                query_text=query_text,
+                allow_film=allow_film,
+            )
+        except Exception:
+            return []
+
     def analyze_private_vent(self, text: str) -> TextAnalysisResult:
         if not self.router.has_live_provider:
             return self.fallback_text_provider.analyze(text)
 
-        messages = build_messages("private-vent-reflection", user_input=text)
+        cards = self.retrieve_rag_cards(
+            skill="private-vent-reflection",
+            query_text=text,
+            allow_film=False,
+        )
+        messages = build_messages(
+            "private-vent-reflection",
+            rag_cards=[card.prompt_text for card in cards],
+            user_input=text,
+        )
 
         def _force_original(payload: dict[str, Any]) -> dict[str, Any]:
             drafts = payload.get("drafts")
@@ -107,7 +139,16 @@ class MaMaiHarness:
         selected = received_text
         if image_caption:
             selected = f"{received_text}\n[图片客观画面描述：{image_caption}]"
-        messages = build_messages("response-guidance", selected_context=selected)
+        cards = self.retrieve_rag_cards(
+            skill="response-guidance",
+            query_text=selected,
+            allow_film=False,
+        )
+        messages = build_messages(
+            "response-guidance",
+            rag_cards=[card.prompt_text for card in cards],
+            selected_context=selected,
+        )
 
         try:
             return run_verified_json(
@@ -130,6 +171,8 @@ class MaMaiHarness:
         episode_summary: str | None = None,
         selected_context: str | None = None,
         recent_turns: Sequence[tuple[str, str]] = (),
+        allow_film: bool = True,
+        pre_retrieved_cards: Sequence[RetrievedKnowledgeCard] | None = None,
     ) -> MaMaiReplyResult:
         if contains_safety_risk(user_input):
             return MaMaiReplyResult(
@@ -147,9 +190,19 @@ class MaMaiHarness:
                 selected_context=selected_context,
             )
 
+        cards = (
+            list(pre_retrieved_cards)
+            if pre_retrieved_cards is not None
+            else self.retrieve_rag_cards(
+                skill="mamai-chat",
+                query_text=f"{selected_context or ''}\n{user_input}",
+                allow_film=allow_film,
+            )
+        )
         messages = build_messages(
             "mamai-chat",
             episode_summary=episode_summary,
+            rag_cards=[card.prompt_text for card in cards],
             selected_context=selected_context,
             recent_turns=recent_turns,
             user_input=user_input,
@@ -186,6 +239,8 @@ class MaMaiHarness:
                 provider=f"{response.provider}:{response.model}",
                 suggested_draft=self._extract_suggested_draft(cleaned),
                 quick_prompts=self.suggest_prompts(has_anchor=bool(selected_context)),
+                rag_card_ids=[card.id for card in cards],
+                rag_film_used=any(card.category == "film" for card in cards),
             )
         except Exception:
             return self._fallback_chat_reply(
@@ -200,6 +255,8 @@ class MaMaiHarness:
         episode_summary: str | None = None,
         selected_context: str | None = None,
         recent_turns: Sequence[tuple[str, str]] = (),
+        allow_film: bool = True,
+        pre_retrieved_cards: Sequence[RetrievedKnowledgeCard] | None = None,
     ) -> tuple[str, Iterator[str]]:
         if contains_safety_risk(user_input):
             return "safety-support", iter([SAFETY_SUPPORT_MESSAGE])
@@ -211,9 +268,19 @@ class MaMaiHarness:
             )
             return fallback.skill, iter([fallback.content])
 
+        cards = (
+            list(pre_retrieved_cards)
+            if pre_retrieved_cards is not None
+            else self.retrieve_rag_cards(
+                skill="mamai-chat",
+                query_text=f"{selected_context or ''}\n{user_input}",
+                allow_film=allow_film,
+            )
+        )
         messages = build_messages(
             "mamai-chat",
             episode_summary=episode_summary,
+            rag_cards=[card.prompt_text for card in cards],
             selected_context=selected_context,
             recent_turns=recent_turns,
             user_input=user_input,

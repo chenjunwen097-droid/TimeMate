@@ -4,7 +4,7 @@ import base64
 import json
 import re
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.error import HTTPError, URLError
@@ -78,6 +78,10 @@ class AIProviderRouter:
 
     @property
     def has_vision_provider(self) -> bool:
+        return bool(self.settings.ai_enabled and self._key("zhipu"))
+
+    @property
+    def has_embedding_provider(self) -> bool:
         return bool(self.settings.ai_enabled and self._key("zhipu"))
 
     def chat(
@@ -193,6 +197,74 @@ class AIProviderRouter:
             return None
         description = result.content.strip()
         return description or None
+
+    def embed_texts(
+        self,
+        texts: Sequence[str],
+        *,
+        dimensions: int = 1024,
+    ) -> list[list[float]] | None:
+        if not self.has_embedding_provider or not texts:
+            return None
+        zhipu_key = self._key("zhipu")
+        cleaned = [item.strip()[:2000] or " " for item in texts]
+        body = {
+            "model": self.settings.zhipu_embedding_model,
+            "input": cleaned,
+            "dimensions": dimensions,
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {zhipu_key}",
+        }
+        request = Request(
+            f"{self.settings.zhipu_base_url.rstrip('/')}/embeddings",
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            acquired = self._acquire_provider_slot("zhipu")
+            try:
+                raw = self._execute_sync("zhipu", request)
+            finally:
+                if acquired:
+                    self._glm_semaphore.release()
+            payload = json.loads(raw.decode("utf-8"))
+        except (AICallError, UnicodeDecodeError, json.JSONDecodeError, Exception):
+            return None
+
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, list) or len(data) != len(cleaned):
+            return None
+
+        indexed: list[tuple[int, list[float]]] = []
+        for pos, item in enumerate(data):
+            if not isinstance(item, dict):
+                return None
+            raw_vec = item.get("embedding")
+            if not isinstance(raw_vec, list) or len(raw_vec) != dimensions:
+                return None
+            idx = item.get("index", pos)
+            if not isinstance(idx, int):
+                idx = pos
+            try:
+                vector = [float(val) for val in raw_vec]
+            except (TypeError, ValueError):
+                return None
+            indexed.append((idx, vector))
+
+        indexed.sort(key=lambda pair: pair[0])
+        return [vec for _, vec in indexed]
+
+    def embed_text(self, text: str, *, dimensions: int = 1024) -> list[float] | None:
+        if not text.strip():
+            return None
+        vectors = self.embed_texts([text], dimensions=dimensions)
+        if not vectors:
+            return None
+        return vectors[0]
 
     def _key(self, provider: Literal["deepseek", "zhipu"]) -> str:
         raw = (

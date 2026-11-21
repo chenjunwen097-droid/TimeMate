@@ -102,6 +102,8 @@ def stream_mamai_message(
             episode_summary=prepared.episode_summary,
             selected_context=prepared.selected_context,
             recent_turns=prepared.recent_turns,
+            allow_film=prepared.allow_film,
+            pre_retrieved_cards=prepared.rag_cards,
         )
         collected: list[str] = []
         for delta in chunks:
@@ -110,6 +112,11 @@ def stream_mamai_message(
                 yield _sse_event("delta", {"text": delta})
 
         full_text = "".join(collected)
+        used_live_rag = harness.router.has_live_provider and skill_used != "safety-support"
+        rag_card_ids = [card.id for card in prepared.rag_cards] if used_live_rag else []
+        rag_film_used = (
+            any(card.category == "film" for card in prepared.rag_cards) if used_live_rag else False
+        )
         with session_factory() as finalize_session:
             done_response = MaMaiService(
                 finalize_session,
@@ -125,6 +132,8 @@ def stream_mamai_message(
                 provider_used="stream",
                 safety_triggered=skill_used == "safety-support",
                 has_anchor=prepared.has_anchor,
+                rag_card_ids=rag_card_ids,
+                rag_film_used=rag_film_used,
             )
         yield _sse_event("done", done_response.model_dump(mode="json"))
 

@@ -101,4 +101,17 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
             "不要捏造事实，不要输出 Markdown 标题。"
         ),
     ),
+    "conflict-mediation": SkillSpec(
+        name="conflict-mediation",
+        route="primary",
+        streaming=False,
+        safety_intercept=True,
+        instructions=(
+            "【当前任务：伴侣沟通僵局温和梳理 (conflict-mediation)】\n"
+            "1. 仅基于已授权的对话窗口与沟通状态，"
+            "中立梳理双方的表层立场、各自情绪与未被满足的需要。\n"
+            "2. 不站队指责任何一方，不贴心理诊断词，不做读心术恶意揣测。\n"
+            "3. 给出 2~3 条用户可自行编辑的温和沟通起手句，绝不替用户自动发言。"
+        ),
+    ),
 }

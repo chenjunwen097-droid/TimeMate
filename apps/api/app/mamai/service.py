@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.harness import MaMaiHarness, MaMaiReplyResult
+from app.ai.rag import FILM_COOLDOWN_TURNS, RetrievedKnowledgeCard
 from app.ai.verifier import contains_safety_risk, sanitize_chat_text, validate_safe_output
 from app.errors import APIError
 from app.mamai.schemas import (
@@ -37,6 +38,8 @@ class PreparedStreamContext:
     selected_context: str | None
     recent_turns: list[tuple[str, str]]
     has_anchor: bool
+    allow_film: bool = True
+    rag_cards: list[RetrievedKnowledgeCard] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -151,6 +154,8 @@ class MaMaiService:
             episode_summary=prepared.episode_summary,
             selected_context=prepared.selected_context,
             recent_turns=prepared.recent_turns,
+            allow_film=prepared.allow_film,
+            pre_retrieved_cards=prepared.rag_cards,
         )
         return self.finalize_stream_message(
             user_id=user_id,
@@ -162,6 +167,8 @@ class MaMaiService:
             safety_triggered=reply.safety_triggered,
             has_anchor=prepared.has_anchor,
             reply_override=reply,
+            rag_card_ids=reply.rag_card_ids,
+            rag_film_used=reply.rag_film_used,
         )
 
     def prepare_stream_message(
@@ -181,6 +188,17 @@ class MaMaiService:
         episode_summary, recent_turns = self._maybe_compact_active_window(
             episode,
             prior_turns,
+        )
+        selected_context = self._episode_selected_context(episode)
+        allow_film = self._can_use_film_card(user_id=user_id)
+        rag_cards = (
+            []
+            if contains_safety_risk(content)
+            else self.harness.retrieve_rag_cards(
+                skill="mamai-chat",
+                query_text=f"{selected_context or ''}\n{content}",
+                allow_film=allow_film,
+            )
         )
 
         user_msg = AssistantMessage(
@@ -205,9 +223,11 @@ class MaMaiService:
             episode_id=episode.id,
             user_message=self._to_message_response(user_msg),
             episode_summary=episode_summary,
-            selected_context=self._episode_selected_context(episode),
+            selected_context=selected_context,
             recent_turns=recent_turns,
             has_anchor=episode.anchor_message_id is not None,
+            allow_film=allow_film,
+            rag_cards=rag_cards,
         )
 
     def finalize_stream_message(
@@ -222,6 +242,8 @@ class MaMaiService:
         safety_triggered: bool,
         has_anchor: bool,
         reply_override: MaMaiReplyResult | None = None,
+        rag_card_ids: Sequence[str] = (),
+        rag_film_used: bool = False,
     ) -> MaMaiSendMessageResponse:
         now = self.clock()
         episode = self.session.scalar(
@@ -232,6 +254,9 @@ class MaMaiService:
         )
         if episode is None:
             raise APIError(404, "episode_not_found", "Assistant episode not found")
+
+        effective_card_ids = [] if safety_triggered else list(rag_card_ids)
+        effective_film_used = False if safety_triggered else bool(rag_film_used)
 
         cleaned = sanitize_chat_text(assistant_text)
         if not cleaned or validate_safe_output(cleaned):
@@ -244,6 +269,8 @@ class MaMaiService:
             cleaned = fallback.content
             skill_used = fallback.skill
             safety_triggered = fallback.safety_triggered
+            effective_card_ids = []
+            effective_film_used = False
 
         suggested_draft = (
             reply_override.suggested_draft
@@ -274,6 +301,8 @@ class MaMaiService:
                     "skill_used": skill_used,
                     "provider_used": provider_used,
                     "safety_triggered": safety_triggered,
+                    "rag_card_ids": effective_card_ids,
+                    "rag_film_used": effective_film_used,
                 }
             ),
             created_at=assistant_created,
@@ -298,6 +327,20 @@ class MaMaiService:
                 AssistantEpisode.status == "active",
             )
             .order_by(AssistantEpisode.created_at.desc(), AssistantEpisode.id.desc())
+        )
+
+    def _can_use_film_card(self, *, user_id: str) -> bool:
+        recent_assistant_rows = self.session.scalars(
+            select(AssistantMessage)
+            .where(
+                AssistantMessage.user_id == user_id,
+                AssistantMessage.role == "assistant",
+            )
+            .order_by(AssistantMessage.created_at.desc(), AssistantMessage.id.desc())
+            .limit(FILM_COOLDOWN_TURNS)
+        ).all()
+        return not any(
+            bool(row.message_metadata.get("rag_film_used")) for row in recent_assistant_rows
         )
 
     def _get_or_create_active_episode(
