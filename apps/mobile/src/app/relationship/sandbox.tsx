@@ -1,13 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageHeader, PrimaryButton, Screen } from '@/components/AppChrome';
 import { SandboxTree } from '@/components/Illustrations';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
 export default function SandboxScreen() {
+  const insets = useSafeAreaInsets();
+
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="关系沙盘" subtitle="和 TA 一起，探索更好的我们" />
       <SandboxTree />
       <View style={styles.copy}>
@@ -35,6 +42,9 @@ export default function SandboxScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x3,
+  },
   copy: {
     gap: spacing.x2,
     alignItems: 'center',

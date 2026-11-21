@@ -1,13 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageHeader, PrimaryButton, Screen } from '@/components/AppChrome';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
 export default function StoryGameScreen() {
+  const insets = useSafeAreaInsets();
+
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="剧情游戏" subtitle="一起走进故事，也看见彼此的选择" />
       <LinearGradient colors={['#F0E7FF', '#FFF0E8']} style={styles.stage}>
         <View style={styles.book}>
@@ -40,13 +47,18 @@ export default function StoryGameScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x3,
+  },
   stage: {
-    minHeight: 400,
+    flex: 1,
+    minHeight: 200,
+    maxHeight: 300,
     borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.x6,
-    gap: spacing.x6,
+    padding: spacing.x4,
+    gap: spacing.x4,
   },
   book: {
     width: 190,

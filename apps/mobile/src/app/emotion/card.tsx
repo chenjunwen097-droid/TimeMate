@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/AuthContext';
 import { PageHeader, PrimaryButton, Screen, SectionTitle, sharedStyles } from '@/components/AppChrome';
@@ -33,6 +34,7 @@ export default function EmotionCardScreen() {
     setStatusPhotoObjectKey,
   } = usePrototype();
   const { request } = useAuth();
+  const insets = useSafeAreaInsets();
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
 
@@ -76,12 +78,16 @@ export default function EmotionCardScreen() {
   };
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="状态卡片" subtitle="设置你今天想和 TA 共享的状态" />
 
       <View style={styles.prompt}>
         <View style={styles.promptOrb}>
-          <Ionicons name="cloud-outline" size={23} color={colors.lavenderDark} />
+          <Ionicons name="cloud-outline" size={20} color={colors.lavenderDark} />
         </View>
         <View style={styles.promptCopy}>
           <Text style={styles.promptTitle}>48 小时后自动下线</Text>
@@ -109,7 +115,7 @@ export default function EmotionCardScreen() {
               >
                 <Ionicons
                   name={emotion.icon as keyof typeof Ionicons.glyphMap}
-                  size={22}
+                  size={19}
                   color={emotion.color}
                 />
               </View>
@@ -177,18 +183,21 @@ export default function EmotionCardScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x2,
+  },
   prompt: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
-    padding: spacing.x4,
+    padding: spacing.x3,
     backgroundColor: 'rgba(241,239,255,0.84)',
     borderRadius: radius.large,
   },
   promptOrb: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: 'rgba(255,255,255,0.7)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -200,32 +209,32 @@ const styles = StyleSheet.create({
   promptTitle: {
     color: colors.ink,
     fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: '700',
   },
   promptBody: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 11,
+    lineHeight: 16,
   },
   emotionGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.x2,
+    gap: spacing.x1,
   },
   emotionButton: {
     width: '31.5%',
-    minHeight: 88,
+    minHeight: 60,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.x2,
+    gap: 4,
   },
   emotionFace: {
-    width: 58,
-    height: 58,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 15,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
@@ -236,11 +245,13 @@ const styles = StyleSheet.create({
     ...typeScale.small,
   },
   cardInput: {
-    minHeight: 118,
+    flex: 1,
+    minHeight: 68,
+    maxHeight: 112,
     textAlignVertical: 'top',
   },
   photoSlot: {
-    minHeight: 74,
+    minHeight: 54,
     borderRadius: radius.large,
     borderWidth: 1.5,
     borderStyle: 'dashed',
@@ -257,9 +268,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(223,244,235,0.62)',
   },
   photoPreview: {
-    width: 54,
-    height: 54,
-    borderRadius: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
   },
   photoError: {
     color: colors.danger,

@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageHeader, Pill, Screen } from '@/components/AppChrome';
 import { assetTiles } from '@/prototype/fixtures';
@@ -11,9 +12,14 @@ const filters = ['全部', '照片', '语音', '文字', '视频'];
 
 export default function AssetsScreen() {
   const [filter, setFilter] = useState('全部');
+  const insets = useSafeAreaInsets();
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader
         title="情绪素材"
         subtitle="把陪你走过情绪的东西留在这里"
@@ -23,11 +29,11 @@ export default function AssetsScreen() {
           </View>
         }
       />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+      <View style={styles.filters}>
         {filters.map((item) => (
           <Pill key={item} label={item} selected={filter === item} onPress={() => setFilter(item)} />
         ))}
-      </ScrollView>
+      </View>
 
       <View style={styles.grid}>
         {assetTiles.map((tile) => (
@@ -53,6 +59,9 @@ export default function AssetsScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x3,
+  },
   counter: {
     minWidth: 38,
     height: 32,
@@ -68,17 +77,19 @@ const styles = StyleSheet.create({
     ...typeScale.small,
   },
   filters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.x2,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.x3,
+    gap: spacing.x2,
   },
   tile: {
-    width: '47.8%',
-    aspectRatio: 1,
-    borderRadius: 24,
+    width: '48.2%',
+    height: 108,
+    borderRadius: 22,
     overflow: 'hidden',
   },
   tileGradient: {
@@ -94,9 +105,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   addTile: {
-    width: '47.8%',
-    aspectRatio: 1,
-    borderRadius: 24,
+    width: '48.2%',
+    height: 108,
+    borderRadius: 22,
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: 'rgba(93,95,170,0.23)',
@@ -114,8 +125,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.x2,
     alignItems: 'center',
-    padding: spacing.x4,
-    borderRadius: 20,
+    padding: spacing.x3,
+    borderRadius: 18,
     backgroundColor: 'rgba(238,237,255,0.75)',
   },
   privateText: {

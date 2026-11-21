@@ -9,7 +9,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -273,12 +272,7 @@ export default function CapsuleScreen() {
         ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView
-          style={styles.flex}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.bodyContent}
-        >
+        <View style={[styles.flex, styles.bodyContent]}>
           <PageHeader title="情感胶囊" subtitle="先录下真实语气，确认文字后生成预览" />
 
           <View
@@ -350,7 +344,7 @@ export default function CapsuleScreen() {
               !capsuleVoiceReady && styles.inputLocked,
             ]}
           />
-        </ScrollView>
+        </View>
 
         {voiceStage === 'recording' || voiceArmed ? (
           <View accessibilityLabel="正在录音" style={styles.recordingOverlay}>
@@ -532,7 +526,8 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   input: {
-    minHeight: 190,
+    flex: 1,
+    minHeight: 100,
     textAlignVertical: 'top',
     paddingTop: spacing.x4,
   },

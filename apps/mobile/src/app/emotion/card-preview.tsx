@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/AuthContext';
 import { PageHeader, PrimaryButton, Screen, SecondaryButton } from '@/components/AppChrome';
@@ -21,6 +22,9 @@ export default function CardPreviewScreen() {
     currentStatusCard,
   } = usePrototype();
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const compact = height < 760;
   const [publishing, setPublishing] = useState(false);
   const [publishedSnapshot, setPublishedSnapshot] = useState<{
     emotion: (typeof emotions)[number];
@@ -48,7 +52,11 @@ export default function CardPreviewScreen() {
     '你';
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="预览状态" subtitle="发布后会共享给伴侣，并保存到共同回忆" />
 
       <View style={styles.card}>
@@ -57,14 +65,20 @@ export default function CardPreviewScreen() {
           displayPhotoUri ? (
             <Image
               source={{ uri: displayPhotoUri }}
-              style={styles.photo}
+              style={[styles.photo, compact && styles.mediaCompact]}
               resizeMode="cover"
             />
           ) : (
-            <SunsetScene tall />
+            <SunsetScene tall={!compact} />
           )
         ) : (
-          <View style={[styles.noPhoto, { backgroundColor: emotion.tint }]}>
+          <View
+            style={[
+              styles.noPhoto,
+              compact && styles.mediaCompact,
+              { backgroundColor: emotion.tint },
+            ]}
+          >
             <Ionicons
               name={emotion.icon as keyof typeof Ionicons.glyphMap}
               size={54}
@@ -141,11 +155,15 @@ export default function CardPreviewScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x3,
+  },
   card: {
+    flexShrink: 1,
     borderRadius: 30,
     backgroundColor: '#FFFDFB',
-    padding: spacing.x4,
-    gap: spacing.x4,
+    padding: spacing.x3,
+    gap: spacing.x3,
     transform: [{ rotate: '-1.2deg' }],
     shadowColor: '#554C7B',
     shadowOpacity: 0.16,
@@ -154,16 +172,19 @@ const styles = StyleSheet.create({
     elevation: 7,
   },
   noPhoto: {
-    height: 300,
-    borderRadius: 26,
+    height: 230,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x3,
   },
   photo: {
     width: '100%',
-    height: 300,
-    borderRadius: 26,
+    height: 230,
+    borderRadius: 24,
+  },
+  mediaCompact: {
+    height: 190,
   },
   noPhotoText: {
     fontFamily: fonts.display,

@@ -31,4 +31,5 @@ export interface SharedStatusCardTransport {
   load: () => Promise<SharedStatusCardCollection>;
   publish: (payload: PublishStatusCardPayload) => Promise<SharedStatusCard>;
   removeMemory: (cardId: string) => Promise<void>;
+  cancelActive?: () => Promise<void>;
 }

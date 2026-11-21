@@ -5,6 +5,17 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import HomeScreen from '@/app/(tabs)/index';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
+import { colors } from '@/theme';
+
+function countVerticalScrollViews(node: unknown): number {
+  if (!node || typeof node !== 'object') return 0;
+  if (Array.isArray(node)) {
+    return node.reduce((sum, item) => sum + countVerticalScrollViews(item), 0);
+  }
+  const el = node as { type?: string; props?: Record<string, unknown>; children?: unknown[] };
+  const self = el.type === 'RCTScrollView' && !el.props?.horizontal ? 1 : 0;
+  return self + countVerticalScrollViews(el.children);
+}
 
 jest.mock('expo-router', () => ({
   router: {
@@ -101,11 +112,14 @@ describe('Home', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('林屿的状态照片')).toBeTruthy(),
     );
+    expect(countVerticalScrollViews(screen.toJSON())).toBe(0);
     const singlePhotoStyle = StyleSheet.flatten(
       screen.getByLabelText('林屿的状态照片').props.style,
     );
-    expect(singlePhotoStyle.width).toBe('100%');
-    expect(singlePhotoStyle.height).toBeGreaterThanOrEqual(140);
+    expect(singlePhotoStyle.width).toBeGreaterThanOrEqual(76);
+    expect(singlePhotoStyle.width).toBeLessThanOrEqual(104);
+    expect(singlePhotoStyle.height).toBeGreaterThanOrEqual(76);
+    expect(singlePhotoStyle.height).toBeLessThanOrEqual(100);
   });
 
   it('enlarges status card photos when both partners have active cards', async () => {
@@ -159,10 +173,17 @@ describe('Home', () => {
 
     const partnerPhoto = await screen.findByLabelText('林屿的状态照片');
     const minePhoto = screen.getByLabelText('晚晚的状态照片');
-    expect(StyleSheet.flatten(partnerPhoto.props.style).width).toBe('100%');
-    expect(StyleSheet.flatten(partnerPhoto.props.style).height).toBeGreaterThanOrEqual(100);
-    expect(StyleSheet.flatten(minePhoto.props.style).width).toBe('100%');
-    expect(StyleSheet.flatten(minePhoto.props.style).height).toBeGreaterThanOrEqual(100);
+    expect(countVerticalScrollViews(screen.toJSON())).toBe(0);
+    const partnerStyle = StyleSheet.flatten(partnerPhoto.props.style);
+    const mineStyle = StyleSheet.flatten(minePhoto.props.style);
+    expect(partnerStyle.width).toBeGreaterThanOrEqual(52);
+    expect(partnerStyle.width).toBeLessThanOrEqual(72);
+    expect(partnerStyle.height).toBeGreaterThanOrEqual(52);
+    expect(partnerStyle.height).toBeLessThanOrEqual(72);
+    expect(mineStyle.width).toBeGreaterThanOrEqual(52);
+    expect(mineStyle.width).toBeLessThanOrEqual(72);
+    expect(mineStyle.height).toBeGreaterThanOrEqual(52);
+    expect(mineStyle.height).toBeLessThanOrEqual(72);
   });
 
   it('opens a Status Card showcase modal when tapping a card under 你们的状态', async () => {
@@ -221,6 +242,7 @@ describe('Home', () => {
     expect(screen.getByLabelText('状态卡片详情弹窗')).toBeTruthy();
     expect(screen.getByText('来自林屿')).toBeTruthy();
     expect(screen.queryByText('更换状态')).toBeNull();
+    expect(screen.queryByText('取消状态')).toBeNull();
 
     await fireEvent.press(screen.getByLabelText('关闭状态卡片'));
     expect(screen.queryByLabelText('状态卡片详情弹窗')).toBeNull();
@@ -229,6 +251,84 @@ describe('Home', () => {
     expect(router.push).not.toHaveBeenCalled();
     expect(screen.getByLabelText('状态卡片详情弹窗')).toBeTruthy();
     expect(screen.getByText('来自晚晚')).toBeTruthy();
+    expect(screen.getByText('取消状态')).toBeTruthy();
     expect(screen.getByText('更换状态')).toBeTruthy();
+    expect(screen.queryByLabelText('关闭状态卡片')).toBeNull();
+
+    const cancelButtonStyle = StyleSheet.flatten(
+      screen.getByLabelText('取消状态').props.style,
+    );
+    const replaceButtonStyle = StyleSheet.flatten(
+      screen.getByLabelText('更换状态').props.style,
+    );
+    expect(cancelButtonStyle.flex).toBe(1);
+    expect(replaceButtonStyle.flex).toBe(1);
+    expect(cancelButtonStyle.height).toBe(48);
+    expect(replaceButtonStyle.height).toBe(48);
+    expect(StyleSheet.flatten(screen.getByText('取消状态').props.style).color).toBe(
+      colors.danger,
+    );
+  });
+
+  it('requires confirmation before cancelling own active status and keeps common memories', async () => {
+    let activeMine: Record<string, unknown> | null = {
+      id: 'status-mine',
+      owner_id: 'me',
+      owner_name: '晚晚',
+      owner_avatar_key: 'lavender' as const,
+      emotion: 'calm' as const,
+      note: '晚上想早点和你视频聊聊天。',
+      has_photo: false,
+      photo_url: null,
+      published_at: '2026-11-17T11:00:00Z',
+      expires_at: '2099-11-19T11:00:00Z',
+    };
+    const cancelActive = jest.fn(async () => {
+      activeMine = null;
+    });
+    const removeMemory = jest.fn();
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider
+          statusSync={{
+            load: async () => ({
+              mine: activeMine as never,
+              partner: null,
+              memories: [],
+            }),
+            publish: async () => activeMine as never,
+            removeMemory: jest.fn(),
+            cancelActive,
+          }}
+          memorySync={{
+            load: async () => ({ items: [] }),
+            setFavorite: jest.fn(),
+            remove: removeMemory,
+          }}
+          useFixtureStatusCards={false}
+        >
+          <HomeScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.press(await screen.findByLabelText('查看晚晚的状态卡片'));
+    await fireEvent.press(screen.getByLabelText('取消状态'));
+
+    expect(cancelActive).not.toHaveBeenCalled();
+    expect(screen.getByText('确认取消当前状态？')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('取消'));
+    expect(cancelActive).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('查看晚晚的状态卡片')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('取消状态'));
+    await fireEvent.press(screen.getByLabelText('确认取消'));
+
+    await waitFor(() => expect(cancelActive).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.queryByLabelText('查看晚晚的状态卡片')).toBeNull(),
+    );
+    expect(removeMemory).not.toHaveBeenCalled();
   });
 });

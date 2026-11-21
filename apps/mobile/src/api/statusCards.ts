@@ -33,5 +33,7 @@ export function createStatusCardTransport(
         `/api/v1/status-cards/memories/${encodeURIComponent(cardId)}`,
         { method: 'DELETE' },
       ),
+    cancelActive: () =>
+      request<void>('/api/v1/status-cards/active', { method: 'DELETE' }),
   };
 }

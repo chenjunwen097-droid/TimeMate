@@ -13,9 +13,9 @@ import {
 } from 'react-native';
 
 import {
+  ConfirmDialog,
   PrimaryButton,
   Screen,
-  SecondaryButton,
   SectionTitle,
 } from '@/components/AppChrome';
 import { RelationshipOrbs, SunsetScene } from '@/components/Illustrations';
@@ -60,6 +60,7 @@ export default function HomeScreen() {
   const {
     currentStatusCard,
     partnerStatusCard,
+    cancelStatusCard,
     statusSyncError,
     statusSyncState,
   } = usePrototype();
@@ -69,6 +70,9 @@ export default function HomeScreen() {
     card: StatusCard;
     emotion: (typeof emotions)[number];
   } | null>(null);
+  const [confirmingCancelStatus, setConfirmingCancelStatus] = useState(false);
+  const [cancellingStatus, setCancellingStatus] = useState(false);
+  const [cancelStatusError, setCancelStatusError] = useState<string | null>(null);
   const myEmotion = currentStatusCard
     ? emotions.find((emotion) => emotion.key === currentStatusCard.emotion) ?? emotions[0]
     : null;
@@ -87,7 +91,7 @@ export default function HomeScreen() {
 
   return (
     <Screen
-      scroll
+      scroll={false}
       bottomInset={false}
       style={[styles.homeLayout, compact && styles.homeLayoutCompact]}
     >
@@ -156,7 +160,10 @@ export default function HomeScreen() {
               key={card.id}
               accessibilityLabel={`查看${card.ownerName}的状态卡片`}
               accessibilityRole="button"
-              onPress={() => setSelectedStatusCard({ card, emotion })}
+              onPress={() => {
+                setCancelStatusError(null);
+                setSelectedStatusCard({ card, emotion });
+              }}
               style={({ pressed }) => [
                 styles.statusCard,
                 compact && styles.statusCardCompact,
@@ -164,41 +171,85 @@ export default function HomeScreen() {
                 pressed && styles.pressed,
               ]}
             >
-              <View style={styles.statusCardTop}>
-                <UserAvatar avatarKey={card.ownerAvatarKey} size={32} />
-                <View style={styles.statusOwner}>
-                  <Text style={styles.statusOwnerName}>{card.ownerName}</Text>
-                  <Text style={styles.statusExpiry}>{card.expiresAt}</Text>
+              {isSingleStatusCard ? (
+                <View style={styles.statusCardSingleRow}>
+                  <View style={styles.statusCardMain}>
+                    <View style={styles.statusCardTop}>
+                      <UserAvatar avatarKey={card.ownerAvatarKey} size={30} />
+                      <View style={styles.statusOwner}>
+                        <Text style={styles.statusOwnerName}>{card.ownerName}</Text>
+                        <Text style={styles.statusExpiry}>{card.expiresAt}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.statusMood}>
+                      <Ionicons
+                        name={emotion.icon as keyof typeof Ionicons.glyphMap}
+                        size={14}
+                        color={emotion.color}
+                      />
+                      <Text style={[styles.statusMoodText, { color: emotion.color }]}>
+                        {emotion.label}
+                      </Text>
+                    </View>
+                    <Text numberOfLines={compact ? 1 : 2} style={styles.statusNote}>
+                      {card.note}
+                    </Text>
+                  </View>
+                  {card.photoUrl ? (
+                    <Image
+                      accessibilityLabel={`${card.ownerName}的状态照片`}
+                      source={{ uri: card.photoUrl }}
+                      style={[
+                        styles.statusPhotoSingle,
+                        compact && styles.statusPhotoSingleCompact,
+                      ]}
+                      resizeMode="cover"
+                    />
+                  ) : null}
                 </View>
-              </View>
-              {card.photoUrl ? (
-                <Image
-                  accessibilityLabel={`${card.ownerName}的状态照片`}
-                  source={{ uri: card.photoUrl }}
-                  style={[
-                    styles.statusPhoto,
-                    isSingleStatusCard
-                      ? styles.statusPhotoSingle
-                      : styles.statusPhotoPair,
-                    compact &&
-                      (isSingleStatusCard
-                        ? styles.statusPhotoSingleCompact
-                        : styles.statusPhotoPairCompact),
-                  ]}
-                  resizeMode="cover"
-                />
-              ) : null}
-              <View style={styles.statusMood}>
-                <Ionicons
-                  name={emotion.icon as keyof typeof Ionicons.glyphMap}
-                  size={14}
-                  color={emotion.color}
-                />
-                <Text style={[styles.statusMoodText, { color: emotion.color }]}>{emotion.label}</Text>
-              </View>
-              <Text numberOfLines={compact ? 1 : 2} style={styles.statusNote}>
-                {card.note}
-              </Text>
+              ) : (
+                <>
+                  <View style={styles.statusCardPairTop}>
+                    <View style={styles.statusCardPairLead}>
+                      <View style={styles.statusCardTop}>
+                        <UserAvatar avatarKey={card.ownerAvatarKey} size={26} />
+                        <View style={styles.statusOwner}>
+                          <Text numberOfLines={1} style={styles.statusOwnerName}>
+                            {card.ownerName}
+                          </Text>
+                          <Text numberOfLines={1} style={styles.statusExpiry}>
+                            {card.expiresAt}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.statusMood}>
+                        <Ionicons
+                          name={emotion.icon as keyof typeof Ionicons.glyphMap}
+                          size={13}
+                          color={emotion.color}
+                        />
+                        <Text style={[styles.statusMoodText, { color: emotion.color }]}>
+                          {emotion.label}
+                        </Text>
+                      </View>
+                    </View>
+                    {card.photoUrl ? (
+                      <Image
+                        accessibilityLabel={`${card.ownerName}的状态照片`}
+                        source={{ uri: card.photoUrl }}
+                        style={[
+                          styles.statusPhotoPair,
+                          compact && styles.statusPhotoPairCompact,
+                        ]}
+                        resizeMode="cover"
+                      />
+                    ) : null}
+                  </View>
+                  <Text numberOfLines={compact ? 1 : 2} style={styles.statusNote}>
+                    {card.note}
+                  </Text>
+                </>
+              )}
             </Pressable>
           ))}
           {visibleStatusCards.length === 0 ? (
@@ -250,15 +301,21 @@ export default function HomeScreen() {
         </View>
       </View>
       <Modal
-        visible={selectedStatusCard !== null}
+        visible={selectedStatusCard !== null && !confirmingCancelStatus}
         transparent
         animationType="fade"
-        onRequestClose={() => setSelectedStatusCard(null)}
+        onRequestClose={() => {
+          setCancelStatusError(null);
+          setSelectedStatusCard(null);
+        }}
       >
         <View style={styles.modalBackdrop}>
           <Pressable
             accessibilityLabel="关闭状态卡片背景"
-            onPress={() => setSelectedStatusCard(null)}
+            onPress={() => {
+              setCancelStatusError(null);
+              setSelectedStatusCard(null);
+            }}
             style={StyleSheet.absoluteFill}
           />
           {selectedStatusCard ? (
@@ -268,6 +325,21 @@ export default function HomeScreen() {
             >
               <View style={styles.showcaseCard}>
                 <View style={styles.showcaseTape} />
+                <Pressable
+                  accessibilityLabel="收起状态卡片"
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => {
+                    setCancelStatusError(null);
+                    setSelectedStatusCard(null);
+                  }}
+                  style={({ pressed }) => [
+                    styles.showcaseDismissIcon,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Ionicons name="close" size={18} color={colors.inkSoft} />
+                </Pressable>
                 {selectedStatusCard.card.hasPhoto ? (
                   selectedStatusCard.card.photoUrl ? (
                     <Image
@@ -347,40 +419,105 @@ export default function HomeScreen() {
                   </View>
                 </View>
               </View>
+              {cancelStatusError ? (
+                <Text accessibilityRole="alert" style={styles.showcaseError}>
+                  {cancelStatusError}
+                </Text>
+              ) : null}
               <View style={styles.showcaseActions}>
-                <Pressable
-                  accessibilityLabel="关闭状态卡片"
-                  accessibilityRole="button"
-                  onPress={() => setSelectedStatusCard(null)}
-                  style={({ pressed }) => [
-                    styles.showcaseCloseButton,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.showcaseCloseText}>关闭</Text>
-                </Pressable>
                 {selectedStatusCard.card.ownerId === 'me' ? (
-                  <SecondaryButton
-                    label="更换状态"
-                    icon="create-outline"
-                    onPress={() => {
-                      setSelectedStatusCard(null);
-                      router.push('/emotion/card');
-                    }}
-                  />
-                ) : null}
+                  <>
+                    <Pressable
+                      accessibilityLabel="取消状态"
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setCancelStatusError(null);
+                        setConfirmingCancelStatus(true);
+                      }}
+                      style={({ pressed }) => [
+                        styles.showcaseActionButton,
+                        styles.showcaseCancelButton,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Ionicons
+                        name="close-circle-outline"
+                        size={18}
+                        color={colors.danger}
+                      />
+                      <Text style={styles.showcaseCancelText}>取消状态</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel="更换状态"
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setCancelStatusError(null);
+                        setSelectedStatusCard(null);
+                        router.push('/emotion/card');
+                      }}
+                      style={({ pressed }) => [
+                        styles.showcaseActionButton,
+                        styles.showcaseReplaceButton,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Ionicons
+                        name="create-outline"
+                        size={18}
+                        color={colors.lavenderDark}
+                      />
+                      <Text style={styles.showcaseReplaceText}>更换状态</Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <Pressable
+                    accessibilityLabel="关闭状态卡片"
+                    accessibilityRole="button"
+                    onPress={() => setSelectedStatusCard(null)}
+                    style={({ pressed }) => [
+                      styles.showcaseCloseButton,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.showcaseCloseText}>关闭</Text>
+                  </Pressable>
+                )}
               </View>
             </View>
           ) : null}
         </View>
       </Modal>
+      <ConfirmDialog
+        visible={confirmingCancelStatus}
+        title="确认取消当前状态？"
+        body="这只会结束首页的当前状态展示，不会删除共同回忆中的记录。"
+        confirmLabel={cancellingStatus ? '正在取消…' : '确认取消'}
+        onCancel={() => {
+          if (!cancellingStatus) setConfirmingCancelStatus(false);
+        }}
+        onConfirm={() => {
+          if (cancellingStatus) return;
+          setCancellingStatus(true);
+          setCancelStatusError(null);
+          void cancelStatusCard()
+            .then(() => {
+              setConfirmingCancelStatus(false);
+              setSelectedStatusCard(null);
+            })
+            .catch(() => {
+              setConfirmingCancelStatus(false);
+              setCancelStatusError('当前状态没有取消成功，请检查网络后重试。');
+            })
+            .finally(() => setCancellingStatus(false));
+        }}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   homeLayout: {
-    flexGrow: 1,
+    flex: 1,
     gap: 12,
     paddingBottom: 100,
   },
@@ -543,7 +680,7 @@ const styles = StyleSheet.create({
   },
   statusCard: {
     flex: 1,
-    minHeight: 100,
+    minHeight: 96,
     borderRadius: 20,
     padding: spacing.x2,
     gap: 6,
@@ -551,7 +688,26 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.75)',
   },
   statusCardCompact: {
-    minHeight: 86,
+    minHeight: 84,
+  },
+  statusCardSingleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.x3,
+  },
+  statusCardMain: {
+    flex: 1,
+    gap: 6,
+  },
+  statusCardPairTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  statusCardPairLead: {
+    flex: 1,
+    gap: 5,
   },
   statusEmpty: {
     flex: 1,
@@ -590,23 +746,27 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 1,
   },
-  statusPhoto: {
-    width: '100%',
+  statusPhotoSingle: {
+    width: 88,
+    height: 88,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.45)',
+  },
+  statusPhotoSingleCompact: {
+    width: 76,
+    height: 76,
+    borderRadius: 14,
+  },
+  statusPhotoPair: {
+    width: 60,
+    height: 60,
     borderRadius: 14,
     backgroundColor: 'rgba(255,255,255,0.45)',
   },
-  statusPhotoSingle: {
-    height: 176,
-    borderRadius: 16,
-  },
-  statusPhotoSingleCompact: {
-    height: 144,
-  },
-  statusPhotoPair: {
-    height: 128,
-  },
   statusPhotoPairCompact: {
-    height: 108,
+    width: 52,
+    height: 52,
+    borderRadius: 12,
   },
   statusOwnerName: {
     color: colors.ink,
@@ -879,8 +1039,59 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x3,
   },
+  showcaseDismissIcon: {
+    position: 'absolute',
+    top: spacing.x3,
+    right: spacing.x3,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 3,
+  },
+  showcaseError: {
+    color: '#FFE0E4',
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  showcaseActionButton: {
+    flex: 1,
+    height: 48,
+    minHeight: 48,
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x1,
+    paddingHorizontal: spacing.x3,
+  },
+  showcaseCancelButton: {
+    backgroundColor: 'rgba(255,255,255,0.92)',
+  },
+  showcaseCancelText: {
+    color: colors.danger,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  showcaseReplaceButton: {
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(85, 91, 190, 0.16)',
+  },
+  showcaseReplaceText: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    fontWeight: '700',
+  },
   showcaseCloseButton: {
     flex: 1,
+    height: 48,
     minHeight: 48,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(255,255,255,0.9)',

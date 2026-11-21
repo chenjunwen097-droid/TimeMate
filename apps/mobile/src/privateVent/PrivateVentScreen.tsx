@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageHeader, Pill, PrimaryButton, Screen, SecondaryButton, sharedStyles } from '@/components/AppChrome';
 import type {
@@ -51,6 +52,7 @@ export function PrivateVentScreen({
     setPrivateInput,
     transferDraft,
   } = usePrototype();
+  const insets = useSafeAreaInsets();
   const [analysisState, setAnalysisState] = useState<AnalysisState>(
     initialReflection ? 'success' : 'idle',
   );
@@ -99,7 +101,11 @@ export function PrivateVentScreen({
 
   if (reflection) {
     return (
-      <Screen>
+      <Screen
+        scroll={false}
+        bottomInset={false}
+        style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+      >
         <PageHeader
           title="Private Vent"
           subtitle="只有你能看到这段整理"
@@ -111,19 +117,19 @@ export function PrivateVentScreen({
         />
 
         <View style={styles.privateFlag}>
-          <Ionicons name="lock-closed" size={16} color={colors.lavenderDark} />
+          <Ionicons name="lock-closed" size={14} color={colors.lavenderDark} />
           <Text style={styles.privateFlagText}>这是一段私密整理，没有通知 TA</Text>
         </View>
 
         <View style={styles.resultIntro}>
           <View style={styles.signal}>
             <View style={styles.signalRing}>
-              <Ionicons name="leaf-outline" size={24} color={colors.lavenderDark} />
+              <Ionicons name="leaf-outline" size={18} color={colors.lavenderDark} />
             </View>
           </View>
           <View style={styles.resultIntroCopy}>
             <Text style={styles.resultTitle}>先不急着说对或错</Text>
-            <Text style={styles.resultBody}>把感受拆开看，往往更容易找到真正想表达的东西。</Text>
+            <Text numberOfLines={1} style={styles.resultBody}>把感受拆开看，更容易找到真正想表达的东西。</Text>
             <Text style={styles.interpretationNote}>
               这是私密解释，不是事实判定或诊断。
             </Text>
@@ -131,18 +137,13 @@ export function PrivateVentScreen({
         </View>
 
         <View style={styles.insightTrail}>
-          {insights.map((insight, index) => (
+          {insights.map((insight) => (
             <View key={insight.key} style={styles.insightRow}>
-              <View style={styles.insightRail}>
-                <View style={styles.insightIcon}>
-                  <Ionicons name={insight.icon} size={18} color={colors.lavenderDark} />
-                </View>
-                {index < insights.length - 1 ? <View style={styles.railLine} /> : null}
-              </View>
-              <View style={styles.insightCopy}>
+              <View style={styles.insightHead}>
+                <Ionicons name={insight.icon} size={14} color={colors.lavenderDark} />
                 <Text style={styles.insightTitle}>{insight.title}</Text>
-                <Text style={styles.insightText}>{reflection.analysis[insight.key]}</Text>
               </View>
+              <Text style={styles.insightText}>{reflection.analysis[insight.key]}</Text>
             </View>
           ))}
         </View>
@@ -150,7 +151,7 @@ export function PrivateVentScreen({
         {reflection.input_mode === 'audio' && reflection.transcript ? (
           <View style={styles.transcriptSection}>
             <Text style={styles.transcriptSectionTitle}>这次语音的私密转写</Text>
-            <Text style={styles.transcriptSectionText}>{reflection.transcript}</Text>
+            <Text numberOfLines={2} style={styles.transcriptSectionText}>{reflection.transcript}</Text>
           </View>
         ) : null}
 
@@ -160,7 +161,7 @@ export function PrivateVentScreen({
               <Text style={styles.draftTitle}>选一段想让 TA 听见的</Text>
               <Text style={styles.draftSubtitle}>都可以继续修改，发送前不会离开这个页面。</Text>
             </View>
-            <Ionicons name="create-outline" size={20} color={colors.lavenderDark} />
+            <Ionicons name="create-outline" size={18} color={colors.lavenderDark} />
           </View>
 
           <View style={styles.draftTabs}>
@@ -189,29 +190,36 @@ export function PrivateVentScreen({
           />
         </View>
 
-        <PrimaryButton
-          label="放到对话里再决定"
-          icon="arrow-forward"
-          disabled={!draftValues?.[selectedDraft].trim()}
-          onPress={finishAndReturn}
-        />
-        <SecondaryButton
-          label="回到对话，什么都不发"
-          icon="close-outline"
-          onPress={() => router.back()}
-        />
+        <View style={styles.resultActions}>
+          <PrimaryButton
+            compact
+            label="放到对话里再决定"
+            icon="arrow-forward"
+            disabled={!draftValues?.[selectedDraft].trim()}
+            onPress={finishAndReturn}
+          />
+          <SecondaryButton
+            label="回到对话，什么都不发"
+            icon="close-outline"
+            onPress={() => router.back()}
+          />
+        </View>
       </Screen>
     );
   }
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="Private Vent" subtitle="先对自己诚实，再决定要不要分享" />
 
       <View style={styles.privateHero}>
         <View style={styles.privateHeroGlow} />
         <View style={styles.privateHeroIcon}>
-          <Ionicons name="moon-outline" size={30} color={colors.lavenderDark} />
+          <Ionicons name="moon-outline" size={24} color={colors.lavenderDark} />
         </View>
         <Text style={styles.privateHeroTitle}>这里不用先考虑对方怎么想</Text>
         <Text style={styles.privateHeroBody}>写下你真正的感受。麦麦只会帮你看清它，不会替你发送。</Text>
@@ -275,6 +283,9 @@ export function PrivateVentScreen({
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x2,
+  },
   headerAction: {
     width: 44,
     height: 44,
@@ -284,14 +295,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   privateHero: {
-    minHeight: 240,
-    borderRadius: 30,
+    minHeight: 140,
+    borderRadius: 26,
     backgroundColor: 'rgba(239,237,255,0.9)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.x6,
+    padding: spacing.x4,
     overflow: 'hidden',
-    gap: spacing.x3,
+    gap: spacing.x2,
   },
   privateHeroGlow: {
     position: 'absolute',
@@ -303,9 +314,9 @@ const styles = StyleSheet.create({
     right: -70,
   },
   privateHeroIcon: {
-    width: 68,
-    height: 68,
-    borderRadius: 25,
+    width: 48,
+    height: 48,
+    borderRadius: 18,
     backgroundColor: 'rgba(255,255,255,0.72)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -314,16 +325,16 @@ const styles = StyleSheet.create({
   privateHeroTitle: {
     color: colors.ink,
     fontFamily: fonts.display,
-    fontSize: 21,
-    lineHeight: 29,
+    fontSize: 19,
+    lineHeight: 26,
     fontWeight: '700',
     textAlign: 'center',
   },
   privateHeroBody: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 13,
-    lineHeight: 21,
+    fontSize: 12,
+    lineHeight: 19,
     textAlign: 'center',
     maxWidth: 290,
   },
@@ -332,12 +343,14 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   privateInput: {
-    minHeight: 170,
+    flex: 1,
+    minHeight: 96,
+    maxHeight: 150,
     textAlignVertical: 'top',
-    paddingTop: spacing.x4,
+    paddingTop: spacing.x3,
     backgroundColor: 'rgba(255,255,255,0.78)',
-    fontSize: 16,
-    lineHeight: 25,
+    fontSize: 15,
+    lineHeight: 22,
   },
   prompts: {
     flexDirection: 'row',
@@ -345,8 +358,8 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   prompt: {
-    minHeight: 44,
-    borderRadius: 22,
+    minHeight: 34,
+    borderRadius: 17,
     backgroundColor: 'rgba(255,255,255,0.57)',
     justifyContent: 'center',
     paddingHorizontal: spacing.x3,
@@ -408,13 +421,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   privateFlag: {
-    minHeight: 42,
+    minHeight: 32,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(238,237,255,0.82)',
-    paddingHorizontal: spacing.x4,
+    paddingHorizontal: spacing.x3,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.x2,
+    gap: spacing.x1,
     alignSelf: 'center',
   },
   privateFlagText: {
@@ -426,20 +439,20 @@ const styles = StyleSheet.create({
   resultIntro: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.x4,
+    gap: spacing.x3,
   },
   signal: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: 'rgba(223,244,235,0.78)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   signalRing: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     borderWidth: 1,
     borderColor: 'rgba(65,135,113,0.2)',
     alignItems: 'center',
@@ -447,112 +460,102 @@ const styles = StyleSheet.create({
   },
   resultIntroCopy: {
     flex: 1,
-    gap: 3,
+    gap: 2,
   },
   resultTitle: {
     color: colors.ink,
     fontFamily: fonts.display,
-    fontSize: 21,
-    lineHeight: 28,
+    fontSize: 16,
+    lineHeight: 22,
     fontWeight: '700',
   },
   resultBody: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 11,
+    lineHeight: 16,
   },
   interpretationNote: {
     color: colors.lavenderDark,
     fontFamily: fonts.body,
     fontSize: 10,
-    lineHeight: 16,
+    lineHeight: 14,
     fontWeight: '600',
   },
   insightTrail: {
-    gap: 0,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.x2,
   },
   insightRow: {
+    width: '48.5%',
+    padding: spacing.x2,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.68)',
+    gap: 4,
+  },
+  insightHead: {
     flexDirection: 'row',
-    gap: spacing.x3,
-  },
-  insightRail: {
-    width: 40,
     alignItems: 'center',
-  },
-  insightIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  railLine: {
-    width: 1,
-    flex: 1,
-    minHeight: 22,
-    backgroundColor: 'rgba(100,101,166,0.16)',
-  },
-  insightCopy: {
-    flex: 1,
-    paddingBottom: spacing.x4,
-    gap: spacing.x1,
+    gap: 4,
   },
   insightTitle: {
     color: colors.lavenderDark,
     fontFamily: fonts.body,
     fontSize: 11,
-    lineHeight: 17,
+    lineHeight: 15,
     fontWeight: '700',
   },
   insightText: {
     color: colors.ink,
     fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 22,
+    fontSize: 12,
+    lineHeight: 17,
   },
   draftSection: {
-    gap: spacing.x3,
-    padding: spacing.x4,
-    borderRadius: 26,
+    flex: 1,
+    gap: spacing.x2,
+    padding: spacing.x3,
+    borderRadius: 22,
     backgroundColor: 'rgba(255,252,249,0.78)',
   },
   transcriptSection: {
-    gap: spacing.x2,
-    padding: spacing.x4,
-    borderRadius: 22,
+    gap: 2,
+    padding: spacing.x2,
+    borderRadius: 16,
     backgroundColor: 'rgba(236,238,255,0.66)',
   },
   transcriptSectionTitle: {
     color: colors.lavenderDark,
     fontFamily: fonts.body,
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
   },
   transcriptSectionText: {
     color: colors.ink,
     fontFamily: fonts.display,
-    fontSize: 15,
-    lineHeight: 24,
+    fontSize: 12,
+    lineHeight: 18,
   },
   draftHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    gap: spacing.x3,
+    gap: spacing.x2,
   },
   draftTitle: {
     color: colors.ink,
     fontFamily: fonts.display,
-    ...typeScale.subtitle,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '700',
   },
   draftSubtitle: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 17,
-    marginTop: 2,
+    fontSize: 10,
+    lineHeight: 14,
+    marginTop: 1,
   },
   draftTabs: {
     flexDirection: 'row',
@@ -560,8 +563,13 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   draftInput: {
-    minHeight: 126,
+    flex: 1,
+    minHeight: 68,
+    maxHeight: 112,
     textAlignVertical: 'top',
     backgroundColor: 'rgba(255,255,255,0.78)',
+  },
+  resultActions: {
+    gap: spacing.x2,
   },
 });

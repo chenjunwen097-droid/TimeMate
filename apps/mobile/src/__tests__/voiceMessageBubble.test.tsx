@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { VoiceMessageBubble } from '@/messages/components/VoiceMessageBubble';
 
@@ -38,5 +39,41 @@ describe('VoiceMessageBubble', () => {
         expect.objectContaining({ width: '50%' }),
       ]),
     );
+  });
+
+  it('uses ~2/5 screen width and matches single-line text message bubble height and corners', async () => {
+    const mineScreen = await render(
+      <VoiceMessageBubble
+        durationMs={3000}
+        mine
+        progress={0}
+        playing={false}
+        onPress={jest.fn()}
+      />,
+    );
+    const mineStyle = StyleSheet.flatten(
+      mineScreen.getByLabelText('播放语音 3 秒').props.style,
+    );
+    expect(mineStyle.width).toBeGreaterThanOrEqual(150);
+    expect(mineStyle.width).toBeLessThanOrEqual(225);
+    expect(mineStyle.height).toBe(46);
+    expect(mineStyle.borderRadius).toBe(20);
+    expect(mineStyle.borderBottomRightRadius).toBe(7);
+
+    const partnerScreen = await render(
+      <VoiceMessageBubble
+        durationMs={3000}
+        mine={false}
+        progress={0}
+        playing={false}
+        onPress={jest.fn()}
+      />,
+    );
+    const partnerStyle = StyleSheet.flatten(
+      partnerScreen.getByLabelText('播放语音 3 秒').props.style,
+    );
+    expect(partnerStyle.height).toBe(46);
+    expect(partnerStyle.borderRadius).toBe(20);
+    expect(partnerStyle.borderBottomLeftRadius).toBe(7);
   });
 });

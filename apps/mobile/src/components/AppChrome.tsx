@@ -76,7 +76,7 @@ export function Screen({
             </ScrollView>
           </KeyboardAvoidingView>
         ) : (
-          <View style={contentStyle}>{children}</View>
+          <View style={[styles.fixedContent, contentStyle]}>{children}</View>
         )}
       </SafeAreaView>
     </View>
@@ -423,6 +423,10 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     gap: spacing.x5,
+  },
+  fixedContent: {
+    flex: 1,
+    overflow: 'hidden',
   },
   contentPadded: {
     paddingHorizontal: spacing.x5,

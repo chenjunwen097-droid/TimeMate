@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/AuthContext';
 import type { AvatarKey, Gender } from '@/auth/types';
@@ -32,6 +33,7 @@ const genderOptions: { value: Gender; label: string }[] = [
 
 export default function ProfileEditScreen() {
   const { user, updateProfile } = useAuth();
+  const insets = useSafeAreaInsets();
   const [nickname, setNickname] = useState(user?.nickname ?? '');
   const [avatarKey, setAvatarKey] = useState<AvatarKey>(
     user?.avatar_key ?? 'lavender',
@@ -60,11 +62,15 @@ export default function ProfileEditScreen() {
   };
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="个人资料" subtitle="这些信息会同步给你和伴侣" />
 
       <View style={styles.preview}>
-        <UserAvatar avatarKey={avatarKey} size={82} />
+        <UserAvatar avatarKey={avatarKey} size={56} />
         <View style={styles.previewCopy}>
           <Text style={styles.previewName}>{nickname.trim() || '你的昵称'}</Text>
           <Text style={styles.previewHint}>选择一种属于你的头像样式</Text>
@@ -87,7 +93,7 @@ export default function ProfileEditScreen() {
                 selected && styles.avatarOptionSelected,
               ]}
             >
-              <UserAvatar avatarKey={option.key} size={48} />
+              <UserAvatar avatarKey={option.key} size={40} />
               <Text style={styles.avatarLabel}>{option.label}</Text>
             </Pressable>
           );
@@ -151,11 +157,14 @@ export default function ProfileEditScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x2,
+  },
   preview: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.x4,
-    padding: spacing.x4,
+    gap: spacing.x3,
+    padding: spacing.x3,
     borderRadius: radius.large,
     backgroundColor: 'rgba(255,255,255,0.7)',
   },
@@ -180,8 +189,9 @@ const styles = StyleSheet.create({
   },
   avatarOption: {
     width: '31.5%',
-    minHeight: 82,
-    borderRadius: 18,
+    minHeight: 68,
+    paddingVertical: spacing.x2,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x1,

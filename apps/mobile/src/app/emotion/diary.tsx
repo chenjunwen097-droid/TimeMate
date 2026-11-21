@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageHeader, PrimaryButton, Screen, sharedStyles } from '@/components/AppChrome';
 import { SunsetScene } from '@/components/Illustrations';
@@ -9,10 +10,15 @@ import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 export default function DiaryScreen() {
   const { diaryText, setDiaryText, diarySaved, saveDiary } = usePrototype();
+  const insets = useSafeAreaInsets();
   const days = ['21', '22', '23', '24', '25', '26', '27'];
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="日记" subtitle="只属于你的安静角落" />
       <View style={styles.privateTools}>
         <Pressable accessibilityRole="button" onPress={() => router.push('/emotion/tags')} style={styles.privateTool}>
@@ -71,13 +77,16 @@ export default function DiaryScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x2,
+  },
   privateTools: {
     flexDirection: 'row',
     gap: spacing.x2,
   },
   privateTool: {
-    minHeight: 40,
-    borderRadius: 20,
+    minHeight: 34,
+    borderRadius: 17,
     backgroundColor: 'rgba(255,255,255,0.7)',
     paddingHorizontal: spacing.x3,
     flexDirection: 'row',
@@ -91,10 +100,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   calendar: {
-    borderRadius: 24,
+    borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.66)',
-    padding: spacing.x4,
-    gap: spacing.x3,
+    padding: spacing.x3,
+    gap: spacing.x2,
   },
   month: {
     color: colors.ink,
@@ -107,12 +116,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   day: {
-    width: 36,
-    height: 44,
-    borderRadius: 15,
+    width: 34,
+    height: 36,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
   },
   dayActive: {
     backgroundColor: colors.lavender,
@@ -133,9 +142,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#E98B8B',
   },
   entry: {
-    gap: spacing.x3,
-    padding: spacing.x4,
-    borderRadius: 28,
+    flex: 1,
+    gap: spacing.x2,
+    padding: spacing.x3,
+    borderRadius: 24,
     backgroundColor: 'rgba(255,253,250,0.78)',
   },
   entryHeader: {
@@ -164,11 +174,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   textArea: {
-    minHeight: 140,
+    flex: 1,
+    minHeight: 68,
+    maxHeight: 120,
     textAlignVertical: 'top',
   },
   photo: {
-    borderRadius: 22,
+    height: 112,
+    borderRadius: 18,
     overflow: 'hidden',
   },
   photoTag: {
@@ -187,7 +200,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   saved: {
-    minHeight: 44,
+    minHeight: 36,
     borderRadius: radius.large,
     backgroundColor: 'rgba(223,244,235,0.85)',
     flexDirection: 'row',

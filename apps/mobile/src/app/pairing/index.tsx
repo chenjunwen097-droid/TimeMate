@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCouple } from '@/couples/CoupleContext';
 import { pairingErrorMessage } from '@/couples/errors';
@@ -23,6 +24,7 @@ import {
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 export default function PairingScreen() {
+  const insets = useSafeAreaInsets();
   const {
     status,
     invitation,
@@ -107,7 +109,11 @@ export default function PairingScreen() {
   }
 
   return (
-    <Screen style={styles.screen}>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <View style={styles.intro}>
         <LinearGradient colors={['#8796F2', '#686FD4']} style={styles.brandMark}>
           <Ionicons name="heart" size={20} color={colors.white} />
@@ -206,17 +212,17 @@ function formatExpiry(value: string): string {
 
 const styles = StyleSheet.create({
   screen: {
-    gap: spacing.x5,
-    paddingTop: spacing.x5,
+    gap: spacing.x3,
+    paddingTop: spacing.x2,
   },
   intro: {
-    gap: spacing.x3,
+    gap: spacing.x2,
     alignItems: 'flex-start',
   },
   brandMark: {
-    width: 48,
-    height: 48,
-    borderRadius: 17,
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     transform: [{ rotate: '-5deg' }],
@@ -224,20 +230,20 @@ const styles = StyleSheet.create({
   title: {
     color: colors.ink,
     fontFamily: fonts.display,
-    fontSize: 30,
-    lineHeight: 38,
+    fontSize: 26,
+    lineHeight: 32,
     fontWeight: '700',
   },
   subtitle: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    ...typeScale.body,
+    ...typeScale.small,
     maxWidth: 350,
   },
   card: {
-    gap: spacing.x3,
+    gap: spacing.x2,
     borderRadius: radius.large,
-    padding: spacing.x5,
+    padding: spacing.x4,
     backgroundColor: 'rgba(255,255,255,0.72)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.9)',

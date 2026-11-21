@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   PageHeader,
@@ -21,6 +22,7 @@ export default function CapsuleResultScreen() {
     capsuleVoiceReady,
     sendCapsule,
   } = usePrototype();
+  const insets = useSafeAreaInsets();
   const [sending, setSending] = useState(false);
   const [sentSnapshot, setSentSnapshot] = useState<{
     text: string;
@@ -61,7 +63,11 @@ export default function CapsuleResultScreen() {
   };
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="情感胶囊预览" subtitle="这是 TA 收到时的样子，预览界面不可修改" />
       <CapsuleArtifact />
       <Text style={styles.resultTitle}>对方看到的胶囊预览</Text>
@@ -116,6 +122,9 @@ export default function CapsuleResultScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x3,
+  },
   resultTitle: {
     color: colors.ink,
     fontFamily: fonts.display,
@@ -123,7 +132,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   previewCard: {
-    minHeight: 190,
+    flex: 1,
+    minHeight: 120,
+    maxHeight: 220,
     borderRadius: radius.large,
     padding: spacing.x4,
     backgroundColor: 'rgba(255,252,249,0.92)',

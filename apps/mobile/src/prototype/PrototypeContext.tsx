@@ -51,6 +51,7 @@ interface PrototypeContextValue {
   currentStatusCard: StatusCard | null;
   partnerStatusCard: StatusCard | null;
   publishStatusCard: () => Promise<void>;
+  cancelStatusCard: () => Promise<void>;
   statusSyncState: 'fixture' | 'loading' | 'ready' | 'error';
   statusSyncError: string | null;
   commonMemories: MemoryEntry[];
@@ -517,6 +518,28 @@ export function PrototypeProvider({
     statusSync,
   ]);
 
+  const cancelStatusCard = useCallback(async () => {
+    if (statusSync?.cancelActive) {
+      setStatusSyncError(null);
+      try {
+        await statusSync.cancelActive();
+        setCurrentStatusCard(null);
+        try {
+          const collection = await statusSync.load();
+          applySharedStatusCards(collection);
+        } catch {
+          // Cancel already succeeded; background polling will resync.
+        }
+        return;
+      } catch {
+        setStatusSyncState('error');
+        setStatusSyncError('当前状态没有取消成功，请检查网络后重试。');
+        throw new Error('Status Card cancellation failed');
+      }
+    }
+    setCurrentStatusCard(null);
+  }, [applySharedStatusCards, statusSync]);
+
   const sendCapsule = useCallback(async () => {
     if (
       !capsuleVoiceReady ||
@@ -690,6 +713,7 @@ export function PrototypeProvider({
       currentStatusCard,
       partnerStatusCard,
       publishStatusCard,
+      cancelStatusCard,
       statusSyncState,
       statusSyncError,
       commonMemories,
@@ -760,6 +784,7 @@ export function PrototypeProvider({
       primaryTags,
       privateInput,
       publishStatusCard,
+      cancelStatusCard,
       refreshCommonMemories,
       voiceReflection,
       saveDiary,

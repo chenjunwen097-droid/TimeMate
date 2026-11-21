@@ -97,7 +97,7 @@ export function MessagesScreenView({
     : '';
 
   return (
-    <Screen>
+    <Screen scroll={false} bottomInset={false} style={styles.screen}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>消息</Text>
@@ -233,6 +233,10 @@ export default function MessagesScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x4,
+    paddingBottom: 96,
+  },
   header: {
     paddingTop: spacing.x5,
     flexDirection: 'row',

@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -66,10 +65,8 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={[styles.keyboardView, { paddingBottom: keyboardPadding }]}
       >
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[
+        <View
+          style={[
             styles.scrollContent,
             {
               paddingBottom: keyboardMetrics.visible
@@ -182,7 +179,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             </Pressable>
           </View>
           </View>
-        </ScrollView>
+        </View>
       </KeyboardAvoidingView>
     </Screen>
   );
@@ -196,18 +193,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    flexGrow: 1,
+    flex: 1,
   },
   content: {
-    flexGrow: 1,
+    flex: 1,
     maxWidth: 430,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: spacing.x5,
-    paddingTop: spacing.x6,
-    paddingBottom: spacing.x6,
+    paddingTop: spacing.x4,
+    paddingBottom: spacing.x4,
     justifyContent: 'center',
-    gap: spacing.x7,
+    gap: spacing.x5,
   },
   contentKeyboardOpen: {
     justifyContent: 'flex-start',

@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageHeader, PrimaryButton, Screen, SecondaryButton } from '@/components/AppChrome';
 import type {
@@ -41,6 +42,7 @@ export function PrivateVentVoiceScreen({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
   const {
     setPrivateInput,
     setCapsuleInput,
@@ -139,7 +141,11 @@ export function PrivateVentVoiceScreen({
   };
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="语音输入" subtitle="让停顿和叹气也留在你的语气里" />
 
       <View style={styles.recordingStage}>
@@ -296,15 +302,19 @@ export function PrivateVentVoiceScreen({
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x3,
+  },
   recordingStage: {
-    minHeight: 450,
+    flex: 1,
+    minHeight: 280,
     borderRadius: 32,
     backgroundColor: 'rgba(255,255,255,0.68)',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    padding: spacing.x6,
-    gap: spacing.x4,
+    padding: spacing.x4,
+    gap: spacing.x3,
   },
   ambientOne: {
     position: 'absolute',

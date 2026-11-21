@@ -22,7 +22,7 @@ export default function ProfileScreen() {
   const partnerName = couple?.partner.nickname ?? '等待伴侣';
 
   return (
-    <Screen>
+    <Screen scroll={false} bottomInset={false} style={styles.screen}>
       <View style={styles.header}>
         <Text style={styles.title}>我的</Text>
       </View>
@@ -71,8 +71,12 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x3,
+    paddingBottom: 96,
+  },
   header: {
-    paddingTop: spacing.x5,
+    paddingTop: spacing.x2,
   },
   title: {
     color: colors.ink,
@@ -83,8 +87,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
-    padding: spacing.x5,
-    borderRadius: 28,
+    padding: spacing.x4,
+    borderRadius: 26,
     backgroundColor: 'rgba(255,255,255,0.7)',
   },
   profileCopy: {
@@ -124,7 +128,7 @@ const styles = StyleSheet.create({
     gap: spacing.x1,
   },
   settingRow: {
-    minHeight: 66,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,

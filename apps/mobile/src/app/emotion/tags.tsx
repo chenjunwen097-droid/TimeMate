@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageHeader, PrimaryButton, Screen, SectionTitle, sharedStyles } from '@/components/AppChrome';
 import { usePrototype } from '@/prototype/PrototypeContext';
@@ -17,10 +18,15 @@ export default function TagsScreen() {
     customTag,
     setCustomTag,
   } = usePrototype();
+  const insets = useSafeAreaInsets();
   const [saved, setSaved] = useState(false);
 
   return (
-    <Screen>
+    <Screen
+      scroll={false}
+      bottomInset={false}
+      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
+    >
       <PageHeader title="我的情绪标签" subtitle="先用几个词，把感受放到手心里" />
 
       <View>
@@ -90,14 +96,17 @@ export default function TagsScreen() {
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    gap: spacing.x3,
+  },
   tags: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.x2,
   },
   tag: {
-    minHeight: 42,
-    paddingHorizontal: spacing.x4,
+    minHeight: 36,
+    paddingHorizontal: spacing.x3,
     borderRadius: 999,
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.7)',
@@ -142,7 +151,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   saved: {
-    minHeight: 46,
+    minHeight: 38,
     borderRadius: 18,
     backgroundColor: 'rgba(223,244,235,0.86)',
     flexDirection: 'row',

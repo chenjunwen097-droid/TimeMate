@@ -12,6 +12,7 @@ describe('Status Card transport', () => {
       has_photo: true,
     });
     await transport.removeMemory('card-1');
+    await transport.cancelActive?.();
 
     expect(request).toHaveBeenNthCalledWith(1, '/api/v1/status-cards');
     expect(request).toHaveBeenNthCalledWith(2, '/api/v1/status-cards', {
@@ -25,6 +26,11 @@ describe('Status Card transport', () => {
     expect(request).toHaveBeenNthCalledWith(
       3,
       '/api/v1/status-cards/memories/card-1',
+      { method: 'DELETE' },
+    );
+    expect(request).toHaveBeenNthCalledWith(
+      4,
+      '/api/v1/status-cards/active',
       { method: 'DELETE' },
     );
   });

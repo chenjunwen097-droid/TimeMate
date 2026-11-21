@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { colors, fonts, spacing } from '@/theme';
 
@@ -16,10 +16,17 @@ export function VoiceMessageBubble({
   playing: boolean;
   onPress: () => void;
 }) {
+  const { width } = useWindowDimensions();
   const durationSeconds = Math.max(1, Math.round(durationMs / 1000));
   const normalizedProgress = Math.max(0, Math.min(1, progress));
-  const bubbleWidth = Math.min(200, Math.max(96, 84 + durationSeconds * 7));
-  const bars = [8, 13, 17, 11, 18, 14, 10, 16, 12, 15];
+  const viewportWidth = Math.min(width || 390, 430);
+  const baseWidth = Math.round(viewportWidth * 0.4);
+  const maxWidth = Math.round(viewportWidth * 0.56);
+  const bubbleWidth = Math.min(
+    maxWidth,
+    baseWidth + Math.min(Math.max(0, durationSeconds - 1), 20) * 2,
+  );
+  const bars = [9, 14, 19, 12, 20, 15, 11, 18, 13, 16];
 
   return (
     <Pressable
@@ -36,7 +43,7 @@ export function VoiceMessageBubble({
     >
       <Ionicons
         name={playing ? 'pause' : 'play'}
-        size={17}
+        size={19}
         color={mine ? colors.white : colors.lavenderDark}
       />
       <View style={styles.waveform}>
@@ -75,21 +82,22 @@ export function VoiceMessageBubble({
 
 const styles = StyleSheet.create({
   root: {
-    minWidth: 96,
-    maxWidth: 200,
-    minHeight: 38,
-    borderRadius: 14,
+    height: 46,
+    minHeight: 46,
+    borderRadius: 20,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: spacing.x4,
+    paddingVertical: 0,
   },
   mine: {
+    borderBottomRightRadius: 7,
     backgroundColor: colors.lavender,
   },
   partner: {
-    backgroundColor: colors.white,
+    borderBottomLeftRadius: 7,
+    backgroundColor: 'rgba(255,255,255,0.82)',
     borderWidth: 1,
     borderColor: 'rgba(111,116,216,0.14)',
   },
@@ -117,7 +125,7 @@ const styles = StyleSheet.create({
   duration: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
   },
   mineText: {
