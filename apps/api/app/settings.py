@@ -44,6 +44,19 @@ class Settings(BaseSettings):
     stt_timeout_seconds: float = 90
     stt_api_key: str | None = None
 
+    # MaMai AI Providers (DeepSeek + Zhipu GLM)
+    ai_enabled: bool = True
+    deepseek_api_key: str | None = None
+    deepseek_base_url: str = "https://api.deepseek.com/v1"
+    deepseek_model: str = "deepseek-chat"
+    zhipu_api_key: str | None = None
+    zhipu_base_url: str = "https://open.bigmodel.cn/api/paas/v4"
+    glm_vision_model: str = "glm-4.6v-flash"
+    glm_thinking_model: str = "glm-4.1v-thinking-flash"
+    zhipu_embedding_model: str = "embedding-3"
+    glm_max_concurrency: int = 2
+    ai_timeout_seconds: float = 25.0
+
 
 @lru_cache
 def get_settings() -> Settings:

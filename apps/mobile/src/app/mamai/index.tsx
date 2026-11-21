@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { createMaMaiTransport, type MaMaiApiMessage } from '@/api/mamai';
 import { useAuth } from '@/auth/AuthContext';
 import { Screen } from '@/components/AppChrome';
 import {
@@ -48,10 +49,20 @@ function gesturePageY(event: GestureResponderEvent): number | null {
 export default function MaMaiChatScreen() {
   const insets = useSafeAreaInsets();
   const keyboardMetrics = useKeyboardMetrics();
-  const { request } = useAuth();
+  const { accessToken, request } = useAuth();
   const { mamaiMessages, sendMaMaiMessage, markMaMaiRead } = usePrototype();
   const { couple } = useCouple();
   const [input, setInput] = useState('');
+  const [liveMessages, setLiveMessages] = useState<MaMaiApiMessage[] | null>(null);
+  const [livePrompts, setLivePrompts] = useState<string[]>([
+    '我想整理今晚的情绪',
+    '帮我看看怎么回复',
+    '陪我想清楚一件事',
+  ]);
+  const [sendingLive, setSendingLive] = useState(false);
+  const [streamingReply, setStreamingReply] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [localDividers, setLocalDividers] = useState<number[]>([]);
   const [voiceMode, setVoiceMode] = useState(false);
   const [voiceArmed, setVoiceArmed] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -89,10 +100,35 @@ export default function MaMaiChatScreen() {
     () => createSpeechToTextTransport(request),
     [request],
   );
+  const hasLiveSession = Boolean(accessToken);
+  const mamaiTransport = useMemo(
+    () => (hasLiveSession ? createMaMaiTransport(request, accessToken) : null),
+    [accessToken, hasLiveSession, request],
+  );
 
   useEffect(() => {
     markMaMaiRead();
   }, [markMaMaiRead]);
+
+  useEffect(() => {
+    if (!mamaiTransport) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const history = await mamaiTransport.loadHistory();
+        if (cancelled) return;
+        setLiveMessages(history.items);
+        if (history.quick_prompts.length > 0) {
+          setLivePrompts(history.quick_prompts);
+        }
+      } catch {
+        // Fall back quietly to prototype messages if backend history fails to load.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mamaiTransport]);
 
   const clearTimers = useCallback(() => {
     if (holdTimer.current) clearTimeout(holdTimer.current);
@@ -124,14 +160,115 @@ export default function MaMaiChatScreen() {
     [],
   );
 
+  const sendTextMessage = useCallback(
+    async (rawText: string) => {
+      const trimmed = rawText.trim();
+      if (!trimmed || transcribing || sendingLive) return;
+
+      if (!mamaiTransport) {
+        sendMaMaiMessage(trimmed);
+        requestAnimationFrame(() => {
+          scrollRef.current?.scrollToEnd({ animated: true });
+        });
+        return;
+      }
+
+      setSendingLive(true);
+      setLiveError(null);
+      setStreamingReply('');
+      const optimisticId = `local-mamai-user-${Date.now()}`;
+      const optimisticUser: MaMaiApiMessage = {
+        id: optimisticId,
+        episode_id: 'pending',
+        role: 'user',
+        content: trimmed,
+        quick_prompts: [],
+        created_at: new Date().toISOString(),
+      };
+      setLiveMessages((current) => [...(current ?? []), optimisticUser]);
+      requestAnimationFrame(() => {
+        scrollRef.current?.scrollToEnd({ animated: true });
+      });
+
+      try {
+        const result = mamaiTransport.streamMessage
+          ? await mamaiTransport.streamMessage(trimmed, {
+              onMeta: ({ user_message }) => {
+                setLiveMessages((current) =>
+                  (current ?? []).map((item) =>
+                    item.id === optimisticId ? user_message : item,
+                  ),
+                );
+              },
+              onDelta: (delta) => {
+                setStreamingReply((prev) => `${prev ?? ''}${delta}`);
+                requestAnimationFrame(() => {
+                  scrollRef.current?.scrollToEnd({ animated: true });
+                });
+              },
+            })
+          : await mamaiTransport.sendMessage(trimmed);
+
+        setLiveMessages((current) => {
+          const base = current ?? [];
+          const replaced = base.map((item) =>
+            item.id === optimisticId ? result.user_message : item,
+          );
+          const hasUser = replaced.some(
+            (item) => item.id === result.user_message.id,
+          );
+          const withUser = hasUser ? replaced : [...replaced, result.user_message];
+          return [...withUser, result.assistant_message];
+        });
+        if (result.quick_prompts.length > 0) {
+          setLivePrompts(result.quick_prompts);
+        }
+      } catch {
+        setLiveMessages((current) =>
+          (current ?? []).filter((item) => item.id !== optimisticId),
+        );
+        setLiveError('麦麦暂时没有连接成功，请稍后重试。');
+      } finally {
+        setStreamingReply(null);
+        setSendingLive(false);
+        requestAnimationFrame(() => {
+          scrollRef.current?.scrollToEnd({ animated: true });
+        });
+      }
+    },
+    [mamaiTransport, sendMaMaiMessage, sendingLive, transcribing],
+  );
+
   const send = useCallback(() => {
-    if (!input.trim() || transcribing) return;
-    sendMaMaiMessage(input);
+    if (!input.trim() || transcribing || sendingLive) return;
+    const text = input;
     setInput('');
-    requestAnimationFrame(() => {
-      scrollRef.current?.scrollToEnd({ animated: true });
-    });
-  }, [input, sendMaMaiMessage, transcribing]);
+    void sendTextMessage(text);
+  }, [input, sendTextMessage, sendingLive, transcribing]);
+
+  const startNewTopic = useCallback(async () => {
+    if (sendingLive) return;
+    if (!mamaiTransport) {
+      setLocalDividers((current) => [...current, mamaiMessages.length]);
+      return;
+    }
+    setLiveError(null);
+    try {
+      const response = await mamaiTransport.startNewTopic();
+      setLiveMessages((current) => [
+        ...(current ?? []),
+        response.divider_message,
+      ]);
+      if (response.quick_prompts.length > 0) {
+        setLivePrompts(response.quick_prompts);
+      }
+      requestAnimationFrame(() => {
+        scrollRef.current?.scrollToEnd({ animated: true });
+      });
+    } catch {
+      setLiveError('暂时无法切换新话题，请稍后重试。');
+    }
+  }, [mamaiMessages.length, mamaiTransport, sendingLive]);
 
   const startVoice = useCallback(async (): Promise<boolean> => {
     setVoiceError(null);
@@ -205,10 +342,7 @@ export default function MaMaiChatScreen() {
         );
         const text = result.transcript.trim();
         if (text) {
-          sendMaMaiMessage(text);
-          requestAnimationFrame(() => {
-            scrollRef.current?.scrollToEnd({ animated: true });
-          });
+          void sendTextMessage(text);
         }
       } catch {
         setVoiceError('语音没有识别成功，请重试。');
@@ -220,7 +354,7 @@ export default function MaMaiChatScreen() {
     [
       clearTimers,
       recordingDurationMs,
-      sendMaMaiMessage,
+      sendTextMessage,
       speechToTextTransport,
       voiceRecorder,
     ],
@@ -320,7 +454,15 @@ export default function MaMaiChatScreen() {
               <Text style={styles.meta}>你的私密关系助手</Text>
             </View>
           </View>
-          <View style={styles.headerSpacer} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="开始新话题"
+            onPress={() => void startNewTopic()}
+            style={({ pressed }) => [styles.newTopicPill, pressed && styles.pressed]}
+          >
+            <Ionicons name="refresh-outline" size={14} color={colors.lavenderDark} />
+            <Text style={styles.newTopicPillText}>新话题</Text>
+          </Pressable>
         </View>
 
         <View style={styles.privateBanner}>
@@ -348,24 +490,120 @@ export default function MaMaiChatScreen() {
           }
         >
           <Text style={styles.dayLabel}>今天</Text>
-          {mamaiMessages.map((message) => {
-            const mine = message.author === 'me';
-            return (
-              <View key={message.id} style={[styles.messageRow, mine && styles.messageRowMine]}>
-                {!mine ? (
+          {liveMessages !== null ? (
+            <>
+              {liveMessages.map((message) => {
+                if (message.role === 'divider') {
+                  return (
+                    <View key={message.id} style={styles.dividerRow}>
+                      <View style={styles.dividerLine} />
+                      <Text style={styles.dividerText}>
+                        {message.content || '开始新话题'}
+                      </Text>
+                      <View style={styles.dividerLine} />
+                    </View>
+                  );
+                }
+                const mine = message.role === 'user';
+                const time = new Date(message.created_at).toLocaleTimeString(
+                  'zh-CN',
+                  {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: false,
+                  },
+                );
+                return (
+                  <View
+                    key={message.id}
+                    style={[styles.messageRow, mine && styles.messageRowMine]}
+                  >
+                    {!mine ? (
+                      <View style={styles.smallAvatar}>
+                        <MaMaiAvatar size={30} />
+                      </View>
+                    ) : null}
+                    <View
+                      style={[
+                        styles.bubble,
+                        mine ? styles.myBubble : styles.mamaiBubble,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.messageText,
+                          mine && styles.myMessageText,
+                        ]}
+                      >
+                        {message.content}
+                      </Text>
+                    </View>
+                    <Text style={styles.time}>{time}</Text>
+                  </View>
+                );
+              })}
+              {streamingReply !== null ? (
+                <View style={styles.messageRow}>
                   <View style={styles.smallAvatar}>
                     <MaMaiAvatar size={30} />
                   </View>
-                ) : null}
-                <View style={[styles.bubble, mine ? styles.myBubble : styles.mamaiBubble]}>
-                  <Text style={[styles.messageText, mine && styles.myMessageText]}>{message.text}</Text>
+                  <View style={[styles.bubble, styles.mamaiBubble]}>
+                    {streamingReply ? (
+                      <Text style={styles.messageText}>{streamingReply}</Text>
+                    ) : (
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.lavenderDark}
+                      />
+                    )}
+                  </View>
                 </View>
-                <Text style={styles.time}>{message.time}</Text>
-              </View>
-            );
-          })}
+              ) : null}
+            </>
+          ) : (
+            mamaiMessages.map((message, index) => {
+              const mine = message.author === 'me';
+              const showDividerAfter = localDividers.includes(index + 1);
+              return (
+                <View key={message.id}>
+                  <View
+                    style={[styles.messageRow, mine && styles.messageRowMine]}
+                  >
+                    {!mine ? (
+                      <View style={styles.smallAvatar}>
+                        <MaMaiAvatar size={30} />
+                      </View>
+                    ) : null}
+                    <View
+                      style={[
+                        styles.bubble,
+                        mine ? styles.myBubble : styles.mamaiBubble,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.messageText,
+                          mine && styles.myMessageText,
+                        ]}
+                      >
+                        {message.text}
+                      </Text>
+                    </View>
+                    <Text style={styles.time}>{message.time}</Text>
+                  </View>
+                  {showDividerAfter ? (
+                    <View style={styles.dividerRow}>
+                      <View style={styles.dividerLine} />
+                      <Text style={styles.dividerText}>开始新话题</Text>
+                      <View style={styles.dividerLine} />
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })
+          )}
           <View style={styles.suggestions}>
-            {['我想整理今晚的情绪', '帮我看看怎么回复', '陪我想清楚一件事'].map((suggestion) => (
+            {livePrompts.map((suggestion) => (
               <Pressable
                 key={suggestion}
                 onPress={() => {
@@ -390,9 +628,9 @@ export default function MaMaiChatScreen() {
             },
           ]}
         >
-          {voiceError ? (
+          {voiceError || liveError ? (
             <Text accessibilityRole="alert" style={styles.voiceError}>
-              {voiceError}
+              {voiceError || liveError}
             </Text>
           ) : null}
 
@@ -593,9 +831,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerSpacer: {
-    width: 44,
-    height: 44,
+  newTopicPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.78)',
+  },
+  newTopicPillText: {
+    color: colors.lavenderDark,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+    marginVertical: spacing.x1,
+  },
+  dividerLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(102,99,126,0.28)',
+  },
+  dividerText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
   },
   identity: {
     flexDirection: 'row',

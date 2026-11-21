@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Any
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import StreamingResponse
+
+from app.ai.harness import MaMaiHarness
+from app.auth.dependencies import CurrentUser, SessionDependency
+from app.mamai.schemas import (
+    MaMaiHistoryResponse,
+    MaMaiNewTopicRequest,
+    MaMaiNewTopicResponse,
+    MaMaiSendMessageRequest,
+    MaMaiSendMessageResponse,
+)
+from app.mamai.service import MaMaiService
+
+router = APIRouter(prefix="/mamai", tags=["mamai"])
+
+
+def _service(session, request: Request) -> MaMaiService:
+    harness: MaMaiHarness = request.app.state.ai_harness
+    settings = request.app.state.settings
+    clock = getattr(request.app.state, "mamai_clock", None)
+    return MaMaiService(session, settings, harness, clock=clock)
+
+
+def _sse_event(event_name: str, payload: dict[str, Any]) -> str:
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return f"event: {event_name}\ndata: {data}\n\n"
+
+
+@router.get("/messages", response_model=MaMaiHistoryResponse)
+def get_mamai_history(
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+    limit: int = Query(default=60, ge=1, le=200),
+) -> MaMaiHistoryResponse:
+    return _service(session, request).get_history(user_id=user.id, limit=limit)
+
+
+@router.post("/episodes/new", response_model=MaMaiNewTopicResponse)
+def start_new_mamai_topic(
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+    payload: MaMaiNewTopicRequest | None = None,
+) -> MaMaiNewTopicResponse:
+    selected_id = payload.selected_message_id if payload else None
+    return _service(session, request).start_new_topic(
+        user_id=user.id,
+        selected_message_id=selected_id,
+    )
+
+
+@router.post("/messages", response_model=MaMaiSendMessageResponse)
+def send_mamai_message(
+    payload: MaMaiSendMessageRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> MaMaiSendMessageResponse:
+    return _service(session, request).send_message(
+        user_id=user.id,
+        content=payload.content,
+        selected_message_id=payload.selected_message_id,
+    )
+
+
+@router.post("/messages/stream")
+def stream_mamai_message(
+    payload: MaMaiSendMessageRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> StreamingResponse:
+    service = _service(session, request)
+    prepared = service.prepare_stream_message(
+        user_id=user.id,
+        content=payload.content,
+        selected_message_id=payload.selected_message_id,
+    )
+    harness: MaMaiHarness = request.app.state.ai_harness
+    settings = request.app.state.settings
+    session_factory = request.app.state.session_factory
+    clock = getattr(request.app.state, "mamai_clock", None)
+
+    def _event_stream() -> Iterator[str]:
+        yield _sse_event(
+            "meta",
+            {
+                "episode_id": prepared.episode_id,
+                "user_message": prepared.user_message.model_dump(mode="json"),
+            },
+        )
+        skill_used, chunks = harness.stream_mamai_chat(
+            user_input=payload.content,
+            episode_summary=prepared.episode_summary,
+            selected_context=prepared.selected_context,
+            recent_turns=prepared.recent_turns,
+        )
+        collected: list[str] = []
+        for delta in chunks:
+            if delta:
+                collected.append(delta)
+                yield _sse_event("delta", {"text": delta})
+
+        full_text = "".join(collected)
+        with session_factory() as finalize_session:
+            done_response = MaMaiService(
+                finalize_session,
+                settings,
+                harness,
+                clock=clock,
+            ).finalize_stream_message(
+                user_id=user.id,
+                episode_id=prepared.episode_id,
+                user_message=prepared.user_message,
+                assistant_text=full_text,
+                skill_used=skill_used,
+                provider_used="stream",
+                safety_triggered=skill_used == "safety-support",
+                has_anchor=prepared.has_anchor,
+            )
+        yield _sse_event("done", done_response.model_dump(mode="json"))
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )

@@ -22,9 +22,10 @@ class ResponseGuidanceService:
         message_id: str,
     ) -> tuple[Message, ResponseGuidanceResult]:
         message = self._received_message(user_id, message_id)
+        received_text = message.content.strip() or f"[对方发来了一条{message.message_type}消息]"
         try:
             return message, ResponseGuidanceResult.model_validate(
-                self.provider.build_response_guidance(message.content)
+                self.provider.build_response_guidance(received_text)
             )
         except Exception as exception:
             raise APIError(

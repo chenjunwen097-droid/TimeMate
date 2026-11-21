@@ -3,7 +3,9 @@ import { useMemo } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import type { Couple } from '@/api/couples';
+import { createMaMaiTransport } from '@/api/mamai';
 import { createPartnerStatusTransport } from '@/api/partnerStatus';
+import { createPrivateVentTransport } from '@/api/privateVent';
 import { createResponseGuidanceTransport } from '@/api/responseGuidance';
 import { useAuth } from '@/auth/AuthContext';
 import { useCouple } from '@/couples/CoupleContext';
@@ -72,6 +74,14 @@ function LiveConversation({
     () => createPartnerStatusTransport(request),
     [request],
   );
+  const mamaiTransport = useMemo(
+    () => createMaMaiTransport(request, accessToken),
+    [accessToken, request],
+  );
+  const privateVentTransport = useMemo(
+    () => createPrivateVentTransport(request),
+    [request],
+  );
   const audioRecorder = useAudioRecorder({
     ...RecordingPresets.HIGH_QUALITY,
     isMeteringEnabled: true,
@@ -103,6 +113,8 @@ function LiveConversation({
       transport={transport}
       guidanceTransport={guidanceTransport}
       statusTransport={statusTransport}
+      mamaiTransport={mamaiTransport}
+      privateVentTransport={privateVentTransport}
       currentUserId={currentUserId}
       partnerName={partnerName}
       partnerAvatarKey={couple.partner.avatar_key}

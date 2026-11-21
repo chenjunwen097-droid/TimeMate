@@ -30,8 +30,10 @@ import {
   manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
-import { UserAvatar } from '@/components/UserAvatar';
+import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import type { AvatarKey } from '@/auth/types';
+import type { MaMaiTransport } from '@/api/mamai';
+import { MaMaiSheet } from '@/mamai/MaMaiSheet';
 import {
   type ComposerPanel,
   MessageComposer,
@@ -48,7 +50,11 @@ import { usePrototype } from '@/prototype/PrototypeContext';
 import type { CommunicationStatusKind } from '@/prototype/types';
 import { ResponseGuidanceSheet } from '@/responseGuidance/ResponseGuidanceSheet';
 import type { ResponseGuidanceTransport } from '@/responseGuidance/types';
-import type { RecordedAudio, VoiceRecorder } from '@/privateVent/types';
+import type {
+  PrivateVentTransport,
+  RecordedAudio,
+  VoiceRecorder,
+} from '@/privateVent/types';
 import type { SpeechToTextTransport } from '@/speechToText/types';
 import type {
   PartnerStatus,
@@ -107,6 +113,8 @@ interface ConversationScreenProps {
   transport: ConversationTransport;
   guidanceTransport?: ResponseGuidanceTransport;
   statusTransport?: PartnerStatusTransport;
+  mamaiTransport?: MaMaiTransport;
+  privateVentTransport?: PrivateVentTransport;
   now?: () => Date;
   statusRefreshMs?: number;
   currentUserId: string;
@@ -207,6 +215,8 @@ export function ConversationScreen({
   transport,
   guidanceTransport,
   statusTransport,
+  mamaiTransport,
+  privateVentTransport,
   now = () => new Date(),
   statusRefreshMs = 30_000,
   currentUserId,
@@ -292,6 +302,9 @@ export function ConversationScreen({
   } | null>(null);
   const [guidanceTarget, setGuidanceTarget] = useState<RealtimeMessage | null>(null);
   const [guidanceVisible, setGuidanceVisible] = useState(false);
+  const [mamaiSheetVisible, setMaMaiSheetVisible] = useState(false);
+  const [mamaiAnchorMessage, setMaMaiAnchorMessage] =
+    useState<RealtimeMessage | null>(null);
   const [remoteStatuses, setRemoteStatuses] =
     useState<PartnerStatusCollection | null>(null);
   const [, setStatusClockTick] = useState(0);
@@ -1007,7 +1020,21 @@ export function ConversationScreen({
               <Text style={styles.partnerMeta}>你的伴侣</Text>
             </View>
           </View>
-          <View style={styles.headerSpacer} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="打开麦麦"
+            hitSlop={8}
+            onPress={() => {
+              setMaMaiAnchorMessage(null);
+              setMaMaiSheetVisible(true);
+            }}
+            style={({ pressed }) => [
+              styles.headerButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <MaMaiAvatar size={30} />
+          </Pressable>
         </View>
 
         <View style={styles.statusStrip}>
@@ -1672,6 +1699,24 @@ export function ConversationScreen({
                     <Text style={styles.messageActionText}>请麦麦帮我回应</Text>
                   </Pressable>
                 ) : null}
+                {!messageSheet.recalled_at ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setMaMaiAnchorMessage(messageSheet);
+                      setMessageSheet(null);
+                      setMaMaiSheetVisible(true);
+                    }}
+                    style={styles.messageAction}
+                  >
+                    <Ionicons
+                      name="chatbubble-ellipses-outline"
+                      size={20}
+                      color={colors.lavenderDark}
+                    />
+                    <Text style={styles.messageActionText}>跟麦麦聊聊这句</Text>
+                  </Pressable>
+                ) : null}
                 {messageSheet.sender_id === currentUserId && !messageSheet.recalled_at ? (
                   <Pressable
                     accessibilityRole="button"
@@ -1741,6 +1786,22 @@ export function ConversationScreen({
           onClose={() => setGuidanceVisible(false)}
         />
       ) : null}
+
+      <MaMaiSheet
+        visible={mamaiSheetVisible}
+        onClose={() => setMaMaiSheetVisible(false)}
+        selectedMessage={mamaiAnchorMessage}
+        onClearSelectedMessage={() => setMaMaiAnchorMessage(null)}
+        partnerName={partnerName}
+        mamaiTransport={mamaiTransport}
+        privateVentTransport={privateVentTransport}
+        onPutInComposer={(text) => {
+          const trimmed = text.trim();
+          if (!trimmed) return;
+          setComposerDraft(trimmed);
+          setMaMaiSheetVisible(false);
+        }}
+      />
     </Screen>
   );
 }
@@ -1860,10 +1921,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.64)',
-  },
-  headerSpacer: {
-    width: 44,
-    height: 44,
   },
   partnerIdentity: {
     flexDirection: 'row',

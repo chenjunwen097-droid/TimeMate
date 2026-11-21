@@ -1,0 +1,508 @@
+from __future__ import annotations
+
+import base64
+import json
+import re
+import threading
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any, Literal
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from app.settings import Settings
+
+ChatMessage = dict[str, Any]
+ProviderRoute = Literal["primary", "fast_async", "thinking", "vision"]
+SyncTransport = Callable[[Request, float], bytes]
+StreamTransport = Callable[[Request, float], Iterator[bytes]]
+
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+_UNCLOSED_THINK_RE = re.compile(r"<think>.*$", re.IGNORECASE | re.DOTALL)
+
+
+@dataclass(frozen=True)
+class ProviderResponse:
+    content: str
+    model: str
+    provider: str
+
+
+@dataclass(frozen=True)
+class _CandidateSpec:
+    provider: str
+    base_url: str
+    api_key: str
+    model: str
+
+
+class AICallError(RuntimeError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str,
+        status_code: int | None = None,
+        retryable: bool = True,
+    ) -> None:
+        super().__init__(message)
+        self.provider = provider
+        self.status_code = status_code
+        self.retryable = retryable
+
+
+def strip_thinking_tags(text: str) -> str:
+    cleaned = _THINK_BLOCK_RE.sub("", text)
+    cleaned = _UNCLOSED_THINK_RE.sub("", cleaned)
+    return cleaned.strip()
+
+
+class AIProviderRouter:
+    """Routes LLM calls across DeepSeek and Zhipu GLM with concurrency limits and fallbacks."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        transport: SyncTransport | None = None,
+        stream_transport: StreamTransport | None = None,
+    ) -> None:
+        self.settings = settings
+        self._transport = transport or self._default_transport
+        self._stream_transport = stream_transport or self._default_stream_transport
+        self._glm_semaphore = threading.BoundedSemaphore(max(1, settings.glm_max_concurrency))
+
+    @property
+    def has_live_provider(self) -> bool:
+        return bool(self.settings.ai_enabled and (self._key("deepseek") or self._key("zhipu")))
+
+    @property
+    def has_vision_provider(self) -> bool:
+        return bool(self.settings.ai_enabled and self._key("zhipu"))
+
+    def chat(
+        self,
+        route: ProviderRoute,
+        messages: list[ChatMessage],
+        *,
+        json_mode: bool = False,
+        temperature: float = 0.7,
+        max_tokens: int = 1200,
+    ) -> ProviderResponse:
+        candidates = self._route_candidates(route)
+        if not candidates:
+            raise AICallError(
+                "No live AI provider is configured",
+                provider="none",
+                retryable=False,
+            )
+
+        last_error: AICallError | None = None
+        for candidate in candidates:
+            try:
+                content = self._call_candidate(
+                    candidate,
+                    messages,
+                    json_mode=json_mode,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+                return ProviderResponse(
+                    content=content,
+                    model=candidate.model,
+                    provider=candidate.provider,
+                )
+            except AICallError as error:
+                last_error = error
+                continue
+
+        assert last_error is not None
+        raise last_error
+
+    def stream_chat(
+        self,
+        route: ProviderRoute,
+        messages: list[ChatMessage],
+        *,
+        temperature: float = 0.7,
+        max_tokens: int = 1200,
+    ) -> Iterator[str]:
+        candidates = self._route_candidates(route)
+        if not candidates:
+            raise AICallError(
+                "No live AI provider is configured",
+                provider="none",
+                retryable=False,
+            )
+
+        last_error: AICallError | None = None
+        for candidate in candidates:
+            emitted_any = False
+            try:
+                for chunk in self._stream_candidate(
+                    candidate,
+                    messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                ):
+                    if chunk:
+                        emitted_any = True
+                        yield chunk
+                if emitted_any:
+                    return
+                last_error = AICallError(
+                    "Stream completed without text output",
+                    provider=candidate.provider,
+                )
+            except AICallError as error:
+                if emitted_any:
+                    raise error
+                last_error = error
+                continue
+
+        if last_error is not None:
+            raise last_error
+
+    def describe_image(self, image_bytes: bytes, content_type: str) -> str | None:
+        if not self.has_vision_provider or not image_bytes:
+            return None
+        safe_type = content_type if content_type.startswith("image/") else "image/jpeg"
+        encoded = base64.b64encode(image_bytes).decode("ascii")
+        messages: list[ChatMessage] = [
+            {
+                "role": "system",
+                "content": (
+                    "你是一个客观图片描述器。请用1到2句中文客观描述图片里的主要场景、物体或文字，"
+                    "不要揣测拍摄者的心理动机或评价感情状态。"
+                ),
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "请客观描述这张聊天图片的内容。"},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{safe_type};base64,{encoded}"},
+                    },
+                ],
+            },
+        ]
+        try:
+            result = self.chat("vision", messages, temperature=0.2, max_tokens=200)
+        except Exception:
+            return None
+        description = result.content.strip()
+        return description or None
+
+    def _key(self, provider: Literal["deepseek", "zhipu"]) -> str:
+        raw = (
+            self.settings.deepseek_api_key
+            if provider == "deepseek"
+            else self.settings.zhipu_api_key
+        )
+        return (raw or "").strip()
+
+    def _route_candidates(self, route: ProviderRoute) -> list[_CandidateSpec]:
+        if not self.settings.ai_enabled:
+            return []
+
+        deepseek_key = self._key("deepseek")
+        zhipu_key = self._key("zhipu")
+
+        deepseek = (
+            _CandidateSpec(
+                provider="deepseek",
+                base_url=self.settings.deepseek_base_url.rstrip("/"),
+                api_key=deepseek_key,
+                model=self.settings.deepseek_model,
+            )
+            if deepseek_key
+            else None
+        )
+        glm_vision = (
+            _CandidateSpec(
+                provider="zhipu",
+                base_url=self.settings.zhipu_base_url.rstrip("/"),
+                api_key=zhipu_key,
+                model=self.settings.glm_vision_model,
+            )
+            if zhipu_key
+            else None
+        )
+        glm_thinking = (
+            _CandidateSpec(
+                provider="zhipu",
+                base_url=self.settings.zhipu_base_url.rstrip("/"),
+                api_key=zhipu_key,
+                model=self.settings.glm_thinking_model,
+            )
+            if zhipu_key
+            else None
+        )
+
+        ordered: list[_CandidateSpec | None]
+        if route == "primary":
+            ordered = [deepseek, glm_vision]
+        elif route == "fast_async":
+            ordered = [glm_vision, deepseek]
+        elif route == "thinking":
+            ordered = [glm_thinking, deepseek]
+        else:
+            ordered = [glm_vision]
+
+        return [spec for spec in ordered if spec is not None]
+
+    def _build_request(
+        self,
+        candidate: _CandidateSpec,
+        messages: list[ChatMessage],
+        *,
+        stream: bool,
+        json_mode: bool,
+        temperature: float,
+        max_tokens: int,
+    ) -> Request:
+        body: dict[str, Any] = {
+            "model": candidate.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": stream,
+        }
+        if json_mode and not stream:
+            body["response_format"] = {"type": "json_object"}
+
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream" if stream else "application/json",
+            "Authorization": f"Bearer {candidate.api_key}",
+        }
+        return Request(
+            f"{candidate.base_url}/chat/completions",
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+
+    def _acquire_provider_slot(self, provider: str) -> bool:
+        if provider != "zhipu":
+            return False
+        acquired = self._glm_semaphore.acquire(timeout=0.5)
+        if not acquired:
+            raise AICallError(
+                "Zhipu concurrency limit reached",
+                provider="zhipu",
+                status_code=429,
+                retryable=True,
+            )
+        return True
+
+    def _call_candidate(
+        self,
+        candidate: _CandidateSpec,
+        messages: list[ChatMessage],
+        *,
+        json_mode: bool,
+        temperature: float,
+        max_tokens: int,
+    ) -> str:
+        acquired = self._acquire_provider_slot(candidate.provider)
+        try:
+            request = self._build_request(
+                candidate,
+                messages,
+                stream=False,
+                json_mode=json_mode,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            raw = self._execute_sync(candidate.provider, request)
+        finally:
+            if acquired:
+                self._glm_semaphore.release()
+
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise AICallError(
+                "Provider returned invalid JSON",
+                provider=candidate.provider,
+            ) from exc
+
+        content = self._extract_message_content(payload)
+        cleaned = strip_thinking_tags(content)
+        if not cleaned:
+            raise AICallError(
+                "Provider returned empty content",
+                provider=candidate.provider,
+            )
+        return cleaned
+
+    def _stream_candidate(
+        self,
+        candidate: _CandidateSpec,
+        messages: list[ChatMessage],
+        *,
+        temperature: float,
+        max_tokens: int,
+    ) -> Iterator[str]:
+        acquired = self._acquire_provider_slot(candidate.provider)
+        try:
+            request = self._build_request(
+                candidate,
+                messages,
+                stream=True,
+                json_mode=False,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            raw_lines = self._execute_stream(candidate.provider, request)
+            yield from self._iter_visible_sse_deltas(candidate.provider, raw_lines)
+        finally:
+            if acquired:
+                self._glm_semaphore.release()
+
+    def _execute_sync(self, provider: str, request: Request) -> bytes:
+        try:
+            return self._transport(request, self.settings.ai_timeout_seconds)
+        except HTTPError as exc:
+            raise AICallError(
+                f"Provider returned HTTP {exc.code}",
+                provider=provider,
+                status_code=exc.code,
+                retryable=True,
+            ) from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise AICallError(
+                f"Provider transport failed: {exc}",
+                provider=provider,
+                retryable=True,
+            ) from exc
+
+    def _execute_stream(self, provider: str, request: Request) -> Iterator[bytes]:
+        try:
+            return self._stream_transport(request, self.settings.ai_timeout_seconds)
+        except HTTPError as exc:
+            raise AICallError(
+                f"Provider stream returned HTTP {exc.code}",
+                provider=provider,
+                status_code=exc.code,
+                retryable=True,
+            ) from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise AICallError(
+                f"Provider stream failed: {exc}",
+                provider=provider,
+                retryable=True,
+            ) from exc
+
+    def _iter_visible_sse_deltas(
+        self,
+        provider: str,
+        raw_lines: Iterator[bytes],
+    ) -> Iterator[str]:
+        in_think = False
+        buffer = ""
+        try:
+            for raw_line in raw_lines:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data_part = line[5:].strip()
+                if data_part == "[DONE]":
+                    break
+                try:
+                    payload = json.loads(data_part)
+                except json.JSONDecodeError:
+                    continue
+                delta = self._extract_delta_content(payload)
+                if not delta:
+                    continue
+                buffer += delta
+                while buffer:
+                    if in_think:
+                        end_idx = buffer.lower().find("</think>")
+                        if end_idx == -1:
+                            # Keep tail in case `</think>` spans chunks.
+                            buffer = buffer[-8:]
+                            break
+                        buffer = buffer[end_idx + 8 :]
+                        in_think = False
+                        continue
+                    start_idx = buffer.lower().find("<think>")
+                    if start_idx != -1:
+                        visible = buffer[:start_idx]
+                        if visible:
+                            yield visible
+                        buffer = buffer[start_idx + 7 :]
+                        in_think = True
+                        continue
+                    # Hold back possible partial `<think>` prefix at chunk end.
+                    partial_idx = buffer.rfind("<")
+                    if partial_idx != -1 and "<think>".startswith(buffer[partial_idx:].lower()):
+                        visible = buffer[:partial_idx]
+                        if visible:
+                            yield visible
+                        buffer = buffer[partial_idx:]
+                        break
+                    yield buffer
+                    buffer = ""
+        except HTTPError as exc:
+            raise AICallError(
+                f"Provider stream interrupted with HTTP {exc.code}",
+                provider=provider,
+                status_code=exc.code,
+            ) from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise AICallError(
+                f"Provider stream interrupted: {exc}",
+                provider=provider,
+            ) from exc
+
+        if buffer and not in_think and not buffer.lower().startswith("<think"):
+            yield buffer
+
+    @staticmethod
+    def _extract_message_content(payload: Any) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        choices = payload.get("choices")
+        if not isinstance(choices, list) or not choices:
+            return ""
+        first = choices[0]
+        if not isinstance(first, dict):
+            return ""
+        message = first.get("message")
+        if not isinstance(message, dict):
+            return ""
+        content = message.get("content")
+        return content if isinstance(content, str) else ""
+
+    @staticmethod
+    def _extract_delta_content(payload: Any) -> str:
+        if not isinstance(payload, dict):
+            return ""
+        choices = payload.get("choices")
+        if not isinstance(choices, list) or not choices:
+            return ""
+        first = choices[0]
+        if not isinstance(first, dict):
+            return ""
+        delta = first.get("delta")
+        if not isinstance(delta, dict):
+            return ""
+        content = delta.get("content")
+        return content if isinstance(content, str) else ""
+
+    @staticmethod
+    def _default_transport(request: Request, timeout: float) -> bytes:
+        with urlopen(request, timeout=timeout) as response:
+            return response.read()
+
+    @staticmethod
+    def _default_stream_transport(request: Request, timeout: float) -> Iterator[bytes]:
+        response = urlopen(request, timeout=timeout)
+        try:
+            yield from response
+        finally:
+            response.close()

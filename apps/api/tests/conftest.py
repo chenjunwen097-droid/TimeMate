@@ -22,6 +22,7 @@ def auth_runtime(tmp_path) -> Iterator[tuple[TestClient, sessionmaker[Session]]]
     settings = Settings(
         database_url=f"sqlite+pysqlite:///{database_path}",
         jwt_secret="test-secret-that-is-long-enough-for-jwt-signing",
+        ai_enabled=False,
     )
     app = create_app(settings=settings, auth_engine=engine)
 

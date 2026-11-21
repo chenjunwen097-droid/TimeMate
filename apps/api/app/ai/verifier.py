@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+from app.ai.providers import AIProviderRouter, ChatMessage, ProviderRoute, strip_thinking_tags
+from app.providers.text_analysis import contains_hidden_intent_claim
+
+_CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
+_CLINICAL_DIAGNOSIS_RE = re.compile(
+    r"抑郁症|焦虑症|双相情感障碍|躁郁症|强迫症|创伤后应激障碍|"
+    r"回避型人格障碍|自恋型人格障碍|边缘型人格障碍|人格障碍|精神分裂症?|NPD|BPD|PTSD",
+    re.IGNORECASE,
+)
+
+_HARMLESS_HYPERBOLE_RE = re.compile(
+    r"气死我了|气死了|累死我了|累死了|烦死我了|烦死了|笑死我了|笑死了|"
+    r"饿死我了|饿死了|困死我了|困死了|热死了|冷死了|吓死我了|吓死了|"
+    r"急死了|忙死了|无聊死了|尴尬死了"
+)
+
+_SAFETY_RISK_RE = re.compile(
+    r"不想活了?|活不下去了?|想去死|去死吧|想自杀|要自杀|自杀|自残|割腕|跳楼|吞药|轻生|"
+    r"结束生命|离开这个世界|动手打我|打我了|家暴|殴打|掐我|砍我|威胁要杀|拿刀"
+)
+
+
+class VerificationFailedError(RuntimeError):
+    pass
+
+
+def contains_clinical_diagnosis(text: str) -> bool:
+    return bool(_CLINICAL_DIAGNOSIS_RE.search(text))
+
+
+def contains_safety_risk(text: str) -> bool:
+    normalized = _HARMLESS_HYPERBOLE_RE.sub("", text)
+    return bool(_SAFETY_RISK_RE.search(normalized))
+
+
+def sanitize_chat_text(text: str) -> str:
+    cleaned = strip_thinking_tags(text)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def sanitize_stream_sentence(sentence: str) -> str:
+    if contains_hidden_intent_claim(sentence) or contains_clinical_diagnosis(sentence):
+        return "（先不急着替对方下定论，我们可以慢慢确认彼此真实的感受。）"
+    return sentence
+
+
+def extract_json_object(raw: str) -> dict[str, Any]:
+    cleaned = strip_thinking_tags(raw)
+    cleaned = _CODE_FENCE_RE.sub("", cleaned.strip()).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        cleaned = cleaned[start : end + 1]
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, dict):
+        raise ValueError("Model output must be a JSON object")
+    return parsed
+
+
+def _iter_strings(value: Any, *, skip_keys: set[str]) -> list[tuple[str, str]]:
+    collected: list[tuple[str, str]] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key in skip_keys:
+                continue
+            collected.extend(_iter_strings(item, skip_keys=skip_keys))
+    elif isinstance(value, list):
+        for item in value:
+            collected.extend(_iter_strings(item, skip_keys=skip_keys))
+    elif isinstance(value, str):
+        collected.append(("text", value))
+    return collected
+
+
+def validate_safe_output(
+    model_or_text: BaseModel | str,
+    *,
+    skip_keys: set[str] | None = None,
+) -> list[str]:
+    violations: list[str] = []
+    if isinstance(model_or_text, str):
+        pairs = [("text", model_or_text)]
+    else:
+        pairs = _iter_strings(model_or_text.model_dump(), skip_keys=skip_keys or set())
+
+    for _, text in pairs:
+        if contains_hidden_intent_claim(text):
+            violations.append(
+                "输出包含对伴侣隐藏意图的武断臆测（读心术），必须改写为不确定的温和表达。"
+            )
+        if contains_clinical_diagnosis(text):
+            violations.append("输出包含临床/心理诊断标签术语，禁止下心理诊断，请用日常感受描述。")
+    return list(dict.fromkeys(violations))
+
+
+def run_verified_json[TModel: BaseModel](
+    router: AIProviderRouter,
+    route: ProviderRoute,
+    messages: list[ChatMessage],
+    schema_cls: type[TModel],
+    *,
+    pre_validate: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    extra_validator: Callable[[TModel], list[str]] | None = None,
+    skip_guard_keys: set[str] | None = None,
+    max_repairs: int = 1,
+    temperature: float = 0.6,
+) -> TModel:
+    conversation = list(messages)
+    last_error = "Output failed verification"
+
+    for attempt in range(max_repairs + 1):
+        response = router.chat(
+            route,
+            conversation,
+            json_mode=True,
+            temperature=temperature if attempt == 0 else 0.3,
+        )
+        violations: list[str] = []
+        try:
+            payload = extract_json_object(response.content)
+            if pre_validate is not None:
+                payload = pre_validate(payload)
+            validated = schema_cls.model_validate(payload)
+        except (ValueError, json.JSONDecodeError, ValidationError) as exc:
+            violations.append(f"JSON 结构或字段校验失败：{exc}")
+            validated = None
+
+        if validated is not None:
+            violations.extend(validate_safe_output(validated, skip_keys=skip_guard_keys))
+            if extra_validator is not None:
+                violations.extend(extra_validator(validated))
+
+        if not violations and validated is not None:
+            return validated
+
+        last_error = "；".join(violations)
+        if attempt >= max_repairs:
+            break
+
+        conversation.append({"role": "assistant", "content": response.content})
+        conversation.append(
+            {
+                "role": "user",
+                "content": (
+                    f"上一次输出未通过校验，原因：{last_error}。"
+                    "请严格按照同一 JSON Schema 重新输出修正后的完整 JSON，不要附加解释。"
+                ),
+            }
+        )
+
+    raise VerificationFailedError(last_error)

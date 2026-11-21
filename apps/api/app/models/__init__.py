@@ -1,4 +1,5 @@
 from app.models.couple import Couple, CoupleInvitation, CoupleMember
+from app.models.mamai import AssistantEpisode, AssistantMessage
 from app.models.message import Message, MessageDeletion, MessageRead
 from app.models.partner_status import PartnerCommunicationStatus
 from app.models.private_vent import PrivateVentSession
@@ -9,6 +10,8 @@ from app.models.understanding_feedback import UnderstandingFeedback
 from app.models.user import User
 
 __all__ = [
+    "AssistantEpisode",
+    "AssistantMessage",
     "Couple",
     "CoupleInvitation",
     "CoupleMember",

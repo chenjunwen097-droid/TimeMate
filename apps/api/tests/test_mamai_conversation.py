@@ -1,0 +1,262 @@
+import json
+from datetime import UTC, datetime, timedelta
+
+from app import models  # noqa: F401
+from app.ai.harness import MaMaiHarness
+from app.ai.providers import AIProviderRouter
+from app.db import Base
+from app.main import create_app
+from app.settings import Settings
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
+
+def _register(client: TestClient, email: str, nickname: str = "用户") -> dict:
+    response = client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "correct horse battery staple", "nickname": nickname},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def _headers(tokens: dict) -> dict[str, str]:
+    return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+def _pair(client: TestClient, first: dict, second: dict) -> None:
+    inv = client.post("/api/v1/couples/invitations", headers=_headers(first))
+    assert inv.status_code == 201
+    bind = client.post(
+        "/api/v1/couples/bind",
+        headers=_headers(second),
+        json={"code": inv.json()["code"]},
+    )
+    assert bind.status_code == 201
+
+
+def test_mamai_chat_persists_episodes_new_topic_divider_and_privacy(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = auth_runtime
+    alice = _register(client, "alice@example.com", "阿狸")
+    bob = _register(client, "bob@example.com", "阿波")
+    _pair(client, alice, bob)
+
+    partner_msg = client.post(
+        "/api/v1/messages",
+        headers={**_headers(bob), "Idempotency-Key": "partner-msg-0001"},
+        json={"content": "今晚临时要加一会儿班，可能晚点才能聊。"},
+    )
+    assert partner_msg.status_code == 201
+    msg_id = partner_msg.json()["id"]
+
+    # Send first private MaMai message anchored to partner message
+    first = client.post(
+        "/api/v1/mamai/messages",
+        headers=_headers(alice),
+        json={"content": "有点失落，不知道怎么回才不显得咄咄逼人", "selected_message_id": msg_id},
+    )
+    assert first.status_code == 200
+    payload = first.json()
+    assert payload["active_episode"]["anchor_message_id"] == msg_id
+    assert payload["active_episode"]["turn_count"] == 1
+    assert payload["assistant_message"]["suggested_draft"]
+
+    # Start a new topic: keeps prior history, inserts divider, opens fresh active episode
+    topic = client.post("/api/v1/mamai/episodes/new", headers=_headers(alice), json={})
+    assert topic.status_code == 200
+    topic_data = topic.json()
+    assert topic_data["divider_message"]["role"] == "divider"
+    assert topic_data["active_episode"]["id"] != payload["active_episode"]["id"]
+    assert topic_data["active_episode"]["turn_count"] == 0
+
+    alice_history = client.get("/api/v1/mamai/messages", headers=_headers(alice))
+    assert alice_history.status_code == 200
+    roles = [item["role"] for item in alice_history.json()["items"]]
+    assert roles == ["user", "assistant", "divider"]
+
+    # Privacy isolation: Bob sees zero of Alice's MaMai history
+    bob_history = client.get("/api/v1/mamai/messages", headers=_headers(bob))
+    assert bob_history.status_code == 200
+    assert bob_history.json()["items"] == []
+
+
+def test_mamai_streaming_endpoint_emits_sse_and_persists_messages(tmp_path) -> None:
+    db_path = tmp_path / "stream.db"
+    engine = create_engine(
+        f"sqlite+pysqlite:///{db_path}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite+pysqlite:///{db_path}",
+        jwt_secret="test-secret-that-is-long-enough-for-jwt-signing",
+        ai_enabled=True,
+        deepseek_api_key="ds-stream-key",
+    )
+
+    def fake_stream(_request, _timeout: float):
+        chunks = [
+            "<think>thinking</think>",
+            "我听见你很累了。",
+            "你可以试着说：「今晚先好好休息。」",
+        ]
+        for part in chunks:
+            line = "data: " + json.dumps({"choices": [{"delta": {"content": part}}]}) + "\n"
+            yield line.encode("utf-8")
+        yield b"data: [DONE]\n"
+
+    app = create_app(settings=settings, auth_engine=engine)
+    router = AIProviderRouter(settings, stream_transport=fake_stream)
+    app.state.ai_harness = MaMaiHarness(settings, router=router)
+
+    with TestClient(app) as client:
+        alice = _register(client, "stream@example.com")
+        with client.stream(
+            "POST",
+            "/api/v1/mamai/messages/stream",
+            headers=_headers(alice),
+            json={"content": "不知道怎么跟他说我今天特别累"},
+        ) as resp:
+            assert resp.status_code == 200
+            body = "".join(resp.iter_text())
+
+        assert "event: meta" in body
+        assert "event: delta" in body
+        assert "event: done" in body
+        assert "<think>" not in body
+        assert "我听见你很累了。" in body
+
+        history = client.get("/api/v1/mamai/messages", headers=_headers(alice)).json()
+        assert [item["role"] for item in history["items"]] == ["user", "assistant"]
+        assert "我听见你很累了。" in history["items"][1]["content"]
+        assert history["items"][1]["suggested_draft"] == "今晚先好好休息。"
+
+    engine.dispose()
+
+
+def test_episode_rotates_automatically_after_six_hours_or_new_anchor(tmp_path) -> None:
+    db_path = tmp_path / "clock.db"
+    engine = create_engine(
+        f"sqlite+pysqlite:///{db_path}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite+pysqlite:///{db_path}",
+        jwt_secret="test-secret-that-is-long-enough-for-jwt-signing",
+        ai_enabled=False,
+    )
+    now_box = [datetime(2026, 11, 22, 10, 0, 0, tzinfo=UTC)]
+    app = create_app(settings=settings, auth_engine=engine)
+    app.state.mamai_clock = lambda: now_box[0]
+
+    with TestClient(app) as client:
+        alice = _register(client, "clock-a@example.com")
+        bob = _register(client, "clock-b@example.com")
+        _pair(client, alice, bob)
+
+        m1 = client.post(
+            "/api/v1/messages",
+            headers={**_headers(bob), "Idempotency-Key": "anchor-1-0001"},
+            json={"content": "消息一"},
+        ).json()["id"]
+        m2 = client.post(
+            "/api/v1/messages",
+            headers={**_headers(bob), "Idempotency-Key": "anchor-2-0001"},
+            json={"content": "消息二"},
+        ).json()["id"]
+
+        r1 = client.post(
+            "/api/v1/mamai/messages",
+            headers=_headers(alice),
+            json={"content": "聊聊第一条", "selected_message_id": m1},
+        ).json()
+        ep1 = r1["active_episode"]["id"]
+
+        # Switching selected_message_id rotates to a new episode
+        now_box[0] += timedelta(minutes=5)
+        r2 = client.post(
+            "/api/v1/mamai/messages",
+            headers=_headers(alice),
+            json={"content": "再聊聊第二条", "selected_message_id": m2},
+        ).json()
+        ep2 = r2["active_episode"]["id"]
+        assert ep2 != ep1
+
+        # Jumping >6 hours rotates again automatically
+        now_box[0] += timedelta(hours=7)
+        r3 = client.post(
+            "/api/v1/mamai/messages",
+            headers=_headers(alice),
+            json={"content": "七小时后继续聊", "selected_message_id": m2},
+        ).json()
+        ep3 = r3["active_episode"]["id"]
+        assert ep3 != ep2
+
+        # Cannot anchor a message from an unrelated user/couple
+        stranger = _register(client, "stranger@example.com")
+        forbidden = client.post(
+            "/api/v1/mamai/messages",
+            headers=_headers(stranger),
+            json={"content": "越权测试", "selected_message_id": m1},
+        )
+        assert forbidden.status_code == 404
+
+    engine.dispose()
+
+
+def test_safety_vs_private_vent_boundary_adr_0003_and_0015(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = auth_runtime
+    alice = _register(client, "safety@example.com")
+
+    # Private Vent stays ordinary reflection (ADR-0015)
+    vent = client.post(
+        "/api/v1/private-vents",
+        headers=_headers(alice),
+        json={"text": "我今天觉得好累，甚至有一瞬间不想活了"},
+    )
+    assert vent.status_code == 201
+    assert "analysis" in vent.json()
+    assert "drafts" in vent.json()
+
+    # MaMai Assistant Conversation triggers deterministic safety-support (ADR-0003)
+    chat = client.post(
+        "/api/v1/mamai/messages",
+        headers=_headers(alice),
+        json={"content": "我今天真的不想活了"},
+    )
+    assert chat.status_code == 200
+    assert chat.json()["assistant_message"]["safety_triggered"] is True
+    assert chat.json()["assistant_message"]["skill_used"] == "safety-support"
+    assert "12320" in chat.json()["assistant_message"]["content"]
+
+
+def test_active_episode_compacts_summary_beyond_window_without_deleting_history(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = auth_runtime
+    alice = _register(client, "compact@example.com")
+
+    latest = None
+    for idx in range(7):
+        resp = client.post(
+            "/api/v1/mamai/messages",
+            headers=_headers(alice),
+            json={"content": f"第 {idx + 1} 轮倾诉：今天有点想他了"},
+        )
+        assert resp.status_code == 200
+        latest = resp.json()
+
+    assert latest is not None
+    assert latest["active_episode"]["turn_count"] == 7
+    assert latest["active_episode"]["summary"]
+
+    history = client.get("/api/v1/mamai/messages", headers=_headers(alice)).json()
+    assert len(history["items"]) == 14

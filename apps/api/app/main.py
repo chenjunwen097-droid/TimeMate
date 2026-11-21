@@ -5,12 +5,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
+from app.ai.harness import (
+    HarnessResponseGuidanceProvider,
+    HarnessTextAnalysisProvider,
+    MaMaiHarness,
+)
 from app.auth.router import router as auth_router
 from app.common_memories.router import router as common_memories_router
 from app.couples.router import router as couples_router
 from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.errors import register_exception_handlers
+from app.mamai.router import router as mamai_router
 from app.media.router import router as media_router
 from app.messages.router import router as messages_router
 from app.partner_status.router import router as partner_status_router
@@ -20,8 +26,6 @@ from app.providers.speech_to_text import (
     create_speech_to_text_provider,
 )
 from app.providers.text_analysis import (
-    LocalChineseResponseGuidanceProvider,
-    LocalChineseTextAnalysisProvider,
     ResponseGuidanceProvider,
     TextAnalysisProvider,
 )
@@ -62,7 +66,12 @@ def create_app(
     app.state.partner_status_clock = lambda: datetime.now(UTC)
     app.state.status_card_clock = lambda: datetime.now(UTC)
     app.state.memory_clock = lambda: datetime.now(UTC)
-    app.state.private_vent_provider = private_vent_provider or LocalChineseTextAnalysisProvider()
+    app.state.mamai_clock = lambda: datetime.now(UTC)
+    ai_harness = MaMaiHarness(app_settings)
+    app.state.ai_harness = ai_harness
+    app.state.private_vent_provider = private_vent_provider or HarnessTextAnalysisProvider(
+        ai_harness
+    )
     app.state.private_audio_storage = private_audio_storage or S3PrivateAudioStorage(app_settings)
     app.state.speech_to_text_provider = speech_to_text_provider or create_speech_to_text_provider(
         base_url=app_settings.stt_base_url,
@@ -72,7 +81,7 @@ def create_app(
         api_key=app_settings.stt_api_key,
     )
     app.state.response_guidance_provider = (
-        response_guidance_provider or LocalChineseResponseGuidanceProvider()
+        response_guidance_provider or HarnessResponseGuidanceProvider(ai_harness)
     )
     app.state.media_storage = media_storage or S3SharedMediaStorage(app_settings)
 
@@ -99,6 +108,7 @@ def create_app(
     app.include_router(response_guidance_router, prefix="/api/v1")
     app.include_router(speech_to_text_router, prefix="/api/v1")
     app.include_router(understanding_feedback_router, prefix="/api/v1")
+    app.include_router(mamai_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:

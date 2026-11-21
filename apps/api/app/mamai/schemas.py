@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class MaMaiSendMessageRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+    selected_message_id: str | None = Field(default=None, max_length=36)
+
+    @field_validator("content")
+    @classmethod
+    def strip_non_blank(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Message content cannot be blank")
+        return stripped
+
+
+class MaMaiNewTopicRequest(BaseModel):
+    selected_message_id: str | None = Field(default=None, max_length=36)
+
+
+class MaMaiEpisodeResponse(BaseModel):
+    id: str
+    status: Literal["active", "archived"]
+    anchor_message_id: str | None = None
+    anchor_preview: str | None = None
+    summary: str | None = None
+    turn_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class MaMaiMessageResponse(BaseModel):
+    id: str
+    episode_id: str
+    role: Literal["user", "assistant", "divider", "system_card"]
+    content: str
+    anchor_message_id: str | None = None
+    anchor_preview: str | None = None
+    suggested_draft: str | None = None
+    quick_prompts: list[str] = Field(default_factory=list)
+    skill_used: str | None = None
+    safety_triggered: bool = False
+    created_at: datetime
+
+
+class MaMaiHistoryResponse(BaseModel):
+    items: list[MaMaiMessageResponse]
+    active_episode: MaMaiEpisodeResponse
+    quick_prompts: list[str]
+
+
+class MaMaiSendMessageResponse(BaseModel):
+    user_message: MaMaiMessageResponse
+    assistant_message: MaMaiMessageResponse
+    active_episode: MaMaiEpisodeResponse
+    quick_prompts: list[str]
+
+
+class MaMaiNewTopicResponse(BaseModel):
+    active_episode: MaMaiEpisodeResponse
+    divider_message: MaMaiMessageResponse
+    quick_prompts: list[str]

@@ -1,0 +1,533 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.ai.harness import MaMaiHarness, MaMaiReplyResult
+from app.ai.verifier import contains_safety_risk, sanitize_chat_text, validate_safe_output
+from app.errors import APIError
+from app.mamai.schemas import (
+    MaMaiEpisodeResponse,
+    MaMaiHistoryResponse,
+    MaMaiMessageResponse,
+    MaMaiNewTopicResponse,
+    MaMaiSendMessageResponse,
+)
+from app.models import AssistantEpisode, AssistantMessage, CoupleMember, Message
+from app.settings import Settings
+from app.storage.s3_clients import build_internal_s3_client
+
+EPISODE_SILENCE_TIMEOUT = timedelta(hours=6)
+COMPACTION_TURN_THRESHOLD = 12
+KEEP_RECENT_TURNS = 4
+
+
+@dataclass(frozen=True)
+class PreparedStreamContext:
+    episode_id: str
+    user_message: MaMaiMessageResponse
+    episode_summary: str | None
+    selected_context: str | None
+    recent_turns: list[tuple[str, str]]
+    has_anchor: bool
+
+
+@dataclass(frozen=True)
+class _SelectedAnchor:
+    message_id: str
+    preview: str
+    context_text: str
+    image_caption: str | None
+
+
+class MaMaiService:
+    """Persists private Assistant Conversation streams, episodes, and compaction."""
+
+    def __init__(
+        self,
+        session: Session,
+        settings: Settings,
+        harness: MaMaiHarness,
+        *,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self.session = session
+        self.settings = settings
+        self.harness = harness
+        self.clock = clock or (lambda: datetime.now(UTC))
+
+    def get_history(self, *, user_id: str, limit: int = 60) -> MaMaiHistoryResponse:
+        now = self.clock()
+        episode = self._get_or_create_active_episode(user_id=user_id, now=now)
+        messages = self.session.scalars(
+            select(AssistantMessage)
+            .where(AssistantMessage.user_id == user_id)
+            .order_by(AssistantMessage.created_at.desc(), AssistantMessage.id.desc())
+            .limit(max(1, min(limit, 200)))
+        ).all()
+        chronological = list(reversed(messages))
+        self.session.commit()
+        return MaMaiHistoryResponse(
+            items=[self._to_message_response(item) for item in chronological],
+            active_episode=self._to_episode_response(episode),
+            quick_prompts=self.harness.suggest_prompts(
+                has_anchor=episode.anchor_message_id is not None
+            ),
+        )
+
+    def start_new_topic(
+        self,
+        *,
+        user_id: str,
+        selected_message_id: str | None = None,
+    ) -> MaMaiNewTopicResponse:
+        now = self.clock()
+        anchor = (
+            self._resolve_selected_anchor(user_id=user_id, message_id=selected_message_id)
+            if selected_message_id
+            else None
+        )
+        current = self._latest_active_episode(user_id=user_id)
+        if current is not None:
+            self._archive_episode(current, now=now)
+
+        episode = AssistantEpisode(
+            id=str(uuid4()),
+            user_id=user_id,
+            anchor_message_id=anchor.message_id if anchor else None,
+            anchor_preview=anchor.preview if anchor else None,
+            anchor_image_caption=anchor.image_caption if anchor else None,
+            status="active",
+            turn_count=0,
+            created_at=now,
+            updated_at=now,
+        )
+        self.session.add(episode)
+        self.session.flush()
+
+        divider = AssistantMessage(
+            id=str(uuid4()),
+            user_id=user_id,
+            episode_id=episode.id,
+            role="divider",
+            content="开始新话题",
+            metadata_json=self._dump_meta(
+                {
+                    "anchor_message_id": anchor.message_id if anchor else None,
+                    "anchor_preview": anchor.preview if anchor else None,
+                }
+            ),
+            created_at=now,
+        )
+        self.session.add(divider)
+        self.session.commit()
+        return MaMaiNewTopicResponse(
+            active_episode=self._to_episode_response(episode),
+            divider_message=self._to_message_response(divider),
+            quick_prompts=self.harness.suggest_prompts(has_anchor=anchor is not None),
+        )
+
+    def send_message(
+        self,
+        *,
+        user_id: str,
+        content: str,
+        selected_message_id: str | None = None,
+    ) -> MaMaiSendMessageResponse:
+        prepared = self.prepare_stream_message(
+            user_id=user_id,
+            content=content,
+            selected_message_id=selected_message_id,
+        )
+        reply = self.harness.reply_mamai_chat(
+            user_input=content,
+            episode_summary=prepared.episode_summary,
+            selected_context=prepared.selected_context,
+            recent_turns=prepared.recent_turns,
+        )
+        return self.finalize_stream_message(
+            user_id=user_id,
+            episode_id=prepared.episode_id,
+            user_message=prepared.user_message,
+            assistant_text=reply.content,
+            skill_used=reply.skill,
+            provider_used=reply.provider,
+            safety_triggered=reply.safety_triggered,
+            has_anchor=prepared.has_anchor,
+            reply_override=reply,
+        )
+
+    def prepare_stream_message(
+        self,
+        *,
+        user_id: str,
+        content: str,
+        selected_message_id: str | None = None,
+    ) -> PreparedStreamContext:
+        now = self.clock()
+        episode = self._ensure_active_episode(
+            user_id=user_id,
+            selected_message_id=selected_message_id,
+            now=now,
+        )
+        prior_turns = self._episode_turns(episode.id)
+        episode_summary, recent_turns = self._maybe_compact_active_window(
+            episode,
+            prior_turns,
+        )
+
+        user_msg = AssistantMessage(
+            id=str(uuid4()),
+            user_id=user_id,
+            episode_id=episode.id,
+            role="user",
+            content=content,
+            metadata_json=self._dump_meta(
+                {
+                    "anchor_message_id": episode.anchor_message_id,
+                    "anchor_preview": episode.anchor_preview,
+                }
+            ),
+            created_at=now,
+        )
+        self.session.add(user_msg)
+        episode.updated_at = now
+        self.session.commit()
+
+        return PreparedStreamContext(
+            episode_id=episode.id,
+            user_message=self._to_message_response(user_msg),
+            episode_summary=episode_summary,
+            selected_context=self._episode_selected_context(episode),
+            recent_turns=recent_turns,
+            has_anchor=episode.anchor_message_id is not None,
+        )
+
+    def finalize_stream_message(
+        self,
+        *,
+        user_id: str,
+        episode_id: str,
+        user_message: MaMaiMessageResponse,
+        assistant_text: str,
+        skill_used: str,
+        provider_used: str,
+        safety_triggered: bool,
+        has_anchor: bool,
+        reply_override: MaMaiReplyResult | None = None,
+    ) -> MaMaiSendMessageResponse:
+        now = self.clock()
+        episode = self.session.scalar(
+            select(AssistantEpisode).where(
+                AssistantEpisode.id == episode_id,
+                AssistantEpisode.user_id == user_id,
+            )
+        )
+        if episode is None:
+            raise APIError(404, "episode_not_found", "Assistant episode not found")
+
+        cleaned = sanitize_chat_text(assistant_text)
+        if not cleaned or validate_safe_output(cleaned):
+            fallback = self.harness.reply_mamai_chat(
+                user_input=user_message.content,
+                episode_summary=episode.summary,
+                selected_context=self._episode_selected_context(episode),
+                recent_turns=(),
+            )
+            cleaned = fallback.content
+            skill_used = fallback.skill
+            safety_triggered = fallback.safety_triggered
+
+        suggested_draft = (
+            reply_override.suggested_draft
+            if reply_override is not None
+            else self.harness._extract_suggested_draft(cleaned)
+        )
+        quick_prompts = (
+            reply_override.quick_prompts
+            if reply_override is not None
+            else self.harness.suggest_prompts(has_anchor=has_anchor)
+        )
+
+        # Ensure assistant message timestamp never precedes user message on fast clocks.
+        user_created = self._as_utc(user_message.created_at)
+        assistant_created = (
+            now if self._as_utc(now) > user_created else user_created + timedelta(milliseconds=1)
+        )
+        assistant_msg = AssistantMessage(
+            id=str(uuid4()),
+            user_id=user_id,
+            episode_id=episode.id,
+            role="assistant",
+            content=cleaned,
+            metadata_json=self._dump_meta(
+                {
+                    "suggested_draft": suggested_draft,
+                    "quick_prompts": quick_prompts,
+                    "skill_used": skill_used,
+                    "provider_used": provider_used,
+                    "safety_triggered": safety_triggered,
+                }
+            ),
+            created_at=assistant_created,
+        )
+        self.session.add(assistant_msg)
+        episode.turn_count = episode.turn_count + 1
+        episode.updated_at = assistant_created
+        self.session.commit()
+
+        return MaMaiSendMessageResponse(
+            user_message=user_message,
+            assistant_message=self._to_message_response(assistant_msg),
+            active_episode=self._to_episode_response(episode),
+            quick_prompts=quick_prompts,
+        )
+
+    def _latest_active_episode(self, *, user_id: str) -> AssistantEpisode | None:
+        return self.session.scalar(
+            select(AssistantEpisode)
+            .where(
+                AssistantEpisode.user_id == user_id,
+                AssistantEpisode.status == "active",
+            )
+            .order_by(AssistantEpisode.created_at.desc(), AssistantEpisode.id.desc())
+        )
+
+    def _get_or_create_active_episode(
+        self,
+        *,
+        user_id: str,
+        now: datetime,
+    ) -> AssistantEpisode:
+        current = self._latest_active_episode(user_id=user_id)
+        if current is not None:
+            if current.turn_count > 0 and self._is_episode_stale(current, now):
+                self._archive_episode(current, now=now)
+            else:
+                return current
+        episode = AssistantEpisode(
+            id=str(uuid4()),
+            user_id=user_id,
+            status="active",
+            turn_count=0,
+            created_at=now,
+            updated_at=now,
+        )
+        self.session.add(episode)
+        self.session.flush()
+        return episode
+
+    def _ensure_active_episode(
+        self,
+        *,
+        user_id: str,
+        selected_message_id: str | None,
+        now: datetime,
+    ) -> AssistantEpisode:
+        anchor = (
+            self._resolve_selected_anchor(user_id=user_id, message_id=selected_message_id)
+            if selected_message_id
+            else None
+        )
+        current = self._latest_active_episode(user_id=user_id)
+        if current is not None:
+            stale = current.turn_count > 0 and self._is_episode_stale(current, now)
+            anchor_changed = (
+                anchor is not None
+                and anchor.message_id != current.anchor_message_id
+                and current.turn_count > 0
+            )
+            if not stale and not anchor_changed:
+                if anchor is not None and anchor.message_id != current.anchor_message_id:
+                    current.anchor_message_id = anchor.message_id
+                    current.anchor_preview = anchor.preview
+                    current.anchor_image_caption = anchor.image_caption
+                    current.updated_at = now
+                return current
+            self._archive_episode(current, now=now)
+
+        episode = AssistantEpisode(
+            id=str(uuid4()),
+            user_id=user_id,
+            anchor_message_id=anchor.message_id if anchor else None,
+            anchor_preview=anchor.preview if anchor else None,
+            anchor_image_caption=anchor.image_caption if anchor else None,
+            status="active",
+            turn_count=0,
+            created_at=now,
+            updated_at=now,
+        )
+        self.session.add(episode)
+        self.session.flush()
+        return episode
+
+    def _is_episode_stale(self, episode: AssistantEpisode, now: datetime) -> bool:
+        latest_msg_time = self.session.scalar(
+            select(AssistantMessage.created_at)
+            .where(
+                AssistantMessage.episode_id == episode.id,
+                AssistantMessage.role.in_(("user", "assistant")),
+            )
+            .order_by(AssistantMessage.created_at.desc())
+            .limit(1)
+        )
+        reference = latest_msg_time or episode.updated_at or episode.created_at
+        return self._as_utc(now) - self._as_utc(reference) > EPISODE_SILENCE_TIMEOUT
+
+    def _archive_episode(self, episode: AssistantEpisode, *, now: datetime) -> None:
+        turns = self._episode_turns(episode.id)
+        if turns:
+            episode.summary = self.harness.compact_episode(
+                turns,
+                previous_summary=episode.summary,
+            )
+        episode.status = "archived"
+        episode.closed_at = now
+        episode.updated_at = now
+
+    def _episode_turns(self, episode_id: str) -> list[tuple[str, str]]:
+        rows = self.session.scalars(
+            select(AssistantMessage)
+            .where(
+                AssistantMessage.episode_id == episode_id,
+                AssistantMessage.role.in_(("user", "assistant")),
+            )
+            .order_by(AssistantMessage.created_at.asc(), AssistantMessage.id.asc())
+        ).all()
+        return [(row.role, row.content) for row in rows]
+
+    def _maybe_compact_active_window(
+        self,
+        episode: AssistantEpisode,
+        turns: list[tuple[str, str]],
+    ) -> tuple[str | None, list[tuple[str, str]]]:
+        if len(turns) < COMPACTION_TURN_THRESHOLD:
+            return episode.summary, turns
+        older = turns[:-KEEP_RECENT_TURNS]
+        recent = turns[-KEEP_RECENT_TURNS:]
+        episode.summary = self.harness.compact_episode(
+            older,
+            previous_summary=episode.summary,
+        )
+        return episode.summary, recent
+
+    def _resolve_selected_anchor(self, *, user_id: str, message_id: str) -> _SelectedAnchor:
+        membership = self.session.get(CoupleMember, user_id)
+        message = (
+            None
+            if membership is None
+            else self.session.scalar(
+                select(Message).where(
+                    Message.id == message_id,
+                    Message.couple_id == membership.couple_id,
+                )
+            )
+        )
+        if message is None or message.recalled_at is not None:
+            raise APIError(404, "message_not_found", "Message not found")
+
+        type_labels = {
+            "image": "[图片消息]",
+            "voice": "[语音消息]",
+            "video": "[视频消息]",
+            "file": "[文件消息]",
+        }
+        preview = message.content.strip()[:160] or type_labels.get(message.message_type, "[消息]")
+        image_caption: str | None = None
+        if message.message_type == "image":
+            image_caption = self._describe_message_image(message)
+
+        speaker = "我发给伴侣的消息" if message.sender_id == user_id else "伴侣发来的消息"
+        context_lines = [f"{speaker}：{preview}"]
+        if image_caption:
+            context_lines.append(f"[图片客观画面描述：{image_caption}]")
+        return _SelectedAnchor(
+            message_id=message.id,
+            preview=preview,
+            context_text="\n".join(context_lines),
+            image_caption=image_caption,
+        )
+
+    def _describe_message_image(self, message: Message) -> str | None:
+        if not self.harness.router.has_vision_provider:
+            return None
+        meta = message.message_metadata
+        object_key = meta.get("object_key")
+        if not isinstance(object_key, str) or not object_key:
+            return None
+        content_type = meta.get("content_type")
+        safe_type = content_type if isinstance(content_type, str) else "image/jpeg"
+        try:
+            client = build_internal_s3_client(self.settings)
+            obj = client.get_object(Bucket=self.settings.s3_bucket, Key=object_key)
+            raw_bytes = obj["Body"].read()
+        except Exception:
+            return None
+        return self.harness.router.describe_image(raw_bytes, safe_type)
+
+    @staticmethod
+    def _episode_selected_context(episode: AssistantEpisode) -> str | None:
+        if not episode.anchor_preview and not episode.anchor_image_caption:
+            return None
+        lines: list[str] = []
+        if episode.anchor_preview:
+            lines.append(f"引用消息：{episode.anchor_preview}")
+        if episode.anchor_image_caption:
+            lines.append(f"[图片客观画面描述：{episode.anchor_image_caption}]")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _dump_meta(meta: dict[str, Any]) -> str:
+        return json.dumps(meta, ensure_ascii=False, separators=(",", ":"))
+
+    @staticmethod
+    def _to_episode_response(episode: AssistantEpisode) -> MaMaiEpisodeResponse:
+        status_val = "archived" if episode.status == "archived" else "active"
+        return MaMaiEpisodeResponse(
+            id=episode.id,
+            status=status_val,
+            anchor_message_id=episode.anchor_message_id,
+            anchor_preview=episode.anchor_preview,
+            summary=episode.summary,
+            turn_count=episode.turn_count,
+            created_at=episode.created_at,
+            updated_at=episode.updated_at,
+        )
+
+    @staticmethod
+    def _to_message_response(message: AssistantMessage) -> MaMaiMessageResponse:
+        meta = message.message_metadata
+        role_val = message.role
+        if role_val not in {"user", "assistant", "divider", "system_card"}:
+            role_val = "assistant"
+        quick_prompts = meta.get("quick_prompts")
+        return MaMaiMessageResponse(
+            id=message.id,
+            episode_id=message.episode_id,
+            role=role_val,  # type: ignore[arg-type]
+            content=message.content,
+            anchor_message_id=meta.get("anchor_message_id"),
+            anchor_preview=meta.get("anchor_preview"),
+            suggested_draft=meta.get("suggested_draft"),
+            quick_prompts=quick_prompts if isinstance(quick_prompts, list) else [],
+            skill_used=meta.get("skill_used"),
+            safety_triggered=bool(meta.get("safety_triggered", False)),
+            created_at=message.created_at,
+        )
+
+    @staticmethod
+    def _as_utc(value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+
+def is_safety_trigger(text: str) -> bool:
+    return contains_safety_risk(text)
