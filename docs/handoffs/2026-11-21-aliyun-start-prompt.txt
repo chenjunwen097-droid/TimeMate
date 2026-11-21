@@ -1,0 +1,25 @@
+You are continuing the TimeMate project on branch `master` to execute Plan A (Aliyun ECS IP Deployment & Android APK distribution).
+
+First read:
+1. AGENTS.md
+2. docs/handoffs/2026-11-21-aliyun-ecs-deployment-handoff.md
+3. Only the ADRs and verification documents named in the handoff (`0016`, `0017`, `0018`, `status-cards.md`, `chat-composer-media-stt.md`).
+
+Key Context & Assets:
+- Cloud Server: Aliyun Shenzhen ECS (2 vCPU, 2 GiB RAM, 40GB disk, Ubuntu 22.04), Public IP `47.115.148.30`.
+- Domain: Purchased `.com` on Aliyun, not yet filed (未备案). We are using Public IP `http://47.115.148.30:8001` and `http://47.115.148.30:9000` to bypass domain ICP interception immediately, leaving zero-data-loss seamless HTTPS domain upgrade for later.
+- Goal: Enable two Android phones to install standalone `.apk` packages, detach completely from PC/USB cables, and complete couple pairing and real-time interaction over the public network.
+
+Priority Tasks:
+1. Backend Public S3 Endpoint:
+   - Add `s3_public_endpoint: str | None = None` (`TIMEMATE_S3_PUBLIC_ENDPOINT`) in `apps/api/app/settings.py` so presigned upload/download URLs work for clients using `http://47.115.148.30:9000`.
+   - Update `shared_media.py` and `private_audio.py` to rewrite endpoints appropriately.
+   - Add unit tests in `apps/api/tests/test_storage_public_endpoint.py`.
+2. Production Deployment Stack:
+   - Create `apps/api/Dockerfile` and `compose.prod.yaml` wiring postgres, redis, minio, api, and funasr.
+   - Document ECS 2GB Swap configuration and security group open ports (22, 8001, 9000).
+3. Mobile Standalone APK Configuration:
+   - Add `android.package`: `"com.timemate.app"` and `"usesCleartextTraffic": true` to `apps/mobile/app.json`.
+   - Add `apps/mobile/eas.json` with a preview build profile outputting `.apk` with `EXPO_PUBLIC_API_BASE_URL=http://47.115.148.30:8001`.
+   - Provide build instructions (cloud EAS or local build).
+4. Run `.\scripts\verify.ps1` before any git commit and ensure explicit-path staging only. Never touch `prd.md`, `技术文档.md`, or `ui参考图.png`.
