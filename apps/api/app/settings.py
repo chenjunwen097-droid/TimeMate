@@ -51,6 +51,12 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-chat"
     zhipu_api_key: str | None = None
     zhipu_base_url: str = "https://open.bigmodel.cn/api/paas/v4"
+    glm_primary_models: list[str] = Field(
+        default_factory=lambda: ["glm-4.7-flash", "glm-4.5-flash", "glm-4-flash-250414"]
+    )
+    glm_fast_models: list[str] = Field(
+        default_factory=lambda: ["glm-4.5-flash", "glm-4-flash-250414", "glm-4.7-flash"]
+    )
     glm_vision_model: str = "glm-4.6v-flash"
     glm_thinking_model: str = "glm-4.1v-thinking-flash"
     zhipu_embedding_model: str = "embedding-3"

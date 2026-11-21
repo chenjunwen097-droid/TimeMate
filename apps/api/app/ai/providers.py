@@ -19,6 +19,7 @@ StreamTransport = Callable[[Request, float], Iterator[bytes]]
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 _UNCLOSED_THINK_RE = re.compile(r"<think>.*$", re.IGNORECASE | re.DOTALL)
+_ANSWER_TAG_RE = re.compile(r"</?answer>", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,8 @@ class _CandidateSpec:
     base_url: str
     api_key: str
     model: str
+    disable_thinking: bool = False
+    supports_json_mode: bool = True
 
 
 class AICallError(RuntimeError):
@@ -44,17 +47,30 @@ class AICallError(RuntimeError):
         provider: str,
         status_code: int | None = None,
         retryable: bool = True,
+        concurrency_limited: bool = False,
     ) -> None:
         super().__init__(message)
         self.provider = provider
         self.status_code = status_code
         self.retryable = retryable
+        self.concurrency_limited = concurrency_limited
 
 
 def strip_thinking_tags(text: str) -> str:
     cleaned = _THINK_BLOCK_RE.sub("", text)
     cleaned = _UNCLOSED_THINK_RE.sub("", cleaned)
+    cleaned = _ANSWER_TAG_RE.sub("", cleaned)
     return cleaned.strip()
+
+
+def _supports_thinking_toggle(model: str) -> bool:
+    """GLM 4.5/4.7 default to reasoning mode; toggle off so short outputs populate content."""
+    return model.lower().startswith(("glm-4.5", "glm-4.7"))
+
+
+def _supports_json_object_mode(provider: str, model: str) -> bool:
+    """glm-4-flash-250414 stalls on response_format=json_object; verifier parses raw JSON text."""
+    return not (provider == "zhipu" and model.lower().startswith("glm-4-flash"))
 
 
 class AIProviderRouter:
@@ -102,7 +118,10 @@ class AIProviderRouter:
             )
 
         last_error: AICallError | None = None
+        saturated_providers: set[str] = set()
         for candidate in candidates:
+            if candidate.provider in saturated_providers:
+                continue
             try:
                 content = self._call_candidate(
                     candidate,
@@ -117,6 +136,8 @@ class AIProviderRouter:
                     provider=candidate.provider,
                 )
             except AICallError as error:
+                if error.concurrency_limited:
+                    saturated_providers.add(candidate.provider)
                 last_error = error
                 continue
 
@@ -140,7 +161,10 @@ class AIProviderRouter:
             )
 
         last_error: AICallError | None = None
+        saturated_providers: set[str] = set()
         for candidate in candidates:
+            if candidate.provider in saturated_providers:
+                continue
             emitted_any = False
             try:
                 for chunk in self._stream_candidate(
@@ -161,6 +185,8 @@ class AIProviderRouter:
             except AICallError as error:
                 if emitted_any:
                     raise error
+                if error.concurrency_limited:
+                    saturated_providers.add(candidate.provider)
                 last_error = error
                 continue
 
@@ -274,6 +300,22 @@ class AIProviderRouter:
         )
         return (raw or "").strip()
 
+    def _zhipu_candidate(
+        self,
+        zhipu_key: str,
+        model: str,
+        *,
+        disable_thinking: bool,
+    ) -> _CandidateSpec:
+        return _CandidateSpec(
+            provider="zhipu",
+            base_url=self.settings.zhipu_base_url.rstrip("/"),
+            api_key=zhipu_key,
+            model=model,
+            disable_thinking=disable_thinking and _supports_thinking_toggle(model),
+            supports_json_mode=_supports_json_object_mode("zhipu", model),
+        )
+
     def _route_candidates(self, route: ProviderRoute) -> list[_CandidateSpec]:
         if not self.settings.ai_enabled:
             return []
@@ -287,42 +329,50 @@ class AIProviderRouter:
                 base_url=self.settings.deepseek_base_url.rstrip("/"),
                 api_key=deepseek_key,
                 model=self.settings.deepseek_model,
+                disable_thinking=False,
+                supports_json_mode=True,
             )
             if deepseek_key
             else None
         )
-        glm_vision = (
-            _CandidateSpec(
-                provider="zhipu",
-                base_url=self.settings.zhipu_base_url.rstrip("/"),
-                api_key=zhipu_key,
-                model=self.settings.glm_vision_model,
-            )
-            if zhipu_key
-            else None
-        )
-        glm_thinking = (
-            _CandidateSpec(
-                provider="zhipu",
-                base_url=self.settings.zhipu_base_url.rstrip("/"),
-                api_key=zhipu_key,
-                model=self.settings.glm_thinking_model,
-            )
-            if zhipu_key
-            else None
-        )
 
-        ordered: list[_CandidateSpec | None]
+        ordered: list[_CandidateSpec | None] = []
         if route == "primary":
-            ordered = [deepseek, glm_vision]
+            if zhipu_key:
+                for model in self.settings.glm_primary_models:
+                    ordered.append(self._zhipu_candidate(zhipu_key, model, disable_thinking=True))
+            ordered.append(deepseek)
         elif route == "fast_async":
-            ordered = [glm_vision, deepseek]
+            if zhipu_key:
+                for model in self.settings.glm_fast_models:
+                    ordered.append(self._zhipu_candidate(zhipu_key, model, disable_thinking=True))
+            ordered.append(deepseek)
         elif route == "thinking":
-            ordered = [glm_thinking, deepseek]
+            if zhipu_key:
+                for model in (
+                    "glm-4.7-flash",
+                    "glm-4.5-flash",
+                    self.settings.glm_thinking_model,
+                    "glm-4-flash-250414",
+                ):
+                    ordered.append(self._zhipu_candidate(zhipu_key, model, disable_thinking=False))
+            ordered.append(deepseek)
         else:
-            ordered = [glm_vision]
+            if zhipu_key:
+                for model in (self.settings.glm_vision_model, self.settings.glm_thinking_model):
+                    ordered.append(self._zhipu_candidate(zhipu_key, model, disable_thinking=False))
 
-        return [spec for spec in ordered if spec is not None]
+        seen: set[tuple[str, str]] = set()
+        deduped: list[_CandidateSpec] = []
+        for spec in ordered:
+            if spec is None or not spec.model.strip():
+                continue
+            key = (spec.provider, spec.model)
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append(spec)
+        return deduped
 
     def _build_request(
         self,
@@ -341,8 +391,10 @@ class AIProviderRouter:
             "max_tokens": max_tokens,
             "stream": stream,
         }
-        if json_mode and not stream:
+        if json_mode and not stream and candidate.supports_json_mode:
             body["response_format"] = {"type": "json_object"}
+        if candidate.disable_thinking:
+            body["thinking"] = {"type": "disabled"}
 
         headers = {
             "Content-Type": "application/json",
@@ -366,6 +418,7 @@ class AIProviderRouter:
                 provider="zhipu",
                 status_code=429,
                 retryable=True,
+                concurrency_limited=True,
             )
         return True
 

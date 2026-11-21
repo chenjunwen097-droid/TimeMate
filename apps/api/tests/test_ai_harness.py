@@ -186,3 +186,65 @@ def test_keyless_harness_uses_safe_local_fallbacks() -> None:
     assert safety_reply.safety_triggered is True
     assert safety_reply.skill == "safety-support"
     assert "12320" in safety_reply.content
+
+
+def test_strip_thinking_tags_also_strips_answer_wrapper() -> None:
+    raw = "<think>内部思考</think><answer>你好，我在呢。</answer>"
+    assert strip_thinking_tags(raw) == "你好，我在呢。"
+
+
+def test_primary_route_cascades_free_glm_flash_models_with_model_specific_flags() -> None:
+    settings = _live_settings()
+    recorded_bodies: list[dict] = []
+
+    def fake_transport(request, _timeout: float) -> bytes:
+        body = json.loads((request.data or b"{}").decode("utf-8"))
+        recorded_bodies.append(body)
+        if body["model"] in {"glm-4.7-flash", "glm-4.5-flash"}:
+            raise HTTPError(request.full_url, 429, "Too Many Requests", {}, None)  # type: ignore[arg-type]
+        return _openai_json('{"ok": true}')
+
+    router = AIProviderRouter(settings, transport=fake_transport)
+    result = router.chat(
+        "primary",
+        [{"role": "user", "content": "请回复JSON"}],
+        json_mode=True,
+    )
+
+    assert result.provider == "zhipu"
+    assert result.model == "glm-4-flash-250414"
+    assert [b["model"] for b in recorded_bodies] == [
+        "glm-4.7-flash",
+        "glm-4.5-flash",
+        "glm-4-flash-250414",
+    ]
+    assert recorded_bodies[0]["thinking"] == {"type": "disabled"}
+    assert recorded_bodies[0]["response_format"] == {"type": "json_object"}
+    assert recorded_bodies[1]["thinking"] == {"type": "disabled"}
+    assert recorded_bodies[1]["response_format"] == {"type": "json_object"}
+    assert "thinking" not in recorded_bodies[2]
+    assert "response_format" not in recorded_bodies[2]
+
+
+def test_primary_route_falls_back_to_deepseek_when_all_glm_flash_429() -> None:
+    settings = _live_settings()
+    tried_models: list[str] = []
+
+    def fake_transport(request, _timeout: float) -> bytes:
+        body = json.loads((request.data or b"{}").decode("utf-8"))
+        tried_models.append(body["model"])
+        if "bigmodel.cn" in request.full_url:
+            raise HTTPError(request.full_url, 429, "Too Many Requests", {}, None)  # type: ignore[arg-type]
+        return _openai_json("DeepSeek 兜底回复成功")
+
+    router = AIProviderRouter(settings, transport=fake_transport)
+    result = router.chat("primary", [{"role": "user", "content": "抱抱我"}])
+
+    assert result.provider == "deepseek"
+    assert result.model == "deepseek-chat"
+    assert tried_models == [
+        "glm-4.7-flash",
+        "glm-4.5-flash",
+        "glm-4-flash-250414",
+        "deepseek-chat",
+    ]

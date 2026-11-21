@@ -24,15 +24,18 @@ To fit the `2 GiB` ECS memory ceiling, no local LLM or local embedding model run
 | Tier | Role | Primary Model | Fallback / Concurrency Policy |
 | --- | --- | --- | --- |
 | **Tier 0: Deterministic Guard** | Safety keyword pre-filter, `Effective Two-Way Round` counter, filler filtering, hysteresis cooldown, output regex/schema verifier | In-process Python + Redis (`0` token cost, `<5ms`) | Always active; falls back to safe local templates if all remote providers fail |
-| **Tier 1A: Multimodal & Fast Async Sentinel** | Image/photo captioning for selected chat media, L1 5-round communication state sentinel, L0.5 safety false-positive disambiguation, async episode compaction | **`glm-4.6v-flash`** (Zhipu free tier, unlimited daily quota, rate-limited concurrency) | Wrapped in an async concurrency semaphore (`TIMEMATE_GLM_MAX_CONCURRENCY=2`, configurable) + 8s timeout; on `HTTP 429` / timeout / 5xx, immediately falls back to **`deepseek-chat`** |
-| **Tier 1B: Deep Reasoning & Offline Distillation** | Offline RAG knowledge card distillation, Reusability Gate scoring, complex safety/conflict secondary audit | **`glm-4.1v-thinking-flash`** (Zhipu free tier) | Same concurrency semaphore (`max=2`); strips `<think>` blocks before schema validation; falls back to **`deepseek-chat`** |
-| **Tier 2: Primary Real-Time Empathy & Mediation** | Real-time `mamai-chat`, `private-vent-reflection`, `response-guidance`, on-demand L2 `conflict-mediation` | **`deepseek-chat`** (DeepSeek-V3, automatic prefix caching, low first-token latency) | On transient error, retries once or falls back to `glm-4.6v-flash` -> deterministic local fallback provider |
-| **Embedding & Hybrid Retrieval** | Vectorizing knowledge cards & queries (`1024` dims) | Zhipu **`embedding-3`** (shares the same `TIMEMATE_ZHIPU_API_KEY`) | Degrades gracefully to Postgres FTS + metadata tag matching if embedding API is unreachable |
+| **Tier 1A: Fast Free Text & Sentinel (`fast_async`)** | L1 5-round communication state sentinel, L0.5 safety false-positive disambiguation, async episode compaction | **`glm-4.5-flash` -> `glm-4-flash-250414` -> `glm-4.7-flash`** (Zhipu free 128K + tool calling; `thinking: disabled` on 4.5/4.7) | Wrapped in concurrency semaphore (`TIMEMATE_GLM_MAX_CONCURRENCY=2`); on `HTTP 429` / timeout / busy, cascades across the free GLM pool and falls back to **`deepseek-chat`** |
+| **Tier 1B: Deep Reasoning & Distillation (`thinking`)** | Offline RAG knowledge card distillation, Reusability Gate scoring, complex secondary audit | **`glm-4.7-flash` -> `glm-4.5-flash` -> `glm-4.1v-thinking-flash` -> `glm-4-flash-250414`** (Zhipu free tier) | Same concurrency semaphore (`max=2`); strips `<think>` and `<answer>` tags before schema validation; falls back to **`deepseek-chat`** |
+| **Tier 1C: Multimodal Vision (`vision`)** | Image/photo captioning for selected chat media | **`glm-4.6v-flash` -> `glm-4.1v-thinking-flash`** (Zhipu free tier) | Same concurrency semaphore (`max=2`); skips captioning gracefully if unavailable |
+| **Tier 2: Primary Real-Time Empathy & Mediation (`primary`)** | Real-time `mamai-chat`, `private-vent-reflection`, `response-guidance`, on-demand L2 `conflict-mediation` | **`glm-4.7-flash` -> `glm-4.5-flash` -> `glm-4-flash-250414`** (Zhipu free tier primary cascade; `thinking: disabled` on 4.7/4.5, standard text completion for JSON parsing on 4-flash) | If all free GLM Flash candidates fail or semaphore is saturated, seamlessly falls back to **`deepseek-chat`** -> deterministic local fallback provider |
+| **Embedding & Hybrid Retrieval** | Vectorizing knowledge cards & queries (`1024` dims) | Zhipu **`embedding-3`** (shares the same `TIMEMATE_ZHIPU_API_KEY`) | Degrades gracefully to Postgres FTS + Tag/Chinese Bigram matching if embedding API is unreachable |
 
 ### Environment Variables (`.env.prod` / `Settings`)
 - `TIMEMATE_AI_ENABLED=true`
 - `TIMEMATE_DEEPSEEK_API_KEY`, `TIMEMATE_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1`, `TIMEMATE_DEEPSEEK_MODEL=deepseek-chat`
 - `TIMEMATE_ZHIPU_API_KEY`, `TIMEMATE_ZHIPU_BASE_URL=https://open.bigmodel.cn/api/paas/v4`
+- `TIMEMATE_GLM_PRIMARY_MODELS=["glm-4.7-flash","glm-4.5-flash","glm-4-flash-250414"]`
+- `TIMEMATE_GLM_FAST_MODELS=["glm-4.5-flash","glm-4-flash-250414","glm-4.7-flash"]`
 - `TIMEMATE_GLM_VISION_MODEL=glm-4.6v-flash`, `TIMEMATE_GLM_THINKING_MODEL=glm-4.1v-thinking-flash`, `TIMEMATE_ZHIPU_EMBEDDING_MODEL=embedding-3`
 - `TIMEMATE_GLM_MAX_CONCURRENCY=2`
 
