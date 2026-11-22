@@ -31,8 +31,8 @@ class Settings(BaseSettings):
     )
     jwt_issuer: str = "timemate-api"
     jwt_audience: str = "timemate-clients"
-    access_token_minutes: int = 30
-    refresh_token_days: int = 30
+    access_token_minutes: int = 240
+    refresh_token_days: int = 90
     cors_origins: list[str] = Field(default_factory=list)
     invitation_secret: str = Field(
         default="development-only-invitation-secret-change-me",

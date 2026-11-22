@@ -35,6 +35,7 @@ class RefreshRequest(BaseModel):
 class ProfileUpdateRequest(BaseModel):
     nickname: str | None = Field(default=None, min_length=1, max_length=20)
     avatar_key: AvatarKey | None = None
+    avatar_object_key: str | None = Field(default=None, max_length=255)
     gender: Gender | None = None
 
     @field_validator("nickname")
@@ -48,6 +49,12 @@ class ProfileUpdateRequest(BaseModel):
         return normalized
 
 
+class AvatarUploadRequest(BaseModel):
+    content_type: str = Field(min_length=3, max_length=120)
+    size_bytes: int = Field(gt=0)
+    file_name: str = Field(default="avatar.jpg", min_length=1, max_length=200)
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -55,6 +62,7 @@ class UserResponse(BaseModel):
     email: str
     nickname: str
     avatar_key: AvatarKey
+    avatar_url: str | None = None
     gender: Gender | None
     created_at: datetime
 

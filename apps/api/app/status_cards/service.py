@@ -145,13 +145,20 @@ class StatusCardService:
     def _response(
         self,
         card: StatusCard,
-        owner_profiles: dict[str, tuple[str, str]],
+        owner_profiles: dict[str, tuple[str, str, str | None]],
     ) -> StatusCardResponse:
+        profile = owner_profiles.get(card.owner_id, ("伴侣", "lavender", None))
+        avatar_object_key = profile[2]
         return StatusCardResponse(
             id=card.id,
             owner_id=card.owner_id,
-            owner_name=owner_profiles.get(card.owner_id, ("伴侣", "lavender"))[0],
-            owner_avatar_key=owner_profiles.get(card.owner_id, ("伴侣", "lavender"))[1],
+            owner_name=profile[0],
+            owner_avatar_key=profile[1],
+            owner_avatar_url=(
+                self.media_storage.create_download_url(object_key=avatar_object_key)
+                if avatar_object_key is not None and self.media_storage is not None
+                else None
+            ),
             emotion=card.emotion,
             note=card.note,
             has_photo=card.has_photo,
@@ -164,7 +171,7 @@ class StatusCardService:
             expires_at=self._as_utc(card.expires_at),
         )
 
-    def _owner_profiles(self, user_ids: set[str]) -> dict[str, tuple[str, str]]:
+    def _owner_profiles(self, user_ids: set[str]) -> dict[str, tuple[str, str, str | None]]:
         if not user_ids:
             return {}
         users = self.session.scalars(select(User).where(User.id.in_(user_ids)))
@@ -172,6 +179,7 @@ class StatusCardService:
             user.id: (
                 user.nickname or user.email.partition("@")[0] or user.email,
                 user.avatar_key or "lavender",
+                user.avatar_object_key,
             )
             for user in users
         }

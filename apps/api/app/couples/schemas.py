@@ -21,6 +21,7 @@ class CouplePartnerResponse(BaseModel):
     email: str
     nickname: str
     avatar_key: AvatarKey
+    avatar_url: str | None = None
     gender: Gender | None
 
 

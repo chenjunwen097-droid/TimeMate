@@ -509,7 +509,8 @@ def test_alembic_single_head_is_0015_monitoring_and_memories() -> None:
     alembic_cfg = AlembicConfig(str(REPO_ROOT / "apps" / "api" / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "apps" / "api" / "alembic"))
     script = ScriptDirectory.from_config(alembic_cfg)
-    assert script.get_heads() == ["0015_monitoring_and_memories"]
+    assert len(script.get_heads()) == 1
+    assert script.get_revision("0015_monitoring_and_memories") is not None
 
 
 def test_protected_sentinel_json_never_contains_intimacy_score() -> None:

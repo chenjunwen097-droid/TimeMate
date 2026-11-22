@@ -30,6 +30,7 @@ class StatusCardResponse(BaseModel):
     owner_id: str
     owner_name: str
     owner_avatar_key: AvatarKey
+    owner_avatar_url: str | None = None
     emotion: StatusCardEmotion
     note: str
     has_photo: bool

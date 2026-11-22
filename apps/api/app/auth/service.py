@@ -14,6 +14,7 @@ from app.auth.security import (
     issue_token_pair,
     verify_password,
 )
+from app.errors import APIError
 from app.models import RefreshToken, User
 from app.settings import Settings
 
@@ -82,6 +83,19 @@ class AuthService:
             user.nickname = changes["nickname"]
         if "avatar_key" in changes and changes["avatar_key"] is not None:
             user.avatar_key = changes["avatar_key"]
+        if "avatar_object_key" in changes:
+            object_key = (changes["avatar_object_key"] or "").strip()
+            if not object_key:
+                user.avatar_object_key = None
+            else:
+                expected_prefix = f"avatars/{user.id}/"
+                if not object_key.startswith(expected_prefix) or ".." in object_key:
+                    raise APIError(
+                        422,
+                        "invalid_avatar_object_key",
+                        "Avatar object key is invalid for current user",
+                    )
+                user.avatar_object_key = object_key
         if "gender" in changes:
             user.gender = changes["gender"]
         self.session.commit()

@@ -1,4 +1,5 @@
 from app.models.couple import Couple, CoupleInvitation, CoupleMember
+from app.models.diary import Diary
 from app.models.knowledge_card import KnowledgeCard
 from app.models.mamai import AssistantEpisode, AssistantMessage
 from app.models.message import Message, MessageDeletion, MessageRead
@@ -18,6 +19,7 @@ __all__ = [
     "Couple",
     "CoupleInvitation",
     "CoupleMember",
+    "Diary",
     "KnowledgeCard",
     "Message",
     "MessageDeletion",

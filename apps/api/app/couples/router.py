@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
 
 from app.auth.dependencies import CurrentUser, SessionDependency, SettingsDependency
 from app.couples.schemas import (
@@ -14,7 +14,12 @@ from app.couples.service import CoupleService, CurrentCouple
 router = APIRouter(prefix="/couples", tags=["couples"])
 
 
-def _couple_response(current: CurrentCouple) -> CoupleResponse:
+def _couple_response(current: CurrentCouple, media_storage=None) -> CoupleResponse:
+    avatar_url = (
+        media_storage.create_download_url(object_key=current.partner.avatar_object_key)
+        if getattr(current.partner, "avatar_object_key", None) and media_storage is not None
+        else None
+    )
     return CoupleResponse(
         id=current.couple.id,
         partner=CouplePartnerResponse(
@@ -22,6 +27,7 @@ def _couple_response(current: CurrentCouple) -> CoupleResponse:
             email=current.partner.email,
             nickname=current.partner.nickname,
             avatar_key=current.partner.avatar_key,
+            avatar_url=avatar_url,
             gender=current.partner.gender,
         ),
         created_at=current.couple.created_at,
@@ -72,9 +78,10 @@ def bind_couple(
     user: CurrentUser,
     session: SessionDependency,
     settings: SettingsDependency,
+    request: Request,
 ) -> CoupleResponse:
     current = CoupleService(session, settings).redeem(user, payload.code)
-    return _couple_response(current)
+    return _couple_response(current, request.app.state.media_storage)
 
 
 @router.get("/me", response_model=CoupleResponse)
@@ -82,9 +89,10 @@ def current_couple(
     user: CurrentUser,
     session: SessionDependency,
     settings: SettingsDependency,
+    request: Request,
 ) -> CoupleResponse:
     current = CoupleService(session, settings).get_current(user.id)
-    return _couple_response(current)
+    return _couple_response(current, request.app.state.media_storage)
 
 
 @router.get("/me/monitoring-consent", response_model=MonitoringConsentResponse)
