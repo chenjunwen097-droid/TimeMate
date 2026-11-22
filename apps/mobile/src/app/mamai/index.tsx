@@ -18,7 +18,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { createMaMaiTransport, type MaMaiApiMessage } from '@/api/mamai';
+import {
+  type ConflictAnalysisRecord,
+  createMaMaiTransport,
+  type MaMaiApiMessage,
+} from '@/api/mamai';
 import { useAuth } from '@/auth/AuthContext';
 import { Screen } from '@/components/AppChrome';
 import {
@@ -28,10 +32,13 @@ import {
 } from '@/components/keyboardOverlap';
 import { MaMaiAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
+import { pickDynamicMaMaiPrompts } from '@/mamai/dynamicPrompts';
+import { MaMaiPreferencesPanel } from '@/mamai/MaMaiPreferencesPanel';
+import { MaMaiPromptCards } from '@/mamai/MaMaiPromptCards';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
-import { colors, fonts, spacing } from '@/theme';
+import { colors, fonts, radius, spacing } from '@/theme';
 
 const RECORD_HOLD_MS = 60;
 
@@ -50,19 +57,29 @@ export default function MaMaiChatScreen() {
   const insets = useSafeAreaInsets();
   const keyboardMetrics = useKeyboardMetrics();
   const { accessToken, request } = useAuth();
-  const { mamaiMessages, sendMaMaiMessage, markMaMaiRead } = usePrototype();
+  const {
+    mamaiMessages,
+    sendMaMaiMessage,
+    markMaMaiRead,
+    partnerStatus,
+    transferDraft,
+  } = usePrototype();
   const { couple } = useCouple();
+  const [view, setView] = useState<'chat' | 'preferences'>('chat');
   const [input, setInput] = useState('');
   const [liveMessages, setLiveMessages] = useState<MaMaiApiMessage[] | null>(null);
-  const [livePrompts, setLivePrompts] = useState<string[]>([
-    '我想整理今晚的情绪',
-    '帮我看看怎么回复',
-    '陪我想清楚一件事',
-  ]);
+  const [serverPrompts, setServerPrompts] = useState<string[] | null>(null);
+  const [promptVariant, setPromptVariant] = useState(0);
   const [sendingLive, setSendingLive] = useState(false);
   const [streamingReply, setStreamingReply] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [localDividers, setLocalDividers] = useState<number[]>([]);
+  const [analysisByMessageId, setAnalysisByMessageId] = useState<
+    Record<string, ConflictAnalysisRecord>
+  >({});
+  const [analyzingMessageId, setAnalyzingMessageId] = useState<string | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+
   const [voiceMode, setVoiceMode] = useState(false);
   const [voiceArmed, setVoiceArmed] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -106,6 +123,18 @@ export default function MaMaiChatScreen() {
     [accessToken, hasLiveSession, request],
   );
 
+  const dynamicPrompts = useMemo(
+    () =>
+      pickDynamicMaMaiPrompts({
+        hasQuotedMessage: false,
+        partnerStatusKind: partnerStatus?.kind ?? null,
+        partnerName,
+        serverPrompts,
+        variantIndex: promptVariant,
+      }),
+    [partnerName, partnerStatus?.kind, promptVariant, serverPrompts],
+  );
+
   useEffect(() => {
     markMaMaiRead();
   }, [markMaMaiRead]);
@@ -119,10 +148,10 @@ export default function MaMaiChatScreen() {
         if (cancelled) return;
         setLiveMessages(history.items);
         if (history.quick_prompts.length > 0) {
-          setLivePrompts(history.quick_prompts);
+          setServerPrompts(history.quick_prompts);
         }
       } catch {
-        // Fall back quietly to prototype messages if backend history fails to load.
+        // Keep clean empty state if backend history fails transiently.
       }
     })();
     return () => {
@@ -214,14 +243,12 @@ export default function MaMaiChatScreen() {
           const replaced = base.map((item) =>
             item.id === optimisticId ? result.user_message : item,
           );
-          const hasUser = replaced.some(
-            (item) => item.id === result.user_message.id,
-          );
+          const hasUser = replaced.some((item) => item.id === result.user_message.id);
           const withUser = hasUser ? replaced : [...replaced, result.user_message];
           return [...withUser, result.assistant_message];
         });
         if (result.quick_prompts.length > 0) {
-          setLivePrompts(result.quick_prompts);
+          setServerPrompts(result.quick_prompts);
         }
       } catch {
         setLiveMessages((current) =>
@@ -248,6 +275,7 @@ export default function MaMaiChatScreen() {
 
   const startNewTopic = useCallback(async () => {
     if (sendingLive) return;
+    setPromptVariant((v) => v + 1);
     if (!mamaiTransport) {
       setLocalDividers((current) => [...current, mamaiMessages.length]);
       return;
@@ -255,12 +283,9 @@ export default function MaMaiChatScreen() {
     setLiveError(null);
     try {
       const response = await mamaiTransport.startNewTopic();
-      setLiveMessages((current) => [
-        ...(current ?? []),
-        response.divider_message,
-      ]);
+      setLiveMessages((current) => [...(current ?? []), response.divider_message]);
       if (response.quick_prompts.length > 0) {
-        setLivePrompts(response.quick_prompts);
+        setServerPrompts(response.quick_prompts);
       }
       requestAnimationFrame(() => {
         scrollRef.current?.scrollToEnd({ animated: true });
@@ -269,6 +294,29 @@ export default function MaMaiChatScreen() {
       setLiveError('暂时无法切换新话题，请稍后重试。');
     }
   }, [mamaiMessages.length, mamaiTransport, sendingLive]);
+
+  const handleRequestConflictAnalysis = async (item: MaMaiApiMessage) => {
+    if (!mamaiTransport?.requestConflictAnalysis || analyzingMessageId) return;
+    setAnalyzingMessageId(item.id);
+    setAnalysisError(null);
+    try {
+      const record = await mamaiTransport.requestConflictAnalysis(
+        item.evaluation_id ?? null,
+      );
+      setAnalysisByMessageId((current) => ({ ...current, [item.id]: record }));
+    } catch {
+      setAnalysisError('暂时无法梳理双方视角，请稍后再试。');
+    } finally {
+      setAnalyzingMessageId(null);
+    }
+  };
+
+  const handleFillInCoupleChat = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    transferDraft(trimmed);
+    router.replace('/conversation');
+  };
 
   const startVoice = useCallback(async (): Promise<boolean> => {
     setVoiceError(null);
@@ -287,9 +335,7 @@ export default function MaMaiChatScreen() {
     durationIntervalRef.current = setInterval(() => {
       if (!recordingRef.current || !startedAtRef.current) return;
       const status = voiceRecorder.getStatus?.();
-      setRecordingDurationMs(
-        status?.duration_ms ?? Date.now() - startedAtRef.current,
-      );
+      setRecordingDurationMs(status?.duration_ms ?? Date.now() - startedAtRef.current);
       if (typeof status?.metering === 'number') {
         setRecordingMetering(status.metering);
       }
@@ -425,6 +471,13 @@ export default function MaMaiChatScreen() {
     }
   }, [showVoiceBar]);
 
+  const showPromptCards =
+    liveMessages !== null
+      ? liveMessages.length === 0 ||
+        liveMessages[liveMessages.length - 1]?.role === 'divider'
+      : localDividers[localDividers.length - 1] === mamaiMessages.length ||
+        mamaiMessages.length <= 3;
+
   return (
     <Screen scroll={false} padded={false} bottomInset={false}>
       <KeyboardAvoidingView
@@ -441,12 +494,16 @@ export default function MaMaiChatScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.header}>
-          <Pressable accessibilityLabel="返回" onPress={() => router.back()} style={styles.headerButton}>
-            <Ionicons name="chevron-back" size={22} color={colors.ink} />
+          <Pressable
+            accessibilityLabel="返回"
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
+          >
+            <Ionicons name="chevron-back" size={21} color={colors.ink} />
           </Pressable>
           <View style={styles.identity}>
             <View style={styles.mamaiAvatar}>
-              <MaMaiAvatar size={44} />
+              <MaMaiAvatar size={40} />
               <View style={styles.onlineDot} />
             </View>
             <View>
@@ -454,308 +511,483 @@ export default function MaMaiChatScreen() {
               <Text style={styles.meta}>你的私密关系助手</Text>
             </View>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="开始新话题"
-            onPress={() => void startNewTopic()}
-            style={({ pressed }) => [styles.newTopicPill, pressed && styles.pressed]}
-          >
-            <Ionicons name="refresh-outline" size={14} color={colors.lavenderDark} />
-            <Text style={styles.newTopicPillText}>新话题</Text>
-          </Pressable>
+          <View style={styles.headerRight}>
+            {view === 'chat' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="开始新话题"
+                onPress={() => void startNewTopic()}
+                style={({ pressed }) => [styles.headerPill, pressed && styles.pressed]}
+              >
+                <Ionicons name="refresh-outline" size={14} color={colors.amberBright} />
+                <Text style={styles.headerPillText}>新话题</Text>
+              </Pressable>
+            ) : null}
+            {mamaiTransport ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="偏好设置"
+                accessibilityState={{ selected: view === 'preferences' }}
+                onPress={() =>
+                  setView((current) =>
+                    current === 'preferences' ? 'chat' : 'preferences',
+                  )
+                }
+                style={({ pressed }) => [
+                  styles.headerPill,
+                  view === 'preferences' && styles.headerPillActive,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Ionicons
+                  name={view === 'preferences' ? 'chatbubble-outline' : 'options-outline'}
+                  size={14}
+                  color={view === 'preferences' ? colors.amberOn : colors.amberBright}
+                />
+                <Text
+                  style={[
+                    styles.headerPillText,
+                    view === 'preferences' && styles.headerPillTextActive,
+                  ]}
+                >
+                  偏好
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
         <View style={styles.privateBanner}>
-          <Ionicons name="lock-closed-outline" size={15} color={colors.lavenderDark} />
+          <Ionicons name="lock-closed-outline" size={14} color={colors.amberBright} />
           <Text style={styles.privateText}>
             这段聊天只对你自己可见，不会自动通知{partnerName}。
           </Text>
         </View>
 
-        <ScrollView
-          ref={(node) => {
-            scrollRef.current = node as unknown as {
-              scrollToEnd: (options?: { animated?: boolean }) => void;
-            } | null;
-          }}
-          style={styles.flex}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.messages}
-          showsVerticalScrollIndicator={false}
-          onContentSizeChange={() =>
-            scrollRef.current?.scrollToEnd({ animated: false })
-          }
-          onLayout={() =>
-            scrollRef.current?.scrollToEnd({ animated: false })
-          }
-        >
-          <Text style={styles.dayLabel}>今天</Text>
-          {liveMessages !== null ? (
-            <>
-              {liveMessages.map((message) => {
-                if (message.role === 'divider') {
-                  return (
-                    <View key={message.id} style={styles.dividerRow}>
-                      <View style={styles.dividerLine} />
-                      <Text style={styles.dividerText}>
-                        {message.content || '开始新话题'}
+        {view === 'preferences' && mamaiTransport ? (
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={styles.preferencesContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <MaMaiPreferencesPanel transport={mamaiTransport} active />
+          </ScrollView>
+        ) : (
+          <>
+            <ScrollView
+              ref={(node) => {
+                scrollRef.current = node as unknown as {
+                  scrollToEnd: (options?: { animated?: boolean }) => void;
+                } | null;
+              }}
+              style={styles.flex}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.messages}
+              showsVerticalScrollIndicator={false}
+              onContentSizeChange={() =>
+                scrollRef.current?.scrollToEnd({ animated: false })
+              }
+              onLayout={() => scrollRef.current?.scrollToEnd({ animated: false })}
+            >
+              <Text style={styles.dayLabel}>今天</Text>
+              {liveMessages !== null ? (
+                <>
+                  {liveMessages.length === 0 ? (
+                    <View style={styles.openerCard}>
+                      <Text style={styles.openerText}>
+                        这里是只属于你的深夜暖灯角落。无论只是想吐槽，还是想理清楚心里卡住的话，随时开口。
                       </Text>
-                      <View style={styles.dividerLine} />
-                    </View>
-                  );
-                }
-                const mine = message.role === 'user';
-                const time = new Date(message.created_at).toLocaleTimeString(
-                  'zh-CN',
-                  {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false,
-                  },
-                );
-                return (
-                  <View
-                    key={message.id}
-                    style={[styles.messageRow, mine && styles.messageRowMine]}
-                  >
-                    {!mine ? (
-                      <View style={styles.smallAvatar}>
-                        <MaMaiAvatar size={30} />
-                      </View>
-                    ) : null}
-                    <View
-                      style={[
-                        styles.bubble,
-                        mine ? styles.myBubble : styles.mamaiBubble,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.messageText,
-                          mine && styles.myMessageText,
-                        ]}
-                      >
-                        {message.content}
-                      </Text>
-                    </View>
-                    <Text style={styles.time}>{time}</Text>
-                  </View>
-                );
-              })}
-              {streamingReply !== null ? (
-                <View style={styles.messageRow}>
-                  <View style={styles.smallAvatar}>
-                    <MaMaiAvatar size={30} />
-                  </View>
-                  <View style={[styles.bubble, styles.mamaiBubble]}>
-                    {streamingReply ? (
-                      <Text style={styles.messageText}>{streamingReply}</Text>
-                    ) : (
-                      <ActivityIndicator
-                        size="small"
-                        color={colors.lavenderDark}
-                      />
-                    )}
-                  </View>
-                </View>
-              ) : null}
-            </>
-          ) : (
-            mamaiMessages.map((message, index) => {
-              const mine = message.author === 'me';
-              const showDividerAfter = localDividers.includes(index + 1);
-              return (
-                <View key={message.id}>
-                  <View
-                    style={[styles.messageRow, mine && styles.messageRowMine]}
-                  >
-                    {!mine ? (
-                      <View style={styles.smallAvatar}>
-                        <MaMaiAvatar size={30} />
-                      </View>
-                    ) : null}
-                    <View
-                      style={[
-                        styles.bubble,
-                        mine ? styles.myBubble : styles.mamaiBubble,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.messageText,
-                          mine && styles.myMessageText,
-                        ]}
-                      >
-                        {message.text}
-                      </Text>
-                    </View>
-                    <Text style={styles.time}>{message.time}</Text>
-                  </View>
-                  {showDividerAfter ? (
-                    <View style={styles.dividerRow}>
-                      <View style={styles.dividerLine} />
-                      <Text style={styles.dividerText}>开始新话题</Text>
-                      <View style={styles.dividerLine} />
                     </View>
                   ) : null}
-                </View>
-              );
-            })
-          )}
-          <View style={styles.suggestions}>
-            {livePrompts.map((suggestion) => (
-              <Pressable
-                key={suggestion}
-                onPress={() => {
-                  setVoiceMode(false);
-                  setInput(suggestion);
-                }}
-                style={styles.suggestion}
-              >
-                <Text style={styles.suggestionText}>{suggestion}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
 
-        <View
-          style={[
-            styles.composerDock,
-            {
-              paddingBottom: keyboardMetrics.visible
-                ? 8
-                : composerBottomPadding(insets.bottom),
-            },
-          ]}
-        >
-          {voiceError || liveError ? (
-            <Text accessibilityRole="alert" style={styles.voiceError}>
-              {voiceError || liveError}
-            </Text>
-          ) : null}
+                  {liveMessages.map((message) => {
+                    if (message.role === 'divider') {
+                      return (
+                        <View key={message.id} style={styles.dividerRow}>
+                          <View style={styles.dividerLine} />
+                          <Text style={styles.dividerText}>
+                            {message.content || '开始新话题'}
+                          </Text>
+                          <View style={styles.dividerLine} />
+                        </View>
+                      );
+                    }
 
-          {recording || voiceArmed ? (
-            <MaMaiVoiceOverlay
-              durationMs={recordingDurationMs}
-              metering={recordingMetering}
-              cancelling={cancelZone}
-            />
-          ) : null}
+                    if (message.role === 'system_card') {
+                      const isStateCard = message.card_type === 'relationship_state';
+                      const analysisRecord = analysisByMessageId[message.id];
+                      return (
+                        <View key={message.id} style={styles.systemCard}>
+                          <View style={styles.systemCardHead}>
+                            <Ionicons
+                              name={isStateCard ? 'pulse-outline' : 'heart-outline'}
+                              size={15}
+                              color={colors.amberBright}
+                            />
+                            <Text style={styles.systemCardTitle}>
+                              {isStateCard ? '关系沟通状态卡片' : '安全支持提示'}
+                            </Text>
+                          </View>
+                          <Text style={styles.messageText}>{message.content}</Text>
+                          {isStateCard &&
+                          mamaiTransport?.requestConflictAnalysis &&
+                          !analysisRecord ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="请麦麦帮我梳理"
+                              disabled={analyzingMessageId === message.id}
+                              onPress={() => void handleRequestConflictAnalysis(message)}
+                              style={styles.fillComposerButton}
+                            >
+                              {analyzingMessageId === message.id ? (
+                                <ActivityIndicator size="small" color={colors.amberOn} />
+                              ) : (
+                                <Text style={styles.fillComposerText}>请麦麦帮我梳理</Text>
+                              )}
+                            </Pressable>
+                          ) : null}
+                          {analysisError ? (
+                            <Text style={styles.voiceError}>{analysisError}</Text>
+                          ) : null}
+                          {analysisRecord ? (
+                            <View style={styles.analysisBox}>
+                              {!analysisRecord.sufficient_evidence ||
+                              !analysisRecord.analysis ? (
+                                <Text style={styles.draftCalloutText}>
+                                  {analysisRecord.evidence_gap_reason ??
+                                    '当前对话证据尚不足以生成双方视角梳理。'}
+                                </Text>
+                              ) : (
+                                <>
+                                  <Text style={styles.analysisSummary}>
+                                    {analysisRecord.analysis.summary}
+                                  </Text>
+                                  <Text style={styles.analysisDetail}>
+                                    你这边：
+                                    {
+                                      analysisRecord.analysis.requester_perspective
+                                        .underlying_need
+                                    }
+                                  </Text>
+                                  <Text style={styles.analysisDetail}>
+                                    {partnerName}那边：
+                                    {
+                                      analysisRecord.analysis.partner_perspective
+                                        .underlying_need
+                                    }
+                                  </Text>
+                                  {analysisRecord.analysis.recommendations.map((rec) => (
+                                    <View key={rec} style={styles.draftCallout}>
+                                      <Text style={styles.draftCalloutText}>
+                                        参考表达：「{rec}」
+                                      </Text>
+                                      <Pressable
+                                        accessibilityRole="button"
+                                        accessibilityLabel="填入聊天输入框"
+                                        onPress={() => handleFillInCoupleChat(rec)}
+                                        style={styles.fillComposerButton}
+                                      >
+                                        <Text style={styles.fillComposerText}>
+                                          填入聊天输入框
+                                        </Text>
+                                      </Pressable>
+                                    </View>
+                                  ))}
+                                </>
+                              )}
+                            </View>
+                          ) : null}
+                        </View>
+                      );
+                    }
 
-          <View style={styles.composerShell}>
-            <View style={[styles.inputWrap, showVoiceBar && styles.hiddenInputWrap]}>
-              <TextInput
-                ref={(node) => {
-                  inputRef.current = node as unknown as {
-                    focus: () => void;
-                    blur?: () => void;
-                  } | null;
-                }}
-                accessibilityLabel="麦麦聊天输入"
-                editable={!showVoiceBar}
-                multiline
-                value={input}
-                onChangeText={setInput}
-                placeholder="和麦麦说说..."
-                placeholderTextColor="rgba(102,99,126,0.54)"
-                style={styles.input}
-              />
-            </View>
-            {showVoiceBar ? (
-              <>
-                <View
-                  accessibilityLabel="按住说话"
-                  accessibilityRole="button"
-                  onStartShouldSetResponder={() => true}
-                  onMoveShouldSetResponder={() => true}
-                  onResponderTerminationRequest={() => false}
-                  onResponderGrant={handleVoiceGrant}
-                  onResponderMove={handleVoiceMove}
-                  onResponderRelease={handleVoiceRelease}
-                  onResponderTerminate={handleVoiceTerminate}
-                  style={[
-                    styles.voiceHoldBar,
-                    (voiceArmed || recording) && styles.voiceHoldBarActive,
-                  ]}
-                >
-                  <Ionicons
-                    name="mic"
-                    size={18}
-                    color={voiceArmed || recording ? colors.white : colors.lavenderDark}
-                  />
-                  <Text
-                    style={[
-                      styles.voiceHoldText,
-                      (voiceArmed || recording) && styles.voiceHoldTextActive,
-                    ]}
-                  >
-                    {transcribing
-                      ? '正在识别…'
-                      : recording
-                        ? '松开 结束'
-                        : voiceArmed
-                          ? '准备录音…'
-                          : '按住 说话'}
-                  </Text>
-                </View>
-                <Pressable
-                  accessibilityLabel="展开键盘"
-                  accessibilityRole="button"
-                  hitSlop={6}
-                  onPress={() => {
-                    pendingKeyboardFocusRef.current = true;
+                    const mine = message.role === 'user';
+                    const time = new Date(message.created_at).toLocaleTimeString(
+                      'zh-CN',
+                      {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      },
+                    );
+                    return (
+                      <View
+                        key={message.id}
+                        style={[styles.messageRow, mine && styles.messageRowMine]}
+                      >
+                        {!mine ? (
+                          <View style={styles.smallAvatar}>
+                            <MaMaiAvatar size={28} />
+                          </View>
+                        ) : null}
+                        <View
+                          style={[
+                            styles.bubble,
+                            mine ? styles.myBubble : styles.mamaiBubble,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.messageText,
+                              mine && styles.myMessageText,
+                            ]}
+                          >
+                            {message.content}
+                          </Text>
+                          {!mine && message.suggested_draft ? (
+                            <View style={styles.draftCallout}>
+                              <Text style={styles.draftCalloutText}>
+                                参考表达：「{message.suggested_draft}」
+                              </Text>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="填入聊天输入框"
+                                onPress={() =>
+                                  message.suggested_draft &&
+                                  handleFillInCoupleChat(message.suggested_draft)
+                                }
+                                style={styles.fillComposerButton}
+                              >
+                                <Ionicons
+                                  name="return-down-back-outline"
+                                  size={14}
+                                  color={colors.amberOn}
+                                />
+                                <Text style={styles.fillComposerText}>
+                                  填入聊天输入框
+                                </Text>
+                              </Pressable>
+                            </View>
+                          ) : null}
+                        </View>
+                        <Text style={styles.time}>{time}</Text>
+                      </View>
+                    );
+                  })}
+
+                  {streamingReply !== null ? (
+                    <View style={styles.messageRow}>
+                      <View style={styles.smallAvatar}>
+                        <MaMaiAvatar size={28} />
+                      </View>
+                      <View style={[styles.bubble, styles.mamaiBubble]}>
+                        {streamingReply ? (
+                          <Text style={styles.messageText}>{streamingReply}</Text>
+                        ) : (
+                          <ActivityIndicator size="small" color={colors.amberBright} />
+                        )}
+                      </View>
+                    </View>
+                  ) : null}
+                </>
+              ) : (
+                mamaiMessages.map((message, index) => {
+                  const mine = message.author === 'me';
+                  const showDividerAfter = localDividers.includes(index + 1);
+                  return (
+                    <View key={message.id}>
+                      <View
+                        style={[styles.messageRow, mine && styles.messageRowMine]}
+                      >
+                        {!mine ? (
+                          <View style={styles.smallAvatar}>
+                            <MaMaiAvatar size={28} />
+                          </View>
+                        ) : null}
+                        <View
+                          style={[
+                            styles.bubble,
+                            mine ? styles.myBubble : styles.mamaiBubble,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.messageText,
+                              mine && styles.myMessageText,
+                            ]}
+                          >
+                            {message.text}
+                          </Text>
+                        </View>
+                        <Text style={styles.time}>{message.time}</Text>
+                      </View>
+                      {showDividerAfter ? (
+                        <View style={styles.dividerRow}>
+                          <View style={styles.dividerLine} />
+                          <Text style={styles.dividerText}>开始新话题</Text>
+                          <View style={styles.dividerLine} />
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })
+              )}
+
+              {showPromptCards ? (
+                <MaMaiPromptCards
+                  prompts={dynamicPrompts}
+                  onSelectPrompt={(suggestion) => {
                     setVoiceMode(false);
+                    void sendTextMessage(suggestion);
                   }}
-                  style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-                >
-                  <Ionicons name="keypad-outline" size={22} color={colors.ink} />
-                </Pressable>
-              </>
-            ) : (
-              <>
-                {hasContent || transcribing ? (
-                  <Pressable
-                    accessibilityLabel="发送给麦麦"
-                    accessibilityRole="button"
-                    hitSlop={6}
-                    disabled={!hasContent || transcribing}
-                    onPress={send}
-                    style={({ pressed }) => [
-                      styles.sendButton,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    {transcribing ? (
-                      <ActivityIndicator color={colors.white} size="small" />
-                    ) : (
-                      <Ionicons name="paper-plane" size={19} color={colors.white} />
-                    )}
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    accessibilityLabel="切换语音输入"
-                    accessibilityRole="button"
-                    hitSlop={6}
-                    onPress={() => {
-                      pendingKeyboardFocusRef.current = false;
-                      if (focusTimerRef.current) {
-                        clearTimeout(focusTimerRef.current);
-                        focusTimerRef.current = null;
-                      }
-                      setVoiceError(null);
-                      inputRef.current?.blur?.();
-                      Keyboard.dismiss();
-                      setVoiceMode(true);
+                  onRefreshPrompts={() => setPromptVariant((v) => v + 1)}
+                />
+              ) : null}
+            </ScrollView>
+
+            <View
+              style={[
+                styles.composerDock,
+                {
+                  paddingBottom: keyboardMetrics.visible
+                    ? 8
+                    : composerBottomPadding(insets.bottom),
+                },
+              ]}
+            >
+              {voiceError || liveError ? (
+                <Text accessibilityRole="alert" style={styles.voiceError}>
+                  {voiceError || liveError}
+                </Text>
+              ) : null}
+
+              {recording || voiceArmed ? (
+                <MaMaiVoiceOverlay
+                  durationMs={recordingDurationMs}
+                  metering={recordingMetering}
+                  cancelling={cancelZone}
+                />
+              ) : null}
+
+              <View style={styles.composerShell}>
+                <View style={[styles.inputWrap, showVoiceBar && styles.hiddenInputWrap]}>
+                  <TextInput
+                    ref={(node) => {
+                      inputRef.current = node as unknown as {
+                        focus: () => void;
+                        blur?: () => void;
+                      } | null;
                     }}
-                    style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-                  >
-                    <Ionicons name="mic-outline" size={22} color={colors.lavenderDark} />
-                  </Pressable>
+                    accessibilityLabel="麦麦聊天输入"
+                    editable={!showVoiceBar}
+                    multiline
+                    value={input}
+                    onChangeText={setInput}
+                    placeholder="和麦麦说说..."
+                    placeholderTextColor="#7D7368"
+                    style={styles.input}
+                  />
+                </View>
+                {showVoiceBar ? (
+                  <>
+                    <View
+                      accessibilityLabel="按住说话"
+                      accessibilityRole="button"
+                      onStartShouldSetResponder={() => true}
+                      onMoveShouldSetResponder={() => true}
+                      onResponderTerminationRequest={() => false}
+                      onResponderGrant={handleVoiceGrant}
+                      onResponderMove={handleVoiceMove}
+                      onResponderRelease={handleVoiceRelease}
+                      onResponderTerminate={handleVoiceTerminate}
+                      style={[
+                        styles.voiceHoldBar,
+                        (voiceArmed || recording) && styles.voiceHoldBarActive,
+                      ]}
+                    >
+                      <Ionicons
+                        name="mic"
+                        size={18}
+                        color={
+                          voiceArmed || recording ? colors.amberOn : colors.amberBright
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.voiceHoldText,
+                          (voiceArmed || recording) && styles.voiceHoldTextActive,
+                        ]}
+                      >
+                        {transcribing
+                          ? '正在识别…'
+                          : recording
+                            ? '松开 结束'
+                            : voiceArmed
+                              ? '准备录音…'
+                              : '按住 说话'}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityLabel="展开键盘"
+                      accessibilityRole="button"
+                      hitSlop={6}
+                      onPress={() => {
+                        pendingKeyboardFocusRef.current = true;
+                        setVoiceMode(false);
+                      }}
+                      style={({ pressed }) => [
+                        styles.iconButton,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Ionicons name="keypad-outline" size={22} color={colors.ink} />
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    {hasContent || transcribing ? (
+                      <Pressable
+                        accessibilityLabel="发送给麦麦"
+                        accessibilityRole="button"
+                        hitSlop={6}
+                        disabled={!hasContent || transcribing}
+                        onPress={send}
+                        style={({ pressed }) => [
+                          styles.sendButton,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        {transcribing ? (
+                          <ActivityIndicator color={colors.amberOn} size="small" />
+                        ) : (
+                          <Ionicons name="paper-plane" size={18} color={colors.amberOn} />
+                        )}
+                      </Pressable>
+                    ) : (
+                      <Pressable
+                        accessibilityLabel="切换语音输入"
+                        accessibilityRole="button"
+                        hitSlop={6}
+                        onPress={() => {
+                          pendingKeyboardFocusRef.current = false;
+                          if (focusTimerRef.current) {
+                            clearTimeout(focusTimerRef.current);
+                            focusTimerRef.current = null;
+                          }
+                          setVoiceError(null);
+                          inputRef.current?.blur?.();
+                          Keyboard.dismiss();
+                          setVoiceMode(true);
+                        }}
+                        style={({ pressed }) => [
+                          styles.iconButton,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Ionicons
+                          name="mic-outline"
+                          size={22}
+                          color={colors.amberBright}
+                        />
+                      </Pressable>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-          </View>
-        </View>
+              </View>
+            </View>
+          </>
+        )}
       </KeyboardAvoidingView>
     </Screen>
   );
@@ -778,8 +1010,8 @@ function MaMaiVoiceOverlay({
       <LinearGradient
         colors={
           cancelling
-            ? ['rgba(163,66,85,0)', 'rgba(163,66,85,0.22)', 'rgba(163,66,85,0.88)']
-            : ['rgba(111,116,216,0)', 'rgba(111,116,216,0.24)', 'rgba(80,86,188,0.92)']
+            ? ['rgba(224,122,122,0)', 'rgba(224,122,122,0.22)', 'rgba(224,122,122,0.88)']
+            : ['rgba(221,161,94,0)', 'rgba(221,161,94,0.2)', 'rgba(130,86,42,0.92)']
         }
         locations={[0, 0.54, 1]}
         start={{ x: 0.5, y: 0 }}
@@ -817,34 +1049,51 @@ function MaMaiVoiceOverlay({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: {
-    minHeight: 70,
+    minHeight: 66,
     paddingHorizontal: spacing.x4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.x2,
   },
   headerButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.66)',
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  newTopicPill: {
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+  },
+  headerPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: spacing.x3,
-    paddingVertical: 7,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.78)',
+    paddingHorizontal: spacing.x2,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
   },
-  newTopicPillText: {
-    color: colors.lavenderDark,
+  headerPillActive: {
+    backgroundColor: colors.amber,
+    borderColor: colors.amber,
+  },
+  headerPillText: {
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
+  },
+  headerPillTextActive: {
+    color: colors.amberOn,
   },
   dividerRow: {
     flexDirection: 'row',
@@ -855,7 +1104,7 @@ const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(102,99,126,0.28)',
+    backgroundColor: colors.warmBorder,
   },
   dividerText: {
     color: colors.inkSoft,
@@ -866,29 +1115,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
+    flex: 1,
   },
   mamaiAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 17,
+    width: 40,
+    height: 40,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
   onlineDot: {
     position: 'absolute',
-    right: 1,
-    bottom: 1,
-    width: 11,
-    height: 11,
-    borderRadius: 6,
-    backgroundColor: '#6DB38D',
+    right: 0,
+    bottom: 0,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.mintDark,
     borderWidth: 2,
-    borderColor: colors.white,
+    borderColor: colors.desk,
   },
   name: {
     color: colors.ink,
     fontFamily: fonts.body,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
   },
   meta: {
@@ -897,24 +1147,43 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   privateBanner: {
-    minHeight: 40,
-    marginHorizontal: spacing.x5,
-    borderRadius: 18,
+    minHeight: 38,
+    marginHorizontal: spacing.x4,
+    borderRadius: 12,
     paddingHorizontal: spacing.x3,
-    backgroundColor: 'rgba(238,237,255,0.82)',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
   },
   privateText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
-    fontSize: 10,
+    fontSize: 11,
+  },
+  preferencesContent: {
+    padding: spacing.x4,
+    gap: spacing.x3,
   },
   messages: {
     padding: spacing.x4,
     gap: spacing.x4,
     paddingBottom: spacing.x6,
+  },
+  openerCard: {
+    padding: spacing.x4,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  openerText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    lineHeight: 20,
   },
   dayLabel: {
     alignSelf: 'center',
@@ -931,25 +1200,27 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   smallAvatar: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bubble: {
-    maxWidth: '76%',
+    maxWidth: '78%',
     paddingHorizontal: spacing.x4,
     paddingVertical: spacing.x3,
-    borderRadius: 20,
+    borderRadius: 16,
   },
   mamaiBubble: {
-    backgroundColor: 'rgba(255,255,255,0.82)',
-    borderBottomLeftRadius: 7,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderBottomLeftRadius: 5,
   },
   myBubble: {
-    backgroundColor: colors.lavender,
-    borderBottomRightRadius: 7,
+    backgroundColor: colors.amber,
+    borderBottomRightRadius: 5,
   },
   messageText: {
     color: colors.ink,
@@ -958,7 +1229,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   myMessageText: {
-    color: colors.white,
+    color: colors.amberOn,
   },
   time: {
     alignSelf: 'flex-end',
@@ -966,43 +1237,98 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 9,
   },
-  suggestions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  systemCard: {
+    padding: spacing.x3,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: 'rgba(221, 161, 94, 0.35)',
     gap: spacing.x2,
-    marginTop: spacing.x2,
   },
-  suggestion: {
-    minHeight: 36,
-    borderRadius: 18,
-    paddingHorizontal: spacing.x3,
-    backgroundColor: 'rgba(255,255,255,0.62)',
-    justifyContent: 'center',
+  systemCardHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  suggestionText: {
+  systemCardTitle: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  analysisBox: {
+    paddingTop: spacing.x2,
+    gap: spacing.x2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  analysisSummary: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 19,
+  },
+  analysisDetail: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 10,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  draftCallout: {
+    marginTop: spacing.x2,
+    padding: spacing.x3,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+    gap: spacing.x2,
+  },
+  draftCalloutText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  fillComposerButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: colors.amber,
+  },
+  fillComposerText: {
+    color: colors.amberOn,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
   },
   composerDock: {
-    backgroundColor: 'rgba(250,249,255,0.96)',
+    backgroundColor: colors.desk,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
   },
   voiceError: {
     paddingHorizontal: spacing.x4,
     paddingTop: spacing.x2,
     color: colors.danger,
     fontFamily: fonts.body,
-    fontSize: 10,
+    fontSize: 11,
     textAlign: 'center',
   },
   composerShell: {
-    minHeight: 58,
+    minHeight: 54,
     marginHorizontal: spacing.x3,
     marginVertical: spacing.x2,
     paddingHorizontal: spacing.x2,
-    paddingVertical: 6,
-    borderRadius: 29,
-    backgroundColor: colors.white,
+    paddingVertical: 5,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: spacing.x2,
@@ -1015,11 +1341,11 @@ const styles = StyleSheet.create({
   },
   input: {
     width: '100%',
-    minHeight: 44,
+    minHeight: 42,
     maxHeight: 108,
-    borderRadius: 22,
-    paddingHorizontal: spacing.x4,
-    paddingVertical: Platform.OS === 'ios' ? 11 : 9,
+    borderRadius: 12,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: Platform.OS === 'ios' ? 10 : 8,
     color: colors.ink,
     backgroundColor: 'transparent',
     fontFamily: fonts.body,
@@ -1028,22 +1354,22 @@ const styles = StyleSheet.create({
   },
   iconButton: {
     width: 38,
-    height: 44,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
   },
   voiceHoldBar: {
     flex: 1,
-    minHeight: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(241,239,255,0.9)',
+    minHeight: 42,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceRaised,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
   },
   voiceHoldBarActive: {
-    backgroundColor: colors.lavender,
+    backgroundColor: colors.amber,
   },
   voiceHoldText: {
     color: colors.ink,
@@ -1052,18 +1378,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   voiceHoldTextActive: {
-    color: colors.white,
+    color: colors.amberOn,
   },
   sendButton: {
     width: 42,
     height: 42,
-    borderRadius: 21,
-    backgroundColor: colors.lavender,
+    borderRadius: radius.medium,
+    backgroundColor: colors.amber,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pressed: {
-    opacity: 0.68,
+    opacity: 0.72,
   },
   recordingArea: {
     minHeight: 180,
@@ -1078,15 +1404,18 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     minWidth: 230,
     minHeight: 68,
-    borderRadius: 28,
+    borderRadius: 20,
     paddingHorizontal: spacing.x5,
-    backgroundColor: colors.lavenderDark,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.amber,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x4,
   },
   recordingBubbleCancelling: {
     backgroundColor: colors.danger,
+    borderColor: colors.danger,
   },
   waveform: {
     flex: 1,
@@ -1098,18 +1427,18 @@ const styles = StyleSheet.create({
   waveBar: {
     width: 4,
     borderRadius: 2,
-    backgroundColor: colors.white,
+    backgroundColor: colors.amberBright,
   },
   recordingDuration: {
     minWidth: 38,
-    color: colors.white,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 16,
     fontWeight: '700',
     textAlign: 'right',
   },
   recordingHint: {
-    color: colors.white,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',

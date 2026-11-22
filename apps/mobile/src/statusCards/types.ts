@@ -6,6 +6,7 @@ export interface SharedStatusCard {
   owner_id: string;
   owner_name: string;
   owner_avatar_key: AvatarKey;
+  owner_avatar_url?: string | null;
   emotion: EmotionKey;
   note: string;
   has_photo: boolean;

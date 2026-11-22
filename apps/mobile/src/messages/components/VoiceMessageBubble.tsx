@@ -44,7 +44,7 @@ export function VoiceMessageBubble({
       <Ionicons
         name={playing ? 'pause' : 'play'}
         size={19}
-        color={mine ? colors.white : colors.lavenderDark}
+        color={mine ? colors.amberOn : colors.amberBright}
       />
       <View style={styles.waveform}>
         {bars.map((height, index) => {
@@ -58,11 +58,11 @@ export function VoiceMessageBubble({
                   height,
                   backgroundColor: mine
                     ? active
-                      ? colors.white
-                      : 'rgba(255,255,255,0.42)'
+                      ? colors.amberOn
+                      : 'rgba(26,21,17,0.34)'
                     : active
-                      ? colors.lavenderDark
-                      : 'rgba(80,86,188,0.24)',
+                      ? colors.amberBright
+                      : 'rgba(242,235,225,0.24)',
                 },
               ]}
             />
@@ -70,7 +70,11 @@ export function VoiceMessageBubble({
         })}
         <View
           testID="voice-progress"
-          style={[styles.progress, { width: `${normalizedProgress * 100}%` }]}
+          style={[
+            styles.progress,
+            { width: `${normalizedProgress * 100}%` },
+            mine ? styles.progressMine : styles.progressPartner,
+          ]}
         />
       </View>
       <Text style={[styles.duration, mine && styles.mineText]}>
@@ -93,13 +97,13 @@ const styles = StyleSheet.create({
   },
   mine: {
     borderBottomRightRadius: 7,
-    backgroundColor: colors.lavender,
+    backgroundColor: colors.amber,
   },
   partner: {
     borderBottomLeftRadius: 7,
-    backgroundColor: 'rgba(255,255,255,0.82)',
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: 'rgba(111,116,216,0.14)',
+    borderColor: colors.warmBorder,
   },
   waveform: {
     position: 'relative',
@@ -120,16 +124,21 @@ const styles = StyleSheet.create({
     bottom: 0,
     height: 2,
     borderRadius: 1,
-    backgroundColor: 'rgba(111,116,216,0.48)',
+  },
+  progressMine: {
+    backgroundColor: 'rgba(26,21,17,0.58)',
+  },
+  progressPartner: {
+    backgroundColor: colors.amberBright,
   },
   duration: {
-    color: colors.inkSoft,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '700',
   },
   mineText: {
-    color: colors.white,
+    color: colors.amberOn,
   },
   pressed: {
     opacity: 0.72,

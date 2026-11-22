@@ -9,6 +9,7 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -18,11 +19,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useOptionalAuth } from '@/auth/AuthContext';
 import { PageHeader, PrimaryButton, Screen, sharedStyles } from '@/components/AppChrome';
+import { CapsuleArtifact } from '@/components/Illustrations';
 import {
   composerBottomPadding,
   manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
+import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
@@ -48,6 +51,8 @@ export default function CapsuleScreen() {
     capsuleInput,
     setCapsuleInput,
     capsuleVoiceReady,
+    capsuleVoiceDurationMs,
+    capsuleVoiceAudio,
     setCapsuleVoiceTranscript,
     setCapsuleResult,
   } = usePrototype();
@@ -60,6 +65,8 @@ export default function CapsuleScreen() {
     () => createExpoVoiceRecorder(audioRecorder),
     [audioRecorder],
   );
+  const { player: voicePlayer, status: voiceStatus } = useVoicePlayback();
+  const [loadedPreviewUri, setLoadedPreviewUri] = useState<string | null>(null);
   const [voiceStage, setVoiceStage] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [voiceArmed, setVoiceArmed] = useState(false);
   const [cancelZone, setCancelZone] = useState(false);
@@ -100,6 +107,7 @@ export default function CapsuleScreen() {
       return false;
     }
     Keyboard.dismiss();
+    voicePlayer.pause();
     setVoiceError(null);
     const granted = await recorder.requestPermission();
     if (!granted) {
@@ -116,15 +124,14 @@ export default function CapsuleScreen() {
     timerRef.current = setInterval(() => {
       if (!recordingRef.current || !startedAtRef.current) return;
       const status = recorder.getStatus?.();
-      const elapsed =
-        status?.duration_ms ?? Date.now() - startedAtRef.current;
+      const elapsed = status?.duration_ms ?? Date.now() - startedAtRef.current;
       setRecordingSeconds(Math.max(0, Math.floor(elapsed / 1000)));
       if (typeof status?.metering === 'number') {
         setRecordingMetering(status.metering);
       }
     }, 200);
     return true;
-  }, [auth, recorder]);
+  }, [auth, recorder, voicePlayer]);
 
   const finishRecording = useCallback(
     async (shouldCancel: boolean) => {
@@ -168,6 +175,7 @@ export default function CapsuleScreen() {
 
       setVoiceStage('transcribing');
       setVoiceError(null);
+      let kept = false;
       try {
         const transport = createSpeechToTextTransport(auth.request);
         const result = await transport.transcribe(
@@ -178,16 +186,36 @@ export default function CapsuleScreen() {
         if (!transcript) {
           setVoiceError('没有识别到清晰的语音内容，请再试一次。');
         } else {
-          setCapsuleVoiceTranscript(transcript, effectiveDurationMs);
+          kept = true;
+          const prevUri = capsuleVoiceAudio?.uri;
+          setLoadedPreviewUri(null);
+          setCapsuleVoiceTranscript(transcript, effectiveDurationMs, {
+            uri: audio.uri,
+            contentType: audio.content_type,
+            sizeBytes: audio.size_bytes,
+            fileName: `capsule-${Date.now()}.m4a`,
+          });
+          if (prevUri && prevUri !== audio.uri) {
+            void recorder
+              .discard({
+                uri: prevUri,
+                content_type: audio.content_type,
+                size_bytes: 0,
+                duration_ms: 0,
+              })
+              .catch(() => undefined);
+          }
         }
       } catch {
         setVoiceError('这段语音没有成功转成文字，请重试。');
       } finally {
-        await recorder.discard(audio).catch(() => undefined);
+        if (!kept) {
+          await recorder.discard(audio).catch(() => undefined);
+        }
         setVoiceStage('idle');
       }
     },
-    [auth, clearRecordingTimers, recorder, setCapsuleVoiceTranscript],
+    [auth, capsuleVoiceAudio, clearRecordingTimers, recorder, setCapsuleVoiceTranscript],
   );
 
   const handleVoiceGrant = (event: GestureResponderEvent) => {
@@ -252,9 +280,25 @@ export default function CapsuleScreen() {
     void finishRecording(true);
   };
 
+  const toggleVoicePreview = () => {
+    if (!capsuleVoiceAudio?.uri) return;
+    if (voiceStatus.playing && loadedPreviewUri === capsuleVoiceAudio.uri) {
+      voicePlayer.pause();
+      return;
+    }
+    if (loadedPreviewUri !== capsuleVoiceAudio.uri || voiceStatus.didJustFinish) {
+      voicePlayer.replace(capsuleVoiceAudio.uri);
+      setLoadedPreviewUri(capsuleVoiceAudio.uri);
+    }
+    voicePlayer.play();
+  };
+
   const confirmedText = capsuleVoiceReady ? capsuleInput.trim() : '';
   const canGenerate =
     capsuleVoiceReady && confirmedText.length > 0 && voiceStage === 'idle';
+  const durationSeconds = capsuleVoiceDurationMs
+    ? Math.max(1, Math.round(capsuleVoiceDurationMs / 1000))
+    : null;
   const normalizedLevel = Math.max(0.08, Math.min(1, (recordingMetering + 60) / 60));
 
   return (
@@ -273,7 +317,19 @@ export default function CapsuleScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={[styles.flex, styles.bodyContent]}>
-          <PageHeader title="情感胶囊" subtitle="先录下真实语气，确认文字后生成预览" />
+          <PageHeader title="情感胶囊" subtitle="装进真实的语音与真心话，由 TA 亲手拆封" />
+
+          {!keyboardMetrics.visible ? (
+            <View style={styles.artifactStage}>
+              <CapsuleArtifact
+                compact
+                sealed={!capsuleVoiceReady}
+                opened={capsuleVoiceReady}
+                durationLabel={durationSeconds ? `${durationSeconds}″ 真实语音` : undefined}
+                hintText={capsuleVoiceReady ? '语音已封入' : '等待封入声音'}
+              />
+            </View>
+          ) : null}
 
           <View
             style={[
@@ -284,12 +340,12 @@ export default function CapsuleScreen() {
           >
             <View style={styles.voiceNoticeIcon}>
               {voiceStage === 'transcribing' ? (
-                <ActivityIndicator size="small" color={colors.lavenderDark} />
+                <ActivityIndicator size="small" color={colors.amberBright} />
               ) : (
                 <Ionicons
                   name={voiceStage === 'recording' ? 'mic' : 'mic-outline'}
                   size={19}
-                  color={voiceStage === 'recording' ? colors.danger : colors.lavenderDark}
+                  color={voiceStage === 'recording' ? colors.danger : colors.amberBright}
                 />
               )}
             </View>
@@ -298,23 +354,45 @@ export default function CapsuleScreen() {
                 {voiceStage === 'recording'
                   ? `正在录音 ${recordingSeconds} 秒`
                   : voiceStage === 'transcribing'
-                    ? '正在转成文字…'
+                    ? '正在整理声音与文字…'
                     : capsuleVoiceReady
                       ? '语音已转成文字'
                       : '先录一段语音给我'}
               </Text>
-              <Text style={styles.voiceNoticeBody}>
+              <Text numberOfLines={2} style={styles.voiceNoticeBody}>
                 {voiceStage === 'recording'
                   ? cancelZone
                     ? '松开手指即可取消本次录音'
-                    : '松开底部语音按钮自动转文字，上滑可取消'
+                    : '松开底部语音按钮保存声音并转文字，上滑取消'
                   : voiceStage === 'transcribing'
-                    ? '转写完成后会自动清理临时录音，只保留整理用的文字。'
+                    ? '请稍候，很快会把你的原声与文字一起封存。'
                     : capsuleVoiceReady
-                      ? '请在下方确认或微调文字；如需重录，可再次按住底部语音按钮。'
-                      : '请按住下方语音按钮说话；必须完成录音并转写后，才能预览和发送胶囊。'}
+                      ? '可试听原声或微调文字；发出后对方轻点拆封即可同时听见与看见。'
+                      : '按住下方按钮录音；只有真实录下的心情才能装进情感胶囊。'}
               </Text>
             </View>
+            {capsuleVoiceReady && capsuleVoiceAudio?.uri && voiceStage === 'idle' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  voiceStatus.playing && loadedPreviewUri === capsuleVoiceAudio.uri
+                    ? '暂停试听胶囊语音'
+                    : '试听胶囊语音'
+                }
+                onPress={toggleVoicePreview}
+                style={styles.playPill}
+              >
+                <Ionicons
+                  name={
+                    voiceStatus.playing && loadedPreviewUri === capsuleVoiceAudio.uri
+                      ? 'pause'
+                      : 'play'
+                  }
+                  size={15}
+                  color={colors.amberOn}
+                />
+              </Pressable>
+            ) : null}
           </View>
 
           {voiceError ? (
@@ -334,10 +412,10 @@ export default function CapsuleScreen() {
             }}
             placeholder={
               capsuleVoiceReady
-                ? '确认或微调转写后的文字…'
+                ? '确认或微调想放进胶囊的话…'
                 : '按住下方语音按钮录音并转写后，文字会出现在这里'
             }
-            placeholderTextColor="rgba(102,99,126,0.54)"
+            placeholderTextColor={colors.inkSoft}
             style={[
               sharedStyles.input,
               styles.input,
@@ -351,8 +429,8 @@ export default function CapsuleScreen() {
             <LinearGradient
               colors={
                 cancelZone
-                  ? ['rgba(163,66,85,0)', 'rgba(163,66,85,0.22)', 'rgba(163,66,85,0.9)']
-                  : ['rgba(111,116,216,0)', 'rgba(111,116,216,0.2)', 'rgba(80,86,188,0.92)']
+                  ? ['rgba(224,122,122,0)', 'rgba(224,122,122,0.22)', 'rgba(163,66,85,0.92)']
+                  : ['rgba(221,161,94,0)', 'rgba(221,161,94,0.22)', 'rgba(148,96,46,0.94)']
               }
               locations={[0, 0.5, 1]}
               style={StyleSheet.absoluteFill}
@@ -379,7 +457,7 @@ export default function CapsuleScreen() {
               <Text style={styles.recordingDuration}>{recordingSeconds}″</Text>
             </View>
             <Text style={styles.recordingHint}>
-              {cancelZone ? '松开取消' : '松开确认并转文字，上移取消'}
+              {cancelZone ? '松开取消' : '松开保存原声并转文字，上移取消'}
             </Text>
           </View>
         ) : null}
@@ -400,6 +478,7 @@ export default function CapsuleScreen() {
             disabled={!canGenerate}
             onPress={() => {
               if (!canGenerate) return;
+              voicePlayer.pause();
               setCapsuleResult(confirmedText);
               router.push('/emotion/capsule-result');
             }}
@@ -423,15 +502,15 @@ export default function CapsuleScreen() {
             ]}
           >
             {voiceStage === 'transcribing' ? (
-              <ActivityIndicator size="small" color={colors.white} />
+              <ActivityIndicator size="small" color={colors.amberOn} />
             ) : (
               <Ionicons
                 name={cancelZone ? 'close-circle' : 'mic'}
                 size={18}
                 color={
                   voiceArmed || voiceStage === 'recording'
-                    ? colors.white
-                    : colors.lavenderDark
+                    ? colors.amberOn
+                    : colors.amberBright
                 }
               />
             )}
@@ -459,7 +538,7 @@ export default function CapsuleScreen() {
           </View>
 
           <Text style={styles.disclaimer}>
-            没有录音的情感胶囊不能生成或发送；下一步为只读预览，确认后即可发送。
+            发送到对话时表面会隐藏文字内容，保留拆封惊喜。
           </Text>
         </View>
       </KeyboardAvoidingView>
@@ -474,26 +553,31 @@ const styles = StyleSheet.create({
   bodyContent: {
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x3,
-    paddingBottom: spacing.x4,
-    gap: spacing.x4,
+    paddingBottom: spacing.x3,
+    gap: spacing.x3,
+  },
+  artifactStage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 2,
   },
   voiceNotice: {
     borderRadius: radius.medium,
-    backgroundColor: 'rgba(255,255,255,0.68)',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     padding: spacing.x3,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
   },
   voiceNoticeReady: {
-    backgroundColor: 'rgba(236,240,255,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(111,116,216,0.16)',
+    borderColor: colors.amber,
+    backgroundColor: colors.amberSoft,
   },
   voiceNoticeRecording: {
-    backgroundColor: 'rgba(255,235,238,0.92)',
-    borderWidth: 1,
-    borderColor: 'rgba(163,66,85,0.28)',
+    borderColor: colors.danger,
+    backgroundColor: 'rgba(224, 122, 122, 0.14)',
   },
   voiceError: {
     color: colors.danger,
@@ -502,10 +586,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   voiceNoticeIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    backgroundColor: 'rgba(102,99,126,0.08)',
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -522,18 +606,26 @@ const styles = StyleSheet.create({
   voiceNoticeBody: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 10,
+    fontSize: 11,
     lineHeight: 16,
+  },
+  playPill: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     flex: 1,
-    minHeight: 100,
+    minHeight: 88,
     textAlignVertical: 'top',
-    paddingTop: spacing.x4,
+    paddingTop: spacing.x3,
   },
   inputLocked: {
-    opacity: 0.64,
-    backgroundColor: 'rgba(245,244,250,0.78)',
+    opacity: 0.65,
+    backgroundColor: colors.surface,
   },
   recordingOverlay: {
     paddingHorizontal: spacing.x5,
@@ -544,16 +636,19 @@ const styles = StyleSheet.create({
   },
   recordingBubble: {
     minWidth: 220,
-    minHeight: 56,
-    borderRadius: 24,
+    minHeight: 54,
+    borderRadius: 20,
     paddingHorizontal: spacing.x4,
-    backgroundColor: colors.lavenderDark,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.amber,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
   },
   recordingBubbleCancel: {
     backgroundColor: colors.danger,
+    borderColor: colors.danger,
   },
   waveform: {
     flex: 1,
@@ -565,18 +660,18 @@ const styles = StyleSheet.create({
   waveBar: {
     width: 3,
     borderRadius: 2,
-    backgroundColor: colors.white,
+    backgroundColor: colors.amberBright,
   },
   recordingDuration: {
     minWidth: 32,
-    color: colors.white,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '700',
     textAlign: 'right',
   },
   recordingHint: {
-    color: colors.white,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -586,37 +681,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x3,
     gap: spacing.x2,
-    backgroundColor: 'rgba(250,249,255,0.94)',
+    backgroundColor: colors.desk,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
   },
   voiceHoldBar: {
     minHeight: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(241,239,255,0.96)',
+    borderRadius: radius.medium,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: 'rgba(111,116,216,0.24)',
+    borderColor: colors.amber,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
   },
   voiceHoldBarActive: {
-    backgroundColor: colors.lavender,
-    borderColor: colors.lavender,
+    backgroundColor: colors.amber,
+    borderColor: colors.amber,
   },
   voiceHoldBarCancel: {
     backgroundColor: colors.danger,
     borderColor: colors.danger,
   },
   voiceHoldText: {
-    color: colors.ink,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 15,
     fontWeight: '700',
   },
   voiceHoldTextActive: {
-    color: colors.white,
+    color: colors.amberOn,
   },
   disclaimer: {
     color: colors.inkSoft,

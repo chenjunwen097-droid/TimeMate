@@ -1,216 +1,346 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ExpoRouter from 'expo-router';
+import { router, type Href } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
-import { PageHeader, PrimaryButton, Screen, sharedStyles } from '@/components/AppChrome';
-import { SunsetScene } from '@/components/Illustrations';
-import { usePrototype } from '@/prototype/PrototypeContext';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import {
+  createDiaryTransport,
+  type DiaryEntry,
+  type DiaryTransport,
+} from '@/api/diaries';
+import { useOptionalAuth } from '@/auth/AuthContext';
+import {
+  EmptyState,
+  PageHeader,
+  PrimaryButton,
+  Screen,
+  SecondaryButton,
+} from '@/components/AppChrome';
+import { colors, fonts, radius, shadow, spacing, typeScale } from '@/theme';
 
-export default function DiaryScreen() {
-  const { diaryText, setDiaryText, diarySaved, saveDiary } = usePrototype();
-  const insets = useSafeAreaInsets();
-  const days = ['21', '22', '23', '24', '25', '26', '27'];
+function useFallbackFocusEffect(effect: () => void) {
+  useEffect(effect, [effect]);
+}
+
+const useOptionalFocusEffect: (effect: () => void) => void =
+  (ExpoRouter as { useFocusEffect?: (effect: () => void) => void })
+    .useFocusEffect ?? useFallbackFocusEffect;
+
+export default function DiaryScreen({
+  transport: injectedTransport,
+}: {
+  transport?: DiaryTransport;
+}) {
+  const auth = useOptionalAuth();
+  const resolvedTransport = useMemo<DiaryTransport | null>(() => {
+    if (injectedTransport) return injectedTransport;
+    if (auth?.request) return createDiaryTransport(auth.request);
+    return null;
+  }, [auth, injectedTransport]);
+
+  const [entries, setEntries] = useState<DiaryEntry[]>([]);
+  const [loading, setLoading] = useState<boolean>(Boolean(resolvedTransport));
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadEntries = useCallback(async () => {
+    if (!resolvedTransport) {
+      setLoading(false);
+      return;
+    }
+    setLoadError(null);
+    try {
+      const list = await resolvedTransport.list();
+      setEntries(Array.isArray(list) ? list : []);
+    } catch {
+      setLoadError('没能打开日记抽屉，请检查网络后重试。');
+    } finally {
+      setLoading(false);
+    }
+  }, [resolvedTransport]);
+
+  useOptionalFocusEffect(
+    useCallback(() => {
+      void loadEntries();
+    }, [loadEntries]),
+  );
+
+  const openNewDiary = () => {
+    router.push('/emotion/diary-editor' as Href);
+  };
+
+  const openEntry = (entry: DiaryEntry) => {
+    router.push({
+      pathname: '/emotion/diary-editor',
+      params: {
+        id: entry.id,
+        entry_date: entry.entry_date,
+        title: entry.title ?? '',
+        mood: entry.mood ?? '',
+        content: entry.content,
+      },
+    } as unknown as Href);
+  };
 
   return (
-    <Screen
-      scroll={false}
-      bottomInset={false}
-      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
-    >
-      <PageHeader title="日记" subtitle="只属于你的安静角落" />
-      <View style={styles.privateTools}>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/emotion/tags')} style={styles.privateTool}>
-          <Ionicons name="pricetags-outline" size={17} color={colors.lavenderDark} />
-          <Text style={styles.privateToolText}>情绪标签</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/emotion/assets')} style={styles.privateTool}>
-          <Ionicons name="images-outline" size={17} color={colors.lavenderDark} />
-          <Text style={styles.privateToolText}>我的素材</Text>
-        </Pressable>
+    <Screen style={styles.screen}>
+      <PageHeader
+        title="私人日记本"
+        subtitle="台灯下的秘密信纸 · 不会同步给伴侣"
+        right={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="写日记"
+            onPress={openNewDiary}
+            style={({ pressed }) => [styles.writeBtn, pressed && styles.pressed]}
+          >
+            <Ionicons name="create-outline" size={16} color={colors.amberOn} />
+            <Text style={styles.writeBtnText}>写日记</Text>
+          </Pressable>
+        }
+      />
+
+      <View style={styles.drawerNotice}>
+        <View style={styles.drawerNoticeIcon}>
+          <Ionicons name="lock-closed" size={14} color={colors.amberBright} />
+        </View>
+        <Text style={styles.drawerNoticeText}>
+          仅你个人可见，共有 {entries.length} 页私密存档
+        </Text>
       </View>
-      <View style={styles.calendar}>
-        <Text style={styles.month}>九月</Text>
-        <View style={styles.days}>
-          {days.map((day) => (
-            <View key={day} style={[styles.day, day === '26' && styles.dayActive]}>
-              <Text style={[styles.dayText, day === '26' && styles.dayTextActive]}>{day}</Text>
-              {day === '24' || day === '26' ? <View style={styles.dayDot} /> : null}
-            </View>
+
+      {loading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator color={colors.amber} />
+          <Text style={styles.loadingText}>正在轻轻拉开书桌抽屉…</Text>
+        </View>
+      ) : loadError ? (
+        <View accessibilityRole="alert" style={styles.errorBox}>
+          <Ionicons name="cloud-offline-outline" size={24} color={colors.danger} />
+          <Text style={styles.errorTitle}>{loadError}</Text>
+          <SecondaryButton
+            label="重新读取"
+            icon="refresh-outline"
+            onPress={() => {
+              setLoading(true);
+              void loadEntries();
+            }}
+          />
+        </View>
+      ) : entries.length === 0 ? (
+        <View style={styles.emptyWrap}>
+          <EmptyState
+            icon="book-outline"
+            title="抽屉里还是空的"
+            body="睡前写几行只留给自己的话吧，它会留在温暖的米色信纸上。"
+          />
+          <PrimaryButton
+            label="铺开第一页信纸"
+            icon="pencil-outline"
+            onPress={openNewDiary}
+          />
+        </View>
+      ) : (
+        <View style={styles.list}>
+          {entries.map((entry) => (
+            <Pressable
+              key={entry.id}
+              accessibilityRole="button"
+              accessibilityLabel={`查看日记 ${entry.entry_date}${entry.title ? ` ${entry.title}` : ''}`}
+              onPress={() => openEntry(entry)}
+              style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+            >
+              <View style={styles.cardHeader}>
+                <View style={styles.dateBadge}>
+                  <Ionicons name="calendar-outline" size={12} color={colors.amberBright} />
+                  <Text style={styles.dateText}>{entry.entry_date}</Text>
+                </View>
+                {entry.mood ? (
+                  <View style={styles.moodBadge}>
+                    <Text style={styles.moodText}>{entry.mood}</Text>
+                  </View>
+                ) : null}
+                <View style={styles.spacer} />
+                <Ionicons name="chevron-forward" size={16} color={colors.inkSoft} />
+              </View>
+
+              {entry.title ? (
+                <Text numberOfLines={1} style={styles.entryTitle}>
+                  {entry.title}
+                </Text>
+              ) : null}
+
+              <View style={styles.paperSnippet}>
+                <View style={styles.paperMarginRule} />
+                <Text numberOfLines={3} style={styles.paperSnippetText}>
+                  {entry.content}
+                </Text>
+              </View>
+            </Pressable>
           ))}
         </View>
-      </View>
-
-      <View style={styles.entry}>
-        <View style={styles.entryHeader}>
-          <Text style={styles.entryTitle}>今天的心情</Text>
-          <View style={styles.feeling}>
-            <Ionicons name="heart-outline" size={14} color="#9D655F" />
-            <Text style={styles.feelingText}>想念</Text>
-          </View>
-        </View>
-        <TextInput
-          accessibilityLabel="日记正文"
-          multiline
-          value={diaryText}
-          onChangeText={setDiaryText}
-          style={[sharedStyles.input, styles.textArea]}
-        />
-        <View style={styles.photo}>
-          <SunsetScene />
-          <View style={styles.photoTag}>
-            <Text style={styles.photoTagText}>今天的晚霞</Text>
-          </View>
-        </View>
-      </View>
-
-      {diarySaved ? (
-        <View style={styles.saved}>
-          <Ionicons name="checkmark" size={17} color={colors.mintDark} />
-          <Text style={styles.savedText}>已收进你的日记</Text>
-        </View>
-      ) : null}
-      <PrimaryButton label={diarySaved ? '已保存' : '写进今天'} icon="book-outline" onPress={saveDiary} />
+      )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
-    gap: spacing.x2,
+    gap: spacing.x3,
   },
-  privateTools: {
-    flexDirection: 'row',
-    gap: spacing.x2,
-  },
-  privateTool: {
-    minHeight: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    paddingHorizontal: spacing.x3,
+  writeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.x1,
+    gap: 6,
+    backgroundColor: colors.amber,
+    borderRadius: radius.medium,
+    paddingHorizontal: spacing.x3,
+    minHeight: 38,
   },
-  privateToolText: {
-    color: colors.lavenderDark,
+  writeBtnText: {
+    color: colors.amberOn,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  drawerNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+    borderRadius: radius.medium,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: spacing.x2,
+  },
+  drawerNoticeIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    backgroundColor: colors.amberSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerNoticeText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+  },
+  centerBox: {
+    minHeight: 240,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x3,
+  },
+  loadingText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 13,
+  },
+  errorBox: {
+    borderRadius: radius.large,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: 'rgba(224, 122, 122, 0.45)',
+    padding: spacing.x5,
+    alignItems: 'center',
+    gap: spacing.x3,
+  },
+  errorTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  emptyWrap: {
+    gap: spacing.x4,
+    paddingTop: spacing.x3,
+  },
+  list: {
+    gap: spacing.x3,
+  },
+  card: {
+    borderRadius: radius.large,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+    padding: spacing.x3,
+    gap: spacing.x2,
+    ...shadow,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+  },
+  dateBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: radius.small,
+    backgroundColor: colors.surfaceRaised,
+    paddingHorizontal: spacing.x2,
+    paddingVertical: 4,
+  },
+  dateText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  moodBadge: {
+    borderRadius: radius.pill,
+    backgroundColor: colors.amberSoft,
+    paddingHorizontal: spacing.x2,
+    paddingVertical: 3,
+  },
+  moodText: {
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '600',
   },
-  calendar: {
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.66)',
-    padding: spacing.x3,
-    gap: spacing.x2,
-  },
-  month: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    ...typeScale.small,
-    fontWeight: '700',
-  },
-  days: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  day: {
-    width: 34,
-    height: 36,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  dayActive: {
-    backgroundColor: colors.lavender,
-  },
-  dayText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  dayTextActive: {
-    color: colors.white,
-  },
-  dayDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#E98B8B',
-  },
-  entry: {
+  spacer: {
     flex: 1,
-    gap: spacing.x2,
-    padding: spacing.x3,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,253,250,0.78)',
-  },
-  entryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
   entryTitle: {
     color: colors.ink,
     fontFamily: fonts.display,
-    ...typeScale.title,
+    ...typeScale.subtitle,
   },
-  feeling: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderRadius: 999,
-    backgroundColor: colors.peachPale,
+  paperSnippet: {
+    borderRadius: radius.medium,
+    backgroundColor: colors.diaryPaper,
+    borderWidth: 1,
+    borderColor: colors.diaryPaperEdge,
+    paddingVertical: spacing.x2,
     paddingHorizontal: spacing.x3,
-    minHeight: 32,
-  },
-  feelingText: {
-    color: '#9D655F',
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  textArea: {
-    flex: 1,
-    minHeight: 68,
-    maxHeight: 120,
-    textAlignVertical: 'top',
-  },
-  photo: {
-    height: 112,
-    borderRadius: 18,
+    paddingLeft: spacing.x4,
     overflow: 'hidden',
   },
-  photoTag: {
+  paperMarginRule: {
     position: 'absolute',
-    left: spacing.x3,
-    bottom: spacing.x3,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.82)',
-    paddingHorizontal: spacing.x3,
-    paddingVertical: 6,
+    left: 10,
+    top: 0,
+    bottom: 0,
+    width: 1.5,
+    backgroundColor: 'rgba(182, 88, 72, 0.28)',
   },
-  photoTagText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '600',
+  paperSnippetText: {
+    color: colors.diaryInk,
+    fontFamily: fonts.handwriting,
+    fontSize: 18,
+    lineHeight: 26,
   },
-  saved: {
-    minHeight: 36,
-    borderRadius: radius.large,
-    backgroundColor: 'rgba(223,244,235,0.85)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.x2,
-  },
-  savedText: {
-    color: colors.mintDark,
-    fontFamily: fonts.body,
-    ...typeScale.small,
+  pressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.99 }],
   },
 });

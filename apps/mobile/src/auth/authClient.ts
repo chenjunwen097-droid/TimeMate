@@ -116,7 +116,7 @@ export async function requestWithAuth<T>(
   path: string,
   session: AuthSession,
   init: RequestInit,
-  onSessionRefreshed: (session: AuthSession) => Promise<void>,
+  refreshSingleFlight: (failedAccessToken: string) => Promise<AuthSession>,
 ): Promise<{ data: T; session: AuthSession }> {
   try {
     return {
@@ -127,9 +127,7 @@ export async function requestWithAuth<T>(
     if (!(error instanceof AuthApiError) || error.status !== 401) throw error;
   }
 
-  const refreshed = await authApi.refresh(session.refreshToken);
-  const refreshedSession = sessionFromAuthResponse(refreshed);
-  await onSessionRefreshed(refreshedSession);
+  const refreshedSession = await refreshSingleFlight(session.accessToken);
   return {
     data: await requestJson<T>(path, init, refreshedSession.accessToken),
     session: refreshedSession,

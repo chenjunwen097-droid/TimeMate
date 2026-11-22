@@ -30,28 +30,28 @@ const quickEntries = [
     title: '状态卡片',
     subtitle: '共享状态',
     icon: 'albums-outline' as const,
-    tint: '#FFE4DA',
+    tint: 'rgba(217, 148, 120, 0.18)',
     route: '/emotion/card' as const,
   },
   {
     title: '情感胶囊',
     subtitle: '快速发送',
     icon: 'sparkles-outline' as const,
-    tint: '#E6E4FF',
+    tint: 'rgba(221, 161, 94, 0.18)',
     route: '/emotion/capsule' as const,
   },
   {
     title: '日记',
     subtitle: '记录今日',
     icon: 'book-outline' as const,
-    tint: '#DFF1E9',
+    tint: 'rgba(108, 163, 142, 0.18)',
     route: '/emotion/diary' as const,
   },
   {
     title: '关系沙盘',
     subtitle: '探索内心',
     icon: 'leaf-outline' as const,
-    tint: '#EEEAFF',
+    tint: 'rgba(124, 147, 176, 0.18)',
     route: '/relationship/sandbox' as const,
   },
 ];
@@ -99,7 +99,7 @@ export default function HomeScreen() {
         <View style={styles.brand}>
           <LinearGradient
             accessibilityLabel="TimeMate 品牌图标"
-            colors={['#8796F2', '#686FD4']}
+            colors={['#DDA15E', '#9C6231']}
             style={styles.brandMark}
           >
             <Ionicons name="heart" size={30} color={colors.white} />
@@ -114,6 +114,10 @@ export default function HomeScreen() {
           </View>
         </View>
         <View style={styles.brandActions}>
+          <View style={styles.immersiveSlot}>
+            <Ionicons name="bed-outline" size={12} color={colors.amberBright} />
+            <Text style={styles.immersiveSlotText}>沉浸房间</Text>
+          </View>
           <Pressable
             accessibilityLabel="打开麦麦聊天"
             onPress={() => router.push('/mamai')}
@@ -126,7 +130,7 @@ export default function HomeScreen() {
 
       <View style={[styles.hero, compact && styles.heroCompact]}>
         <LinearGradient
-          colors={['rgba(255,255,255,0.86)', 'rgba(235,234,255,0.9)']}
+          colors={['#2B231C', '#211B17']}
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.heroHalo} />
@@ -175,7 +179,11 @@ export default function HomeScreen() {
                 <View style={styles.statusCardSingleRow}>
                   <View style={styles.statusCardMain}>
                     <View style={styles.statusCardTop}>
-                      <UserAvatar avatarKey={card.ownerAvatarKey} size={30} />
+                      <UserAvatar
+                        avatarKey={card.ownerAvatarKey}
+                        avatarUrl={card.ownerAvatarUrl}
+                        size={30}
+                      />
                       <View style={styles.statusOwner}>
                         <Text style={styles.statusOwnerName}>{card.ownerName}</Text>
                         <Text style={styles.statusExpiry}>{card.expiresAt}</Text>
@@ -212,7 +220,11 @@ export default function HomeScreen() {
                   <View style={styles.statusCardPairTop}>
                     <View style={styles.statusCardPairLead}>
                       <View style={styles.statusCardTop}>
-                        <UserAvatar avatarKey={card.ownerAvatarKey} size={26} />
+                        <UserAvatar
+                          avatarKey={card.ownerAvatarKey}
+                          avatarUrl={card.ownerAvatarUrl}
+                          size={26}
+                        />
                         <View style={styles.statusOwner}>
                           <Text numberOfLines={1} style={styles.statusOwnerName}>
                             {card.ownerName}
@@ -338,7 +350,7 @@ export default function HomeScreen() {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Ionicons name="close" size={18} color={colors.inkSoft} />
+                  <Ionicons name="close" size={18} color={colors.diaryInkSoft} />
                 </Pressable>
                 {selectedStatusCard.card.hasPhoto ? (
                   selectedStatusCard.card.photoUrl ? (
@@ -411,6 +423,7 @@ export default function HomeScreen() {
                   <View style={styles.showcaseSignature}>
                     <UserAvatar
                       avatarKey={selectedStatusCard.card.ownerAvatarKey}
+                      avatarUrl={selectedStatusCard.card.ownerAvatarUrl}
                       size={24}
                     />
                     <Text style={styles.showcaseSignatureText}>
@@ -588,22 +601,41 @@ const styles = StyleSheet.create({
   brandActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+  },
+  immersiveSlot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    minHeight: 30,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+  },
+  immersiveSlotText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '600',
   },
   bell: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.66)',
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   hero: {
     minHeight: 184,
-    borderRadius: 32,
+    borderRadius: 24,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.92)',
+    borderColor: colors.warmBorder,
     paddingHorizontal: spacing.x5,
     paddingVertical: spacing.x4,
   },
@@ -615,7 +647,7 @@ const styles = StyleSheet.create({
     width: 230,
     height: 230,
     borderRadius: 115,
-    backgroundColor: 'rgba(195,204,255,0.35)',
+    backgroundColor: 'rgba(221, 161, 94, 0.14)',
     right: -70,
     top: -60,
   },
@@ -681,11 +713,11 @@ const styles = StyleSheet.create({
   statusCard: {
     flex: 1,
     minHeight: 96,
-    borderRadius: 20,
+    borderRadius: 18,
     padding: spacing.x2,
     gap: 6,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.75)',
+    borderColor: colors.warmBorder,
   },
   statusCardCompact: {
     minHeight: 84,
@@ -712,10 +744,10 @@ const styles = StyleSheet.create({
   statusEmpty: {
     flex: 1,
     minHeight: 86,
-    borderRadius: 20,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.75)',
-    backgroundColor: 'rgba(255,255,255,0.56)',
+    borderColor: colors.warmBorder,
+    backgroundColor: colors.surface,
     paddingHorizontal: spacing.x4,
     flexDirection: 'row',
     alignItems: 'center',
@@ -750,7 +782,7 @@ const styles = StyleSheet.create({
     width: 88,
     height: 88,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.45)',
+    backgroundColor: colors.surfaceRaised,
   },
   statusPhotoSingleCompact: {
     width: 76,
@@ -761,7 +793,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.45)',
+    backgroundColor: colors.surfaceRaised,
   },
   statusPhotoPairCompact: {
     width: 52,
@@ -782,7 +814,7 @@ const styles = StyleSheet.create({
   statusMood: {
     alignSelf: 'flex-start',
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.65)',
+    backgroundColor: colors.surfaceRaised,
     paddingHorizontal: spacing.x2,
     minHeight: 26,
     flexDirection: 'row',
@@ -859,10 +891,10 @@ const styles = StyleSheet.create({
   quickTile: {
     width: '48%',
     minHeight: 90,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.62)',
+    borderRadius: 18,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.82)',
+    borderColor: colors.warmBorder,
     padding: spacing.x2,
     justifyContent: 'center',
     alignItems: 'center',
@@ -940,7 +972,7 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(26, 22, 46, 0.56)',
+    backgroundColor: 'rgba(12, 10, 9, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.x5,
@@ -951,21 +983,24 @@ const styles = StyleSheet.create({
     gap: spacing.x4,
   },
   showcaseCard: {
-    borderRadius: 30,
-    backgroundColor: '#FFFDFB',
+    borderRadius: 26,
+    backgroundColor: colors.diaryPaper,
+    borderWidth: 1,
+    borderColor: colors.diaryPaperEdge,
     padding: spacing.x4,
     gap: spacing.x4,
-    shadowColor: '#251F47',
-    shadowOpacity: 0.24,
-    shadowRadius: 28,
-    shadowOffset: { width: 0, height: 16 },
+    shadowColor: '#000000',
+    shadowOpacity: 0.4,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 14 },
     elevation: 9,
   },
   showcaseTape: {
     position: 'absolute',
     width: 74,
-    height: 24,
-    backgroundColor: 'rgba(255,238,195,0.85)',
+    height: 22,
+    borderRadius: 4,
+    backgroundColor: 'rgba(221, 161, 94, 0.62)',
     top: -10,
     alignSelf: 'center',
     transform: [{ rotate: '4deg' }],
@@ -974,11 +1009,11 @@ const styles = StyleSheet.create({
   showcasePhoto: {
     width: '100%',
     height: 260,
-    borderRadius: 24,
+    borderRadius: 18,
   },
   showcaseNoPhoto: {
     height: 240,
-    borderRadius: 24,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
@@ -1013,12 +1048,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   showcaseExpiry: {
-    color: colors.inkSoft,
+    color: colors.diaryInkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
   showcaseNote: {
-    color: colors.ink,
+    color: colors.diaryInk,
     fontFamily: fonts.display,
     fontSize: 19,
     lineHeight: 28,
@@ -1030,7 +1065,7 @@ const styles = StyleSheet.create({
     gap: spacing.x1,
   },
   showcaseSignatureText: {
-    color: colors.inkSoft,
+    color: colors.diaryInkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
   },
@@ -1046,7 +1081,7 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.88)',
+    backgroundColor: 'rgba(244, 236, 224, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 3,
@@ -1070,7 +1105,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
   },
   showcaseCancelButton: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
   },
   showcaseCancelText: {
     color: colors.danger,
@@ -1079,12 +1116,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   showcaseReplaceButton: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: 'rgba(85, 91, 190, 0.16)',
+    borderColor: colors.warmBorder,
   },
   showcaseReplaceText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '700',
@@ -1094,7 +1131,9 @@ const styles = StyleSheet.create({
     height: 48,
     minHeight: 48,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },

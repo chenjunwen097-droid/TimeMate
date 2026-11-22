@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -82,12 +81,12 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             ]}
           >
           <View style={styles.brandRow}>
-            <LinearGradient colors={['#8796F2', '#686FD4']} style={styles.brandMark}>
-              <Ionicons name="heart" size={19} color={colors.white} />
-            </LinearGradient>
+            <View style={styles.brandMark}>
+              <Ionicons name="moon" size={18} color={colors.amberOn} />
+            </View>
             <View>
               <Text style={styles.brandName}>TimeMate</Text>
-              <Text style={styles.brandLine}>在意彼此，也照顾自己</Text>
+              <Text style={styles.brandLine}>深夜一盏暖灯，在意彼此也照顾自己</Text>
             </View>
           </View>
 
@@ -111,7 +110,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                   maxLength={20}
                   onChangeText={setNickname}
                   placeholder="伴侣会看到这个名字"
-                  placeholderTextColor="#AAA6BC"
+                  placeholderTextColor="#7D7368"
                   style={sharedStyles.input}
                   value={nickname}
                 />
@@ -128,7 +127,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                 keyboardType="email-address"
                 onChangeText={setEmail}
                 placeholder="you@example.com"
-                placeholderTextColor="#AAA6BC"
+                placeholderTextColor="#7D7368"
                 style={sharedStyles.input}
                 value={email}
               />
@@ -142,7 +141,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                 autoComplete={isLogin ? 'current-password' : 'new-password'}
                 onChangeText={setPassword}
                 placeholder="至少 8 个字符"
-                placeholderTextColor="#AAA6BC"
+                placeholderTextColor="#7D7368"
                 secureTextEntry
                 style={sharedStyles.input}
                 value={password}
@@ -217,12 +216,12 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   brandMark: {
-    width: 44,
-    height: 44,
-    borderRadius: 15,
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    backgroundColor: colors.amber,
     alignItems: 'center',
     justifyContent: 'center',
-    transform: [{ rotate: '-5deg' }],
   },
   brandName: {
     color: colors.lavenderDark,

@@ -137,12 +137,11 @@ describe('Private Vent mobile boundary', () => {
     expect(sendMessage).not.toHaveBeenCalled();
     expect(realtimeHandlers).toBeNull();
 
-    await fireEvent.press(screen.getByText('说需要'));
     await fireEvent.changeText(
       screen.getByLabelText('编辑表达草稿：说需要'),
       publicReply,
     );
-    await fireEvent.press(screen.getByText('放到对话里再决定'));
+    await fireEvent.press(screen.getByLabelText('选择并填入：说需要'));
     expect(screen.getByTestId('composer-draft').props.children).toBe(publicReply);
     expect(sendMessage).not.toHaveBeenCalled();
     expect(router.replace).toHaveBeenCalledWith('/conversation');

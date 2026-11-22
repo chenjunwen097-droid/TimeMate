@@ -1,3 +1,4 @@
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useMemo } from 'react';
@@ -9,16 +10,22 @@ import { sendSharedMessage } from '@/api/messages';
 import { createStatusCardTransport } from '@/api/statusCards';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
 import { CoupleProvider, useCouple } from '@/couples/CoupleContext';
+import { uploadLocalMedia } from '@/media/uploadLocalMedia';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
+import type { CapsuleVoiceAudio } from '@/prototype/types';
 import { colors, fonts, spacing } from '@/theme';
 
 export default function RootLayout() {
+  useFonts({
+    DiaryPen: require('../../assets/fonts/DiaryPen.ttf'),
+  });
+
   return (
     <SafeAreaProvider>
       <AuthProvider>
         <CoupleBoundary>
           <PrototypeBoundary>
-            <StatusBar style="dark" />
+            <StatusBar style="light" />
             <RootNavigator />
           </PrototypeBoundary>
         </CoupleBoundary>
@@ -52,7 +59,23 @@ function PrototypeBoundary({ children }: { children: React.ReactNode }) {
   const sendCapsuleMessage = useMemo(
     () =>
       authStatus === 'authenticated' && coupleStatus === 'paired'
-        ? async (content: string, voiceDurationMs: number) => {
+        ? async (
+            content: string,
+            voiceDurationMs: number,
+            audio?: CapsuleVoiceAudio | null,
+          ) => {
+            let objectKey: string | undefined;
+            if (audio?.uri) {
+              const uploaded = await uploadLocalMedia(request, {
+                kind: 'voice',
+                uri: audio.uri,
+                contentType: audio.contentType,
+                sizeBytes: audio.sizeBytes,
+                fileName: audio.fileName,
+                durationMs: voiceDurationMs,
+              });
+              objectKey = uploaded.object_key;
+            }
             await sendSharedMessage(
               request,
               {
@@ -62,6 +85,8 @@ function PrototypeBoundary({ children }: { children: React.ReactNode }) {
                   emotion: 'missing',
                   source: 'voice',
                   duration_ms: voiceDurationMs,
+                  sealed: true,
+                  ...(objectKey ? { object_key: objectKey } : {}),
                 },
               },
               `capsule-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
@@ -95,10 +120,10 @@ function RootNavigator() {
     return (
       <View style={styles.loading}>
         <View style={styles.loadingMark}>
-          <ActivityIndicator color={colors.lavenderDark} />
+          <ActivityIndicator color={colors.amber} />
         </View>
         <Text style={styles.loadingTitle}>TimeMate</Text>
-        <Text style={styles.loadingBody}>正在恢复你的会话…</Text>
+        <Text style={styles.loadingBody}>正在点亮你的书房…</Text>
       </View>
     );
   }
@@ -125,9 +150,11 @@ function RootNavigator() {
         <Stack.Screen name="emotion/capsule" />
         <Stack.Screen name="emotion/capsule-result" />
         <Stack.Screen name="emotion/diary" />
+        <Stack.Screen name="emotion/diary-editor" />
         <Stack.Screen name="emotion/tags" />
         <Stack.Screen name="emotion/assets" />
         <Stack.Screen name="profile/edit" />
+        <Stack.Screen name="profile/mamai-settings" />
       </Stack.Protected>
 
       <Stack.Protected
@@ -150,15 +177,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    backgroundColor: '#F2F0FF',
+    backgroundColor: colors.desk,
   },
   loadingMark: {
     width: 52,
     height: 52,
-    borderRadius: 18,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.82)',
+    backgroundColor: colors.surface,
     marginBottom: spacing.x2,
   },
   loadingTitle: {
@@ -166,7 +195,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.display,
     fontSize: 22,
     lineHeight: 28,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   loadingBody: {
     color: colors.inkSoft,

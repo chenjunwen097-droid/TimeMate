@@ -8,12 +8,7 @@ import type {
   MaMaiTransport,
 } from '@/api/mamai';
 import { ConversationScreen } from '@/messages/ConversationScreen';
-import type {
-  ConversationTransport,
-  MessageEventHandlers,
-  RealtimeMessage,
-} from '@/messages/transport';
-import type { PrivateVentTransport } from '@/privateVent/types';
+import type { ConversationTransport, MessageEventHandlers, RealtimeMessage } from '@/messages/transport';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 
 jest.mock('expo-router', () => ({
@@ -127,27 +122,13 @@ function createMaMaiMockTransport(): MaMaiTransport {
         '只是想找你聊聊今天的心情',
       ],
     })),
-  };
-}
-
-function createPrivateVentMockTransport(): PrivateVentTransport {
-  return {
-    createReflection: jest.fn(async (text: string) => ({
-      id: 'pv-1',
-      source_text: text,
-      analysis: {
-        surface_emotion: '有些失落',
-        triggering_event: '对方突然说先不聊了',
-        possible_need: '想确认关系还是安全的',
-        desired_response: '希望对方给一个大概方便的时间',
-      },
-      drafts: {
-        emotion_only: '我刚刚有一点点失落。',
-        need_minimal: '如果你现在忙，方便告诉我大概什么时候再聊吗？',
-        original: text,
-      },
-      created_at: '2026-11-22T00:04:00Z',
-      expires_at: '2026-12-22T00:04:00Z',
+    listMemories: jest.fn(async () => ({ items: [] })),
+    getMonitoringConsent: jest.fn(async () => ({
+      own_consent: false,
+      partner_consent: false,
+      monitoring_active: false,
+      active_since: null,
+      status_message: '需双方开启后才会在对话出现摩擦时轻声提醒。',
     })),
   };
 }
@@ -169,7 +150,6 @@ describe('Suspended MaMaiSheet in ConversationScreen', () => {
           <ConversationScreen
             transport={convTransport}
             mamaiTransport={mamaiTransport}
-            privateVentTransport={createPrivateVentMockTransport()}
             currentUserId={aliceId}
             partnerName="林屿"
           />
@@ -199,7 +179,6 @@ describe('Suspended MaMaiSheet in ConversationScreen', () => {
     const partnerMessage = message('msg-2', bobId, '今天先不聊了吧');
     const convTransport = createConversationTransport([partnerMessage]);
     const mamaiTransport = createMaMaiMockTransport();
-    const ventTransport = createPrivateVentMockTransport();
 
     const screen = await render(
       <SafeAreaProvider initialMetrics={metrics}>
@@ -207,7 +186,6 @@ describe('Suspended MaMaiSheet in ConversationScreen', () => {
           <ConversationScreen
             transport={convTransport}
             mamaiTransport={mamaiTransport}
-            privateVentTransport={ventTransport}
             currentUserId={aliceId}
             partnerName="林屿"
           />
@@ -237,20 +215,11 @@ describe('Suspended MaMaiSheet in ConversationScreen', () => {
     );
     expect(convTransport.sendMessage).not.toHaveBeenCalled();
 
-    // Open again and verify inline 私密梳理 tab works cleanly
+    // Open again and verify removed 私密梳理 tab is absent and 偏好 panel works cleanly
     await fireEvent.press(screen.getByLabelText('打开麦麦'));
-    await fireEvent.press(await screen.findByText('私密梳理'));
-    await fireEvent.changeText(
-      screen.getByLabelText('私密梳理输入'),
-      '心里突然有点委屈',
-    );
-    await fireEvent.press(screen.getByLabelText('请麦麦整理'));
-
-    expect(await screen.findByText('四维梳理')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('填入聊天输入框'));
-    expect(screen.getByLabelText('消息输入框').props.value).toBe(
-      '如果你现在忙，方便告诉我大概什么时候再聊吗？',
-    );
+    expect(screen.queryByText('私密梳理')).toBeNull();
+    await fireEvent.press(await screen.findByLabelText('偏好设置'));
+    expect(await screen.findByText('麦麦沟通守护')).toBeTruthy();
     expect(convTransport.sendMessage).not.toHaveBeenCalled();
   });
 });

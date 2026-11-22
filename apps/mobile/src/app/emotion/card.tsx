@@ -5,21 +5,26 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/AuthContext';
-import { PageHeader, PrimaryButton, Screen, SectionTitle, sharedStyles } from '@/components/AppChrome';
+import { PageHeader, PrimaryButton, Screen } from '@/components/AppChrome';
+import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboardOverlap';
+import { UserAvatar } from '@/components/UserAvatar';
 import { uploadLocalMedia } from '@/media/uploadLocalMedia';
 import { emotions } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { EmotionKey } from '@/prototype/types';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { colors, fonts, radius, shadow, spacing } from '@/theme';
 
 export default function EmotionCardScreen() {
   const {
@@ -33,18 +38,24 @@ export default function EmotionCardScreen() {
     setStatusPhotoUri,
     setStatusPhotoObjectKey,
   } = usePrototype();
-  const { request } = useAuth();
+  const { request, user } = useAuth();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const compact = height < 760;
+  const keyboardMetrics = useKeyboardMetrics();
+  const keyboardPadding = manualKeyboardPadding(
+    Platform.OS,
+    keyboardMetrics.visible,
+    keyboardMetrics.height,
+  );
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
 
-  const choosePhoto = async () => {
-    if (statusPhotoSelected) {
-      setStatusPhotoSelected(false);
-      setStatusPhotoUri(null);
-      setStatusPhotoObjectKey(null);
-      return;
-    }
+  const activeEmotion =
+    emotions.find((item) => item.key === selectedEmotion) ?? emotions[0];
+  const ownerName = user?.nickname ?? user?.email.split('@')[0] ?? '你';
+
+  const pickPhoto = async () => {
     setPhotoError(null);
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
@@ -77,221 +88,368 @@ export default function EmotionCardScreen() {
     }
   };
 
+  const clearPhoto = () => {
+    setStatusPhotoSelected(false);
+    setStatusPhotoUri(null);
+    setStatusPhotoObjectKey(null);
+  };
+
   return (
-    <Screen
-      scroll={false}
-      bottomInset={false}
-      style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
-    >
-      <PageHeader title="状态卡片" subtitle="设置你今天想和 TA 共享的状态" />
-
-      <View style={styles.prompt}>
-        <View style={styles.promptOrb}>
-          <Ionicons name="cloud-outline" size={20} color={colors.lavenderDark} />
-        </View>
-        <View style={styles.promptCopy}>
-          <Text style={styles.promptTitle}>48 小时后自动下线</Text>
-          <Text style={styles.promptBody}>发布后会保存到共同回忆，也可以随时更换。</Text>
-        </View>
-      </View>
-
-      <SectionTitle title="此刻更像哪一种？" />
-      <View style={styles.emotionGrid}>
-        {emotions.map((emotion) => {
-          const selected = selectedEmotion === emotion.key;
-          return (
-            <Pressable
-              key={emotion.key}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              onPress={() => setSelectedEmotion(emotion.key as EmotionKey)}
-              style={({ pressed }) => [styles.emotionButton, pressed && styles.pressed]}
-            >
-              <View
-                style={[
-                  styles.emotionFace,
-                  { backgroundColor: emotion.tint, borderColor: selected ? emotion.color : 'transparent' },
-                ]}
-              >
-                <Ionicons
-                  name={emotion.icon as keyof typeof Ionicons.glyphMap}
-                  size={19}
-                  color={emotion.color}
-                />
-              </View>
-              <Text style={[styles.emotionLabel, selected && { color: emotion.color }]}>{emotion.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      <SectionTitle title="想对 TA 说什么？" hint={`${cardNote.length}/120`} />
-      <TextInput
-        accessibilityLabel="卡片文字"
-        multiline
-        maxLength={120}
-        value={cardNote}
-        onChangeText={setCardNote}
-        placeholder="今天想分享的心情..."
-        placeholderTextColor="rgba(102,99,126,0.55)"
-        style={[sharedStyles.input, styles.cardInput]}
-      />
-
-      <Pressable
-        accessibilityRole="button"
-        disabled={uploadingPhoto}
-        onPress={() => void choosePhoto()}
-        style={[styles.photoSlot, statusPhotoSelected && styles.photoSlotSelected]}
+    <Screen scroll={false} padded={false} bottomInset={false}>
+      <KeyboardAvoidingView
+        style={[
+          styles.flex,
+          styles.screen,
+          {
+            paddingHorizontal: spacing.x5,
+            paddingTop: spacing.x3,
+            paddingBottom: keyboardMetrics.visible
+              ? Math.max(keyboardPadding + 8, 12)
+              : Math.max(insets.bottom + 12, 18),
+          },
+        ]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {statusPhotoUri ? (
-          <Image source={{ uri: statusPhotoUri }} style={styles.photoPreview} />
-        ) : uploadingPhoto ? (
-          <ActivityIndicator color={colors.lavenderDark} />
-        ) : (
-          <Ionicons
-            name={statusPhotoSelected ? 'checkmark-circle' : 'camera-outline'}
-            size={24}
-            color={statusPhotoSelected ? colors.mintDark : colors.lavenderDark}
-          />
-        )}
-        <View>
-          <Text style={styles.photoTitle}>
-            {uploadingPhoto
-              ? '正在上传照片'
-              : statusPhotoSelected
-                ? '已选择一张照片'
-                : '加一张照片'}
-          </Text>
-          <Text style={styles.photoBody}>
-            {statusPhotoSelected ? '点按可移除' : '可选，让状态更有画面'}
-          </Text>
-        </View>
-      </Pressable>
-      {photoError ? (
-        <Text accessibilityRole="alert" style={styles.photoError}>
-          {photoError}
-        </Text>
-      ) : null}
+        <PageHeader
+          title="状态卡片"
+          subtitle="所见即所得 · 贴在桌角的 48 小时拍立得"
+        />
 
-      <PrimaryButton
-        label="预览我的状态"
-        icon="arrow-forward"
-        onPress={() => router.push('/emotion/card-preview')}
-      />
+        <View style={styles.polaroid}>
+          <View style={styles.tape} />
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={statusPhotoSelected ? '更换照片' : '加一张照片'}
+            disabled={uploadingPhoto}
+            onPress={() => void pickPhoto()}
+            style={({ pressed }) => [
+              styles.photoFrame,
+              (compact || keyboardMetrics.visible) && styles.photoFrameCompact,
+              pressed && styles.pressed,
+            ]}
+          >
+            {statusPhotoSelected && statusPhotoUri ? (
+              <>
+                <Image
+                  source={{ uri: statusPhotoUri }}
+                  style={styles.photoImage}
+                  resizeMode="cover"
+                />
+                <View style={styles.photoCornerActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="移除照片"
+                    onPress={clearPhoto}
+                    style={styles.removePhotoBtn}
+                  >
+                    <Ionicons name="close" size={14} color={colors.white} />
+                    <Text style={styles.removePhotoText}>移除</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : uploadingPhoto ? (
+              <View style={styles.photoPlaceholder}>
+                <ActivityIndicator color={colors.amber} />
+                <Text style={styles.photoPlaceholderTitle}>正在洗出照片…</Text>
+              </View>
+            ) : (
+              <View style={[styles.photoPlaceholder, { backgroundColor: colors.surface }]}>
+                <View style={[styles.moodOrbit, { backgroundColor: activeEmotion.tint }]}>
+                  <Ionicons
+                    name={activeEmotion.icon as keyof typeof Ionicons.glyphMap}
+                    size={26}
+                    color={activeEmotion.color}
+                  />
+                </View>
+                <Text style={styles.photoPlaceholderTitle}>轻点添一张此刻照片（可选）</Text>
+                <Text style={styles.photoPlaceholderSub}>不传照片也会保留这枚心情光影</Text>
+              </View>
+            )}
+          </Pressable>
+
+          <View style={styles.polaroidCopy}>
+            <View style={styles.polaroidMetaRow}>
+              <View style={styles.polaroidMoodBadge}>
+                <Ionicons
+                  name={activeEmotion.icon as keyof typeof Ionicons.glyphMap}
+                  size={13}
+                  color={colors.diaryInk}
+                />
+                <Text style={styles.polaroidMoodText}>{activeEmotion.label}</Text>
+              </View>
+              <Text style={styles.charCount}>{cardNote.length}/120</Text>
+            </View>
+
+            <TextInput
+              accessibilityLabel="卡片文字"
+              multiline
+              maxLength={120}
+              value={cardNote}
+              onChangeText={setCardNote}
+              placeholder="点击这里，在相纸下方写给 TA 的话…"
+              placeholderTextColor="rgba(110, 96, 83, 0.56)"
+              selectionColor={colors.amber}
+              style={styles.polaroidInput}
+            />
+
+            <View style={styles.signatureRow}>
+              <UserAvatar
+                avatarKey={user?.avatar_key}
+                avatarUrl={user?.avatar_url}
+                size={22}
+              />
+              <Text style={styles.signatureText}>来自 {ownerName}</Text>
+            </View>
+          </View>
+        </View>
+
+        {photoError ? (
+          <Text accessibilityRole="alert" style={styles.photoError}>
+            {photoError}
+          </Text>
+        ) : null}
+
+        {!keyboardMetrics.visible ? (
+          <View style={styles.moodStrip}>
+            {emotions.map((emotion) => {
+              const selected = selectedEmotion === emotion.key;
+              return (
+                <Pressable
+                  key={emotion.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => setSelectedEmotion(emotion.key as EmotionKey)}
+                  style={({ pressed }) => [
+                    styles.moodChip,
+                    selected && styles.moodChipSelected,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.moodIconBox,
+                      {
+                        backgroundColor: emotion.tint,
+                        borderColor: selected ? emotion.color : 'transparent',
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={emotion.icon as keyof typeof Ionicons.glyphMap}
+                      size={17}
+                      color={emotion.color}
+                    />
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.moodChipLabel,
+                      selected && styles.moodChipLabelSelected,
+                    ]}
+                  >
+                    {emotion.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+
+        <PrimaryButton
+          label="预览我的状态"
+          icon="arrow-forward"
+          onPress={() => router.push('/emotion/card-preview')}
+        />
+      </KeyboardAvoidingView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   screen: {
     gap: spacing.x2,
+    justifyContent: 'space-between',
   },
-  prompt: {
+  polaroid: {
+    flex: 1,
+    borderRadius: 24,
+    backgroundColor: colors.diaryPaper,
+    borderWidth: 1,
+    borderColor: colors.diaryPaperEdge,
+    padding: spacing.x3,
+    gap: spacing.x2,
+    transform: [{ rotate: '-0.8deg' }],
+    ...shadow,
+  },
+  tape: {
+    position: 'absolute',
+    width: 72,
+    height: 20,
+    backgroundColor: 'rgba(221, 161, 94, 0.52)',
+    top: -8,
+    alignSelf: 'center',
+    borderRadius: 4,
+    transform: [{ rotate: '3deg' }],
+    zIndex: 2,
+  },
+  photoFrame: {
+    height: 176,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: colors.surface,
+  },
+  photoFrameCompact: {
+    height: 118,
+  },
+  photoImage: {
+    width: '100%',
+    height: '100%',
+  },
+  photoCornerActions: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+  },
+  removePhotoBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.x3,
-    padding: spacing.x3,
-    backgroundColor: 'rgba(241,239,255,0.84)',
-    borderRadius: radius.large,
+    gap: 3,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(22, 20, 18, 0.72)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  promptOrb: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.7)',
+  removePhotoText: {
+    color: colors.white,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  photoPlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.x4,
+  },
+  moodOrbit: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  promptCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  promptTitle: {
+  photoPlaceholderTitle: {
     color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '700',
+    fontWeight: '600',
   },
-  promptBody: {
+  photoPlaceholderSub: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
-    lineHeight: 16,
   },
-  emotionGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.x1,
-  },
-  emotionButton: {
-    width: '31.5%',
-    minHeight: 60,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  emotionFace: {
-    width: 42,
-    height: 42,
-    borderRadius: 15,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emotionLabel: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    ...typeScale.small,
-  },
-  cardInput: {
+  polaroidCopy: {
     flex: 1,
-    minHeight: 68,
-    maxHeight: 112,
-    textAlignVertical: 'top',
+    gap: 6,
+    paddingHorizontal: spacing.x1,
   },
-  photoSlot: {
-    minHeight: 54,
-    borderRadius: radius.large,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(96,99,171,0.22)',
-    backgroundColor: 'rgba(255,255,255,0.45)',
+  polaroidMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.x3,
+    justifyContent: 'space-between',
   },
-  photoSlotSelected: {
-    borderStyle: 'solid',
-    borderColor: 'rgba(59,121,103,0.22)',
-    backgroundColor: 'rgba(223,244,235,0.62)',
+  polaroidMoodBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(130, 108, 86, 0.14)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  photoPreview: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+  polaroidMoodText: {
+    color: colors.diaryInk,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  charCount: {
+    color: colors.diaryInkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  polaroidInput: {
+    flex: 1,
+    minHeight: 56,
+    textAlignVertical: 'top',
+    color: colors.diaryInk,
+    fontFamily: fonts.display,
+    fontSize: 16,
+    lineHeight: 23,
+    fontWeight: '600',
+    paddingVertical: 4,
+  },
+  signatureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  signatureText: {
+    color: colors.diaryInkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
   },
   photoError: {
     color: colors.danger,
     fontFamily: fonts.body,
     fontSize: 11,
+    textAlign: 'center',
   },
-  photoTitle: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '600',
+  moodStrip: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 6,
   },
-  photoBody: {
+  moodChip: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    borderRadius: radius.medium,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  moodChipSelected: {
+    borderColor: colors.amber,
+    backgroundColor: colors.amberSoft,
+  },
+  moodIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moodChipLabel: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 10,
+  },
+  moodChipLabelSelected: {
+    color: colors.amberBright,
+    fontWeight: '700',
   },
   pressed: {
-    opacity: 0.72,
+    opacity: 0.78,
     transform: [{ scale: 0.98 }],
   },
 });

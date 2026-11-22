@@ -13,7 +13,7 @@ import type {
 import { privateVentTranscriptionErrorMessage } from '@/privateVent/errors';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { SpeechToTextTransport } from '@/speechToText/types';
-import { colors, fonts, spacing, typeScale } from '@/theme';
+import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 type VoiceState =
   | 'intro'
@@ -308,8 +308,10 @@ const styles = StyleSheet.create({
   recordingStage: {
     flex: 1,
     minHeight: 280,
-    borderRadius: 32,
-    backgroundColor: 'rgba(255,255,255,0.68)',
+    borderRadius: 28,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -321,7 +323,7 @@ const styles = StyleSheet.create({
     width: 230,
     height: 230,
     borderRadius: 115,
-    backgroundColor: 'rgba(204,199,255,0.34)',
+    backgroundColor: colors.amberSoft,
     top: -80,
     right: -70,
   },
@@ -330,7 +332,7 @@ const styles = StyleSheet.create({
     width: 160,
     height: 160,
     borderRadius: 80,
-    backgroundColor: 'rgba(255,211,196,0.25)',
+    backgroundColor: colors.peachPale,
     bottom: -60,
     left: -50,
   },
@@ -338,13 +340,15 @@ const styles = StyleSheet.create({
     width: 104,
     height: 104,
     borderRadius: 52,
-    backgroundColor: 'rgba(235,233,255,0.9)',
+    backgroundColor: colors.amberSoft,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#5A54A0',
-    shadowOpacity: 0.15,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
+    shadowColor: '#000000',
+    shadowOpacity: 0.3,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
   },
   stageTitle: {
     color: colors.ink,
@@ -360,7 +364,7 @@ const styles = StyleSheet.create({
     maxWidth: 290,
   },
   recordTime: {
-    color: colors.ink,
+    color: colors.amberBright,
     fontFamily: fonts.display,
     fontSize: 32,
     fontWeight: '600',
@@ -374,7 +378,7 @@ const styles = StyleSheet.create({
   waveBar: {
     width: 4,
     borderRadius: 2,
-    backgroundColor: colors.lavender,
+    backgroundColor: colors.amber,
   },
   recordActions: {
     flexDirection: 'row',
@@ -384,7 +388,7 @@ const styles = StyleSheet.create({
     width: 88,
     height: 88,
     borderRadius: 44,
-    backgroundColor: colors.lavenderPale,
+    backgroundColor: colors.amberSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -392,19 +396,19 @@ const styles = StyleSheet.create({
     width: '78%',
     height: 7,
     borderRadius: 4,
-    backgroundColor: 'rgba(111,116,216,0.12)',
+    backgroundColor: colors.surfaceRaised,
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
     borderRadius: 4,
-    backgroundColor: colors.lavender,
+    backgroundColor: colors.amber,
   },
   errorOrb: {
     width: 84,
     height: 84,
     borderRadius: 42,
-    backgroundColor: '#FBE4E6',
+    backgroundColor: 'rgba(224, 122, 122, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -421,8 +425,10 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: spacing.x4,
     padding: spacing.x4,
-    borderRadius: 26,
-    backgroundColor: 'rgba(255,253,250,0.9)',
+    borderRadius: radius.large,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
   },
   transcriptHeader: {
     flexDirection: 'row',
@@ -433,7 +439,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 15,
-    backgroundColor: colors.mint,
+    backgroundColor: 'rgba(108, 163, 142, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,14 +1,16 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
-import { AuthSession } from './types';
+import { AuthSession, AuthUser } from './types';
 
 export const AUTH_STORAGE_KEY = 'timemate.auth.session.v1';
+export const AUTH_USER_CACHE_KEY = 'timemate.auth.user.v1';
 const secureOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED,
 };
 
 let webSession: AuthSession | null = null;
+let webUserCache: AuthUser | null = null;
 
 function isAuthSession(value: unknown): value is AuthSession {
   if (!value || typeof value !== 'object') return false;
@@ -66,13 +68,63 @@ export const authSessionStorage = {
   async clear(): Promise<void> {
     if (Platform.OS === 'web') {
       webSession = null;
+      webUserCache = null;
       try {
         globalThis.localStorage?.removeItem(AUTH_STORAGE_KEY);
+        globalThis.localStorage?.removeItem(AUTH_USER_CACHE_KEY);
       } catch {
         // Ignore web storage removal errors.
       }
       return;
     }
     await SecureStore.deleteItemAsync(AUTH_STORAGE_KEY, secureOptions);
+    try {
+      await SecureStore.deleteItemAsync(AUTH_USER_CACHE_KEY, secureOptions);
+    } catch {
+      // Ignore user cache deletion errors so logout never stalls on legacy keys.
+    }
+  },
+
+  async loadUserCache(): Promise<AuthUser | null> {
+    if (Platform.OS === 'web') {
+      try {
+        const serialized = globalThis.localStorage?.getItem(AUTH_USER_CACHE_KEY);
+        if (serialized) {
+          const parsed: unknown = JSON.parse(serialized);
+          if (parsed && typeof parsed === 'object' && 'id' in parsed && 'email' in parsed) {
+            webUserCache = parsed as AuthUser;
+            return webUserCache;
+          }
+        }
+      } catch {
+        // Ignore corrupt web cache.
+      }
+      return webUserCache;
+    }
+    try {
+      const serialized = await SecureStore.getItemAsync(AUTH_USER_CACHE_KEY);
+      if (!serialized) return null;
+      const parsed: unknown = JSON.parse(serialized);
+      return parsed && typeof parsed === 'object' && 'id' in parsed ? (parsed as AuthUser) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async saveUserCache(user: AuthUser): Promise<void> {
+    if (Platform.OS === 'web') {
+      webUserCache = user;
+      try {
+        globalThis.localStorage?.setItem(AUTH_USER_CACHE_KEY, JSON.stringify(user));
+      } catch {
+        // Ignore web storage write errors.
+      }
+      return;
+    }
+    try {
+      await SecureStore.setItemAsync(AUTH_USER_CACHE_KEY, JSON.stringify(user), secureOptions);
+    } catch {
+      // Optional user cache must never fail auth persistence.
+    }
   },
 };

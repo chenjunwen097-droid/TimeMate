@@ -13,6 +13,7 @@ export interface CouplePartner {
   email: string;
   nickname: string;
   avatar_key: AvatarKey;
+  avatar_url?: string | null;
   gender: Gender | null;
 }
 

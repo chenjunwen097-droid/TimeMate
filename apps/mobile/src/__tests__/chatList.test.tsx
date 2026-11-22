@@ -107,7 +107,7 @@ describe('Chat list', () => {
         message_type: 'capsule',
         content: '今天辛苦啦',
       }),
-    ).toBe('[情感胶囊] 今天辛苦啦');
+    ).toBe('[情感胶囊] 轻点开启');
     expect(
       formatLatestMessagePreview({
         ...base,

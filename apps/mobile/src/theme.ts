@@ -1,22 +1,50 @@
 import { Platform } from 'react-native';
 
+/**
+ * 「深夜暖灯书房 / Warm Lamp Study」全局色彩与材质系统。
+ * 保留部分旧语义键名映射（lavender/peach/mint 等）以便平滑衔接，视觉统一为深夜暖木桌面与器物材质。
+ */
 export const colors = {
-  ink: '#26243A',
-  inkSoft: '#66637E',
-  paper: '#FBFAFF',
+  // Core study desk & surfaces
+  desk: '#161412',
+  surface: '#211D1A',
+  surfaceRaised: '#2B2521',
+  paper: '#1E1A17',
   white: '#FFFFFF',
-  lavender: '#6F74D8',
-  lavenderDark: '#5056BC',
-  lavenderPale: '#ECEEFF',
-  sky: '#C8D7FF',
-  peach: '#FFD1BF',
-  peachPale: '#FFF0E8',
-  mint: '#CBEBDD',
-  mintDark: '#3B7967',
-  rose: '#F4C7D8',
-  line: 'rgba(75, 69, 122, 0.10)',
-  mutedFill: 'rgba(255,255,255,0.68)',
-  danger: '#A34255',
+
+  // Typography
+  ink: '#F2EBE1',
+  inkSoft: '#A4998D',
+
+  // Warm lamp accents (kept compatible with existing key names)
+  amber: '#DDA15E',
+  amberBright: '#E9B97F',
+  amberOn: '#1A1511',
+  amberSoft: 'rgba(221, 161, 94, 0.15)',
+
+  lavender: '#DDA15E',
+  lavenderDark: '#E9B97F',
+  lavenderPale: 'rgba(221, 161, 94, 0.14)',
+
+  sky: '#7C93B0',
+  peach: '#D99478',
+  peachPale: 'rgba(217, 148, 120, 0.15)',
+  mint: '#6CA38E',
+  mintDark: '#86BEA9',
+  rose: '#C9828D',
+
+  // Real physical stationery & Polaroid materials
+  diaryPaper: '#F4ECE0',
+  diaryPaperEdge: '#E5D9C7',
+  diaryInk: '#2B231D',
+  diaryInkSoft: '#6E6053',
+  diaryRule: 'rgba(130, 108, 86, 0.16)',
+
+  // Lines & glass
+  line: 'rgba(242, 235, 225, 0.10)',
+  warmBorder: 'rgba(242, 235, 225, 0.14)',
+  mutedFill: 'rgba(35, 30, 26, 0.90)',
+  danger: '#E07A7A',
 } as const;
 
 export const fonts = {
@@ -30,6 +58,7 @@ export const fonts = {
     android: 'sans-serif',
     web: '"Avenir Next", "Noto Sans SC", "Microsoft YaHei", sans-serif',
   }),
+  handwriting: 'DiaryPen',
 } as const;
 
 export const typeScale = {
@@ -52,19 +81,19 @@ export const spacing = {
 };
 
 export const radius = {
-  small: 12,
-  medium: 18,
-  large: 26,
+  small: 10,
+  medium: 14,
+  large: 20,
   pill: 999,
 };
 
 export const shadow = Platform.select({
-  web: { boxShadow: '0 18px 55px rgba(61, 55, 111, 0.16)' },
+  web: { boxShadow: '0 20px 54px rgba(0, 0, 0, 0.45)' },
   default: {
-    shadowColor: '#413A78',
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.13,
-    shadowRadius: 24,
-    elevation: 6,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.34,
+    shadowRadius: 22,
+    elevation: 8,
   },
 });

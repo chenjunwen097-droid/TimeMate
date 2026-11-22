@@ -4,10 +4,12 @@ import { router } from 'expo-router';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   AppState,
   Image,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -25,6 +27,7 @@ import {
   ConfirmDialog,
   Screen,
 } from '@/components/AppChrome';
+import { CapsuleArtifact } from '@/components/Illustrations';
 import {
   composerBottomPadding,
   manualKeyboardPadding,
@@ -120,6 +123,7 @@ interface ConversationScreenProps {
   currentUserId: string;
   partnerName: string;
   partnerAvatarKey?: AvatarKey;
+  partnerAvatarUrl?: string | null;
   filePicker?: () => Promise<UploadedAttachment | null>;
   mediaPicker?: () => Promise<LocalMediaAsset[]>;
   mediaUploader?: (asset: LocalMediaAsset) => Promise<UploadedAttachment>;
@@ -216,12 +220,12 @@ export function ConversationScreen({
   guidanceTransport,
   statusTransport,
   mamaiTransport,
-  privateVentTransport,
   now = () => new Date(),
   statusRefreshMs = 30_000,
   currentUserId,
   partnerName,
   partnerAvatarKey,
+  partnerAvatarUrl,
   filePicker,
   mediaPicker,
   mediaUploader,
@@ -306,6 +310,34 @@ export function ConversationScreen({
   const [mamaiAnchorMessage, setMaMaiAnchorMessage] =
     useState<RealtimeMessage | null>(null);
   const [hasUnreadStateCard, setHasUnreadStateCard] = useState(false);
+  const [unsealingCapsuleId, setUnsealingCapsuleId] = useState<string | null>(null);
+  const [unsealScale] = useState(() => new Animated.Value(0.92));
+  const unsealingCapsule = unsealingCapsuleId
+    ? messages.find((item) => item.id === unsealingCapsuleId) ?? null
+    : null;
+
+  const openCapsuleModal = (message: RealtimeMessage) => {
+    setUnsealingCapsuleId(message.id);
+    if (process.env.JEST_WORKER_ID) {
+      unsealScale.setValue(1);
+      return;
+    }
+    unsealScale.setValue(0.9);
+    Animated.spring(unsealScale, {
+      toValue: 1,
+      friction: 6,
+      tension: 90,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const closeCapsuleModal = () => {
+    if (unsealingCapsule && effectivePlayingVoiceId === unsealingCapsule.id) {
+      voicePlayer.pause();
+      setPlayingVoiceId(null);
+    }
+    setUnsealingCapsuleId(null);
+  };
   const [remoteStatuses, setRemoteStatuses] =
     useState<PartnerStatusCollection | null>(null);
   const [, setStatusClockTick] = useState(0);
@@ -1016,7 +1048,11 @@ export function ConversationScreen({
           </Pressable>
           <View style={styles.partnerIdentity}>
             <View style={styles.partnerAvatar}>
-              <UserAvatar avatarKey={partnerAvatarKey} size={42} />
+              <UserAvatar
+                avatarKey={partnerAvatarKey}
+                avatarUrl={partnerAvatarUrl}
+                size={42}
+              />
               <View style={styles.onlineDot} />
             </View>
             <View>
@@ -1179,22 +1215,35 @@ export function ConversationScreen({
           ) : null}
           {messages.map((message) => {
             const mine = message.sender_id === currentUserId;
+            const capsuleDurationSec = Number(message.metadata?.duration_ms ?? 0) > 0
+              ? Math.max(1, Math.round(Number(message.metadata?.duration_ms ?? 0) / 1000))
+              : null;
             return (
               <View key={message.id} style={[styles.messageRow, mine && styles.messageRowMine]}>
                 {!mine ? (
                   <View style={styles.smallAvatar}>
-                    <UserAvatar avatarKey={partnerAvatarKey} size={30} />
+                    <UserAvatar
+                      avatarKey={partnerAvatarKey}
+                      avatarUrl={partnerAvatarUrl}
+                      size={30}
+                    />
                   </View>
                 ) : null}
                 <View style={[styles.messageColumn, mine && styles.messageColumnMine]}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={
-                      mine
-                        ? `我发送的消息：${message.content || message.message_type}`
-                        : `收到的消息：${message.content || message.message_type}`
+                      message.message_type === 'capsule' && !message.recalled_at
+                        ? '封存的情感胶囊，轻点开启'
+                        : mine
+                          ? `我发送的消息：${message.content || message.message_type}`
+                          : `收到的消息：${message.content || message.message_type}`
                     }
                     onPress={() => {
+                      if (message.message_type === 'capsule' && !message.recalled_at) {
+                        openCapsuleModal(message);
+                        return;
+                      }
                       const url = message.metadata?.url;
                       if (typeof url !== 'string') return;
                       if (message.message_type === 'file') {
@@ -1225,8 +1274,11 @@ export function ConversationScreen({
                     ]}
                   >
                     {message.reply_to ? (
-                      <View style={styles.replyQuote}>
-                        <Text numberOfLines={2} style={styles.replyQuoteText}>
+                      <View style={[styles.replyQuote, mine && styles.myReplyQuote]}>
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.replyQuoteText, mine && styles.myReplyQuoteText]}
+                        >
                           {message.reply_to.recalled_at
                             ? '引用了一条已撤回的消息'
                             : message.reply_to.content || '引用了一条附件消息'}
@@ -1289,8 +1341,10 @@ export function ConversationScreen({
                     ) : message.message_type === 'capsule' ? (
                       <View style={styles.capsuleMessage}>
                         <View style={styles.capsuleMessageHeader}>
-                          <Ionicons name="sparkles" size={16} color="#C76878" />
-                          <Text style={styles.capsuleMessageLabel}>情感胶囊</Text>
+                          <View style={styles.capsuleSealBadge}>
+                            <Ionicons name="lock-closed" size={13} color={colors.amberBright} />
+                            <Text style={styles.capsuleMessageLabel}>情感胶囊</Text>
+                          </View>
                           <Pressable
                             accessibilityLabel={
                               message.favorite ? '取消收藏胶囊' : '收藏胶囊'
@@ -1300,13 +1354,16 @@ export function ConversationScreen({
                           >
                             <Ionicons
                               name={message.favorite ? 'star' : 'star-outline'}
-                              size={18}
-                              color={message.favorite ? '#D49A34' : '#FFF6F7'}
+                              size={17}
+                              color={message.favorite ? colors.amberBright : colors.inkSoft}
                             />
                           </Pressable>
                         </View>
-                        <Text style={[styles.messageText, styles.capsuleMessageText]}>
-                          {message.content}
+                        <Text style={styles.capsuleMysteryTitle}>一枚封存的情感胶囊</Text>
+                        <Text style={styles.capsuleMysteryHint}>
+                          {capsuleDurationSec
+                            ? `${capsuleDurationSec}″ 真实语音 · 轻点开启`
+                            : '封缄心意 · 轻点开启'}
                         </Text>
                       </View>
                     ) : (
@@ -1414,7 +1471,7 @@ export function ConversationScreen({
               <Ionicons
                 name="arrow-down"
                 size={unreadBelowCount > 0 ? 15 : 19}
-                color={unreadBelowCount > 0 ? colors.white : colors.lavenderDark}
+                color={unreadBelowCount > 0 ? colors.amberOn : colors.amberBright}
               />
               {unreadBelowCount > 0 ? (
                 <Text style={styles.scrollUnreadText}>
@@ -1473,6 +1530,7 @@ export function ConversationScreen({
             onCamera={handleCamera}
             onFile={handleFile}
             onStatus={handleStatus}
+            onPrivateVent={() => router.push('/private-vent')}
             recording={recordingVoice}
             recordingDurationMs={recordingDurationMs}
             recordingMetering={recordingMetering}
@@ -1620,7 +1678,9 @@ export function ConversationScreen({
               <Text numberOfLines={3} style={styles.quoteText}>
                 {messageSheet.recalled_at
                   ? '这条消息已撤回'
-                  : messageSheet.content || '一条附件消息'}
+                  : messageSheet.message_type === 'capsule'
+                    ? '一枚封存的情感胶囊'
+                    : messageSheet.content || '一条附件消息'}
               </Text>
             </View>
             {editingMessage?.id === messageSheet.id ? (
@@ -1800,7 +1860,6 @@ export function ConversationScreen({
         onClearSelectedMessage={() => setMaMaiAnchorMessage(null)}
         partnerName={partnerName}
         mamaiTransport={mamaiTransport}
-        privateVentTransport={privateVentTransport}
         onPutInComposer={(text) => {
           const trimmed = text.trim();
           if (!trimmed) return;
@@ -1808,6 +1867,119 @@ export function ConversationScreen({
           setMaMaiSheetVisible(false);
         }}
       />
+
+      <Modal
+        visible={unsealingCapsule !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeCapsuleModal}
+      >
+        <View style={styles.unsealBackdrop}>
+          <Pressable
+            accessibilityLabel="关闭情感胶囊遮罩"
+            onPress={closeCapsuleModal}
+            style={StyleSheet.absoluteFill}
+          />
+          {unsealingCapsule ? (
+            <Animated.View
+              accessibilityLabel="情感胶囊拆封弹窗"
+              style={[styles.unsealCard, { transform: [{ scale: unsealScale }] }]}
+            >
+              <View style={styles.unsealTopRow}>
+                <View style={styles.unsealBadge}>
+                  <Ionicons name="sparkles" size={13} color={colors.amberBright} />
+                  <Text style={styles.unsealBadgeText}>情感胶囊已开启</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    unsealingCapsule.favorite ? '取消收藏弹窗胶囊' : '收藏弹窗胶囊'
+                  }
+                  onPress={() => void toggleMessageFavorite(unsealingCapsule)}
+                  style={styles.unsealFavBtn}
+                >
+                  <Ionicons
+                    name={unsealingCapsule.favorite ? 'star' : 'star-outline'}
+                    size={18}
+                    color={unsealingCapsule.favorite ? colors.amberBright : colors.inkSoft}
+                  />
+                </Pressable>
+              </View>
+
+              <CapsuleArtifact
+                compact
+                sealed={false}
+                opened
+                durationLabel={
+                  Number(unsealingCapsule.metadata?.duration_ms ?? 0) > 0
+                    ? `${Math.max(1, Math.round(Number(unsealingCapsule.metadata?.duration_ms ?? 0) / 1000))}″ 真实语音`
+                    : undefined
+                }
+              />
+
+              {typeof unsealingCapsule.metadata?.url === 'string' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    effectivePlayingVoiceId === unsealingCapsule.id &&
+                    voicePlayerStatus.playing
+                      ? '暂停胶囊原声'
+                      : '播放胶囊原声'
+                  }
+                  onPress={() => toggleVoicePlayback(unsealingCapsule)}
+                  style={({ pressed }) => [styles.unsealVoiceBar, pressed && styles.pressed]}
+                >
+                  <View style={styles.unsealVoiceCircle}>
+                    <Ionicons
+                      name={
+                        effectivePlayingVoiceId === unsealingCapsule.id &&
+                        voicePlayerStatus.playing
+                          ? 'pause'
+                          : 'play'
+                      }
+                      size={16}
+                      color={colors.amberOn}
+                    />
+                  </View>
+                  <View style={styles.unsealVoiceCopy}>
+                    <Text style={styles.unsealVoiceTitle}>
+                      {effectivePlayingVoiceId === unsealingCapsule.id &&
+                      voicePlayerStatus.playing
+                        ? '正在播放伴侣原声'
+                        : '点击收听封存的原声'}
+                    </Text>
+                    <Text style={styles.unsealVoiceSub}>
+                      {Math.max(
+                        1,
+                        Math.round(Number(unsealingCapsule.metadata?.duration_ms ?? 1000) / 1000),
+                      )}
+                      ″ 录音 · {formatMessageTime(unsealingCapsule.created_at)}
+                    </Text>
+                  </View>
+                </Pressable>
+              ) : null}
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                style={styles.unsealBodyScroll}
+              >
+                <Text accessibilityLabel="已拆封胶囊正文" style={styles.unsealBody}>
+                  {unsealingCapsule.content}
+                </Text>
+              </ScrollView>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="合上胶囊"
+                onPress={closeCapsuleModal}
+                style={styles.unsealCloseBtn}
+              >
+                <Text style={styles.unsealCloseText}>合上胶囊</Text>
+              </Pressable>
+            </Animated.View>
+          ) : null}
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -1878,13 +2050,13 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.96)',
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: 'rgba(111,116,216,0.2)',
+    borderColor: colors.warmBorder,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#363265',
-    shadowOpacity: 0.14,
+    shadowColor: '#000000',
+    shadowOpacity: 0.3,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
@@ -1896,19 +2068,19 @@ const styles = StyleSheet.create({
     minHeight: 36,
     borderRadius: 18,
     paddingHorizontal: spacing.x3,
-    backgroundColor: colors.lavenderDark,
+    backgroundColor: colors.amber,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    shadowColor: '#363265',
-    shadowOpacity: 0.2,
+    shadowColor: '#000000',
+    shadowOpacity: 0.3,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
   scrollUnreadText: {
-    color: colors.white,
+    color: colors.amberOn,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -1921,12 +2093,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   headerButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.64)',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
   },
   mamaiUnreadDot: {
     position: 'absolute',
@@ -1935,9 +2109,9 @@ const styles = StyleSheet.create({
     width: 9,
     height: 9,
     borderRadius: 5,
-    backgroundColor: '#E16D7A',
+    backgroundColor: colors.danger,
     borderWidth: 1.5,
-    borderColor: colors.white,
+    borderColor: colors.desk,
   },
   partnerIdentity: {
     flexDirection: 'row',
@@ -1958,9 +2132,9 @@ const styles = StyleSheet.create({
     width: 11,
     height: 11,
     borderRadius: 6,
-    backgroundColor: '#6DB38D',
+    backgroundColor: colors.mint,
     borderWidth: 2,
-    borderColor: colors.white,
+    borderColor: colors.desk,
   },
   partnerName: {
     color: colors.ink,
@@ -1978,9 +2152,11 @@ const styles = StyleSheet.create({
   statusStrip: {
     marginHorizontal: spacing.x5,
     minHeight: 42,
-    borderRadius: 18,
+    borderRadius: 14,
     paddingHorizontal: spacing.x3,
-    backgroundColor: 'rgba(238,237,255,0.78)',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1996,20 +2172,22 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   statusText: {
-    color: colors.lavenderDark,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '600',
   },
   statusAction: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
   },
   currentStatusPanel: {
     borderRadius: radius.medium,
-    backgroundColor: 'rgba(238,237,255,0.72)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
     padding: spacing.x3,
     gap: spacing.x2,
   },
@@ -2028,15 +2206,15 @@ const styles = StyleSheet.create({
   },
   extendStatus: {
     minHeight: 40,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.78)',
+    borderRadius: radius.medium,
+    backgroundColor: colors.amberSoft,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
   },
   extendStatusText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -2046,7 +2224,9 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.x5,
     marginTop: spacing.x2,
     borderRadius: radius.small,
-    backgroundColor: 'rgba(255,255,255,0.7)',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2076,7 +2256,9 @@ const styles = StyleSheet.create({
   },
   loadError: {
     borderRadius: radius.medium,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: 'rgba(224,122,122,0.35)',
     padding: spacing.x4,
     alignItems: 'center',
     gap: spacing.x3,
@@ -2088,7 +2270,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   retryText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -2116,7 +2298,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
   },
   loadOlderText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '600',
@@ -2143,10 +2325,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   smallAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.peach,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2164,19 +2345,23 @@ const styles = StyleSheet.create({
   },
   partnerBubble: {
     borderBottomLeftRadius: 7,
-    backgroundColor: 'rgba(255,255,255,0.82)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
   },
   myBubble: {
     borderBottomRightRadius: 7,
-    backgroundColor: colors.lavender,
+    backgroundColor: colors.amber,
   },
   stickerBubble: {
     backgroundColor: 'transparent',
+    borderWidth: 0,
     paddingHorizontal: 0,
     paddingVertical: 0,
   },
   mediaBubble: {
     backgroundColor: 'transparent',
+    borderWidth: 0,
     paddingHorizontal: 0,
     paddingVertical: 0,
     borderRadius: 16,
@@ -2189,7 +2374,7 @@ const styles = StyleSheet.create({
     height: 165,
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#171522',
+    backgroundColor: '#12100E',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2197,7 +2382,7 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 25,
-    backgroundColor: 'rgba(15,13,25,0.56)',
+    backgroundColor: 'rgba(22,20,18,0.68)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2211,7 +2396,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 10,
-    backgroundColor: 'rgba(15,13,25,0.62)',
+    backgroundColor: 'rgba(22,20,18,0.72)',
   },
   videoDurationText: {
     color: colors.white,
@@ -2221,14 +2406,15 @@ const styles = StyleSheet.create({
   },
   voiceContainer: {
     backgroundColor: 'transparent',
+    borderWidth: 0,
     paddingHorizontal: 0,
     paddingVertical: 0,
   },
   capsuleBubble: {
-    minWidth: 240,
-    backgroundColor: '#FFE9E8',
+    minWidth: 232,
+    backgroundColor: '#2E231B',
     borderWidth: 1,
-    borderColor: 'rgba(199,104,120,0.18)',
+    borderColor: 'rgba(221,161,94,0.46)',
   },
   messageText: {
     color: colors.ink,
@@ -2237,33 +2423,51 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   myMessageText: {
-    color: colors.white,
+    color: colors.amberOn,
   },
   capsuleMessage: {
-    gap: spacing.x2,
+    gap: 6,
   },
   capsuleMessageHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  capsuleSealBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.amberSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
   capsuleMessageLabel: {
-    flex: 1,
-    color: '#9D4E5D',
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   capsuleFavorite: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.48)',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  capsuleMessageText: {
-    color: '#5E3942',
+  capsuleMysteryTitle: {
+    color: colors.ink,
+    fontFamily: fonts.display,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  capsuleMysteryHint: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
   },
   stickerText: {
     fontSize: 48,
@@ -2271,16 +2475,22 @@ const styles = StyleSheet.create({
   },
   replyQuote: {
     borderLeftWidth: 3,
-    borderLeftColor: 'rgba(255,255,255,0.56)',
+    borderLeftColor: colors.amber,
     paddingLeft: spacing.x2,
     marginBottom: spacing.x2,
-    opacity: 0.78,
+    opacity: 0.85,
+  },
+  myReplyQuote: {
+    borderLeftColor: 'rgba(26,21,17,0.45)',
   },
   replyQuoteText: {
-    color: colors.ink,
+    color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
     lineHeight: 15,
+  },
+  myReplyQuoteText: {
+    color: colors.amberOn,
   },
   recalledText: {
     color: colors.inkSoft,
@@ -2322,10 +2532,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    backgroundColor: 'rgba(255,255,255,0.45)',
+    backgroundColor: colors.surface,
   },
   attachmentFallbackText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -2365,7 +2575,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    backgroundColor: colors.surfaceRaised,
   },
   failedDeliveryText: {
     color: colors.danger,
@@ -2390,10 +2600,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: colors.surfaceRaised,
   },
   pendingVideoText: {
-    color: colors.white,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -2404,12 +2614,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: spacing.x2,
-    backgroundColor: 'rgba(250,249,255,0.92)',
+    backgroundColor: colors.desk,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
   },
   composerDock: {
-    backgroundColor: 'rgba(250,249,255,0.96)',
+    backgroundColor: colors.desk,
   },
   composerError: {
     paddingHorizontal: spacing.x4,
@@ -2424,7 +2634,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.x1,
     minHeight: 48,
     borderRadius: radius.medium,
-    backgroundColor: 'rgba(255,255,255,0.86)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.x3,
@@ -2435,14 +2647,14 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     marginVertical: spacing.x2,
     borderRadius: 2,
-    backgroundColor: colors.lavender,
+    backgroundColor: colors.amber,
   },
   replyComposerCopy: {
     flex: 1,
     gap: 1,
   },
   replyComposerLabel: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 9,
     fontWeight: '700',
@@ -2461,8 +2673,8 @@ const styles = StyleSheet.create({
   plusButton: {
     width: 42,
     height: 42,
-    borderRadius: 21,
-    backgroundColor: colors.lavenderPale,
+    borderRadius: 16,
+    backgroundColor: colors.amberSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2470,10 +2682,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 42,
     maxHeight: 104,
-    borderRadius: 21,
+    borderRadius: 16,
     paddingHorizontal: spacing.x4,
     paddingVertical: 10,
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
@@ -2482,8 +2696,8 @@ const styles = StyleSheet.create({
   sendButton: {
     width: 42,
     height: 42,
-    borderRadius: 21,
-    backgroundColor: colors.lavender,
+    borderRadius: 16,
+    backgroundColor: colors.amber,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2509,19 +2723,21 @@ const styles = StyleSheet.create({
     minHeight: 78,
     flexGrow: 1,
     borderRadius: radius.medium,
-    backgroundColor: 'rgba(242,240,255,0.9)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x1,
   },
   attachmentActionRecording: {
-    backgroundColor: 'rgba(255,229,233,0.94)',
+    backgroundColor: 'rgba(224,122,122,0.16)',
   },
   attachmentActionIcon: {
     width: 38,
     height: 38,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.76)',
+    borderRadius: 12,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2541,7 +2757,7 @@ const styles = StyleSheet.create({
     minHeight: 50,
     flexGrow: 1,
     borderRadius: radius.medium,
-    backgroundColor: 'rgba(255,255,255,0.8)',
+    backgroundColor: colors.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2563,7 +2779,7 @@ const styles = StyleSheet.create({
   sheetActionIcon: {
     width: 46,
     height: 46,
-    borderRadius: 17,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2600,8 +2816,8 @@ const styles = StyleSheet.create({
   optionIcon: {
     width: 40,
     height: 40,
-    borderRadius: 15,
-    backgroundColor: colors.lavenderPale,
+    borderRadius: 12,
+    backgroundColor: colors.amberSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2622,7 +2838,9 @@ const styles = StyleSheet.create({
   },
   replyTimePanel: {
     borderRadius: radius.medium,
-    backgroundColor: 'rgba(255,248,242,0.82)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
     padding: spacing.x3,
     gap: spacing.x2,
   },
@@ -2646,13 +2864,15 @@ const styles = StyleSheet.create({
   replyTimeOption: {
     minHeight: 40,
     borderRadius: radius.pill,
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     paddingHorizontal: spacing.x3,
     alignItems: 'center',
     justifyContent: 'center',
   },
   replyTimeOptionText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -2675,7 +2895,7 @@ const styles = StyleSheet.create({
   },
   quoteBubble: {
     borderRadius: radius.medium,
-    backgroundColor: colors.lavenderPale,
+    backgroundColor: colors.surfaceRaised,
     padding: spacing.x4,
   },
   quoteText: {
@@ -2693,7 +2913,9 @@ const styles = StyleSheet.create({
     minHeight: 52,
     flexGrow: 1,
     borderRadius: radius.medium,
-    backgroundColor: colors.lavenderPale,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2701,7 +2923,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x2,
   },
   messageActionText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -2732,7 +2954,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   textActionPrimary: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -2742,6 +2964,106 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 11,
     textAlign: 'center',
+  },
+  unsealBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 9, 8, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.x5,
+  },
+  unsealCard: {
+    width: '100%',
+    maxHeight: '78%',
+    borderRadius: 24,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.amber,
+    padding: spacing.x5,
+    gap: spacing.x3,
+  },
+  unsealTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  unsealBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.amberSoft,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 5,
+  },
+  unsealBadgeText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  unsealFavBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surfaceRaised,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unsealVoiceBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+    borderRadius: radius.medium,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+    padding: spacing.x3,
+  },
+  unsealVoiceCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unsealVoiceCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  unsealVoiceTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  unsealVoiceSub: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  unsealBodyScroll: {
+    maxHeight: 200,
+  },
+  unsealBody: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 16,
+    lineHeight: 25,
+  },
+  unsealCloseBtn: {
+    minHeight: 46,
+    borderRadius: radius.medium,
+    backgroundColor: colors.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unsealCloseText: {
+    color: colors.amberOn,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    fontWeight: '700',
   },
   pressed: {
     opacity: 0.8,

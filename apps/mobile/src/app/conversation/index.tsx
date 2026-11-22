@@ -30,7 +30,7 @@ export default function ConversationRoute() {
   if (!accessToken || !user || !couple) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color={colors.lavender} />
+        <ActivityIndicator color={colors.amber} />
         <Text style={styles.loadingText}>正在连接你们的对话…</Text>
       </View>
     );
@@ -118,6 +118,7 @@ function LiveConversation({
       currentUserId={currentUserId}
       partnerName={partnerName}
       partnerAvatarKey={couple.partner.avatar_key}
+      partnerAvatarUrl={couple.partner.avatar_url}
       filePicker={filePicker}
       mediaPicker={mediaPicker}
       mediaUploader={mediaUploader}
@@ -134,7 +135,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x3,
-    backgroundColor: colors.paper,
+    backgroundColor: colors.desk,
   },
   loadingText: {
     color: colors.inkSoft,

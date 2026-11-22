@@ -134,17 +134,14 @@ describe('Private Vent text journey', () => {
       screen.getByLabelText('编辑表达草稿：说需要'),
       '这是我自己改过的需要表达。',
     );
-    await fireEvent.press(screen.getByText('只说心情'));
     await fireEvent.changeText(
       screen.getByLabelText('编辑表达草稿：只说心情'),
       '这是我自己改过的心情。',
     );
-    await fireEvent.press(screen.getByText('说需要'));
 
     expect(screen.getByLabelText('编辑表达草稿：说需要').props.value).toBe(
       '这是我自己改过的需要表达。',
     );
-    await fireEvent.press(screen.getByText('只说心情'));
     expect(screen.getByLabelText('编辑表达草稿：只说心情').props.value).toBe(
       '这是我自己改过的心情。',
     );
@@ -245,12 +242,11 @@ describe('Private Vent text journey', () => {
     await fireEvent.press(screen.getByText('帮我理一理'));
     expect(await screen.findByText('只说心情')).toBeTruthy();
 
-    await fireEvent.press(screen.getByText('只说心情'));
     await fireEvent.changeText(
       screen.getByLabelText('编辑表达草稿：只说心情'),
       '这是准备稍后发送的普通文字。',
     );
-    await fireEvent.press(screen.getByText('放到对话里再决定'));
+    await fireEvent.press(screen.getByLabelText('选择并填入：只说心情'));
 
     expect(screen.getByTestId('composer-draft').props.children).toBe(
       '这是准备稍后发送的普通文字。',

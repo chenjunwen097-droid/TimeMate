@@ -35,6 +35,7 @@ export async function uploadLocalMedia(
     fetchFile,
     uploadBlob = uploadMediaBlob,
     uploadNativeFile = uploadNativeLocalFile,
+    createUploadTarget = createMediaUpload,
   }: {
     kind: MediaKind;
     uri: string;
@@ -47,6 +48,7 @@ export async function uploadLocalMedia(
     prepareNativeFile?: typeof prepareNativeLocalFile;
     fetchFile?: Parameters<typeof readLocalFileBlob>[0]['fetchBlob'];
     uploadNativeFile?: typeof uploadNativeLocalFile;
+    createUploadTarget?: typeof createMediaUpload;
     uploadBlob?: (
       target: {
         object_key: string;
@@ -65,7 +67,7 @@ export async function uploadLocalMedia(
       copyToCache: copyToCache ?? undefined,
     });
     try {
-      const target = await createMediaUpload(request, {
+      const target = await createUploadTarget(request, {
         kind,
         content_type: contentType,
         size_bytes: file.sizeBytes,
@@ -94,7 +96,7 @@ export async function uploadLocalMedia(
     sizeBytes,
     fetchBlob: fetchFile,
   });
-  const target = await createMediaUpload(request, {
+  const target = await createUploadTarget(request, {
     kind,
     content_type: contentType,
     size_bytes: blob.size,

@@ -33,10 +33,10 @@ export default function ExploreScreen() {
           pressed && styles.pressed,
         ]}
       >
-        <LinearGradient colors={['#F1E9FF', '#FFECE6']} style={StyleSheet.absoluteFill} />
+        <LinearGradient colors={['#2A231D', '#211B16']} style={StyleSheet.absoluteFill} />
         <View style={styles.entryCopy}>
-          <View style={[styles.entryIcon, { backgroundColor: '#E5DAFF' }]}>
-            <Ionicons name="book-outline" size={24} color={colors.lavenderDark} />
+          <View style={[styles.entryIcon, { backgroundColor: colors.amberSoft }]}>
+            <Ionicons name="book-outline" size={24} color={colors.amberBright} />
           </View>
           <View>
             <Text style={styles.entryTitle}>剧情游戏</Text>
@@ -49,7 +49,7 @@ export default function ExploreScreen() {
         <View style={styles.storyArt}>
           <View style={styles.storyPageLeft} />
           <View style={styles.storyPageRight} />
-          <Ionicons name="sparkles" size={24} color="#A678C8" />
+          <Ionicons name="sparkles" size={24} color={colors.amber} />
         </View>
       </Pressable>
 
@@ -85,8 +85,8 @@ export default function ExploreScreen() {
         <View style={styles.memoryStack}>
           <View style={[styles.memoryTile, styles.memoryTileBack]} />
           <View style={[styles.memoryTile, styles.memoryTileMiddle]} />
-          <LinearGradient colors={['#E7E4FF', '#FFF0E8']} style={styles.memoryTileFront}>
-            <Ionicons name="images-outline" size={28} color={colors.lavenderDark} />
+          <LinearGradient colors={['#332820', '#231D19']} style={styles.memoryTileFront}>
+            <Ionicons name="images-outline" size={28} color={colors.amberBright} />
           </LinearGradient>
         </View>
         <View style={styles.memoryCopy}>
@@ -128,12 +128,12 @@ const styles = StyleSheet.create({
   },
   largeEntry: {
     minHeight: 136,
-    borderRadius: 26,
+    borderRadius: 22,
     overflow: 'hidden',
     padding: spacing.x4,
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.78)',
+    borderColor: colors.warmBorder,
   },
   largeEntryCompact: {
     minHeight: 124,
@@ -172,12 +172,12 @@ const styles = StyleSheet.create({
     minHeight: 30,
     borderRadius: 15,
     paddingHorizontal: spacing.x3,
-    backgroundColor: 'rgba(255,255,255,0.66)',
+    backgroundColor: colors.amberSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   comingSoonText: {
-    color: colors.inkSoft,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '600',
@@ -195,8 +195,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 58,
     height: 76,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    borderRadius: 16,
+    backgroundColor: 'rgba(244,236,224,0.14)',
     left: 14,
     transform: [{ rotate: '-8deg' }],
   },
@@ -204,18 +204,18 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 58,
     height: 76,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.56)',
+    borderRadius: 16,
+    backgroundColor: 'rgba(244,236,224,0.10)',
     right: 14,
     transform: [{ rotate: '8deg' }],
   },
   sandboxEntry: {
     minHeight: 154,
-    borderRadius: 26,
+    borderRadius: 22,
     overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.68)',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.8)',
+    borderColor: colors.warmBorder,
   },
   sandboxEntryCompact: {
     minHeight: 144,
@@ -226,8 +226,10 @@ const styles = StyleSheet.create({
     right: 20,
     bottom: 12,
     padding: spacing.x3,
-    borderRadius: 18,
-    backgroundColor: 'rgba(251,250,255,0.9)',
+    borderRadius: 16,
+    backgroundColor: 'rgba(26,22,19,0.88)',
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     gap: spacing.x1,
   },
   inlineAction: {
@@ -237,18 +239,18 @@ const styles = StyleSheet.create({
     marginTop: spacing.x2,
   },
   inlineActionText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
   },
   memoryEntry: {
     minHeight: 98,
-    borderRadius: 24,
+    borderRadius: 22,
     padding: spacing.x3,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.84)',
+    borderColor: colors.warmBorder,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x4,
@@ -268,14 +270,14 @@ const styles = StyleSheet.create({
     height: 58,
     borderRadius: 15,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
+    borderColor: colors.warmBorder,
   },
   memoryTileBack: {
-    backgroundColor: '#F1D9E5',
+    backgroundColor: '#3B2D28',
     transform: [{ rotate: '-14deg' }, { translateX: -8 }],
   },
   memoryTileMiddle: {
-    backgroundColor: '#DCE7FF',
+    backgroundColor: '#2D343E',
     transform: [{ rotate: '12deg' }, { translateX: 8 }],
   },
   memoryTileFront: {
@@ -285,7 +287,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
+    borderColor: colors.warmBorder,
   },
   memoryCopy: {
     flex: 1,

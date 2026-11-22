@@ -1,18 +1,22 @@
 import {
   createContext,
   PropsWithChildren,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
 } from 'react';
 
 import {
   authApi,
+  AuthApiError,
   requestWithAuth,
   sessionFromAuthResponse,
 } from './authClient';
 import { authSessionStorage } from './tokenStorage';
-import { AuthSession, AuthUser, ProfileChanges } from './types';
+import { AuthResponse, AuthSession, AuthUser, ProfileChanges } from './types';
 
 export { AUTH_STORAGE_KEY } from './tokenStorage';
 
@@ -35,6 +39,63 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [session, setSession] = useState<AuthSession | null>(null);
+  const sessionRef = useRef<AuthSession | null>(null);
+  const refreshInFlightRef = useRef<Promise<AuthSession> | null>(null);
+
+  const commitSession = useCallback((nextSession: AuthSession | null) => {
+    sessionRef.current = nextSession;
+    setSession(nextSession);
+  }, []);
+
+  const refreshSingleFlight = useCallback(
+    async (failedAccessToken: string): Promise<AuthSession> => {
+      const latest = sessionRef.current;
+      if (latest && latest.accessToken !== failedAccessToken) {
+        return latest;
+      }
+      if (refreshInFlightRef.current) {
+        return refreshInFlightRef.current;
+      }
+      if (!latest) {
+        throw new AuthApiError(401, 'Authentication is required');
+      }
+
+      const refreshTask = (async () => {
+        try {
+          const refreshed = await authApi.refresh(latest.refreshToken);
+          const nextSession = sessionFromAuthResponse(refreshed);
+          sessionRef.current = nextSession;
+          await authSessionStorage.save(nextSession);
+          await authSessionStorage.saveUserCache(refreshed.user);
+          setSession(nextSession);
+          setUser(refreshed.user);
+          return nextSession;
+        } catch (refreshError) {
+          if (
+            refreshError instanceof AuthApiError &&
+            (refreshError.status === 401 || refreshError.status === 403)
+          ) {
+            sessionRef.current = null;
+            try {
+              await authSessionStorage.clear();
+            } catch {
+              // Storage errors must not leave stale in-memory auth state.
+            }
+            setSession(null);
+            setUser(null);
+            setStatus('anonymous');
+          }
+          throw refreshError;
+        } finally {
+          refreshInFlightRef.current = null;
+        }
+      })();
+
+      refreshInFlightRef.current = refreshTask;
+      return refreshTask;
+    },
+    [],
+  );
 
   useEffect(() => {
     let isCurrent = true;
@@ -47,25 +108,48 @@ export function AuthProvider({ children }: PropsWithChildren) {
           return;
         }
 
+        sessionRef.current = storedSession;
         const restored = await requestWithAuth<AuthUser>(
           '/api/v1/auth/me',
           storedSession,
           {},
-          authSessionStorage.save,
+          refreshSingleFlight,
         );
         if (!isCurrent) return;
 
-        setSession(restored.session);
+        commitSession(restored.session);
         setUser(restored.data);
         setStatus('authenticated');
-      } catch {
+        await authSessionStorage.saveUserCache(restored.data);
+      } catch (restoreError) {
+        const isAuthRejection =
+          restoreError instanceof AuthApiError &&
+          (restoreError.status === 401 || restoreError.status === 403);
+
+        if (!isAuthRejection && sessionRef.current) {
+          const cachedUser = await authSessionStorage.loadUserCache();
+          if (isCurrent && cachedUser) {
+            setSession(sessionRef.current);
+            setUser(cachedUser);
+            setStatus('authenticated');
+            return;
+          }
+          // Preserve stored tokens on transient network errors so next launch recovers seamlessly.
+          if (isCurrent) {
+            commitSession(null);
+            setUser(null);
+            setStatus('anonymous');
+          }
+          return;
+        }
+
         try {
           await authSessionStorage.clear();
         } catch {
           // A storage failure must not strand the app in the loading state.
         }
         if (isCurrent) {
-          setSession(null);
+          commitSession(null);
           setUser(null);
           setStatus('anonymous');
         }
@@ -75,30 +159,38 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return () => {
       isCurrent = false;
     };
-  }, []);
+  }, [commitSession, refreshSingleFlight]);
 
-  async function applyAuthResponse(
-    response: Awaited<ReturnType<typeof authApi.login>>,
-  ) {
-    const nextSession = sessionFromAuthResponse(response);
-    await authSessionStorage.save(nextSession);
-    setSession(nextSession);
-    setUser(response.user);
-    setStatus('authenticated');
-  }
+  const applyAuthResponse = useCallback(
+    async (response: AuthResponse) => {
+      const nextSession = sessionFromAuthResponse(response);
+      await authSessionStorage.save(nextSession);
+      await authSessionStorage.saveUserCache(response.user);
+      commitSession(nextSession);
+      setUser(response.user);
+      setStatus('authenticated');
+    },
+    [commitSession],
+  );
 
-  async function login(email: string, password: string) {
-    const response = await authApi.login(email.trim(), password);
-    await applyAuthResponse(response);
-  }
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const response = await authApi.login(email.trim(), password);
+      await applyAuthResponse(response);
+    },
+    [applyAuthResponse],
+  );
 
-  async function register(nickname: string, email: string, password: string) {
-    const response = await authApi.register(nickname.trim(), email.trim(), password);
-    await applyAuthResponse(response);
-  }
+  const register = useCallback(
+    async (nickname: string, email: string, password: string) => {
+      const response = await authApi.register(nickname.trim(), email.trim(), password);
+      await applyAuthResponse(response);
+    },
+    [applyAuthResponse],
+  );
 
-  async function logout() {
-    const currentSession = session;
+  const logout = useCallback(async () => {
+    const currentSession = sessionRef.current;
     try {
       if (currentSession) {
         await authApi.logout(currentSession.accessToken, currentSession.refreshToken);
@@ -109,53 +201,67 @@ export function AuthProvider({ children }: PropsWithChildren) {
       } catch {
         // Local state still needs to be cleared even if secure storage is unavailable.
       } finally {
-        setSession(null);
+        commitSession(null);
         setUser(null);
         setStatus('anonymous');
       }
     }
-  }
+  }, [commitSession]);
 
-  async function updateProfile(changes: ProfileChanges) {
-    if (!session) throw new Error('Authentication is required');
-    let nextSession = session;
-    const updated = await requestWithAuth<AuthUser>(
-      '/api/v1/auth/me',
-      session,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(changes),
-      },
-      async (refreshedSession) => {
-        nextSession = refreshedSession;
-        await authSessionStorage.save(refreshedSession);
-        setSession(refreshedSession);
-      },
-    );
-    setSession(nextSession);
-    setUser(updated.data);
-    return updated.data;
-  }
+  const updateProfile = useCallback(
+    async (changes: ProfileChanges) => {
+      const activeSession = sessionRef.current;
+      if (!activeSession) throw new Error('Authentication is required');
+      const updated = await requestWithAuth<AuthUser>(
+        '/api/v1/auth/me',
+        activeSession,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(changes),
+        },
+        refreshSingleFlight,
+      );
+      if (updated.session !== activeSession) {
+        commitSession(updated.session);
+      }
+      setUser(updated.data);
+      await authSessionStorage.saveUserCache(updated.data);
+      return updated.data;
+    },
+    [commitSession, refreshSingleFlight],
+  );
 
-  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    if (!session) throw new Error('Authentication is required');
-    const result = await requestWithAuth<T>(path, session, init, async (nextSession) => {
-      await authSessionStorage.save(nextSession);
-      setSession(nextSession);
-    });
-    return result.data;
-  }
+  const request = useCallback(
+    async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
+      const activeSession = sessionRef.current;
+      if (!activeSession) throw new Error('Authentication is required');
+      const result = await requestWithAuth<T>(
+        path,
+        activeSession,
+        init,
+        refreshSingleFlight,
+      );
+      if (result.session !== activeSession) {
+        commitSession(result.session);
+      }
+      return result.data;
+    },
+    [commitSession, refreshSingleFlight],
+  );
 
-  const value: AuthContextValue = {
-    status,
-    user,
-    accessToken: session?.accessToken ?? null,
-    login,
-    register,
-    updateProfile,
-    logout,
-    request,
-  };
+  const value: AuthContextValue = useMemo(
+    () => ({
+      status,
+      user,
+      accessToken: session?.accessToken ?? null,
+      login,
+      register,
+      updateProfile,
+      logout,
+      request,
+    }),
+    [status, user, session?.accessToken, login, register, updateProfile, logout, request],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

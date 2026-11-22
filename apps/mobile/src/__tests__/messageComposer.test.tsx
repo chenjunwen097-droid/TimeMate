@@ -306,11 +306,11 @@ describe('MessageComposer', () => {
     expect(
       StyleSheet.flatten(screen.getByLabelText('右半屏转文字区').props.style)
         .backgroundColor,
-    ).toBe('#2B6FD6');
+    ).toBe('#7C93B0');
     expect(
       StyleSheet.flatten(screen.getByLabelText('按住说话').props.style)
         .backgroundColor,
-    ).toBe('#2B6FD6');
+    ).toBe('#7C93B0');
 
     await fireEvent(voiceButton, 'responderRelease', {
       nativeEvent: { touches: [] },

@@ -154,6 +154,11 @@ describe('Emotion Capsule', () => {
     );
 
     await fireEvent.press(screen.getByLabelText('准备语音来源'));
+    expect(screen.queryByLabelText('情感胶囊结果')).toBeNull();
+    expect(screen.getByText('9″ 真实语音')).toBeTruthy();
+    expect(screen.getByText('轻点试拆封')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('试拆封情感胶囊'));
     const previewNode = screen.getByLabelText('情感胶囊结果');
     expect(previewNode.type).toBe('Text');
     expect(screen.getByText('源自 9″ 真实语音')).toBeTruthy();

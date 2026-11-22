@@ -43,12 +43,20 @@ export interface StatusCard {
   ownerId: 'me' | 'partner';
   ownerName: string;
   ownerAvatarKey: AvatarKey;
+  ownerAvatarUrl?: string | null;
   emotion: EmotionKey;
   note: string;
   publishedAt: string;
   expiresAt: string;
   hasPhoto: boolean;
   photoUrl?: string | null;
+}
+
+export interface CapsuleVoiceAudio {
+  uri: string;
+  contentType: string;
+  sizeBytes: number;
+  fileName: string;
 }
 
 export type MemoryKind = 'status' | 'capsule' | 'message';

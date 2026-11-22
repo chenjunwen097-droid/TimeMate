@@ -1,0 +1,635 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as ExpoRouter from 'expo-router';
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import {
+  Animated,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import {
+  createDiaryTransport,
+  type DiaryTransport,
+} from '@/api/diaries';
+import { useOptionalAuth } from '@/auth/AuthContext';
+import {
+  ConfirmDialog,
+  PageHeader,
+  PrimaryButton,
+  Screen,
+} from '@/components/AppChrome';
+import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboardOverlap';
+import { colors, fonts, radius, shadow, spacing } from '@/theme';
+
+const MOOD_PRESETS = ['平静', '开心', '想念', '微醺', '委屈', '疲惫'] as const;
+const RULED_LINE_COUNT = 16;
+
+type SearchParamsShape = {
+  id?: string;
+  entry_date?: string;
+  title?: string;
+  mood?: string;
+  content?: string;
+};
+
+const useOptionalDiaryParams: () => SearchParamsShape =
+  (ExpoRouter as { useLocalSearchParams?: () => SearchParamsShape })
+    .useLocalSearchParams ?? (() => ({}));
+
+function formatLocalIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  const base = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date();
+  if (Number.isNaN(base.getTime())) {
+    return formatLocalIsoDate(new Date());
+  }
+  base.setDate(base.getDate() + deltaDays);
+  return formatLocalIsoDate(base);
+}
+
+export default function DiaryEditorScreen({
+  transport: injectedTransport,
+  entryId: propEntryId,
+  initialDate,
+  initialTitle,
+  initialMood,
+  initialContent,
+  onSaved,
+}: {
+  transport?: DiaryTransport;
+  entryId?: string;
+  initialDate?: string;
+  initialTitle?: string;
+  initialMood?: string;
+  initialContent?: string;
+  onSaved?: () => void;
+}) {
+  const params = useOptionalDiaryParams();
+  const entryId = propEntryId ?? (typeof params.id === 'string' && params.id ? params.id : undefined);
+  const auth = useOptionalAuth();
+  const resolvedTransport = useMemo<DiaryTransport | null>(() => {
+    if (injectedTransport) return injectedTransport;
+    if (auth?.request) return createDiaryTransport(auth.request);
+    return null;
+  }, [auth, injectedTransport]);
+
+  const insets = useSafeAreaInsets();
+  const keyboardMetrics = useKeyboardMetrics();
+  const keyboardPadding = manualKeyboardPadding(
+    Platform.OS,
+    keyboardMetrics.visible,
+    keyboardMetrics.height,
+  );
+
+  const [entryDate, setEntryDate] = useState(
+    initialDate ??
+      (typeof params.entry_date === 'string' && params.entry_date
+        ? params.entry_date
+        : formatLocalIsoDate(new Date())),
+  );
+  const [title, setTitle] = useState(
+    initialTitle ?? (typeof params.title === 'string' ? params.title : ''),
+  );
+  const [mood, setMood] = useState<string | null>(
+    initialMood ??
+      (typeof params.mood === 'string' && params.mood ? params.mood : null),
+  );
+  const [content, setContent] = useState(
+    initialContent ?? (typeof params.content === 'string' ? params.content : ''),
+  );
+  const [saving, setSaving] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  const [paperTranslateY] = useState(() => new Animated.Value(0));
+  const [paperScale] = useState(() => new Animated.Value(1));
+  const [paperOpacity] = useState(() => new Animated.Value(1));
+  const [stampOpacity] = useState(() => new Animated.Value(0));
+  const [stampScale] = useState(() => new Animated.Value(1.4));
+
+  const isIsoDateValid = /^\d{4}-\d{2}-\d{2}$/.test(entryDate.trim());
+  const canSave = content.trim().length > 0 && isIsoDateValid && !saving && !archiving;
+
+  const runArchiveAnimation = async () => {
+    if (process.env.JEST_WORKER_ID) return;
+    setArchiving(true);
+    await new Promise<void>((resolve) => {
+      Animated.sequence([
+        Animated.parallel([
+          Animated.timing(stampOpacity, {
+            toValue: 1,
+            duration: 240,
+            useNativeDriver: true,
+          }),
+          Animated.spring(stampScale, {
+            toValue: 1,
+            friction: 6,
+            tension: 90,
+            useNativeDriver: true,
+          }),
+        ]),
+        Animated.delay(220),
+        Animated.parallel([
+          Animated.timing(paperTranslateY, {
+            toValue: -38,
+            duration: 360,
+            useNativeDriver: true,
+          }),
+          Animated.timing(paperScale, {
+            toValue: 0.93,
+            duration: 360,
+            useNativeDriver: true,
+          }),
+          Animated.timing(paperOpacity, {
+            toValue: 0.12,
+            duration: 360,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start(() => resolve());
+    });
+  };
+
+  const handleSave = async () => {
+    if (!canSave) return;
+    if (!resolvedTransport) {
+      setError('当前未连接账号，暂时无法存入云端日记抽屉。');
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      const payload = {
+        entry_date: entryDate.trim(),
+        title: title.trim() || null,
+        mood: mood || null,
+        content: content.trim(),
+      };
+      if (entryId) {
+        await resolvedTransport.update(entryId, payload);
+      } else {
+        await resolvedTransport.create(payload);
+      }
+      await runArchiveAnimation();
+      onSaved?.();
+      router.back();
+    } catch {
+      setError('保存日记失败，你的文字仍留在纸上，请检查网络后再试。');
+    } finally {
+      setSaving(false);
+      setArchiving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!entryId || !resolvedTransport || saving) return;
+    setConfirmDeleteOpen(false);
+    setSaving(true);
+    setError(null);
+    try {
+      await resolvedTransport.remove(entryId);
+      onSaved?.();
+      router.back();
+    } catch {
+      setError('暂时没能删除这页日记，请稍后再试。');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Screen scroll={false} padded={false} bottomInset={false}>
+      <KeyboardAvoidingView
+        style={[
+          styles.flex,
+          {
+            paddingBottom: keyboardPadding,
+          },
+        ]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.headerWrap}>
+          <PageHeader
+            title={entryId ? '重读与修改' : '写一页日记'}
+            subtitle="钢笔落在暖米信纸上 · 只属于你自己"
+            right={
+              entryId ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="删除这页日记"
+                  onPress={() => setConfirmDeleteOpen(true)}
+                  style={styles.deleteBtn}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                </Pressable>
+              ) : null
+            }
+          />
+        </View>
+
+        <ScrollView
+          style={styles.flex}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+        >
+          <View style={styles.metaBar}>
+            <View style={styles.dateRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="前一天"
+                onPress={() => setEntryDate((prev) => shiftIsoDate(prev, -1))}
+                style={styles.dateStepBtn}
+              >
+                <Ionicons name="chevron-back" size={14} color={colors.ink} />
+              </Pressable>
+              <TextInput
+                accessibilityLabel="日记日期"
+                value={entryDate}
+                onChangeText={setEntryDate}
+                placeholder="YYYY-MM-DD"
+                placeholderTextColor={colors.inkSoft}
+                maxLength={10}
+                style={[styles.dateInput, !isIsoDateValid && styles.dateInputInvalid]}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="后一天"
+                onPress={() => setEntryDate((prev) => shiftIsoDate(prev, 1))}
+                style={styles.dateStepBtn}
+              >
+                <Ionicons name="chevron-forward" size={14} color={colors.ink} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setEntryDate(formatLocalIsoDate(new Date()))}
+                style={styles.todayBtn}
+              >
+                <Text style={styles.todayBtnText}>今天</Text>
+              </Pressable>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.moodRow}
+            >
+              {MOOD_PRESETS.map((item) => {
+                const selected = mood === item;
+                return (
+                  <Pressable
+                    key={item}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => setMood((prev) => (prev === item ? null : item))}
+                    style={[styles.moodPill, selected && styles.moodPillSelected]}
+                  >
+                    <Text
+                      style={[
+                        styles.moodPillText,
+                        selected && styles.moodPillTextSelected,
+                      ]}
+                    >
+                      {item}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          <Animated.View
+            style={[
+              styles.paperSheet,
+              {
+                opacity: paperOpacity,
+                transform: [
+                  { translateY: paperTranslateY },
+                  { scale: paperScale },
+                ],
+              },
+            ]}
+          >
+            <View style={styles.paperMarginRule} />
+
+            <View pointerEvents="none" style={styles.ruledLinesOverlay}>
+              {Array.from({ length: RULED_LINE_COUNT }).map((_, index) => (
+                <View key={index} style={styles.ruledLine} />
+              ))}
+            </View>
+
+            <View style={styles.paperTopRow}>
+              <Text style={styles.paperDateWatermark}>{entryDate || '日期'}</Text>
+              {mood ? <Text style={styles.paperMoodTag}>心情 · {mood}</Text> : null}
+            </View>
+
+            <TextInput
+              accessibilityLabel="日记标题（可选）"
+              value={title}
+              onChangeText={setTitle}
+              placeholder="给这一页起个小标题（可选）"
+              placeholderTextColor={colors.diaryInkSoft}
+              maxLength={80}
+              style={styles.paperTitleInput}
+            />
+
+            <TextInput
+              accessibilityLabel="日记正文"
+              multiline
+              value={content}
+              onChangeText={setContent}
+              placeholder="关上房门，把今晚真实的念头一字一句写在这张纸上…"
+              placeholderTextColor="rgba(110, 96, 83, 0.56)"
+              selectionColor={colors.amber}
+              style={styles.paperBodyInput}
+            />
+
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.archiveStamp,
+                {
+                  opacity: stampOpacity,
+                  transform: [{ scale: stampScale }, { rotate: '-9deg' }],
+                },
+              ]}
+            >
+              <Text style={styles.archiveStampText}>已封存 · 私人抽屉</Text>
+            </Animated.View>
+          </Animated.View>
+
+          {!isIsoDateValid ? (
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              日期请使用 YYYY-MM-DD 格式（例如 2026-11-22）。
+            </Text>
+          ) : null}
+          {error ? (
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              {error}
+            </Text>
+          ) : null}
+        </ScrollView>
+
+        <View
+          style={[
+            styles.bottomDock,
+            {
+              paddingBottom: keyboardMetrics.visible
+                ? spacing.x2
+                : Math.max(insets.bottom + 10, spacing.x3),
+            },
+          ]}
+        >
+          <PrimaryButton
+            label={
+              archiving
+                ? '正在封存入抽屉…'
+                : saving
+                  ? '正在保存…'
+                  : entryId
+                    ? '更新这一页'
+                    : '存档入日记抽屉'
+            }
+            icon="bookmark-outline"
+            disabled={!canSave}
+            onPress={() => void handleSave()}
+          />
+        </View>
+      </KeyboardAvoidingView>
+
+      <ConfirmDialog
+        visible={confirmDeleteOpen}
+        title="确认删除这一页日记？"
+        body="删除后无法恢复，纸上的文字会被彻底清空。"
+        confirmLabel="确认删除"
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => void handleDelete()}
+      />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  headerWrap: {
+    paddingHorizontal: spacing.x5,
+    paddingTop: spacing.x3,
+    paddingBottom: spacing.x2,
+  },
+  deleteBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.medium,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: 'rgba(224, 122, 122, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrollContent: {
+    paddingHorizontal: spacing.x5,
+    paddingBottom: spacing.x5,
+    gap: spacing.x3,
+    flexGrow: 1,
+  },
+  metaBar: {
+    gap: spacing.x2,
+  },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+  },
+  dateStepBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.small,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateInput: {
+    flex: 1,
+    minHeight: 34,
+    borderRadius: radius.small,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+    paddingHorizontal: spacing.x3,
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  dateInputInvalid: {
+    borderColor: colors.danger,
+  },
+  todayBtn: {
+    height: 34,
+    borderRadius: radius.small,
+    backgroundColor: colors.amberSoft,
+    paddingHorizontal: spacing.x3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  todayBtnText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  moodRow: {
+    flexDirection: 'row',
+    gap: spacing.x2,
+    paddingVertical: 2,
+  },
+  moodPill: {
+    minHeight: 30,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    paddingHorizontal: spacing.x3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moodPillSelected: {
+    backgroundColor: colors.amberSoft,
+    borderColor: colors.amber,
+  },
+  moodPillText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+  },
+  moodPillTextSelected: {
+    color: colors.amberBright,
+    fontWeight: '700',
+  },
+  paperSheet: {
+    flex: 1,
+    minHeight: 380,
+    borderRadius: radius.medium,
+    backgroundColor: colors.diaryPaper,
+    borderWidth: 1,
+    borderColor: colors.diaryPaperEdge,
+    paddingTop: spacing.x4,
+    paddingBottom: spacing.x5,
+    paddingRight: spacing.x4,
+    paddingLeft: spacing.x7,
+    gap: spacing.x2,
+    overflow: 'hidden',
+    ...shadow,
+  },
+  paperMarginRule: {
+    position: 'absolute',
+    left: 24,
+    top: 0,
+    bottom: 0,
+    width: 1.5,
+    backgroundColor: 'rgba(182, 88, 72, 0.34)',
+  },
+  ruledLinesOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    paddingTop: 108,
+    paddingHorizontal: spacing.x4,
+    paddingLeft: spacing.x7,
+    gap: 30,
+  },
+  ruledLine: {
+    height: 1,
+    backgroundColor: colors.diaryRule,
+  },
+  paperTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.diaryRule,
+  },
+  paperDateWatermark: {
+    color: colors.diaryInkSoft,
+    fontFamily: fonts.handwriting,
+    fontSize: 16,
+  },
+  paperMoodTag: {
+    color: colors.diaryInkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  paperTitleInput: {
+    color: colors.diaryInk,
+    fontFamily: fonts.handwriting,
+    fontSize: 23,
+    lineHeight: 30,
+    paddingVertical: 4,
+  },
+  paperBodyInput: {
+    flex: 1,
+    minHeight: 260,
+    color: colors.diaryInk,
+    fontFamily: fonts.handwriting,
+    fontSize: 20,
+    lineHeight: 31,
+    textAlignVertical: 'top',
+    paddingTop: 2,
+  },
+  archiveStamp: {
+    position: 'absolute',
+    right: 22,
+    bottom: 24,
+    borderWidth: 2,
+    borderColor: '#9E3E33',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    backgroundColor: 'rgba(244, 236, 224, 0.92)',
+  },
+  archiveStampText: {
+    color: '#9E3E33',
+    fontFamily: fonts.display,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  errorText: {
+    color: colors.danger,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    textAlign: 'center',
+  },
+  bottomDock: {
+    paddingHorizontal: spacing.x5,
+    paddingTop: spacing.x2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+    backgroundColor: colors.desk,
+  },
+});

@@ -15,7 +15,7 @@ const tabMeta: Record<string, { label: string; icon: keyof typeof Ionicons.glyph
 export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.positioner, { bottom: Math.max(insets.bottom + 8, 16) }]}>
+    <View style={[styles.positioner, { bottom: Math.max(insets.bottom + 8, 14) }]}>
       <View style={styles.tabBar}>
         {state.routes.map((route, index) => {
           const focused = state.index === index;
@@ -43,8 +43,8 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarPr
               <View style={[styles.iconWrap, focused && styles.iconWrapFocused]}>
                 <Ionicons
                   name={meta.icon}
-                  size={21}
-                  color={focused ? colors.white : colors.inkSoft}
+                  size={20}
+                  color={focused ? colors.amberOn : colors.inkSoft}
                 />
               </View>
               <Text style={[styles.label, focused && styles.labelFocused]}>{meta.label}</Text>
@@ -66,39 +66,39 @@ const styles = StyleSheet.create({
   tabBar: {
     width: '100%',
     maxWidth: 408,
-    height: 72,
-    borderRadius: 28,
+    height: 68,
+    borderRadius: 20,
     paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(29, 25, 22, 0.96)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.94)',
-    shadowColor: '#413A78',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.14,
-    shadowRadius: 28,
-    elevation: 8,
+    borderColor: 'rgba(242, 235, 225, 0.11)',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.42,
+    shadowRadius: 24,
+    elevation: 10,
   },
   tab: {
     minWidth: 64,
-    minHeight: 58,
+    minHeight: 54,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
   },
   iconWrap: {
     width: 44,
-    height: 30,
-    borderRadius: 15,
+    height: 28,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   iconWrapFocused: {
-    backgroundColor: colors.lavender,
-    borderRadius: 15,
+    backgroundColor: colors.amber,
+    borderRadius: 11,
   },
   label: {
     color: colors.inkSoft,
@@ -108,9 +108,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   labelFocused: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
   },
   pressed: {
-    opacity: 0.72,
+    opacity: 0.74,
   },
 });

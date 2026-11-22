@@ -35,6 +35,7 @@ interface MessageComposerProps {
   onCamera: () => void;
   onFile: () => void;
   onStatus: () => void;
+  onPrivateVent?: () => void;
   recording: boolean;
   recordingDurationMs?: number;
   recordingMetering?: number;
@@ -94,6 +95,7 @@ export const MessageComposer = memo(function MessageComposer({
   onCamera,
   onFile,
   onStatus,
+  onPrivateVent,
   recording,
   recordingDurationMs = 0,
   recordingMetering = -45,
@@ -489,7 +491,7 @@ export const MessageComposer = memo(function MessageComposer({
               selectionRef.current = event.nativeEvent.selection;
             }}
             placeholder="发消息"
-            placeholderTextColor="rgba(102,99,126,0.54)"
+            placeholderTextColor={colors.inkSoft}
             style={styles.input}
           />
         </View>
@@ -511,7 +513,7 @@ export const MessageComposer = memo(function MessageComposer({
                 <ActivityIndicator
                   testID="composer-uploading-indicator"
                   accessibilityLabel="正在处理"
-                  color={colors.lavenderDark}
+                  color={colors.amberBright}
                   size="small"
                 />
               ) : (
@@ -524,7 +526,7 @@ export const MessageComposer = memo(function MessageComposer({
                         : 'mic'
                   }
                   size={18}
-                  color={voiceArmed || recording ? colors.white : colors.lavenderDark}
+                  color={voiceArmed || recording ? colors.amberOn : colors.amberBright}
                 />
               )}
               <Text
@@ -571,9 +573,9 @@ export const MessageComposer = memo(function MessageComposer({
               ]}
             >
               {uploading ? (
-                <ActivityIndicator color={colors.white} size="small" />
+                <ActivityIndicator color={colors.amberOn} size="small" />
               ) : (
-                <Ionicons name="paper-plane" size={19} color={colors.white} />
+                <Ionicons name="paper-plane" size={19} color={colors.amberOn} />
               )}
             </Pressable>
           </>
@@ -585,13 +587,13 @@ export const MessageComposer = memo(function MessageComposer({
                 accessibilityLabel="正在处理"
                 style={styles.iconButton}
               >
-                <ActivityIndicator color={colors.lavenderDark} size="small" />
+                <ActivityIndicator color={colors.amberBright} size="small" />
               </View>
             ) : (
               <ComposerIcon
                 label="切换语音输入"
                 icon="mic-outline"
-                tint={colors.lavenderDark}
+                tint={colors.amberBright}
                 onPress={enterVoiceMode}
               />
             )}
@@ -627,6 +629,9 @@ export const MessageComposer = memo(function MessageComposer({
             { label: '拍照', icon: 'camera-outline' as const, action: onCamera },
             { label: '文件', icon: 'document-attach-outline' as const, action: onFile },
             { label: '沟通状态', icon: 'alarm-outline' as const, action: onStatus },
+            ...(onPrivateVent
+              ? [{ label: '情绪整理', icon: 'leaf-outline' as const, action: onPrivateVent }]
+              : []),
           ].map((item) => (
             <TouchableOpacity
               key={item.label}
@@ -640,7 +645,7 @@ export const MessageComposer = memo(function MessageComposer({
               style={styles.addAction}
             >
               <View style={styles.addIcon}>
-                <Ionicons name={item.icon} size={25} color={colors.lavenderDark} />
+                <Ionicons name={item.icon} size={25} color={colors.amberBright} />
               </View>
               <Text style={styles.addLabel}>{item.label}</Text>
             </TouchableOpacity>
@@ -759,10 +764,10 @@ const VoiceRecordingOverlay = memo(function VoiceRecordingOverlay({
   const normalizedLevel = Math.max(0.08, Math.min(1, (metering + 60) / 60));
   const gradientColors: readonly [string, string, string] =
     zone === 'cancel'
-      ? ['rgba(163,66,85,0)', 'rgba(163,66,85,0.24)', 'rgba(163,66,85,0.92)']
+      ? ['rgba(224,122,122,0)', 'rgba(224,122,122,0.24)', 'rgba(163,66,85,0.92)']
       : zone === 'transcribe'
-        ? ['rgba(43,111,214,0)', 'rgba(43,111,214,0.24)', 'rgba(33,96,196,0.92)']
-        : ['rgba(111,116,216,0)', 'rgba(111,116,216,0.24)', 'rgba(80,86,188,0.92)'];
+        ? ['rgba(124,147,176,0)', 'rgba(124,147,176,0.24)', 'rgba(72,96,128,0.92)']
+        : ['rgba(221,161,94,0)', 'rgba(221,161,94,0.22)', 'rgba(148,96,46,0.92)'];
 
   return (
     <View accessibilityLabel="正在录音" style={styles.recordingArea}>
@@ -851,7 +856,7 @@ const VoiceRecordingOverlay = memo(function VoiceRecordingOverlay({
 
 const styles = StyleSheet.create({
   root: {
-    backgroundColor: 'rgba(250,249,255,0.96)',
+    backgroundColor: colors.desk,
   },
   composerShell: {
     minHeight: 58,
@@ -859,8 +864,10 @@ const styles = StyleSheet.create({
     marginVertical: spacing.x2,
     paddingHorizontal: spacing.x2,
     paddingVertical: 6,
-    borderRadius: 29,
-    backgroundColor: colors.white,
+    borderRadius: 22,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: spacing.x2,
@@ -875,8 +882,8 @@ const styles = StyleSheet.create({
     width: '100%',
     minHeight: 44,
     maxHeight: 108,
-    borderRadius: 22,
-    paddingHorizontal: spacing.x4,
+    borderRadius: 18,
+    paddingHorizontal: spacing.x3,
     paddingVertical: Platform.OS === 'ios' ? 11 : 9,
     backgroundColor: 'transparent',
     color: colors.ink,
@@ -898,26 +905,31 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   voiceButtonArmed: {
-    backgroundColor: colors.lavenderPale,
+    backgroundColor: colors.amberSoft,
   },
   voiceHoldBar: {
     flex: 1,
     minHeight: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(241,239,255,0.9)',
+    borderRadius: 18,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
   },
   voiceHoldBarActive: {
-    backgroundColor: colors.lavender,
+    backgroundColor: colors.amber,
+    borderColor: colors.amber,
   },
   voiceHoldBarCancel: {
     backgroundColor: colors.danger,
+    borderColor: colors.danger,
   },
   voiceHoldBarTranscribe: {
-    backgroundColor: '#2B6FD6',
+    backgroundColor: colors.sky,
+    borderColor: colors.sky,
   },
   voiceHoldText: {
     color: colors.ink,
@@ -926,15 +938,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   voiceHoldTextActive: {
-    color: colors.white,
+    color: colors.amberOn,
   },
   sendButton: {
     width: 42,
     height: 42,
-    borderRadius: 21,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.lavender,
+    backgroundColor: colors.amber,
   },
   pressed: {
     opacity: 0.68,
@@ -942,7 +954,7 @@ const styles = StyleSheet.create({
   panel: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
-    backgroundColor: 'rgba(246,245,255,0.98)',
+    backgroundColor: colors.paper,
   },
   hiddenPanel: {
     display: 'none',
@@ -994,10 +1006,12 @@ const styles = StyleSheet.create({
   addIcon: {
     width: 62,
     height: 62,
-    borderRadius: 20,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.white,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
   },
   addLabel: {
     color: colors.ink,
@@ -1018,18 +1032,22 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     minWidth: 250,
     minHeight: 74,
-    borderRadius: 30,
+    borderRadius: 24,
     paddingHorizontal: spacing.x5,
-    backgroundColor: colors.lavenderDark,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.amber,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x4,
   },
   recordingBubbleCancel: {
     backgroundColor: colors.danger,
+    borderColor: colors.danger,
   },
   recordingBubbleTranscribe: {
-    backgroundColor: '#2B6FD6',
+    backgroundColor: colors.sky,
+    borderColor: colors.sky,
   },
   waveform: {
     flex: 1,
@@ -1041,18 +1059,18 @@ const styles = StyleSheet.create({
   waveBar: {
     width: 4,
     borderRadius: 2,
-    backgroundColor: colors.white,
+    backgroundColor: colors.amberBright,
   },
   recordingDuration: {
     minWidth: 42,
-    color: colors.white,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 16,
     fontWeight: '700',
     textAlign: 'right',
   },
   recordingHint: {
-    color: colors.white,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -1067,7 +1085,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 48,
     borderRadius: radius.large,
-    backgroundColor: 'rgba(255,255,255,0.42)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1075,9 +1095,11 @@ const styles = StyleSheet.create({
   },
   targetCancelActive: {
     backgroundColor: colors.danger,
+    borderColor: colors.danger,
   },
   targetTranscribeActive: {
-    backgroundColor: '#2B6FD6',
+    backgroundColor: colors.sky,
+    borderColor: colors.sky,
   },
   targetText: {
     color: colors.ink,

@@ -29,6 +29,7 @@ import {
   initialStatus,
 } from './fixtures';
 import type {
+  CapsuleVoiceAudio,
   ChatMessage,
   EmotionKey,
   MaMaiMessage,
@@ -67,7 +68,12 @@ interface PrototypeContextValue {
   setCapsuleInput: (value: string) => void;
   capsuleVoiceReady: boolean;
   capsuleVoiceDurationMs: number | null;
-  setCapsuleVoiceTranscript: (value: string, durationMs: number) => void;
+  capsuleVoiceAudio: CapsuleVoiceAudio | null;
+  setCapsuleVoiceTranscript: (
+    value: string,
+    durationMs: number,
+    audio?: CapsuleVoiceAudio | null,
+  ) => void;
   capsuleResult: string;
   setCapsuleResult: (value: string) => void;
   capsuleSent: boolean;
@@ -141,6 +147,7 @@ function toStatusCard(
     ownerId,
     ownerName: card.owner_name,
     ownerAvatarKey: card.owner_avatar_key,
+    ownerAvatarUrl: card.owner_avatar_url ?? null,
     emotion: card.emotion,
     note: card.note,
     publishedAt: formatPublishedAt(card.published_at),
@@ -161,7 +168,7 @@ function toStatusMemory(card: SharedStatusCard): MemoryEntry {
     createdAt: card.published_at,
     ownerName: card.owner_name,
     icon: 'cloud-outline',
-    tint: '#E7E5FF',
+    tint: 'rgba(221, 161, 94, 0.16)',
     favorite: false,
     hasPhoto: card.has_photo,
     media: card.photo_url ? { url: card.photo_url } : null,
@@ -205,6 +212,7 @@ function statusCardFingerprint(card: SharedStatusCard | null): string {
     card.owner_id,
     card.owner_name,
     card.owner_avatar_key,
+    Boolean(card.owner_avatar_url),
     card.emotion,
     card.note,
     card.has_photo,
@@ -242,7 +250,11 @@ export function PrototypeProvider({
 }: PropsWithChildren<{
   statusSync?: SharedStatusCardTransport;
   memorySync?: CommonMemoryTransport;
-  sendCapsuleMessage?: (content: string, voiceDurationMs: number) => Promise<void>;
+  sendCapsuleMessage?: (
+    content: string,
+    voiceDurationMs: number,
+    audio?: CapsuleVoiceAudio | null,
+  ) => Promise<void>;
   useFixtureStatusCards?: boolean;
   currentNickname?: string;
 }>) {
@@ -276,6 +288,9 @@ export function PrototypeProvider({
   const [capsuleInput, setCapsuleInput] = useState('');
   const [capsuleVoiceReady, setCapsuleVoiceReady] = useState(false);
   const [capsuleVoiceDurationMs, setCapsuleVoiceDurationMs] = useState<number | null>(
+    null,
+  );
+  const [capsuleVoiceAudio, setCapsuleVoiceAudio] = useState<CapsuleVoiceAudio | null>(
     null,
   );
   const [capsuleResult, setCapsuleResult] = useState('');
@@ -428,6 +443,7 @@ export function PrototypeProvider({
     setCapsuleResult('');
     setCapsuleVoiceReady(false);
     setCapsuleVoiceDurationMs(null);
+    setCapsuleVoiceAudio(null);
     setCapsuleSent(false);
   }, []);
 
@@ -480,7 +496,7 @@ export function PrototypeProvider({
           createdAt: now,
           ownerName: currentStatusCard?.ownerName ?? '我',
           icon: 'cloud-outline',
-          tint: '#E7E5FF',
+          tint: 'rgba(221, 161, 94, 0.16)',
           favorite: false,
           hasPhoto: statusPhotoSelected,
           photoUrl: statusPhotoUri,
@@ -550,7 +566,11 @@ export function PrototypeProvider({
       throw new Error('A recorded voice transcript is required');
     }
     if (sendCapsuleMessage) {
-      await sendCapsuleMessage(capsuleResult, capsuleVoiceDurationMs);
+      if (capsuleVoiceAudio) {
+        await sendCapsuleMessage(capsuleResult, capsuleVoiceDurationMs, capsuleVoiceAudio);
+      } else {
+        await sendCapsuleMessage(capsuleResult, capsuleVoiceDurationMs);
+      }
       resetCapsuleDraft();
       try {
         await refreshCommonMemories();
@@ -572,7 +592,7 @@ export function PrototypeProvider({
           createdAt: new Date().toISOString(),
           ownerName: currentNickname,
           icon: 'sparkles-outline',
-          tint: '#FFE5DE',
+          tint: '#362622',
           favorite: false,
           hasPhoto: false,
           media: null,
@@ -583,6 +603,7 @@ export function PrototypeProvider({
     resetCapsuleDraft();
   }, [
     capsuleResult,
+    capsuleVoiceAudio,
     currentNickname,
     capsuleVoiceDurationMs,
     capsuleVoiceReady,
@@ -592,12 +613,13 @@ export function PrototypeProvider({
   ]);
 
   const setCapsuleVoiceTranscript = useCallback(
-    (value: string, durationMs: number) => {
+    (value: string, durationMs: number, audio?: CapsuleVoiceAudio | null) => {
       const trimmed = value.trim();
       setCapsuleInput(value);
       setCapsuleResult(trimmed);
       setCapsuleVoiceReady(trimmed.length > 0 && durationMs > 0);
       setCapsuleVoiceDurationMs(durationMs);
+      setCapsuleVoiceAudio(audio ?? null);
       setCapsuleSent(false);
     },
     [],
@@ -729,6 +751,7 @@ export function PrototypeProvider({
       setCapsuleInput,
       capsuleVoiceReady,
       capsuleVoiceDurationMs,
+      capsuleVoiceAudio,
       setCapsuleVoiceTranscript,
       capsuleResult,
       setCapsuleResult,
@@ -761,6 +784,7 @@ export function PrototypeProvider({
     }),
     [
       capsuleInput,
+      capsuleVoiceAudio,
       capsuleVoiceDurationMs,
       capsuleVoiceReady,
       capsuleResult,
@@ -808,6 +832,10 @@ export function PrototypeProvider({
   );
 
   return <PrototypeContext.Provider value={value}>{children}</PrototypeContext.Provider>;
+}
+
+export function useOptionalPrototype() {
+  return useContext(PrototypeContext);
 }
 
 export function usePrototype() {

@@ -13,6 +13,7 @@ export interface AuthUser {
   email: string;
   nickname: string;
   avatar_key: AvatarKey;
+  avatar_url?: string | null;
   gender: Gender | null;
   created_at: string;
 }
@@ -20,6 +21,7 @@ export interface AuthUser {
 export interface ProfileChanges {
   nickname?: string;
   avatar_key?: AvatarKey;
+  avatar_object_key?: string | null;
   gender?: Gender | null;
 }
 

@@ -1,11 +1,13 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
+import { useEffect } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import LoginScreen from '@/app/(auth)/login';
 import RegisterScreen from '@/app/(auth)/register';
 import { AUTH_STORAGE_KEY, AuthProvider, useAuth } from '@/auth/AuthContext';
+import { AUTH_USER_CACHE_KEY } from '@/auth/tokenStorage';
 
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async () => null),
@@ -234,5 +236,88 @@ describe('mobile authentication', () => {
         }),
       }),
     );
+  });
+
+  it('deduplicates concurrent 401 refreshes into a single refresh request', async () => {
+    mockedSecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === AUTH_STORAGE_KEY) {
+        return JSON.stringify({ accessToken: 'expired-access', refreshToken: 'old-refresh' });
+      }
+      if (key === AUTH_USER_CACHE_KEY) {
+        return JSON.stringify(user);
+      }
+      return null;
+    });
+
+    let refreshCount = 0;
+    (globalThis.fetch as jest.Mock).mockImplementation(async (url: string, init?: RequestInit) => {
+      const authHeader =
+        init?.headers instanceof Headers
+          ? init.headers.get('Authorization')
+          : (init?.headers as Record<string, string> | undefined)?.Authorization;
+      if (url.endsWith('/api/v1/auth/me')) {
+        return jsonResponse(user);
+      }
+      if (url.endsWith('/api/v1/auth/refresh')) {
+        refreshCount += 1;
+        return jsonResponse({
+          access_token: 'fresh-access',
+          refresh_token: 'fresh-refresh',
+          token_type: 'bearer',
+          user,
+        });
+      }
+      if (authHeader !== 'Bearer fresh-access') {
+        return jsonResponse({ error: { code: 'authentication_error', message: 'expired' } }, 401);
+      }
+      return jsonResponse({ ok: url });
+    });
+
+    let capturedRequest: (<T>(path: string) => Promise<T>) | null = null;
+    function ConcurrentHarness() {
+      const auth = useAuth();
+      useEffect(() => {
+        capturedRequest = auth.request;
+      }, [auth.request]);
+      return <Text testID="auth-status">{auth.status}</Text>;
+    }
+
+    const screen = await renderAuth(<ConcurrentHarness />);
+    await waitFor(() => expect(screen.getByTestId('auth-status').props.children).toBe('authenticated'));
+
+    let results: { ok: string }[] = [];
+    await act(async () => {
+      results = await Promise.all([
+        capturedRequest!<{ ok: string }>('/api/v1/a'),
+        capturedRequest!<{ ok: string }>('/api/v1/b'),
+        capturedRequest!<{ ok: string }>('/api/v1/c'),
+      ]);
+    });
+
+    expect(refreshCount).toBe(1);
+    expect(results).toEqual([
+      { ok: expect.stringContaining('/api/v1/a') },
+      { ok: expect.stringContaining('/api/v1/b') },
+      { ok: expect.stringContaining('/api/v1/c') },
+    ]);
+  });
+
+  it('keeps stored session and cached user on transient startup network errors', async () => {
+    mockedSecureStore.getItemAsync.mockImplementation(async (key) => {
+      if (key === AUTH_STORAGE_KEY) {
+        return JSON.stringify({ accessToken: 'stored-access', refreshToken: 'stored-refresh' });
+      }
+      if (key === AUTH_USER_CACHE_KEY) {
+        return JSON.stringify(user);
+      }
+      return null;
+    });
+    (globalThis.fetch as jest.Mock).mockRejectedValue(new Error('Network offline'));
+
+    const screen = await renderAuth(<AuthHarness />);
+
+    await waitFor(() => expect(screen.getByTestId('auth-status').props.children).toBe('authenticated'));
+    expect(screen.getByText('lin@example.com')).toBeTruthy();
+    expect(mockedSecureStore.deleteItemAsync).not.toHaveBeenCalled();
   });
 });

@@ -55,12 +55,10 @@ export function Screen({
   return (
     <View style={styles.outer}>
       <LinearGradient
-        colors={['#F5F2FF', '#EDF2FF', '#FFF8F3']}
-        locations={[0, 0.56, 1]}
+        colors={['#211B16', '#161412', '#13110F']}
+        locations={[0, 0.38, 1]}
         style={StyleSheet.absoluteFill}
       />
-      <View style={styles.glowA} />
-      <View style={styles.glowB} />
       <SafeAreaView style={styles.surface} edges={['top', 'left', 'right']}>
         {scroll ? (
           <KeyboardAvoidingView
@@ -102,7 +100,7 @@ export function PageHeader({ title, subtitle, back = true, right }: PageHeaderPr
             onPress={() => router.back()}
             style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           >
-            <Ionicons name="chevron-back" size={22} color={colors.ink} />
+            <Ionicons name="chevron-back" size={21} color={colors.ink} />
           </Pressable>
         ) : null}
       </View>
@@ -132,12 +130,14 @@ export function PrimaryButton({
   tone = 'lavender',
   compact,
 }: PrimaryButtonProps) {
-  const palette =
+  const isInk = tone === 'ink';
+  const fillColor =
     tone === 'peach'
-      ? (['#FFC3B0', '#E98B8B'] as const)
-      : tone === 'ink'
-        ? (['#383348', '#252238'] as const)
-        : (['#8589EA', '#6268CE'] as const);
+      ? colors.peach
+      : isInk
+        ? colors.surfaceRaised
+        : colors.amber;
+  const fgColor = isInk ? colors.ink : colors.amberOn;
 
   return (
     <Pressable
@@ -150,17 +150,19 @@ export function PrimaryButton({
         pressed && !disabled && styles.primaryPressed,
       ]}
     >
-      <LinearGradient
-        colors={palette}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={[styles.primaryButton, compact && styles.primaryButtonCompact]}
+      <View
+        style={[
+          styles.primaryButton,
+          { backgroundColor: fillColor },
+          isInk && styles.primaryButtonInkBorder,
+          compact && styles.primaryButtonCompact,
+        ]}
       >
-        {icon ? <Ionicons name={icon} size={18} color={colors.white} /> : null}
-        <Text numberOfLines={1} style={styles.primaryLabel}>
+        {icon ? <Ionicons name={icon} size={18} color={fgColor} /> : null}
+        <Text numberOfLines={1} style={[styles.primaryLabel, { color: fgColor }]}>
           {label}
         </Text>
-      </LinearGradient>
+      </View>
     </Pressable>
   );
 }
@@ -169,16 +171,27 @@ interface SecondaryButtonProps {
   label: string;
   icon?: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
+  disabled?: boolean;
 }
 
-export function SecondaryButton({ label, icon, onPress }: SecondaryButtonProps) {
+export function SecondaryButton({
+  label,
+  icon,
+  onPress,
+  disabled,
+}: SecondaryButtonProps) {
   return (
     <Pressable
       accessibilityRole="button"
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.secondaryButton,
+        disabled && styles.disabled,
+        pressed && !disabled && styles.pressed,
+      ]}
     >
-      {icon ? <Ionicons name={icon} size={18} color={colors.lavenderDark} /> : null}
+      {icon ? <Ionicons name={icon} size={18} color={colors.amberBright} /> : null}
       <Text style={styles.secondaryLabel}>{label}</Text>
     </Pressable>
   );
@@ -188,7 +201,7 @@ export function IconButton({
   icon,
   label,
   onPress,
-  tint = colors.white,
+  tint = colors.surfaceRaised,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
@@ -236,7 +249,7 @@ export function Pill({
         <Ionicons
           name={icon}
           size={15}
-          color={selected ? colors.white : colors.lavenderDark}
+          color={selected ? colors.amberOn : colors.amberBright}
         />
       ) : null}
       <Text
@@ -322,7 +335,7 @@ export function ConfirmDialog({
         />
         <View accessibilityRole="alert" style={styles.confirmCard}>
           <View style={styles.confirmIcon}>
-            <Ionicons name="alert-circle-outline" size={25} color={colors.danger} />
+            <Ionicons name="alert-circle-outline" size={24} color={colors.danger} />
           </View>
           <Text style={styles.confirmTitle}>{title}</Text>
           <Text style={styles.confirmBody}>{body}</Text>
@@ -364,7 +377,7 @@ export function EmptyState({
   return (
     <View style={styles.emptyState}>
       <View style={styles.emptyIcon}>
-        <Ionicons name={icon} size={26} color={colors.lavenderDark} />
+        <Ionicons name={icon} size={24} color={colors.amberBright} />
       </View>
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyBody}>{body}</Text>
@@ -375,22 +388,22 @@ export function EmptyState({
 
 export const sharedStyles = StyleSheet.create({
   card: {
-    backgroundColor: colors.mutedFill,
-    borderColor: 'rgba(255,255,255,0.8)',
+    backgroundColor: colors.surface,
+    borderColor: colors.line,
     borderWidth: 1,
     borderRadius: radius.large,
     padding: spacing.x5,
   },
   input: {
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    borderColor: colors.line,
+    backgroundColor: colors.surface,
+    borderColor: colors.warmBorder,
     borderWidth: 1,
     borderRadius: radius.medium,
     color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 15,
     lineHeight: 23,
-    minHeight: 52,
+    minHeight: 50,
     paddingHorizontal: spacing.x4,
     paddingVertical: spacing.x3,
   },
@@ -408,7 +421,7 @@ export const sharedStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   outer: {
     flex: 1,
-    backgroundColor: '#E9E7F3',
+    backgroundColor: colors.desk,
     alignItems: 'center',
     overflow: 'hidden',
   },
@@ -416,7 +429,7 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     maxWidth: 430,
-    backgroundColor: 'rgba(250,249,255,0.64)',
+    backgroundColor: 'transparent',
     overflow: 'hidden',
     ...(Platform.OS === 'web' ? shadow : {}),
   },
@@ -432,32 +445,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x3,
   },
-  glowA: {
-    position: 'absolute',
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    backgroundColor: 'rgba(188, 197, 255, 0.28)',
-    top: -100,
-    right: -80,
-  },
-  glowB: {
-    position: 'absolute',
-    width: 260,
-    height: 260,
-    borderRadius: 130,
-    backgroundColor: 'rgba(255, 207, 190, 0.22)',
-    bottom: 30,
-    left: -120,
-  },
   pageHeader: {
-    minHeight: 62,
+    minHeight: 58,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   headerSide: {
-    width: 64,
+    width: 68,
     alignItems: 'flex-start',
   },
   headerRight: {
@@ -481,54 +476,59 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.72)',
-    borderColor: 'rgba(255,255,255,0.9)',
+    backgroundColor: colors.surface,
+    borderColor: colors.warmBorder,
     borderWidth: 1,
   },
   pressed: {
-    opacity: 0.72,
+    opacity: 0.78,
     transform: [{ scale: 0.98 }],
   },
   primaryPressable: {
     alignSelf: 'stretch',
-    borderRadius: radius.pill,
+    borderRadius: radius.medium,
     overflow: 'hidden',
   },
   primaryButton: {
-    minHeight: 54,
-    borderRadius: radius.pill,
+    minHeight: 50,
+    borderRadius: radius.medium,
     paddingHorizontal: spacing.x5,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
     gap: spacing.x2,
   },
+  primaryButtonInkBorder: {
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+  },
   primaryButtonCompact: {
-    minHeight: 46,
+    minHeight: 44,
   },
   primaryPressed: {
     opacity: 0.9,
-    transform: [{ translateY: 1 }],
+    transform: [{ scale: 0.985 }],
   },
   primaryLabel: {
-    color: colors.white,
     fontFamily: fonts.body,
-    ...typeScale.subtitle,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '700',
   },
   disabled: {
-    opacity: 0.45,
+    opacity: 0.42,
   },
   secondaryButton: {
     minHeight: 48,
-    borderRadius: radius.pill,
+    borderRadius: radius.medium,
     borderWidth: 1,
-    borderColor: 'rgba(85, 91, 190, 0.16)',
-    backgroundColor: 'rgba(255,255,255,0.76)',
+    borderColor: colors.warmBorder,
+    backgroundColor: colors.surface,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -536,9 +536,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x5,
   },
   secondaryLabel: {
-    color: colors.lavenderDark,
+    color: colors.ink,
     fontFamily: fonts.body,
-    ...typeScale.subtitle,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '600',
   },
   sectionTitleRow: {
     flexDirection: 'row',
@@ -548,8 +550,8 @@ const styles = StyleSheet.create({
   sectionTitle: {
     color: colors.ink,
     fontFamily: fonts.display,
-    fontSize: 18,
-    lineHeight: 25,
+    fontSize: 17,
+    lineHeight: 24,
     fontWeight: '700',
   },
   sectionHint: {
@@ -563,19 +565,19 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     alignSelf: 'center',
     boxSizing: 'border-box',
-    borderRadius: 20,
+    borderRadius: radius.medium,
     paddingHorizontal: spacing.x3,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x1,
-    backgroundColor: 'rgba(255,255,255,0.66)',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: 'rgba(89,91,157,0.11)',
+    borderColor: colors.line,
   },
   pillSelected: {
-    backgroundColor: colors.lavender,
-    borderColor: colors.lavender,
+    backgroundColor: colors.amber,
+    borderColor: colors.amber,
   },
   pillLabel: {
     color: colors.inkSoft,
@@ -585,7 +587,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   pillLabelSelected: {
-    color: colors.white,
+    color: colors.amberOn,
   },
   modalRoot: {
     flex: 1,
@@ -601,22 +603,24 @@ const styles = StyleSheet.create({
   confirmCard: {
     width: '100%',
     maxWidth: 360,
-    borderRadius: 28,
+    borderRadius: 24,
     padding: spacing.x5,
-    backgroundColor: colors.paper,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
     alignItems: 'center',
     gap: spacing.x3,
-    shadowColor: '#29233F',
-    shadowOpacity: 0.18,
-    shadowRadius: 30,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 14,
+    shadowColor: '#000000',
+    shadowOpacity: 0.45,
+    shadowRadius: 28,
+    shadowOffset: { width: 0, height: 14 },
+    elevation: 16,
   },
   confirmIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: 20,
-    backgroundColor: '#FCE9EC',
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: 'rgba(224, 122, 122, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -629,7 +633,7 @@ const styles = StyleSheet.create({
   confirmBody: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
   },
@@ -641,28 +645,30 @@ const styles = StyleSheet.create({
   },
   confirmCancel: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: radius.pill,
-    backgroundColor: colors.lavenderPale,
+    minHeight: 46,
+    borderRadius: radius.medium,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmCancelText: {
-    color: colors.lavenderDark,
+    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
   },
   confirmDanger: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: radius.pill,
+    minHeight: 46,
+    borderRadius: radius.medium,
     backgroundColor: colors.danger,
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmDangerText: {
-    color: colors.white,
+    color: '#1D1111',
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
@@ -673,28 +679,30 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(37, 32, 58, 0.28)',
+    backgroundColor: 'rgba(10, 8, 7, 0.62)',
   },
   sheet: {
     width: '100%',
     maxWidth: 430,
-    backgroundColor: colors.paper,
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderColor: colors.warmBorder,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x3,
     gap: spacing.x4,
-    shadowColor: '#29233F',
-    shadowOpacity: 0.16,
-    shadowRadius: 30,
+    shadowColor: '#000000',
+    shadowOpacity: 0.45,
+    shadowRadius: 28,
     shadowOffset: { width: 0, height: -10 },
-    elevation: 12,
+    elevation: 14,
   },
   sheetHandle: {
-    width: 44,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: 'rgba(47,43,66,0.12)',
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(242, 235, 225, 0.2)',
     alignSelf: 'center',
   },
   sheetTitle: {
@@ -710,12 +718,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x6,
   },
   emptyIcon: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 56,
+    height: 56,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.lavenderPale,
+    backgroundColor: colors.amberSoft,
   },
   emptyTitle: {
     color: colors.ink,

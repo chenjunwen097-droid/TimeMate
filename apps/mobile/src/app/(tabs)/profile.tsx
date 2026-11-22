@@ -32,7 +32,11 @@ export default function ProfileScreen() {
         onPress={() => router.push('/profile/edit' as Href)}
         style={({ pressed }) => [styles.profile, pressed && styles.pressed]}
       >
-        <UserAvatar avatarKey={user?.avatar_key} size={62} />
+        <UserAvatar
+          avatarKey={user?.avatar_key}
+          avatarUrl={user?.avatar_url}
+          size={62}
+        />
         <View style={styles.profileCopy}>
           <Text style={styles.name}>{userName}</Text>
           <Text style={styles.account}>{user?.email}</Text>
@@ -42,7 +46,7 @@ export default function ProfileScreen() {
       </Pressable>
 
       <View style={styles.quote}>
-        <Ionicons name="heart-outline" size={20} color="#A96167" />
+        <Ionicons name="heart-outline" size={20} color={colors.rose} />
         <Text style={styles.quoteText}>“能好好表达，也能安心沉默。”</Text>
       </View>
 
@@ -109,8 +113,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x3,
     padding: spacing.x4,
-    borderRadius: 26,
-    backgroundColor: 'rgba(255,255,255,0.7)',
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
   },
   profileCopy: {
     flex: 1,

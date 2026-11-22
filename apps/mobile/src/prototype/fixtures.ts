@@ -9,15 +9,15 @@ import type {
 } from './types';
 
 export const emotions: Emotion[] = [
-  { key: 'joy', label: '开心', icon: 'sunny-outline', color: '#7B6ACE', tint: '#E7E3FF' },
-  { key: 'missing', label: '想念', icon: 'heart-outline', color: '#D16B86', tint: '#FFE1E9' },
-  { key: 'understood', label: '被懂', icon: 'sparkles-outline', color: '#3D8D78', tint: '#DDF4E9' },
-  { key: 'sad', label: '委屈', icon: 'rainy-outline', color: '#6579B8', tint: '#E2E9FF' },
-  { key: 'tired', label: '疲惫', icon: 'moon-outline', color: '#6F678C', tint: '#EEEAFF' },
-  { key: 'anxious', label: '焦虑', icon: 'pulse-outline', color: '#C87352', tint: '#FFE7D9' },
-  { key: 'angry', label: '生气', icon: 'flame-outline', color: '#B6525D', tint: '#FFE1E4' },
-  { key: 'calm', label: '平静', icon: 'leaf-outline', color: '#4A8791', tint: '#DDF3F4' },
-  { key: 'other', label: '其他', icon: 'ellipsis-horizontal', color: '#7D768F', tint: '#F0EDF5' },
+  { key: 'joy', label: '开心', icon: 'sunny-outline', color: '#E9B97F', tint: 'rgba(233,185,127,0.16)' },
+  { key: 'missing', label: '想念', icon: 'heart-outline', color: '#D98E9A', tint: 'rgba(217,142,154,0.16)' },
+  { key: 'understood', label: '被懂', icon: 'sparkles-outline', color: '#86BEA9', tint: 'rgba(134,190,169,0.16)' },
+  { key: 'sad', label: '委屈', icon: 'rainy-outline', color: '#8FA8C8', tint: 'rgba(143,168,200,0.16)' },
+  { key: 'tired', label: '疲惫', icon: 'moon-outline', color: '#B3A79B', tint: 'rgba(179,167,155,0.16)' },
+  { key: 'anxious', label: '焦虑', icon: 'pulse-outline', color: '#DF9B7B', tint: 'rgba(223,155,123,0.16)' },
+  { key: 'angry', label: '生气', icon: 'flame-outline', color: '#E07A7A', tint: 'rgba(224,122,122,0.16)' },
+  { key: 'calm', label: '平静', icon: 'leaf-outline', color: '#8AB5AE', tint: 'rgba(138,181,174,0.16)' },
+  { key: 'other', label: '其他', icon: 'ellipsis-horizontal', color: '#A99F94', tint: 'rgba(169,159,148,0.15)' },
 ];
 
 export const initialMessages: ChatMessage[] = [
@@ -89,7 +89,7 @@ export const initialCommonMemories: MemoryEntry[] = [
     createdAt: '2026-11-16T20:16:00+08:00',
     ownerName: '晚晚',
     icon: 'cloud-outline',
-    tint: '#E7E5FF',
+    tint: 'rgba(221, 161, 94, 0.16)',
     favorite: false,
     hasPhoto: true,
     media: null,
@@ -104,7 +104,7 @@ export const initialCommonMemories: MemoryEntry[] = [
     createdAt: '2026-11-12T20:00:00+08:00',
     ownerName: '林屿',
     icon: 'sparkles-outline',
-    tint: '#FFE5DE',
+    tint: 'rgba(217, 148, 120, 0.16)',
     favorite: false,
     hasPhoto: false,
     media: null,
@@ -119,7 +119,7 @@ export const initialCommonMemories: MemoryEntry[] = [
     createdAt: '2026-11-09T21:00:00+08:00',
     ownerName: '共同回忆',
     icon: 'chatbubble-ellipses-outline',
-    tint: '#DFF1E9',
+    tint: 'rgba(108, 163, 142, 0.16)',
     favorite: true,
     hasPhoto: false,
     media: null,
@@ -159,7 +159,7 @@ export const notifications: MessageNotification[] = [
     body: '你刚才的私密表达已经整理成草稿，只有你能看到。',
     time: '刚刚',
     icon: 'sparkles-outline',
-    tint: '#E9E7FF',
+    tint: 'rgba(221, 161, 94, 0.16)',
   },
   {
     id: 'n2',
@@ -168,7 +168,7 @@ export const notifications: MessageNotification[] = [
     body: '“那我晚一点给你打电话？”',
     time: '19:47',
     icon: 'chatbubble-ellipses-outline',
-    tint: '#FFE7DD',
+    tint: 'rgba(217, 148, 120, 0.16)',
   },
 ];
 

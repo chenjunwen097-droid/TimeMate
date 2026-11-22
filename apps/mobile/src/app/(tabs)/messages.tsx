@@ -2,14 +2,15 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { createMaMaiTransport } from '@/api/mamai';
 import { getChatSummary } from '@/api/messages';
 import { useAuth } from '@/auth/AuthContext';
 import type { AvatarKey } from '@/auth/types';
 import { Screen } from '@/components/AppChrome';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
-import type { ChatSummary } from '@/messages/transport';
 import { createLiveConversationTransport } from '@/messages/liveTransport';
+import type { ChatSummary } from '@/messages/transport';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { MaMaiMessage } from '@/prototype/types';
 import { colors, fonts, spacing, typeScale } from '@/theme';
@@ -44,7 +45,7 @@ export function formatLatestMessagePreview(
         : '[文件]';
     }
     case 'capsule':
-      return content ? `[情感胶囊] ${content}` : '[情感胶囊]';
+      return '[情感胶囊] 轻点开启';
     case 'sticker':
       return content || '[表情]';
     default:
@@ -73,6 +74,7 @@ export function formatChatTime(value: string, now = new Date()): string {
 export function MessagesScreenView({
   partnerName,
   partnerAvatarKey,
+  partnerAvatarUrl,
   partnerSummary,
   mamaiLatest,
   mamaiUnread,
@@ -82,6 +84,7 @@ export function MessagesScreenView({
 }: {
   partnerName: string;
   partnerAvatarKey?: AvatarKey;
+  partnerAvatarUrl?: string | null;
   partnerSummary: ChatSummary;
   mamaiLatest: MaMaiMessage | null;
   mamaiUnread: boolean;
@@ -125,7 +128,7 @@ export function MessagesScreenView({
               <Text style={styles.itemTime}>{mamaiTime}</Text>
             </View>
             <Text numberOfLines={1} style={styles.itemBody}>
-              {mamaiLatest?.text ?? '开始和麦麦聊聊'}
+              {mamaiLatest?.text ?? '这里是只属于你的私密树洞，随时开口'}
             </Text>
           </View>
         </Pressable>
@@ -136,7 +139,11 @@ export function MessagesScreenView({
           style={({ pressed }) => [styles.item, pressed && styles.pressed]}
         >
           <View style={styles.avatarWrap}>
-            <UserAvatar avatarKey={partnerAvatarKey} size={52} />
+            <UserAvatar
+              avatarKey={partnerAvatarKey}
+              avatarUrl={partnerAvatarUrl}
+              size={52}
+            />
             {partnerSummary.unread_count > 0 ? (
               <View
                 accessibilityLabel={`${partnerSummary.unread_count} 条伴侣未读消息`}
@@ -173,6 +180,9 @@ export default function MessagesScreen() {
     latest: null,
     unread_count: 0,
   });
+  const [liveMaMaiLatest, setLiveMaMaiLatest] = useState<MaMaiMessage | null>(null);
+  const [hasLoadedLiveMaMai, setHasLoadedLiveMaMai] = useState(false);
+
   const liveTransport = useMemo(
     () =>
       accessToken && couple
@@ -185,13 +195,43 @@ export default function MessagesScreen() {
     [accessToken, couple, request],
   );
 
+  const mamaiTransport = useMemo(
+    () => (accessToken ? createMaMaiTransport(request, accessToken) : null),
+    [accessToken, request],
+  );
+
   useFocusEffect(
     useCallback(() => {
       let active = true;
       const load = async () => {
         try {
-          const summary = await getChatSummary(request);
-          if (active) setPartnerSummary(summary);
+          const [summary, mamaiHistory] = await Promise.all([
+            getChatSummary(request),
+            mamaiTransport ? mamaiTransport.loadHistory(10) : Promise.resolve(null),
+          ]);
+          if (!active) return;
+          setPartnerSummary(summary);
+          if (mamaiHistory) {
+            const latestNonDivider = [...mamaiHistory.items]
+              .reverse()
+              .find((item) => item.role !== 'divider');
+            setLiveMaMaiLatest(
+              latestNonDivider
+                ? {
+                    id: latestNonDivider.id,
+                    author: latestNonDivider.role === 'user' ? 'me' : 'mamai',
+                    text: latestNonDivider.content,
+                    time: '',
+                    createdAt: latestNonDivider.created_at,
+                    kind:
+                      latestNonDivider.role === 'system_card'
+                        ? 'systemCard'
+                        : 'text',
+                  }
+                : null,
+            );
+            setHasLoadedLiveMaMai(true);
+          }
         } catch {
           // Keep the last visible summary during a transient connection failure.
         }
@@ -213,16 +253,27 @@ export default function MessagesScreen() {
         clearInterval(timer);
         unsubscribe?.();
       };
-    }, [liveTransport, request]),
+    }, [liveTransport, mamaiTransport, request]),
   );
+
+  const effectiveMaMaiLatest = accessToken
+    ? hasLoadedLiveMaMai
+      ? liveMaMaiLatest
+      : null
+    : mamaiMessages[mamaiMessages.length - 1] ?? null;
+
+  const effectiveMaMaiUnread = accessToken
+    ? liveMaMaiLatest?.kind === 'systemCard' && mamaiUnread
+    : mamaiUnread;
 
   return (
     <MessagesScreenView
       partnerName={couple?.partner.nickname ?? '伴侣'}
       partnerAvatarKey={couple?.partner.avatar_key}
+      partnerAvatarUrl={couple?.partner.avatar_url}
       partnerSummary={partnerSummary}
-      mamaiLatest={mamaiMessages[mamaiMessages.length - 1] ?? null}
-      mamaiUnread={mamaiUnread}
+      mamaiLatest={effectiveMaMaiLatest}
+      mamaiUnread={effectiveMaMaiUnread}
       onOpenMaMai={() => {
         markMaMaiRead();
         router.push('/mamai');
@@ -258,15 +309,15 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   item: {
-    minHeight: 86,
+    minHeight: 84,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
     padding: spacing.x3,
-    backgroundColor: 'rgba(255,255,255,0.66)',
-    borderRadius: 22,
+    backgroundColor: colors.surface,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.82)',
+    borderColor: colors.line,
   },
   avatarWrap: {
     width: 52,
@@ -274,20 +325,20 @@ const styles = StyleSheet.create({
   },
   unreadBadge: {
     position: 'absolute',
-    top: -5,
-    right: -8,
-    minWidth: 25,
-    height: 25,
-    borderRadius: 13,
-    paddingHorizontal: 6,
-    backgroundColor: '#F05B69',
-    borderWidth: 2.5,
-    borderColor: colors.white,
+    top: -4,
+    right: -6,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 5,
+    backgroundColor: colors.amber,
+    borderWidth: 2,
+    borderColor: colors.desk,
     alignItems: 'center',
     justifyContent: 'center',
   },
   unreadBadgeText: {
-    color: colors.white,
+    color: colors.amberOn,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 14,
@@ -323,6 +374,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   pressed: {
-    opacity: 0.74,
+    opacity: 0.78,
   },
 });

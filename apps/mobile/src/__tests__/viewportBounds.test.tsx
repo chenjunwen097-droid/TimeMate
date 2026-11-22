@@ -110,7 +110,6 @@ function verticalScrollViewCount(node: unknown): number {
 describe('Viewport bounds across non-chat and non-memories screens', () => {
   it.each<[string, () => ReactElement]>([
     ['EmotionCardScreen', () => <EmotionCardScreen />],
-    ['DiaryScreen', () => <DiaryScreen />],
     ['CardPreviewScreen', () => <CardPreviewScreen />],
     ['CapsuleScreen', () => <CapsuleScreen />],
     ['CapsuleResultScreen', () => <CapsuleResultScreen />],
@@ -155,8 +154,11 @@ describe('Viewport bounds across non-chat and non-memories screens', () => {
     expect(verticalScrollViewCount(screen.toJSON())).toBe(0);
   });
 
-  it('keeps CommonMemoriesScreen vertically scrollable', async () => {
-    const screen = await renderInsidePhoneWindow(<CommonMemoriesScreen />);
-    expect(verticalScrollViewCount(screen.toJSON())).toBeGreaterThanOrEqual(1);
+  it('keeps CommonMemoriesScreen and DiaryScreen vertically scrollable', async () => {
+    const memories = await renderInsidePhoneWindow(<CommonMemoriesScreen />);
+    expect(verticalScrollViewCount(memories.toJSON())).toBeGreaterThanOrEqual(1);
+
+    const diary = await renderInsidePhoneWindow(<DiaryScreen />);
+    expect(verticalScrollViewCount(diary.toJSON())).toBeGreaterThanOrEqual(1);
   });
 });

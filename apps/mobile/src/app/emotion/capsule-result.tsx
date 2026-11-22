@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -11,8 +11,9 @@ import {
   SecondaryButton,
 } from '@/components/AppChrome';
 import { CapsuleArtifact } from '@/components/Illustrations';
+import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { colors, fonts, radius, shadow, spacing } from '@/theme';
 
 export default function CapsuleResultScreen() {
   const {
@@ -20,15 +21,24 @@ export default function CapsuleResultScreen() {
     capsuleSent,
     capsuleVoiceDurationMs,
     capsuleVoiceReady,
+    capsuleVoiceAudio,
     sendCapsule,
   } = usePrototype();
   const insets = useSafeAreaInsets();
+  const { player, status: audioStatus } = useVoicePlayback();
+  const [loadedUri, setLoadedUri] = useState<string | null>(null);
+  const [previewOpened, setPreviewOpened] = useState(false);
   const [sending, setSending] = useState(false);
+  const [sealedToast, setSealedToast] = useState(false);
   const [sentSnapshot, setSentSnapshot] = useState<{
     text: string;
     voiceSeconds: number;
   } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+
+  const [stageTranslateY] = useState(() => new Animated.Value(0));
+  const [stageScale] = useState(() => new Animated.Value(1));
+  const [stageOpacity] = useState(() => new Animated.Value(1));
 
   const canSend =
     capsuleVoiceReady &&
@@ -42,20 +52,69 @@ export default function CapsuleResultScreen() {
   const showVoiceTag =
     Boolean(sentSnapshot) || Boolean(capsuleVoiceReady && capsuleVoiceDurationMs);
 
+  const togglePlayAudio = () => {
+    const uri = capsuleVoiceAudio?.uri;
+    if (!uri) return;
+    if (audioStatus.playing && loadedUri === uri) {
+      player.pause();
+      return;
+    }
+    if (loadedUri !== uri || audioStatus.didJustFinish) {
+      player.replace(uri);
+      setLoadedUri(uri);
+    }
+    player.play();
+  };
+
+  const runSendAnimation = async () => {
+    if (process.env.JEST_WORKER_ID) return;
+    setSealedToast(true);
+    await new Promise<void>((resolve) => {
+      Animated.sequence([
+        Animated.timing(stageScale, {
+          toValue: 0.94,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+        Animated.delay(140),
+        Animated.parallel([
+          Animated.timing(stageTranslateY, {
+            toValue: -44,
+            duration: 420,
+            useNativeDriver: true,
+          }),
+          Animated.timing(stageScale, {
+            toValue: 0.86,
+            duration: 420,
+            useNativeDriver: true,
+          }),
+          Animated.timing(stageOpacity, {
+            toValue: 0.08,
+            duration: 420,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start(() => resolve());
+    });
+  };
+
   const submit = async () => {
     if (sending || !canSend) return;
+    player.pause();
     const snapshot = { text: capsuleResult.trim(), voiceSeconds };
     setSendError(null);
     setSending(true);
     try {
       setSentSnapshot(snapshot);
       await sendCapsule();
+      await runSendAnimation();
       if (typeof router.dismissAll === 'function') {
         router.dismissAll();
       }
       router.replace('/');
     } catch {
       setSentSnapshot(null);
+      setSealedToast(false);
       setSendError('胶囊没有发送成功，请检查网络后再试一次。');
     } finally {
       setSending(false);
@@ -68,28 +127,111 @@ export default function CapsuleResultScreen() {
       bottomInset={false}
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
-      <PageHeader title="情感胶囊预览" subtitle="这是 TA 收到时的样子，预览界面不可修改" />
-      <CapsuleArtifact />
-      <Text style={styles.resultTitle}>对方看到的胶囊预览</Text>
+      <PageHeader
+        title="情感胶囊预览"
+        subtitle="送出前先试拆封检查一遍，发送后默认封缄保密"
+      />
 
-      <View style={styles.previewCard}>
-        <View style={styles.previewHeader}>
-          <View style={styles.badge}>
-            <Ionicons name="sparkles" size={13} color={colors.lavenderDark} />
-            <Text style={styles.badgeText}>情感胶囊</Text>
-          </View>
-          {showVoiceTag ? (
-            <View style={styles.voiceTag}>
-              <Ionicons name="mic-outline" size={13} color={colors.inkSoft} />
-              <Text style={styles.voiceTagText}>源自 {voiceSeconds}″ 真实语音</Text>
+      <Animated.View
+        style={[
+          styles.stage,
+          {
+            opacity: stageOpacity,
+            transform: [{ translateY: stageTranslateY }, { scale: stageScale }],
+          },
+        ]}
+      >
+        {!previewOpened ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="试拆封情感胶囊"
+            onPress={() => setPreviewOpened(true)}
+            style={({ pressed }) => [styles.sealedBox, pressed && styles.pressed]}
+          >
+            <CapsuleArtifact
+              sealed
+              opened={false}
+              durationLabel={showVoiceTag ? `${voiceSeconds}″ 真实语音` : undefined}
+              hintText="轻点试拆封"
+            />
+            <Text style={styles.sealedTitle}>TA 收到的就是这枚封存胶囊</Text>
+            <Text style={styles.sealedDesc}>
+              对话表面不会露出任何文字，保留亲手打开的仪式感。
+            </Text>
+          </Pressable>
+        ) : (
+          <View style={styles.previewCard}>
+            <View style={styles.previewHeader}>
+              <View style={styles.badge}>
+                <Ionicons name="sparkles" size={13} color={colors.amberBright} />
+                <Text style={styles.badgeText}>情感胶囊</Text>
+              </View>
+              {showVoiceTag ? (
+                <View style={styles.voiceTag}>
+                  <Ionicons name="mic-outline" size={13} color={colors.inkSoft} />
+                  <Text style={styles.voiceTagText}>源自 {voiceSeconds}″ 真实语音</Text>
+                </View>
+              ) : null}
             </View>
-          ) : null}
-        </View>
 
-        <Text accessibilityLabel="情感胶囊结果" style={styles.resultText}>
-          {previewText || '暂无胶囊内容'}
-        </Text>
-      </View>
+            {capsuleVoiceAudio?.uri ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  audioStatus.playing && loadedUri === capsuleVoiceAudio.uri
+                    ? '暂停胶囊语音'
+                    : '播放胶囊语音'
+                }
+                onPress={togglePlayAudio}
+                style={({ pressed }) => [styles.audioBar, pressed && styles.pressed]}
+              >
+                <View style={styles.audioPlayCircle}>
+                  <Ionicons
+                    name={
+                      audioStatus.playing && loadedUri === capsuleVoiceAudio.uri
+                        ? 'pause'
+                        : 'play'
+                    }
+                    size={16}
+                    color={colors.amberOn}
+                  />
+                </View>
+                <View style={styles.audioCopy}>
+                  <Text style={styles.audioTitle}>
+                    {audioStatus.playing && loadedUri === capsuleVoiceAudio.uri
+                      ? '正在播放你的原声'
+                      : '点击收听封存的原声'}
+                  </Text>
+                  <Text style={styles.audioMeta}>{voiceSeconds}″ 情感录音</Text>
+                </View>
+              </Pressable>
+            ) : null}
+
+            <Text accessibilityLabel="情感胶囊结果" style={styles.resultText}>
+              {previewText || '暂无胶囊内容'}
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                player.pause();
+                setPreviewOpened(false);
+              }}
+              style={styles.resealLink}
+            >
+              <Ionicons name="lock-closed-outline" size={13} color={colors.inkSoft} />
+              <Text style={styles.resealText}>重新合上封蜡</Text>
+            </Pressable>
+          </View>
+        )}
+      </Animated.View>
+
+      {sealedToast ? (
+        <View style={styles.sealedToast}>
+          <Ionicons name="paper-plane" size={14} color={colors.amberBright} />
+          <Text style={styles.sealedToastText}>封蜡落印 · 正在飞往你们的对话</Text>
+        </View>
+      ) : null}
 
       <Text style={styles.hint}>预览界面不可修改文字或语音；如需调整请返回上一步。</Text>
 
@@ -108,10 +250,14 @@ export default function CapsuleResultScreen() {
         <SecondaryButton
           label="返回修改"
           icon="arrow-back-outline"
-          onPress={() => router.back()}
+          disabled={sending}
+          onPress={() => {
+            player.pause();
+            router.back();
+          }}
         />
         <PrimaryButton
-          label={capsuleSent ? '已发送' : sending ? '正在发送…' : '发送给 TA'}
+          label={capsuleSent ? '已发送' : sending ? '正在封缄送出…' : '发送给 TA'}
           icon="paper-plane-outline"
           disabled={!canSend || sending || capsuleSent}
           onPress={() => void submit()}
@@ -124,41 +270,62 @@ export default function CapsuleResultScreen() {
 const styles = StyleSheet.create({
   screen: {
     gap: spacing.x3,
+    justifyContent: 'space-between',
   },
-  resultTitle: {
+  stage: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  sealedBox: {
+    borderRadius: 26,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+    paddingVertical: spacing.x6,
+    paddingHorizontal: spacing.x5,
+    alignItems: 'center',
+    gap: spacing.x3,
+    ...shadow,
+  },
+  sealedTitle: {
     color: colors.ink,
     fontFamily: fonts.display,
-    ...typeScale.title,
+    fontSize: 17,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  sealedDesc: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 18,
     textAlign: 'center',
   },
   previewCard: {
-    flex: 1,
-    minHeight: 120,
-    maxHeight: 220,
-    borderRadius: radius.large,
-    padding: spacing.x4,
-    backgroundColor: 'rgba(255,252,249,0.92)',
+    borderRadius: 24,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: 'rgba(111,116,216,0.16)',
+    borderColor: colors.amber,
+    padding: spacing.x5,
     gap: spacing.x3,
+    ...shadow,
   },
   previewHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.x2,
   },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.amberSoft,
     paddingHorizontal: spacing.x3,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: 'rgba(236,240,255,0.95)',
+    minHeight: 28,
   },
   badgeText: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -173,11 +340,72 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 11,
   },
+  audioBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+    borderRadius: radius.medium,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: spacing.x3,
+  },
+  audioPlayCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  audioCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  audioTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  audioMeta: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
   resultText: {
     color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 16,
     lineHeight: 26,
+  },
+  resealLink: {
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingTop: spacing.x1,
+  },
+  resealText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  sealedToast: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.amberSoft,
+    paddingHorizontal: spacing.x4,
+    paddingVertical: 6,
+  },
+  sealedToastText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
   },
   hint: {
     color: colors.inkSoft,
@@ -196,5 +424,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 17,
     textAlign: 'center',
+  },
+  pressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.99 }],
   },
 });

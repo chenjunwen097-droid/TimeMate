@@ -269,9 +269,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   card: {
-    padding: spacing.x3,
-    borderRadius: 18,
-    backgroundColor: colors.white,
+    padding: spacing.x4,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
     gap: spacing.x2,
   },
   cardHeader: {
@@ -307,10 +309,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x2,
     paddingVertical: 3,
     borderRadius: 10,
-    backgroundColor: 'rgba(102, 99, 126, 0.12)',
+    backgroundColor: colors.surfaceRaised,
   },
   statusBadgeActive: {
-    backgroundColor: 'rgba(109, 179, 141, 0.18)',
+    backgroundColor: 'rgba(134, 190, 169, 0.18)',
   },
   statusBadgeText: {
     color: colors.inkSoft,
@@ -319,26 +321,28 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   statusBadgeTextActive: {
-    color: '#2E7D57',
+    color: colors.mintDark,
   },
   consentButton: {
     alignSelf: 'flex-start',
     paddingHorizontal: spacing.x3,
     paddingVertical: 8,
-    borderRadius: 16,
-    backgroundColor: colors.lavender,
+    borderRadius: 12,
+    backgroundColor: colors.amber,
   },
   consentButtonActive: {
-    backgroundColor: 'rgba(111, 116, 216, 0.14)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
   },
   consentButtonText: {
-    color: colors.white,
+    color: colors.amberOn,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
   },
   consentButtonTextActive: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
   },
   clearAllText: {
     color: colors.danger,
@@ -349,7 +353,7 @@ const styles = StyleSheet.create({
   emptyBox: {
     padding: spacing.x3,
     borderRadius: 12,
-    backgroundColor: 'rgba(238,237,255,0.45)',
+    backgroundColor: colors.surfaceRaised,
   },
   emptyText: {
     color: colors.inkSoft,
@@ -365,16 +369,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.x2,
-    padding: spacing.x2,
+    padding: spacing.x3,
     borderRadius: 12,
-    backgroundColor: 'rgba(247, 246, 255, 0.9)',
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
   },
   memoryCopy: {
     flex: 1,
     gap: 2,
   },
   memoryCategory: {
-    color: colors.lavenderDark,
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '700',
@@ -389,7 +395,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x2,
     paddingVertical: 5,
     borderRadius: 10,
-    backgroundColor: 'rgba(225, 109, 122, 0.12)',
+    backgroundColor: 'rgba(224, 122, 122, 0.14)',
   },
   deleteText: {
     color: colors.danger,
