@@ -44,7 +44,7 @@ export function VoiceMessageBubble({
       <Ionicons
         name={playing ? 'pause' : 'play'}
         size={19}
-        color={mine ? colors.amberOn : colors.amberBright}
+        color={mine ? colors.amberBright : colors.amberBright}
       />
       <View style={styles.waveform}>
         {bars.map((height, index) => {
@@ -58,8 +58,8 @@ export function VoiceMessageBubble({
                   height,
                   backgroundColor: mine
                     ? active
-                      ? colors.amberOn
-                      : 'rgba(26,21,17,0.34)'
+                      ? colors.amberBright
+                      : 'rgba(232,179,115,0.34)'
                     : active
                       ? colors.amberBright
                       : 'rgba(242,235,225,0.24)',
@@ -97,13 +97,15 @@ const styles = StyleSheet.create({
   },
   mine: {
     borderBottomRightRadius: 7,
-    backgroundColor: colors.amber,
+    backgroundColor: colors.glassBubbleMine,
+    borderWidth: 1,
+    borderColor: 'rgba(232,179,115,0.40)',
   },
   partner: {
     borderBottomLeftRadius: 7,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.glassBubblePartner,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
   },
   waveform: {
     position: 'relative',
@@ -126,7 +128,7 @@ const styles = StyleSheet.create({
     borderRadius: 1,
   },
   progressMine: {
-    backgroundColor: 'rgba(26,21,17,0.58)',
+    backgroundColor: colors.amberBright,
   },
   progressPartner: {
     backgroundColor: colors.amberBright,
@@ -138,7 +140,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   mineText: {
-    color: colors.amberOn,
+    color: colors.ink,
   },
   pressed: {
     opacity: 0.72,

@@ -35,7 +35,6 @@ interface MessageComposerProps {
   onCamera: () => void;
   onFile: () => void;
   onStatus: () => void;
-  onPrivateVent?: () => void;
   recording: boolean;
   recordingDurationMs?: number;
   recordingMetering?: number;
@@ -43,6 +42,7 @@ interface MessageComposerProps {
   uploading: boolean;
   panelHeight?: number;
   keyboardVisible?: boolean;
+  focusSignal?: number;
   onPanelChange?: (panel: ComposerPanel) => void;
 }
 
@@ -95,13 +95,13 @@ export const MessageComposer = memo(function MessageComposer({
   onCamera,
   onFile,
   onStatus,
-  onPrivateVent,
   recording,
   recordingDurationMs = 0,
   recordingMetering = -45,
   uploading,
   panelHeight = 300,
   keyboardVisible = false,
+  focusSignal = 0,
   onPanelChange,
 }: MessageComposerProps) {
   const hasContent = value.trim().length > 0;
@@ -446,6 +446,16 @@ export const MessageComposer = memo(function MessageComposer({
     }
   }, [requestKeyboardFocus, showVoiceBar]);
 
+  useEffect(() => {
+    if (focusSignal <= 0) return undefined;
+    const frame = requestAnimationFrame(() => {
+      setPanel(null);
+      setVoiceMode(false);
+      requestKeyboardFocus(false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusSignal, requestKeyboardFocus]);
+
   return (
     <View style={styles.root}>
       {recording || voiceArmed ? (
@@ -587,24 +597,25 @@ export const MessageComposer = memo(function MessageComposer({
                 accessibilityLabel="正在处理"
                 style={styles.iconButton}
               >
-                <ActivityIndicator color={colors.amberBright} size="small" />
+                <ActivityIndicator color={colors.ink} size="small" />
               </View>
             ) : (
-              <ComposerIcon
+              <VoiceSpeakerButton
                 label="切换语音输入"
-                icon="mic-outline"
-                tint={colors.amberBright}
+                tint={colors.ink}
                 onPress={enterVoiceMode}
               />
             )}
             <ComposerIcon
               label={panel === 'emoji' ? '关闭表情' : '打开表情'}
               icon="happy-outline"
+              tint={colors.ink}
               onPress={() => openPanel('emoji')}
             />
             <ComposerIcon
               label="更多操作"
               icon={panel === 'add' ? 'close' : 'add'}
+              tint={colors.ink}
               onPress={() => openPanel('add')}
             />
           </>
@@ -629,9 +640,6 @@ export const MessageComposer = memo(function MessageComposer({
             { label: '拍照', icon: 'camera-outline' as const, action: onCamera },
             { label: '文件', icon: 'document-attach-outline' as const, action: onFile },
             { label: '沟通状态', icon: 'alarm-outline' as const, action: onStatus },
-            ...(onPrivateVent
-              ? [{ label: '情绪整理', icon: 'leaf-outline' as const, action: onPrivateVent }]
-              : []),
           ].map((item) => (
             <TouchableOpacity
               key={item.label}
@@ -645,7 +653,7 @@ export const MessageComposer = memo(function MessageComposer({
               style={styles.addAction}
             >
               <View style={styles.addIcon}>
-                <Ionicons name={item.icon} size={25} color={colors.amberBright} />
+                <Ionicons name={item.icon} size={27} color={colors.amberBright} />
               </View>
               <Text style={styles.addLabel}>{item.label}</Text>
             </TouchableOpacity>
@@ -723,6 +731,36 @@ const EmojiPanelGrid = memo(function EmojiPanelGrid({
     </View>
   );
 });
+
+function VoiceSpeakerButton({
+  label,
+  tint = colors.ink,
+  onPress,
+}: {
+  label: string;
+  tint?: string;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      activeOpacity={0.65}
+      hitSlop={6}
+      onPress={onPress}
+      style={styles.iconButton}
+    >
+      <View style={[styles.speakerCircle, { borderColor: tint }]}>
+        <Ionicons
+          name="wifi"
+          size={13}
+          color={tint}
+          style={styles.speakerWaves}
+        />
+      </View>
+    </TouchableOpacity>
+  );
+}
 
 function ComposerIcon({
   label,
@@ -856,7 +894,7 @@ const VoiceRecordingOverlay = memo(function VoiceRecordingOverlay({
 
 const styles = StyleSheet.create({
   root: {
-    backgroundColor: colors.desk,
+    backgroundColor: colors.glassSurfaceStrong,
   },
   composerShell: {
     minHeight: 58,
@@ -865,9 +903,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x2,
     paddingVertical: 6,
     borderRadius: 22,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: spacing.x2,
@@ -894,8 +933,21 @@ const styles = StyleSheet.create({
   iconButton: {
     width: 38,
     height: 44,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  speakerCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  speakerWaves: {
+    transform: [{ rotate: '90deg' }],
+    marginLeft: 1,
   },
   voiceButton: {
     width: 38,
@@ -953,8 +1005,8 @@ const styles = StyleSheet.create({
   },
   panel: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
-    backgroundColor: colors.paper,
+    borderTopColor: colors.glassBorder,
+    backgroundColor: colors.glassSurfaceStrong,
   },
   hiddenPanel: {
     display: 'none',
@@ -991,32 +1043,39 @@ const styles = StyleSheet.create({
   },
   addPanel: {
     paddingHorizontal: spacing.x4,
-    paddingTop: spacing.x5,
+    paddingTop: spacing.x4,
     flexDirection: 'row',
     flexWrap: 'wrap',
+    justifyContent: 'space-between',
     alignContent: 'flex-start',
-    gap: spacing.x3,
+    rowGap: spacing.x3,
   },
   addAction: {
-    width: '22%',
-    flexGrow: 1,
+    width: '48%',
+    minHeight: 98,
+    borderRadius: 20,
+    backgroundColor: colors.glassSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     alignItems: 'center',
+    justifyContent: 'center',
     gap: spacing.x2,
   },
   addIcon: {
-    width: 62,
-    height: 62,
-    borderRadius: 18,
+    width: 46,
+    height: 46,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.amberSoft,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: 'rgba(233, 185, 127, 0.24)',
   },
   addLabel: {
     color: colors.ink,
     fontFamily: fonts.body,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
   },
   recordingArea: {

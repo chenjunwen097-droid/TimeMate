@@ -18,10 +18,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/AuthContext';
 import { PageHeader, PrimaryButton, Screen } from '@/components/AppChrome';
+import { EmotionIcon } from '@/components/EmotionIcon';
 import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboardOverlap';
 import { UserAvatar } from '@/components/UserAvatar';
 import { uploadLocalMedia } from '@/media/uploadLocalMedia';
-import { emotions } from '@/prototype/fixtures';
+import { emotions, resolveEmotion } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { EmotionKey } from '@/prototype/types';
 import { colors, fonts, radius, shadow, spacing } from '@/theme';
@@ -51,8 +52,7 @@ export default function EmotionCardScreen() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
 
-  const activeEmotion =
-    emotions.find((item) => item.key === selectedEmotion) ?? emotions[0];
+  const activeEmotion = resolveEmotion(selectedEmotion);
   const ownerName = user?.nickname ?? user?.email.split('@')[0] ?? '你';
 
   const pickPhoto = async () => {
@@ -156,11 +156,7 @@ export default function EmotionCardScreen() {
             ) : (
               <View style={[styles.photoPlaceholder, { backgroundColor: colors.surface }]}>
                 <View style={[styles.moodOrbit, { backgroundColor: activeEmotion.tint }]}>
-                  <Ionicons
-                    name={activeEmotion.icon as keyof typeof Ionicons.glyphMap}
-                    size={26}
-                    color={activeEmotion.color}
-                  />
+                  <EmotionIcon emotionKey={activeEmotion.key} size={34} />
                 </View>
                 <Text style={styles.photoPlaceholderTitle}>轻点添一张此刻照片（可选）</Text>
                 <Text style={styles.photoPlaceholderSub}>不传照片也会保留这枚心情光影</Text>
@@ -171,11 +167,7 @@ export default function EmotionCardScreen() {
           <View style={styles.polaroidCopy}>
             <View style={styles.polaroidMetaRow}>
               <View style={styles.polaroidMoodBadge}>
-                <Ionicons
-                  name={activeEmotion.icon as keyof typeof Ionicons.glyphMap}
-                  size={13}
-                  color={colors.diaryInk}
-                />
+                <EmotionIcon emotionKey={activeEmotion.key} size={16} />
                 <Text style={styles.polaroidMoodText}>{activeEmotion.label}</Text>
               </View>
               <Text style={styles.charCount}>{cardNote.length}/120</Text>
@@ -213,7 +205,7 @@ export default function EmotionCardScreen() {
         {!keyboardMetrics.visible ? (
           <View style={styles.moodStrip}>
             {emotions.map((emotion) => {
-              const selected = selectedEmotion === emotion.key;
+              const selected = activeEmotion.key === emotion.key;
               return (
                 <Pressable
                   key={emotion.key}
@@ -235,11 +227,7 @@ export default function EmotionCardScreen() {
                       },
                     ]}
                   >
-                    <Ionicons
-                      name={emotion.icon as keyof typeof Ionicons.glyphMap}
-                      size={17}
-                      color={emotion.color}
-                    />
+                    <EmotionIcon emotionKey={emotion.key} size={26} />
                   </View>
                   <Text
                     numberOfLines={1}
@@ -414,27 +402,29 @@ const styles = StyleSheet.create({
   },
   moodStrip: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 6,
+    rowGap: 6,
+    columnGap: 4,
   },
   moodChip: {
-    flex: 1,
+    width: '15.2%',
     alignItems: 'center',
-    gap: 4,
-    paddingVertical: 6,
+    gap: 3,
+    paddingVertical: 5,
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
   },
   moodChipSelected: {
     borderColor: colors.amber,
     backgroundColor: colors.amberSoft,
   },
   moodIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 11,
+    width: 34,
+    height: 34,
+    borderRadius: 12,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',

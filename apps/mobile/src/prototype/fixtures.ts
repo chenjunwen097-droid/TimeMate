@@ -9,16 +9,25 @@ import type {
 } from './types';
 
 export const emotions: Emotion[] = [
-  { key: 'joy', label: '开心', icon: 'sunny-outline', color: '#E9B97F', tint: 'rgba(233,185,127,0.16)' },
-  { key: 'missing', label: '想念', icon: 'heart-outline', color: '#D98E9A', tint: 'rgba(217,142,154,0.16)' },
-  { key: 'understood', label: '被懂', icon: 'sparkles-outline', color: '#86BEA9', tint: 'rgba(134,190,169,0.16)' },
-  { key: 'sad', label: '委屈', icon: 'rainy-outline', color: '#8FA8C8', tint: 'rgba(143,168,200,0.16)' },
-  { key: 'tired', label: '疲惫', icon: 'moon-outline', color: '#B3A79B', tint: 'rgba(179,167,155,0.16)' },
-  { key: 'anxious', label: '焦虑', icon: 'pulse-outline', color: '#DF9B7B', tint: 'rgba(223,155,123,0.16)' },
-  { key: 'angry', label: '生气', icon: 'flame-outline', color: '#E07A7A', tint: 'rgba(224,122,122,0.16)' },
-  { key: 'calm', label: '平静', icon: 'leaf-outline', color: '#8AB5AE', tint: 'rgba(138,181,174,0.16)' },
-  { key: 'other', label: '其他', icon: 'ellipsis-horizontal', color: '#A99F94', tint: 'rgba(169,159,148,0.15)' },
+  { key: 'joy', label: '开心', icon: 'joy', color: '#E8B56A', tint: 'rgba(232,181,106,0.16)' },
+  { key: 'excited', label: '兴奋', icon: 'excited', color: '#F0BC76', tint: 'rgba(240,188,118,0.16)' },
+  { key: 'missing', label: '想念', icon: 'missing', color: '#E8A590', tint: 'rgba(232,165,144,0.16)' },
+  { key: 'calm', label: '平静', icon: 'calm', color: '#9FC3AE', tint: 'rgba(159,195,174,0.16)' },
+  { key: 'expecting', label: '期待', icon: 'expecting', color: '#ECC078', tint: 'rgba(236,192,120,0.16)' },
+  { key: 'cozy', label: '惬意', icon: 'cozy', color: '#D7C2A6', tint: 'rgba(215,194,166,0.16)' },
+  { key: 'tired', label: '疲惫', icon: 'tired', color: '#ABA095', tint: 'rgba(171,160,149,0.16)' },
+  { key: 'sad', label: '委屈', icon: 'sad', color: '#92A8C2', tint: 'rgba(146,168,194,0.16)' },
+  { key: 'heartbroken', label: '伤心', icon: 'heartbroken', color: '#6E88A6', tint: 'rgba(110,136,166,0.16)' },
+  { key: 'anxious', label: '焦虑', icon: 'anxious', color: '#D89E7C', tint: 'rgba(216,158,124,0.16)' },
+  { key: 'angry', label: '生气', icon: 'angry', color: '#DF7D6A', tint: 'rgba(223,125,106,0.16)' },
+  { key: 'confused', label: '迷茫', icon: 'confused', color: '#8E99B4', tint: 'rgba(142,153,180,0.16)' },
 ];
+
+export function resolveEmotion(key: string | null | undefined): Emotion {
+  const mapped =
+    key === 'understood' ? 'excited' : key === 'other' ? 'calm' : key;
+  return emotions.find((item) => item.key === mapped) ?? emotions[0];
+}
 
 export const initialMessages: ChatMessage[] = [
   {

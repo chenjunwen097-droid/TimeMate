@@ -40,9 +40,17 @@ export const colors = {
   diaryInkSoft: '#6E6053',
   diaryRule: 'rgba(130, 108, 86, 0.16)',
 
-  // Lines & glass
+  // Lines & frosted glass surfaces
   line: 'rgba(242, 235, 225, 0.10)',
-  warmBorder: 'rgba(242, 235, 225, 0.14)',
+  warmBorder: 'rgba(242, 235, 225, 0.15)',
+  glassSurface: 'rgba(38, 32, 27, 0.72)',
+  glassSurfaceStrong: 'rgba(28, 23, 19, 0.86)',
+  glassWarmSurface: 'rgba(64, 48, 34, 0.68)',
+  glassBubbleMine: 'rgba(221, 161, 94, 0.22)',
+  glassBubblePartner: 'rgba(42, 35, 30, 0.74)',
+  glassBorder: 'rgba(255, 243, 226, 0.12)',
+  glassHighlight: 'rgba(255, 246, 232, 0.22)',
+  glassBackdrop: 'rgba(10, 8, 7, 0.68)',
   mutedFill: 'rgba(35, 30, 26, 0.90)',
   danger: '#E07A7A',
 } as const;

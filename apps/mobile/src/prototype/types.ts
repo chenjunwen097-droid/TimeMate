@@ -2,13 +2,18 @@ import type { AvatarKey } from '@/auth/types';
 
 export type EmotionKey =
   | 'joy'
+  | 'excited'
   | 'missing'
-  | 'understood'
-  | 'sad'
+  | 'calm'
+  | 'expecting'
+  | 'cozy'
   | 'tired'
+  | 'sad'
+  | 'heartbroken'
   | 'anxious'
   | 'angry'
-  | 'calm'
+  | 'confused'
+  | 'understood'
   | 'other';
 
 export type MessageAuthor = 'me' | 'partner';

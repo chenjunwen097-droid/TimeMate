@@ -70,21 +70,83 @@ export function CapsuleArtifact({
       <LinearGradient
         colors={
           opened
-            ? ['rgba(233,185,127,0.42)', 'rgba(217,148,120,0.34)', 'rgba(42,33,27,0.92)']
-            : ['rgba(221,161,94,0.32)', 'rgba(138,94,58,0.44)', 'rgba(28,23,19,0.96)']
+            ? ['rgba(240,198,138,0.46)', 'rgba(217,148,120,0.34)', 'rgba(38,29,23,0.92)']
+            : ['rgba(240,198,138,0.38)', 'rgba(156,102,54,0.36)', 'rgba(28,22,18,0.94)']
         }
-        start={{ x: 0.2, y: 0 }}
-        end={{ x: 0.85, y: 1 }}
+        start={{ x: 0.16, y: 0 }}
+        end={{ x: 0.88, y: 1 }}
         style={[styles.capsule, compact && styles.capsuleCompact]}
       >
-        <View style={styles.capsuleWaxRing}>
-          <Ionicons name={iconName} size={compact ? 22 : 28} color={colors.amberBright} />
+        <View style={[styles.capsuleGloss, compact && styles.capsuleGlossCompact]} />
+        <View style={styles.capsuleSeam} />
+        <View style={[styles.capsuleWaxRing, compact && styles.capsuleWaxRingCompact]}>
+          <View style={[styles.capsuleWaxInner, compact && styles.capsuleWaxInnerCompact]}>
+            <Ionicons name={iconName} size={compact ? 18 : 26} color="#F7E7CE" />
+          </View>
         </View>
-        {durationLabel ? <Text style={styles.capsuleDuration}>{durationLabel}</Text> : null}
-        {hintText ? <Text style={styles.capsuleHint}>{hintText}</Text> : null}
+        <View style={styles.capsuleWaveRow}>
+          <View style={[styles.capsuleWaveBar, { height: compact ? 6 : 8 }]} />
+          <View style={[styles.capsuleWaveBar, { height: compact ? 11 : 15 }]} />
+          <View style={[styles.capsuleWaveBar, { height: compact ? 8 : 11 }]} />
+          <View style={[styles.capsuleWaveBar, { height: compact ? 13 : 18 }]} />
+          <View style={[styles.capsuleWaveBar, { height: compact ? 7 : 10 }]} />
+        </View>
+        {durationLabel ? (
+          <Text style={[styles.capsuleDuration, compact && styles.capsuleDurationCompact]}>
+            {durationLabel}
+          </Text>
+        ) : null}
+        {hintText ? (
+          <Text style={[styles.capsuleHint, compact && styles.capsuleHintCompact]}>
+            {hintText}
+          </Text>
+        ) : null}
       </LinearGradient>
-      <View style={styles.sparkOne} />
-      <View style={styles.sparkTwo} />
+      <View style={[styles.sparkOne, compact && styles.sparkOneCompact]} />
+      <View style={[styles.sparkTwo, compact && styles.sparkTwoCompact]} />
+    </View>
+  );
+}
+
+export function PolaroidMiniArtifact() {
+  return (
+    <View style={styles.miniPolaroid}>
+      <View style={styles.miniTape} />
+      <View style={styles.miniPolaroidWindow}>
+        <View style={styles.miniPolaroidSun} />
+      </View>
+    </View>
+  );
+}
+
+export function CapsuleMiniArtifact() {
+  return (
+    <View style={styles.miniCapsule}>
+      <View style={styles.miniCapsuleSeam} />
+      <View style={styles.miniCapsuleWax} />
+    </View>
+  );
+}
+
+export function DiaryMiniArtifact() {
+  return (
+    <View style={styles.miniDiary}>
+      <View style={styles.miniDiaryMargin} />
+      <View style={styles.miniDiaryLine} />
+      <View style={styles.miniDiaryLine} />
+      <View style={[styles.miniDiaryLine, styles.miniDiaryLineShort]} />
+      <View style={styles.miniPen} />
+    </View>
+  );
+}
+
+export function SandboxMiniArtifact() {
+  return (
+    <View style={styles.miniDome}>
+      <View style={styles.miniStem} />
+      <View style={styles.miniLeafLeft} />
+      <View style={styles.miniLeafRight} />
+      <View style={styles.miniSoil} />
     </View>
   );
 }
@@ -220,81 +282,301 @@ const styles = StyleSheet.create({
     top: 76,
   },
   capsuleScene: {
-    height: 184,
+    height: 256,
     alignItems: 'center',
     justifyContent: 'center',
   },
   capsuleSceneCompact: {
-    height: 146,
+    height: 162,
   },
   capsuleHalo: {
     position: 'absolute',
-    width: 176,
-    height: 176,
-    borderRadius: 88,
-    backgroundColor: 'rgba(221, 161, 94, 0.14)',
+    width: 244,
+    height: 244,
+    borderRadius: 122,
+    backgroundColor: 'rgba(221, 161, 94, 0.16)',
   },
   capsuleHaloCompact: {
-    width: 136,
-    height: 136,
-    borderRadius: 68,
+    width: 152,
+    height: 152,
+    borderRadius: 76,
   },
   capsule: {
-    width: 130,
-    height: 162,
-    borderRadius: 65,
-    borderWidth: 1.5,
-    borderColor: 'rgba(233, 185, 127, 0.52)',
+    width: 174,
+    height: 228,
+    borderRadius: 87,
+    borderWidth: 1.8,
+    borderColor: 'rgba(245, 212, 164, 0.56)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    transform: [{ rotate: '8deg' }],
+    gap: 8,
+    paddingHorizontal: 14,
+    transform: [{ rotate: '7deg' }],
+    overflow: 'hidden',
   },
   capsuleCompact: {
-    width: 104,
-    height: 132,
-    borderRadius: 52,
+    width: 116,
+    height: 148,
+    borderRadius: 58,
+    gap: 5,
+    paddingHorizontal: 10,
+  },
+  capsuleGloss: {
+    position: 'absolute',
+    top: 16,
+    left: 22,
+    width: 42,
+    height: 56,
+    borderRadius: 22,
+    borderTopWidth: 2.5,
+    borderLeftWidth: 2.5,
+    borderColor: 'rgba(255, 248, 236, 0.36)',
+  },
+  capsuleGlossCompact: {
+    top: 10,
+    left: 14,
+    width: 28,
+    height: 36,
+    borderRadius: 14,
+  },
+  capsuleSeam: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '50%',
+    height: 1,
+    backgroundColor: 'rgba(244, 232, 214, 0.20)',
   },
   capsuleWaxRing: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: 'rgba(221, 161, 94, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(233, 185, 127, 0.45)',
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: 'rgba(221, 161, 94, 0.18)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(244, 214, 170, 0.58)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  capsuleWaxRingCompact: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+  },
+  capsuleWaxInner: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(163, 74, 62, 0.62)',
+    borderWidth: 1,
+    borderColor: 'rgba(244, 214, 170, 0.52)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  capsuleWaxInnerCompact: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+  },
+  capsuleWaveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  capsuleWaveBar: {
+    width: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(242, 204, 146, 0.64)',
   },
   capsuleDuration: {
     color: colors.ink,
     fontFamily: fonts.body,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
+  },
+  capsuleDurationCompact: {
+    fontSize: 11,
   },
   capsuleHint: {
     color: colors.amberBright,
     fontFamily: fonts.body,
-    fontSize: 11,
+    fontSize: 12,
+  },
+  capsuleHintCompact: {
+    fontSize: 10,
   },
   sparkOne: {
     position: 'absolute',
-    width: 10,
-    height: 10,
+    width: 11,
+    height: 11,
     borderRadius: 3,
     backgroundColor: colors.amber,
     top: 28,
-    right: '24%',
+    right: '18%',
     transform: [{ rotate: '45deg' }],
+  },
+  sparkOneCompact: {
+    width: 8,
+    height: 8,
+    top: 20,
+    right: '22%',
   },
   sparkTwo: {
     position: 'absolute',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
     backgroundColor: colors.peach,
     bottom: 28,
-    left: '22%',
+    left: '16%',
+  },
+  sparkTwoCompact: {
+    width: 7,
+    height: 7,
+    bottom: 20,
+    left: '20%',
+  },
+  miniPolaroid: {
+    width: 36,
+    height: 42,
+    borderRadius: 6,
+    backgroundColor: '#F2E7D8',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.45)',
+    padding: 4,
+    transform: [{ rotate: '-7deg' }],
+    alignItems: 'center',
+  },
+  miniTape: {
+    position: 'absolute',
+    top: -4,
+    width: 14,
+    height: 6,
+    borderRadius: 2,
+    backgroundColor: 'rgba(221, 161, 94, 0.85)',
+  },
+  miniPolaroidWindow: {
+    width: '100%',
+    height: 22,
+    borderRadius: 3,
+    backgroundColor: '#6F5648',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniPolaroidSun: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#E8B872',
+  },
+  miniCapsule: {
+    width: 24,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: 'rgba(221, 161, 94, 0.34)',
+    borderWidth: 1.5,
+    borderColor: '#E9B97F',
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ rotate: '14deg' }],
+  },
+  miniCapsuleSeam: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(242, 235, 225, 0.45)',
+  },
+  miniCapsuleWax: {
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    backgroundColor: '#A94A3E',
+    borderWidth: 1,
+    borderColor: '#E9B97F',
+  },
+  miniDiary: {
+    width: 34,
+    height: 40,
+    borderRadius: 6,
+    backgroundColor: '#EFE4D4',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.45)',
+    paddingTop: 11,
+    paddingLeft: 10,
+    paddingRight: 5,
+    gap: 6,
+  },
+  miniDiaryMargin: {
+    position: 'absolute',
+    left: 6,
+    top: 0,
+    bottom: 0,
+    width: 1.5,
+    backgroundColor: 'rgba(199, 106, 92, 0.65)',
+  },
+  miniDiaryLine: {
+    height: 1.5,
+    backgroundColor: '#B7A896',
+  },
+  miniDiaryLineShort: {
+    width: '70%',
+  },
+  miniPen: {
+    position: 'absolute',
+    right: -4,
+    bottom: 4,
+    width: 15,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#DDA15E',
+    transform: [{ rotate: '-42deg' }],
+  },
+  miniDome: {
+    width: 34,
+    height: 38,
+    borderTopLeftRadius: 17,
+    borderTopRightRadius: 17,
+    borderBottomLeftRadius: 8,
+    borderBottomRightRadius: 8,
+    backgroundColor: 'rgba(134, 190, 169, 0.16)',
+    borderWidth: 1.2,
+    borderColor: 'rgba(242, 235, 225, 0.42)',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 4,
+  },
+  miniSoil: {
+    width: 26,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#6F5441',
+  },
+  miniStem: {
+    width: 2,
+    height: 12,
+    backgroundColor: '#A7D4C0',
+    marginBottom: -1,
+  },
+  miniLeafLeft: {
+    position: 'absolute',
+    left: 8,
+    bottom: 14,
+    width: 8,
+    height: 6,
+    borderRadius: 4,
+    backgroundColor: '#86BEA9',
+    transform: [{ rotate: '-25deg' }],
+  },
+  miniLeafRight: {
+    position: 'absolute',
+    right: 8,
+    bottom: 16,
+    width: 8,
+    height: 6,
+    borderRadius: 4,
+    backgroundColor: '#A6D4C2',
+    transform: [{ rotate: '25deg' }],
   },
   treeScene: {
     height: 220,

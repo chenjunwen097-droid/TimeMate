@@ -18,11 +18,12 @@ import type {
   MaMaiApiMessage,
   MaMaiTransport,
 } from '@/api/mamai';
+import { useOptionalAuth } from '@/auth/AuthContext';
 import {
   manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
-import { MaMaiAvatar } from '@/components/UserAvatar';
+import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { pickDynamicMaMaiPrompts } from '@/mamai/dynamicPrompts';
 import { MaMaiPreferencesPanel } from '@/mamai/MaMaiPreferencesPanel';
 import { MaMaiPromptCards } from '@/mamai/MaMaiPromptCards';
@@ -78,6 +79,7 @@ export function MaMaiSheet({
   onPutInComposer,
 }: MaMaiSheetProps) {
   const insets = useSafeAreaInsets();
+  const auth = useOptionalAuth();
   const keyboardMetrics = useKeyboardMetrics();
   const keyboardPadding = manualKeyboardPadding(
     Platform.OS,
@@ -332,7 +334,7 @@ export function MaMaiSheet({
 
           <View style={styles.header}>
             <View style={styles.identity}>
-              <MaMaiAvatar size={36} />
+              <MaMaiAvatar size={40} />
               <View style={styles.identityCopy}>
                 <Text style={styles.title}>麦麦</Text>
                 <Text numberOfLines={1} style={styles.subtitle}>
@@ -430,8 +432,8 @@ export function MaMaiSheet({
                   <View style={styles.openerCard}>
                     <Text style={styles.openerText}>
                       {selectedMessage
-                        ? '我陪你一起看看这句消息。你可以先点下面一个念头，或者直接说说你现在的感受。'
-                        : '这里是只属于你的暖灯角落。无论是想顺一顺心里卡住的情绪，还是想找一句温和的表达，我都在。'}
+                        ? '我陪你一起看看这句消息，你可以点下面一个念头或直接说说感受'
+                        : '这里是只属于你的暖灯角落\n想顺一顺情绪或找一句温和表达，我都在'}
                     </Text>
                   </View>
                 ) : null}
@@ -545,7 +547,7 @@ export function MaMaiSheet({
                     >
                       {!mine ? (
                         <View style={styles.smallAvatar}>
-                          <MaMaiAvatar size={26} />
+                          <MaMaiAvatar size={40} />
                         </View>
                       ) : null}
                       <View
@@ -592,6 +594,15 @@ export function MaMaiSheet({
                           </View>
                         ) : null}
                       </View>
+                      {mine ? (
+                        <View style={styles.smallAvatar}>
+                          <UserAvatar
+                            avatarKey={auth?.user?.avatar_key}
+                            avatarUrl={auth?.user?.avatar_url}
+                            size={40}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                   );
                 })}
@@ -599,7 +610,7 @@ export function MaMaiSheet({
                 {streamingText !== null ? (
                   <View style={styles.messageRow}>
                     <View style={styles.smallAvatar}>
-                      <MaMaiAvatar size={26} />
+                      <MaMaiAvatar size={40} />
                     </View>
                     <View style={[styles.bubble, styles.assistantBubble]}>
                       {streamingText ? (
@@ -696,9 +707,10 @@ const styles = StyleSheet.create({
     height: '84%',
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
-    backgroundColor: colors.desk,
+    backgroundColor: colors.glassSurfaceStrong,
     borderTopWidth: 1,
     borderColor: colors.warmBorder,
+    borderTopColor: colors.glassHighlight,
     paddingTop: spacing.x2,
     paddingHorizontal: spacing.x4,
   },
@@ -751,9 +763,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x2,
     paddingVertical: 6,
     borderRadius: 12,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
   },
   headerPillActive: {
     backgroundColor: colors.amber,
@@ -774,9 +787,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
   },
   pressed: {
     opacity: 0.78,
@@ -812,9 +826,10 @@ const styles = StyleSheet.create({
   openerCard: {
     padding: spacing.x4,
     borderRadius: 16,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
   },
   openerText: {
     color: colors.inkSoft,
@@ -840,37 +855,41 @@ const styles = StyleSheet.create({
   },
   messageRow: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'flex-start',
     gap: spacing.x2,
   },
   messageRowMine: {
     justifyContent: 'flex-end',
   },
   smallAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bubble: {
-    maxWidth: '82%',
+    maxWidth: '73%',
     paddingHorizontal: spacing.x3,
-    paddingVertical: spacing.x3,
-    borderRadius: 16,
+    paddingVertical: 10,
+    borderRadius: 18,
   },
   userBubble: {
-    backgroundColor: colors.amber,
-    borderBottomRightRadius: 5,
+    backgroundColor: colors.glassBubbleMine,
+    borderWidth: 1,
+    borderColor: 'rgba(233, 185, 127, 0.36)',
+    borderTopColor: 'rgba(255, 240, 214, 0.28)',
+    borderBottomRightRadius: 6,
   },
   assistantBubble: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassBubblePartner,
     borderWidth: 1,
-    borderColor: colors.line,
-    borderBottomLeftRadius: 5,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
+    borderBottomLeftRadius: 6,
   },
   bubbleQuote: {
-    color: 'rgba(26, 21, 17, 0.72)',
+    color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 10,
     marginBottom: 4,
@@ -879,10 +898,10 @@ const styles = StyleSheet.create({
     color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
-    lineHeight: 21,
+    lineHeight: 20,
   },
   userBubbleText: {
-    color: colors.amberOn,
+    color: colors.ink,
   },
   draftCallout: {
     marginTop: spacing.x2,
@@ -950,9 +969,10 @@ const styles = StyleSheet.create({
     minHeight: 44,
     maxHeight: 104,
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     paddingHorizontal: spacing.x3,
     paddingVertical: 10,
     color: colors.ink,

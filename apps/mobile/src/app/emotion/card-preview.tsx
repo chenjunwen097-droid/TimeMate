@@ -18,9 +18,10 @@ import {
   Screen,
   SecondaryButton,
 } from '@/components/AppChrome';
+import { EmotionIcon } from '@/components/EmotionIcon';
 import { SunsetScene } from '@/components/Illustrations';
 import { UserAvatar } from '@/components/UserAvatar';
-import { emotions } from '@/prototype/fixtures';
+import { emotions, resolveEmotion } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { colors, fonts, radius, shadow, spacing, typeScale } from '@/theme';
 
@@ -54,9 +55,7 @@ export default function CardPreviewScreen() {
   const [flashOpacity] = useState(() => new Animated.Value(0));
 
   const emotion =
-    publishedSnapshot?.emotion ??
-    emotions.find((item) => item.key === selectedEmotion) ??
-    emotions[0];
+    publishedSnapshot?.emotion ?? resolveEmotion(selectedEmotion);
   const displayHasPhoto = publishedSnapshot?.hasPhoto ?? statusPhotoSelected;
   const displayPhotoUri =
     publishedSnapshot?.photoUri ??
@@ -164,11 +163,7 @@ export default function CardPreviewScreen() {
             ]}
           >
             <View style={[styles.noPhotoOrb, { backgroundColor: emotion.tint }]}>
-              <Ionicons
-                name={emotion.icon as keyof typeof Ionicons.glyphMap}
-                size={46}
-                color={emotion.color}
-              />
+              <EmotionIcon emotionKey={emotion.key} size={58} />
             </View>
             <Text style={styles.noPhotoText}>{emotion.label}</Text>
           </View>
@@ -176,11 +171,7 @@ export default function CardPreviewScreen() {
 
         <View style={styles.cardCopy}>
           <View style={styles.emotionBadge}>
-            <Ionicons
-              name={emotion.icon as keyof typeof Ionicons.glyphMap}
-              size={15}
-              color={colors.diaryInk}
-            />
+            <EmotionIcon emotionKey={emotion.key} size={17} />
             <Text style={styles.emotionBadgeText}>{emotion.label}</Text>
           </View>
           <Text style={styles.noteText}>{displayNote}</Text>
@@ -216,12 +207,14 @@ export default function CardPreviewScreen() {
 
       <View style={styles.actions}>
         <SecondaryButton
+          flex
           label="返回修改"
           icon="create-outline"
           disabled={publishing}
           onPress={() => router.back()}
         />
         <PrimaryButton
+          flex
           label={publishing ? '正在贴上桌角…' : '发布新状态'}
           icon="cloud-upload-outline"
           disabled={publishing}
@@ -230,7 +223,7 @@ export default function CardPreviewScreen() {
             setPublishing(true);
             setPublishedSnapshot({
               emotion,
-              note: cardNote || '今天的心情，想让你知道。',
+              note: cardNote || '今天的心情，想让你知道',
               hasPhoto: statusPhotoSelected,
               photoUri: statusPhotoUri ?? currentStatusCard?.photoUrl ?? null,
             });
@@ -245,14 +238,16 @@ export default function CardPreviewScreen() {
               .catch(() => {
                 setPublishedSnapshot(null);
                 setSealedBanner(false);
-                setPublishError('状态卡片没有发布成功，请检查网络后重试。');
+                setPublishError('状态卡片没有发布成功，请检查网络后重试');
               })
               .finally(() => setPublishing(false));
           }}
         />
       </View>
 
-      <Text style={styles.footnote}>状态会在 48 小时后自动下线，共同回忆中的副本会保留。</Text>
+      <Text style={styles.footnote}>
+        {'状态会在 48 小时后自动下线\n共同回忆中的副本仍会保留'}
+      </Text>
     </Screen>
   );
 }
@@ -396,6 +391,7 @@ const styles = StyleSheet.create({
   },
   actions: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.x3,
   },
   footnote: {

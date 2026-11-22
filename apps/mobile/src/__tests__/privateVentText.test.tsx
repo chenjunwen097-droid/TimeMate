@@ -75,7 +75,7 @@ describe('Private Vent text journey', () => {
     jest.clearAllMocks();
   });
 
-  it('renders four private interpretation dimensions and three drafts', async () => {
+  it('renders four private interpretation dimensions and two outbound drafts', async () => {
     const createReflection = jest.fn(async () => reflection);
     const screen = await renderPrivateVent(createTransport({ createReflection }));
 
@@ -89,10 +89,10 @@ describe('Private Vent text journey', () => {
     expect(screen.getByText('触发事件')).toBeTruthy();
     expect(screen.getByText('可能的需要')).toBeTruthy();
     expect(screen.getByText('期望的回应')).toBeTruthy();
-    expect(screen.getByText('这是私密解释，不是事实判定或诊断。')).toBeTruthy();
+    expect(screen.getByText('这是私密解释，不是事实判定或诊断')).toBeTruthy();
     expect(screen.getByText('只说心情')).toBeTruthy();
     expect(screen.getByText('说需要')).toBeTruthy();
-    expect(screen.getByText('说完整')).toBeTruthy();
+    expect(screen.queryByText('说完整')).toBeNull();
     expect(createReflection).toHaveBeenCalledWith(reflection.source_text);
     expect(router.replace).not.toHaveBeenCalled();
   });

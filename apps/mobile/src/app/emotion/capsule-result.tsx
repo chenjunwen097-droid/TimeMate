@@ -129,7 +129,7 @@ export default function CapsuleResultScreen() {
     >
       <PageHeader
         title="情感胶囊预览"
-        subtitle="送出前先试拆封检查一遍，发送后默认封缄保密"
+        subtitle={'送出前可先试拆封确认\n发出后默认封缄保密'}
       />
 
       <Animated.View
@@ -156,7 +156,7 @@ export default function CapsuleResultScreen() {
             />
             <Text style={styles.sealedTitle}>TA 收到的就是这枚封存胶囊</Text>
             <Text style={styles.sealedDesc}>
-              对话表面不会露出任何文字，保留亲手打开的仪式感。
+              {'对话界面不露出正文\n保留亲手开启的仪式感'}
             </Text>
           </Pressable>
         ) : (
@@ -233,11 +233,11 @@ export default function CapsuleResultScreen() {
         </View>
       ) : null}
 
-      <Text style={styles.hint}>预览界面不可修改文字或语音；如需调整请返回上一步。</Text>
+      <Text style={styles.hint}>如需修改文字或重录语音，请返回上一步</Text>
 
       {!canSend && !sentSnapshot ? (
         <Text accessibilityRole="alert" style={styles.error}>
-          这枚胶囊没有有效语音来源，请返回重新录音并确认文字后再发送。
+          请返回录制语音并确认文字后再发送
         </Text>
       ) : null}
       {sendError ? (
@@ -248,6 +248,7 @@ export default function CapsuleResultScreen() {
 
       <View style={styles.actions}>
         <SecondaryButton
+          flex
           label="返回修改"
           icon="arrow-back-outline"
           disabled={sending}
@@ -257,6 +258,7 @@ export default function CapsuleResultScreen() {
           }}
         />
         <PrimaryButton
+          flex
           label={capsuleSent ? '已发送' : sending ? '正在封缄送出…' : '发送给 TA'}
           icon="paper-plane-outline"
           disabled={!canSend || sending || capsuleSent}
@@ -277,10 +279,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sealedBox: {
-    borderRadius: 26,
-    backgroundColor: colors.surface,
+    borderRadius: 28,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
     borderColor: colors.warmBorder,
+    borderTopColor: colors.glassHighlight,
     paddingVertical: spacing.x6,
     paddingHorizontal: spacing.x5,
     alignItems: 'center',
@@ -298,14 +301,15 @@ const styles = StyleSheet.create({
     color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
-    lineHeight: 18,
+    lineHeight: 19,
     textAlign: 'center',
   },
   previewCard: {
-    borderRadius: 24,
-    backgroundColor: colors.surface,
+    borderRadius: 26,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
     borderColor: colors.amber,
+    borderTopColor: colors.glassHighlight,
     padding: spacing.x5,
     gap: spacing.x3,
     ...shadow,
@@ -416,6 +420,7 @@ const styles = StyleSheet.create({
   },
   actions: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: spacing.x3,
   },
   error: {

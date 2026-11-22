@@ -85,10 +85,11 @@ interface PageHeaderProps {
   title: string;
   subtitle?: string;
   back?: boolean;
+  onBack?: () => void;
   right?: ReactNode;
 }
 
-export function PageHeader({ title, subtitle, back = true, right }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, back = true, onBack, right }: PageHeaderProps) {
   return (
     <View style={styles.pageHeader}>
       <View style={styles.headerSide}>
@@ -97,7 +98,7 @@ export function PageHeader({ title, subtitle, back = true, right }: PageHeaderPr
             accessibilityRole="button"
             accessibilityLabel="返回"
             hitSlop={8}
-            onPress={() => router.back()}
+            onPress={onBack ?? (() => router.back())}
             style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
           >
             <Ionicons name="chevron-back" size={21} color={colors.ink} />
@@ -120,6 +121,7 @@ interface PrimaryButtonProps {
   disabled?: boolean;
   tone?: 'lavender' | 'peach' | 'ink';
   compact?: boolean;
+  flex?: boolean;
 }
 
 export function PrimaryButton({
@@ -129,6 +131,7 @@ export function PrimaryButton({
   disabled,
   tone = 'lavender',
   compact,
+  flex,
 }: PrimaryButtonProps) {
   const isInk = tone === 'ink';
   const fillColor =
@@ -146,6 +149,7 @@ export function PrimaryButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.primaryPressable,
+        flex && styles.flexButton,
         disabled && styles.disabled,
         pressed && !disabled && styles.primaryPressed,
       ]}
@@ -172,6 +176,7 @@ interface SecondaryButtonProps {
   icon?: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
   disabled?: boolean;
+  flex?: boolean;
 }
 
 export function SecondaryButton({
@@ -179,6 +184,7 @@ export function SecondaryButton({
   icon,
   onPress,
   disabled,
+  flex,
 }: SecondaryButtonProps) {
   return (
     <Pressable
@@ -187,12 +193,13 @@ export function SecondaryButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.secondaryButton,
+        flex && styles.flexButton,
         disabled && styles.disabled,
         pressed && !disabled && styles.pressed,
       ]}
     >
       {icon ? <Ionicons name={icon} size={18} color={colors.amberBright} /> : null}
-      <Text style={styles.secondaryLabel}>{label}</Text>
+      <Text numberOfLines={1} style={styles.secondaryLabel}>{label}</Text>
     </Pressable>
   );
 }
@@ -296,16 +303,34 @@ interface BottomSheetProps extends PropsWithChildren {
 
 export function BottomSheet({ visible, onClose, title, children }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
+  const keyboardMetrics = useKeyboardMetrics();
+  const keyboardPadding = manualKeyboardPadding(
+    Platform.OS,
+    keyboardMetrics.visible,
+    keyboardMetrics.height,
+  );
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modalRoot}>
+      <KeyboardAvoidingView
+        style={styles.modalRoot}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <Pressable accessibilityLabel="关闭弹层" onPress={onClose} style={styles.backdrop} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}>
+        <View
+          style={[
+            styles.sheet,
+            {
+              paddingBottom: keyboardMetrics.visible
+                ? Math.max(keyboardPadding + 14, 24)
+                : Math.max(insets.bottom + 16, 28),
+            },
+          ]}
+        >
           <View style={styles.sheetHandle} />
           {title ? <Text style={styles.sheetTitle}>{title}</Text> : null}
           {children}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -388,15 +413,17 @@ export function EmptyState({
 
 export const sharedStyles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.line,
+    backgroundColor: colors.glassSurface,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     borderWidth: 1,
     borderRadius: radius.large,
     padding: spacing.x5,
   },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.warmBorder,
+    backgroundColor: colors.glassSurface,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     borderWidth: 1,
     borderRadius: radius.medium,
     color: colors.ink,
@@ -481,13 +508,17 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderColor: colors.warmBorder,
+    backgroundColor: colors.glassSurface,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     borderWidth: 1,
   },
   pressed: {
     opacity: 0.78,
     transform: [{ scale: 0.98 }],
+  },
+  flexButton: {
+    flex: 1,
   },
   primaryPressable: {
     alignSelf: 'stretch',
@@ -497,7 +528,7 @@ const styles = StyleSheet.create({
   primaryButton: {
     minHeight: 50,
     borderRadius: radius.medium,
-    paddingHorizontal: spacing.x5,
+    paddingHorizontal: spacing.x4,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
@@ -524,16 +555,17 @@ const styles = StyleSheet.create({
     opacity: 0.42,
   },
   secondaryButton: {
-    minHeight: 48,
+    minHeight: 50,
     borderRadius: radius.medium,
     borderWidth: 1,
     borderColor: colors.warmBorder,
-    backgroundColor: colors.surface,
+    borderTopColor: colors.glassHighlight,
+    backgroundColor: colors.glassSurface,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    paddingHorizontal: spacing.x5,
+    paddingHorizontal: spacing.x4,
   },
   secondaryLabel: {
     color: colors.ink,
@@ -605,9 +637,10 @@ const styles = StyleSheet.create({
     maxWidth: 360,
     borderRadius: 24,
     padding: spacing.x5,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurfaceStrong,
     borderWidth: 1,
     borderColor: colors.warmBorder,
+    borderTopColor: colors.glassHighlight,
     alignItems: 'center',
     gap: spacing.x3,
     shadowColor: '#000000',
@@ -684,9 +717,10 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 430,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurfaceStrong,
     borderTopWidth: 1,
     borderColor: colors.warmBorder,
+    borderTopColor: colors.glassHighlight,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     paddingHorizontal: spacing.x5,

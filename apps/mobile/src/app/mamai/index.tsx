@@ -30,7 +30,7 @@ import {
   manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
-import { MaMaiAvatar } from '@/components/UserAvatar';
+import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
 import { pickDynamicMaMaiPrompts } from '@/mamai/dynamicPrompts';
 import { MaMaiPreferencesPanel } from '@/mamai/MaMaiPreferencesPanel';
@@ -56,7 +56,7 @@ function gesturePageY(event: GestureResponderEvent): number | null {
 export default function MaMaiChatScreen() {
   const insets = useSafeAreaInsets();
   const keyboardMetrics = useKeyboardMetrics();
-  const { accessToken, request } = useAuth();
+  const { accessToken, request, user } = useAuth();
   const {
     mamaiMessages,
     sendMaMaiMessage,
@@ -560,7 +560,7 @@ export default function MaMaiChatScreen() {
         <View style={styles.privateBanner}>
           <Ionicons name="lock-closed-outline" size={14} color={colors.amberBright} />
           <Text style={styles.privateText}>
-            这段聊天只对你自己可见，不会自动通知{partnerName}。
+            这段聊天只对你自己可见，不会自动通知{partnerName}
           </Text>
         </View>
 
@@ -596,7 +596,7 @@ export default function MaMaiChatScreen() {
                   {liveMessages.length === 0 ? (
                     <View style={styles.openerCard}>
                       <Text style={styles.openerText}>
-                        这里是只属于你的深夜暖灯角落。无论只是想吐槽，还是想理清楚心里卡住的话，随时开口。
+                        {'这里是只属于你的深夜暖灯角落\n无论只是想吐槽，还是想理清楚心事，随时开口'}
                       </Text>
                     </View>
                   ) : null}
@@ -718,9 +718,10 @@ export default function MaMaiChatScreen() {
                       >
                         {!mine ? (
                           <View style={styles.smallAvatar}>
-                            <MaMaiAvatar size={28} />
+                            <MaMaiAvatar size={40} />
                           </View>
                         ) : null}
+                        {mine ? <Text style={styles.time}>{time}</Text> : null}
                         <View
                           style={[
                             styles.bubble,
@@ -761,7 +762,16 @@ export default function MaMaiChatScreen() {
                             </View>
                           ) : null}
                         </View>
-                        <Text style={styles.time}>{time}</Text>
+                        {!mine ? <Text style={styles.time}>{time}</Text> : null}
+                        {mine ? (
+                          <View style={styles.smallAvatar}>
+                            <UserAvatar
+                              avatarKey={user?.avatar_key}
+                              avatarUrl={user?.avatar_url}
+                              size={40}
+                            />
+                          </View>
+                        ) : null}
                       </View>
                     );
                   })}
@@ -769,7 +779,7 @@ export default function MaMaiChatScreen() {
                   {streamingReply !== null ? (
                     <View style={styles.messageRow}>
                       <View style={styles.smallAvatar}>
-                        <MaMaiAvatar size={28} />
+                        <MaMaiAvatar size={40} />
                       </View>
                       <View style={[styles.bubble, styles.mamaiBubble]}>
                         {streamingReply ? (
@@ -792,9 +802,10 @@ export default function MaMaiChatScreen() {
                       >
                         {!mine ? (
                           <View style={styles.smallAvatar}>
-                            <MaMaiAvatar size={28} />
+                            <MaMaiAvatar size={40} />
                           </View>
                         ) : null}
+                        {mine ? <Text style={styles.time}>{message.time}</Text> : null}
                         <View
                           style={[
                             styles.bubble,
@@ -810,7 +821,16 @@ export default function MaMaiChatScreen() {
                             {message.text}
                           </Text>
                         </View>
-                        <Text style={styles.time}>{message.time}</Text>
+                        {!mine ? <Text style={styles.time}>{message.time}</Text> : null}
+                        {mine ? (
+                          <View style={styles.smallAvatar}>
+                            <UserAvatar
+                              avatarKey={user?.avatar_key}
+                              avatarUrl={user?.avatar_url}
+                              size={40}
+                            />
+                          </View>
+                        ) : null}
                       </View>
                       {showDividerAfter ? (
                         <View style={styles.dividerRow}>
@@ -975,11 +995,14 @@ export default function MaMaiChatScreen() {
                           pressed && styles.pressed,
                         ]}
                       >
-                        <Ionicons
-                          name="mic-outline"
-                          size={22}
-                          color={colors.amberBright}
-                        />
+                        <View style={styles.speakerCircle}>
+                          <Ionicons
+                            name="wifi"
+                            size={13}
+                            color={colors.ink}
+                            style={styles.speakerWaves}
+                          />
+                        </View>
                       </Pressable>
                     )}
                   </>
@@ -1060,9 +1083,10 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 13,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1078,9 +1102,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x2,
     paddingVertical: 6,
     borderRadius: 12,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
   },
   headerPillActive: {
     backgroundColor: colors.amber,
@@ -1151,9 +1176,10 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.x4,
     borderRadius: 12,
     paddingHorizontal: spacing.x3,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
@@ -1175,9 +1201,10 @@ const styles = StyleSheet.create({
   openerCard: {
     padding: spacing.x4,
     borderRadius: 16,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
   },
   openerText: {
     color: colors.inkSoft,
@@ -1193,43 +1220,47 @@ const styles = StyleSheet.create({
   },
   messageRow: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'flex-start',
     gap: spacing.x2,
   },
   messageRowMine: {
     justifyContent: 'flex-end',
   },
   smallAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   bubble: {
-    maxWidth: '78%',
-    paddingHorizontal: spacing.x4,
-    paddingVertical: spacing.x3,
-    borderRadius: 16,
+    maxWidth: '71%',
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 10,
+    borderRadius: 18,
   },
   mamaiBubble: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassBubblePartner,
     borderWidth: 1,
-    borderColor: colors.line,
-    borderBottomLeftRadius: 5,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
+    borderBottomLeftRadius: 6,
   },
   myBubble: {
-    backgroundColor: colors.amber,
-    borderBottomRightRadius: 5,
+    backgroundColor: colors.glassBubbleMine,
+    borderWidth: 1,
+    borderColor: 'rgba(233, 185, 127, 0.36)',
+    borderTopColor: 'rgba(255, 240, 214, 0.28)',
+    borderBottomRightRadius: 6,
   },
   messageText: {
     color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
-    lineHeight: 22,
+    lineHeight: 20,
   },
   myMessageText: {
-    color: colors.amberOn,
+    color: colors.ink,
   },
   time: {
     alignSelf: 'flex-end',
@@ -1307,9 +1338,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   composerDock: {
-    backgroundColor: colors.desk,
+    backgroundColor: colors.glassSurfaceStrong,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopColor: colors.glassBorder,
   },
   voiceError: {
     paddingHorizontal: spacing.x4,
@@ -1325,10 +1356,11 @@ const styles = StyleSheet.create({
     marginVertical: spacing.x2,
     paddingHorizontal: spacing.x2,
     paddingVertical: 5,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
+    borderRadius: 18,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: spacing.x2,
@@ -1357,6 +1389,19 @@ const styles = StyleSheet.create({
     height: 42,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  speakerCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.6,
+    borderColor: colors.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  speakerWaves: {
+    transform: [{ rotate: '90deg' }],
+    marginLeft: 1,
   },
   voiceHoldBar: {
     flex: 1,

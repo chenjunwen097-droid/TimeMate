@@ -111,7 +111,7 @@ export default function DiaryScreen({
           <Ionicons name="lock-closed" size={14} color={colors.amberBright} />
         </View>
         <Text style={styles.drawerNoticeText}>
-          仅你个人可见，共有 {entries.length} 页私密存档
+          仅你个人可见 · 共有 {entries.length} 页私密存档
         </Text>
       </View>
 
@@ -138,7 +138,7 @@ export default function DiaryScreen({
           <EmptyState
             icon="book-outline"
             title="抽屉里还是空的"
-            body="睡前写几行只留给自己的话吧，它会留在温暖的米色信纸上。"
+            body={'睡前写几行只留给自己的话\n它会安静地留在温暖信纸上'}
           />
           <PrimaryButton
             label="铺开第一页信纸"
@@ -214,9 +214,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x2,
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     paddingHorizontal: spacing.x3,
     paddingVertical: spacing.x2,
   },
@@ -268,9 +269,10 @@ const styles = StyleSheet.create({
   },
   card: {
     borderRadius: radius.large,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     padding: spacing.x3,
     gap: spacing.x2,
     ...shadow,

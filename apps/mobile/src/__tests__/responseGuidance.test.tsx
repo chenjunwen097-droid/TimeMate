@@ -93,12 +93,12 @@ async function renderConversation(
   );
 }
 
-describe('Response Guidance sheet', () => {
+describe('Response Guidance in PrivateVentScreen modal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('opens Ask MaMai from a received message and shows private guidance options', async () => {
+  it('opens Ask MaMai from a received message and shows two private response drafts', async () => {
     const source = message('partner-1', bobId, '今天真的有点累，晚一点再聊。');
     const conversationTransport = createConversationTransport([source]);
     const guidanceTransport = createGuidanceTransport();
@@ -109,24 +109,28 @@ describe('Response Guidance sheet', () => {
 
     await fireEvent(screen.getByText(source.content), 'longPress');
     expect(screen.queryByText('这条消息对你意味着什么？')).toBeNull();
-    expect(screen.queryByLabelText('关闭')).toBeNull();
     expect(await screen.findByText('请麦麦帮我回应')).toBeTruthy();
     await fireEvent.press(screen.getByText('请麦麦帮我回应'));
+
+    expect(await screen.findByText(`针对 TA 的这句：${source.content}`)).toBeTruthy();
+    await fireEvent.changeText(
+      screen.getByLabelText('Private Vent 输入'),
+      '其实我也有点委屈，但想温柔回复',
+    );
+    await fireEvent.press(screen.getByText('帮我理一理'));
 
     await waitFor(() =>
       expect(guidanceTransport.generate).toHaveBeenCalledWith(source.id),
     );
+    expect(await screen.findByText('只说心情')).toBeTruthy();
+    expect(screen.getByText('说需要')).toBeTruthy();
+    expect(screen.queryByText('说完整')).toBeNull();
     expect(
-      await screen.findByText('听起来今天真的挺累的。谢谢你愿意告诉我。'),
-    ).toBeTruthy();
+      screen.getByLabelText('编辑表达草稿：只说心情').props.value,
+    ).toBe('听起来今天真的挺累的。谢谢你愿意告诉我。');
     expect(
-      screen.getByText('你现在更希望我先听你说，还是先给你一点空间？'),
-    ).toBeTruthy();
-    expect(
-      screen.getByText('晚一点方便的时候再聊，我们可以按你的节奏来。'),
-    ).toBeTruthy();
-    expect(screen.queryByText('帮你想怎么回应')).toBeNull();
-    expect(screen.queryByLabelText('关闭')).toBeNull();
+      screen.getByLabelText('编辑表达草稿：说需要').props.value,
+    ).toBe('晚一点方便的时候再聊，我们可以按你的节奏来。');
     expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
   });
 
@@ -141,36 +145,22 @@ describe('Response Guidance sheet', () => {
 
     await fireEvent(screen.getByText(source.content), 'longPress');
     await fireEvent.press(await screen.findByText('请麦麦帮我回应'));
-    await fireEvent.press(await screen.findByLabelText('选择先接住感受'));
+    await fireEvent.changeText(
+      screen.getByLabelText('Private Vent 输入'),
+      '想让他早点休息',
+    );
+    await fireEvent.press(screen.getByText('帮我理一理'));
+    await screen.findByLabelText('编辑表达草稿：只说心情');
 
     const editedDraft =
-      '听起来你今天真的很累。我不确定具体原因，晚一点方便时再和我聊聊吗？';
+      '听起来你今天真的很累。晚一点方便时再和我聊聊好吗？';
     await fireEvent.changeText(
-      screen.getByLabelText('回应建议草稿'),
+      screen.getByLabelText('编辑表达草稿：只说心情'),
       editedDraft,
     );
-    await fireEvent.press(screen.getByLabelText('私密检查草稿'));
-
-    await waitFor(() =>
-      expect(guidanceTransport.check).toHaveBeenCalledWith(
-        source.id,
-        editedDraft,
-      ),
-    );
-    expect(screen.getByText('回应了情绪')).toBeTruthy();
-    expect(screen.getByText('区分事实与猜测')).toBeTruthy();
-    expect(screen.getByText('包含清晰下一步')).toBeTruthy();
     expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByLabelText('关闭弹层'));
-    await fireEvent(screen.getByText(source.content), 'longPress');
-    await fireEvent.press(await screen.findByText('请麦麦帮我回应'));
-
-    expect(screen.getByLabelText('回应建议草稿').props.value).toBe(editedDraft);
-    expect(guidanceTransport.generate).toHaveBeenCalledTimes(1);
-    expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
-
-    await fireEvent.press(screen.getByText('放到消息输入框'));
+    await fireEvent.press(screen.getByLabelText('选择并填入：只说心情'));
     expect(screen.getByLabelText('消息输入框').props.value).toBe(editedDraft);
     expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
 
@@ -209,20 +199,26 @@ describe('Response Guidance sheet', () => {
 
     await fireEvent(screen.getByText(source.content), 'longPress');
     await fireEvent.press(await screen.findByText('请麦麦帮我回应'));
-    expect(await screen.findByText('回应建议暂时没有生成')).toBeTruthy();
+    await fireEvent.changeText(
+      screen.getByLabelText('Private Vent 输入'),
+      '不知道该不该问',
+    );
+    await fireEvent.press(screen.getByText('帮我理一理'));
+
+    expect(await screen.findByText('这次没有整理成功')).toBeTruthy();
     expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByText('重试生成'));
+    await fireEvent.press(screen.getByText('重新整理'));
 
+    expect(await screen.findByText('只说心情')).toBeTruthy();
     expect(
-      await screen.findByText('听起来你现在有点乱，我先不追问。'),
-    ).toBeTruthy();
+      screen.getByLabelText('编辑表达草稿：只说心情').props.value,
+    ).toBe('听起来你现在有点乱，我先不追问。');
     expect(guidanceTransport.generate).toHaveBeenCalledTimes(2);
     expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
-    expect(guidanceTransport.check).not.toHaveBeenCalled();
   });
 
-  it('does not expose Ask MaMai on messages sent by the current user', async () => {
+  it('shows 2x3 popover without MaMai on own message and 4+2 popover on partner message', async () => {
     const mine = message('mine-1', aliceId, '这是我自己发的消息。');
     const partner = message('partner-4', bobId, '这是对方发的消息。');
     const conversationTransport = createConversationTransport([mine, partner]);
@@ -236,13 +232,23 @@ describe('Response Guidance sheet', () => {
       screen.getByLabelText(`我发送的消息：${mine.content}`),
       'longPress',
     );
+    expect(await screen.findByText('编辑')).toBeTruthy();
+    expect(screen.getByText('撤回')).toBeTruthy();
+    expect(screen.getByText('复制')).toBeTruthy();
     expect(screen.queryByText('请麦麦帮我回应')).toBeNull();
+    expect(screen.queryByText('跟麦麦聊这句')).toBeNull();
     expect(guidanceTransport.generate).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('关闭消息操作浮层'));
 
     await fireEvent(
       screen.getByLabelText(`收到的消息：${partner.content}`),
       'longPress',
     );
     expect(await screen.findByText('请麦麦帮我回应')).toBeTruthy();
+    expect(screen.getByText('跟麦麦聊这句')).toBeTruthy();
+    expect(screen.getByText('复制')).toBeTruthy();
+    expect(screen.queryByText('编辑')).toBeNull();
+    expect(screen.queryByText('撤回')).toBeNull();
   });
 });

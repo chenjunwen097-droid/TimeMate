@@ -22,6 +22,7 @@ import {
   sharedStyles,
 } from '@/components/AppChrome';
 import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboardOverlap';
+import type { RealtimeMessage } from '@/messages/transport';
 import type {
   PrivateDraftKey,
   PrivateReflection,
@@ -47,10 +48,11 @@ const insights: {
   { key: 'desired_response', title: '期望的回应', icon: 'chatbubble-ellipses-outline' },
 ];
 
-const draftOptions: { key: PrivateDraftKey; label: string; hint: string }[] = [
+type OutboundDraftKey = Exclude<PrivateDraftKey, 'original'>;
+
+const draftOptions: { key: OutboundDraftKey; label: string; hint: string }[] = [
   { key: 'emotion_only', label: '只说心情', hint: '先让对方听见感受' },
   { key: 'need_minimal', label: '说需要', hint: '温和讲清此刻期待' },
-  { key: 'original', label: '说完整', hint: '保留完整来龙去脉' },
 ];
 
 type AnalysisState = 'idle' | 'loading' | 'success' | 'error';
@@ -59,10 +61,16 @@ export function PrivateVentScreen({
   transport,
   initialReflection = null,
   onClearInitialReflection,
+  quotedMessage = null,
+  onPutInComposer,
+  onClose,
 }: {
   transport: PrivateVentTransport;
   initialReflection?: PrivateReflection | null;
   onClearInitialReflection?: () => void;
+  quotedMessage?: RealtimeMessage | null;
+  onPutInComposer?: (text: string) => void;
+  onClose?: () => void;
 }) {
   const { privateInput, setPrivateInput, transferDraft } = usePrototype();
   const insets = useSafeAreaInsets();
@@ -82,7 +90,15 @@ export function PrivateVentScreen({
     initialReflection?.drafts ?? null,
   );
   const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [focusedDraft, setFocusedDraft] = useState<PrivateDraftKey | null>(null);
+  const [focusedDraft, setFocusedDraft] = useState<OutboundDraftKey | null>(null);
+
+  const quotedPreview = quotedMessage
+    ? quotedMessage.recalled_at
+      ? '这条消息已撤回'
+      : quotedMessage.message_type === 'capsule'
+        ? '[情感胶囊]'
+        : quotedMessage.content.trim() || '[附件消息]'
+    : null;
 
   const submitPrivateVent = async () => {
     const text = privateInput.trim();
@@ -90,13 +106,16 @@ export function PrivateVentScreen({
     setAnalysisState('loading');
     setAnalysisError(null);
     try {
-      const created = await transport.createReflection(text);
+      const requestText = quotedPreview
+        ? `伴侣刚才说：「${quotedPreview}」\n我此刻真实的想法：${text}`
+        : text;
+      const created = await transport.createReflection(requestText);
       setReflection(created);
       setDraftValues(created.drafts);
       setFocusedDraft(null);
       setAnalysisState('success');
     } catch {
-      setAnalysisError('暂时无法整理这段感受，请检查网络后重试。');
+      setAnalysisError('暂时无法整理这段感受，请检查网络后重试');
       setAnalysisState('error');
     }
   };
@@ -111,12 +130,24 @@ export function PrivateVentScreen({
     onClearInitialReflection?.();
   };
 
-  const pickDraftAndReturn = (key: PrivateDraftKey) => {
+  const pickDraftAndReturn = (key: OutboundDraftKey) => {
     if (!draftValues) return;
     const selectedText = draftValues[key].trim();
     if (!selectedText) return;
+    if (onPutInComposer) {
+      onPutInComposer(selectedText);
+      return;
+    }
     transferDraft(selectedText);
     router.replace('/conversation');
+  };
+
+  const handleLeave = () => {
+    if (onClose) {
+      onClose();
+      return;
+    }
+    router.back();
   };
 
   const compactForKeyboard = keyboardMetrics.visible;
@@ -144,8 +175,9 @@ export function PrivateVentScreen({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <PageHeader
-            title="情绪整理"
-            subtitle="即时梳理 · 不保留私密存档 · 选中才会填入"
+            title="请麦麦帮我回应"
+            subtitle={'即时转译 · 不保留私密存档\n选中后再填入聊天'}
+            onBack={handleLeave}
             right={
               <Pressable
                 accessibilityLabel="新建一次整理"
@@ -159,6 +191,19 @@ export function PrivateVentScreen({
 
           {!compactForKeyboard ? (
             <>
+              {quotedPreview ? (
+                <View style={styles.quotedBar}>
+                  <Ionicons
+                    name="chatbox-ellipses-outline"
+                    size={14}
+                    color={colors.amberBright}
+                  />
+                  <Text numberOfLines={2} style={styles.quotedBarText}>
+                    回应这句：{quotedPreview}
+                  </Text>
+                </View>
+              ) : null}
+
               <View style={styles.insightGrid}>
                 {insights.map((insight) => (
                   <View key={insight.key} style={styles.insightRow}>
@@ -183,7 +228,7 @@ export function PrivateVentScreen({
               ) : null}
 
               <Text style={styles.interpretationNote}>
-                这是私密解释，不是事实判定或诊断。
+                这是私密解释，不是事实判定或诊断
               </Text>
             </>
           ) : null}
@@ -247,7 +292,7 @@ export function PrivateVentScreen({
             <SecondaryButton
               label="回到对话，什么都不发"
               icon="close-outline"
-              onPress={() => router.back()}
+              onPress={handleLeave}
             />
           ) : null}
         </KeyboardAvoidingView>
@@ -272,9 +317,23 @@ export function PrivateVentScreen({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <PageHeader
-          title="情绪整理"
-          subtitle="先对自己诚实，再换成温和好开口的说法"
+          title="请麦麦帮我回应"
+          subtitle={'先对自己诚实\n再换成温和好开口的说法'}
+          onBack={handleLeave}
         />
+
+        {quotedPreview && !compactForKeyboard ? (
+          <View style={styles.quotedBar}>
+            <Ionicons
+              name="chatbox-ellipses-outline"
+              size={14}
+              color={colors.amberBright}
+            />
+            <Text numberOfLines={2} style={styles.quotedBarText}>
+              针对 TA 的这句：{quotedPreview}
+            </Text>
+          </View>
+        ) : null}
 
         {!compactForKeyboard ? (
           <View style={styles.privateHero}>
@@ -284,26 +343,28 @@ export function PrivateVentScreen({
             <View style={styles.privateHeroCopy}>
               <Text style={styles.privateHeroTitle}>这里不用先考虑对方怎么想</Text>
               <Text style={styles.privateHeroBody}>
-                写下委屈或气话，帮你转成 3 句不带刺的表达；用完即焚，不会通知 TA。
+                {'写下此刻的委屈或想法\n帮你转成 2 句不带刺的表达，不会通知 TA'}
               </Text>
             </View>
           </View>
         ) : null}
 
-        <View style={styles.entryModeRow}>
-          <Pill label="文字整理" icon="text-outline" selected />
-          <Pill
-            label="语音说说"
-            icon="mic-outline"
-            onPress={() => router.push('/private-vent/voice')}
-          />
-        </View>
+        {!onClose ? (
+          <View style={styles.entryModeRow}>
+            <Pill label="文字回应" icon="text-outline" selected />
+            <Pill
+              label="语音说说"
+              icon="mic-outline"
+              onPress={() => router.push('/private-vent/voice')}
+            />
+          </View>
+        ) : null}
 
         {analysisState === 'loading' ? (
           <View style={styles.loadingCard}>
             <ActivityIndicator color={colors.amber} />
             <Text style={styles.loadingTitle}>正在听你把话说完</Text>
-            <Text style={styles.loadingBody}>梳理感受 → 看清期待 → 生成 3 句温和说法</Text>
+            <Text style={styles.loadingBody}>梳理感受 → 看清期待 → 生成温和回应</Text>
           </View>
         ) : analysisState === 'error' ? (
           <View accessibilityRole="alert" style={styles.errorCard}>
@@ -323,7 +384,7 @@ export function PrivateVentScreen({
               multiline
               value={privateInput}
               onChangeText={setPrivateInput}
-              placeholder="此刻，有什么事让你放不下？"
+              placeholder="此刻，你最想对 TA 表达什么感受？"
               placeholderTextColor={colors.inkSoft}
               style={[sharedStyles.input, styles.privateInput]}
             />
@@ -353,7 +414,7 @@ export function PrivateVentScreen({
           <View style={styles.privacyFootnote}>
             <Ionicons name="lock-closed-outline" size={14} color={colors.inkSoft} />
             <Text style={styles.privacyText}>
-              Private Vent 不保留私密存档、不参与关系状态监测，也不会自动成为共同聊天内容。
+              不保留私密存档，也不参与关系状态监测，不会自动发给伴侣
             </Text>
           </View>
         ) : null}
@@ -374,17 +435,38 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  quotedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 8,
+    borderRadius: radius.medium,
+    backgroundColor: colors.glassWarmSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
+  },
+  quotedBarText: {
+    flex: 1,
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 17,
+  },
   privateHero: {
     borderRadius: radius.large,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     padding: spacing.x3,
     flexDirection: 'row',
     alignItems: 'center',
@@ -428,7 +510,7 @@ const styles = StyleSheet.create({
     minHeight: 108,
     textAlignVertical: 'top',
     paddingTop: spacing.x3,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     fontSize: 15,
     lineHeight: 22,
   },
@@ -440,9 +522,9 @@ const styles = StyleSheet.create({
   prompt: {
     minHeight: 32,
     borderRadius: radius.pill,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
     justifyContent: 'center',
     paddingHorizontal: spacing.x3,
   },
@@ -468,9 +550,10 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 180,
     borderRadius: radius.large,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x3,
@@ -489,7 +572,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 180,
     borderRadius: radius.large,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
     borderColor: 'rgba(224, 122, 122, 0.45)',
     alignItems: 'center',
@@ -516,11 +599,12 @@ const styles = StyleSheet.create({
   insightRow: {
     width: '48.5%',
     paddingHorizontal: spacing.x2,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: radius.small,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     gap: 2,
   },
   insightHead: {
@@ -571,17 +655,18 @@ const styles = StyleSheet.create({
   },
   draftStack: {
     flex: 1,
-    gap: spacing.x2,
+    gap: spacing.x3,
     justifyContent: 'space-between',
   },
   draftCard: {
     flex: 1,
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
     borderColor: colors.warmBorder,
-    padding: spacing.x2,
-    gap: 6,
+    borderTopColor: colors.glassHighlight,
+    padding: spacing.x3,
+    gap: 8,
   },
   draftCardHead: {
     flexDirection: 'row',
@@ -633,19 +718,21 @@ const styles = StyleSheet.create({
   },
   draftInput: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 72,
     textAlignVertical: 'top',
     color: colors.ink,
     fontFamily: fonts.body,
-    fontSize: 13,
-    lineHeight: 19,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    fontSize: 14,
+    lineHeight: 21,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderRadius: radius.small,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: 'rgba(24, 20, 17, 0.56)',
+    borderWidth: 1,
+    borderColor: colors.line,
   },
   draftInputExpanded: {
-    minHeight: 96,
+    minHeight: 118,
   },
   pressed: {
     opacity: 0.78,

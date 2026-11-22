@@ -41,6 +41,8 @@ export default function ConversationRoute() {
       accessToken={accessToken}
       couple={couple}
       currentUserId={user.id}
+      currentUserAvatarKey={user.avatar_key}
+      currentUserAvatarUrl={user.avatar_url}
       request={request}
     />
   );
@@ -50,11 +52,15 @@ function LiveConversation({
   accessToken,
   couple,
   currentUserId,
+  currentUserAvatarKey,
+  currentUserAvatarUrl,
   request,
 }: {
   accessToken: string;
   couple: Couple;
   currentUserId: string;
+  currentUserAvatarKey?: Couple['partner']['avatar_key'];
+  currentUserAvatarUrl?: string | null;
   request: ReturnType<typeof useAuth>['request'];
 }) {
   const transport = useMemo(
@@ -116,6 +122,8 @@ function LiveConversation({
       mamaiTransport={mamaiTransport}
       privateVentTransport={privateVentTransport}
       currentUserId={currentUserId}
+      currentUserAvatarKey={currentUserAvatarKey}
+      currentUserAvatarUrl={currentUserAvatarUrl}
       partnerName={partnerName}
       partnerAvatarKey={couple.partner.avatar_key}
       partnerAvatarUrl={couple.partner.avatar_url}

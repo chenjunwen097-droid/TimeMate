@@ -72,6 +72,7 @@ export function UserAvatar({
 }
 
 export function MaMaiAvatar({ size = 48 }: { size?: number }) {
+  const imageSize = Math.round(size * 0.92);
   return (
     <View
       accessibilityLabel="麦麦黄色玩偶头像"
@@ -84,40 +85,13 @@ export function MaMaiAvatar({ size = 48 }: { size?: number }) {
         },
       ]}
     >
-      <View
-        style={[
-          styles.mamaiHead,
-          {
-            width: size * 0.72,
-            height: size * 0.68,
-            borderRadius: size * 0.32,
-          },
-        ]}
-      >
-        <View
-          style={[
-            styles.mamaiEye,
-            { width: size * 0.075, height: size * 0.09 },
-          ]}
-        />
-        <View
-          style={[
-            styles.mamaiEye,
-            { width: size * 0.075, height: size * 0.09 },
-          ]}
-        />
-      </View>
-      <View
-        style={[
-          styles.mamaiEar,
-          {
-            width: size * 0.24,
-            height: size * 0.24,
-            borderRadius: size * 0.12,
-            right: size * 0.12,
-            top: size * 0.08,
-          },
-        ]}
+      <Image
+        source={require('../../assets/images/mamai-avatar.png')}
+        style={{
+          width: imageSize,
+          height: imageSize,
+        }}
+        resizeMode="contain"
       />
     </View>
   );
@@ -138,30 +112,11 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(221, 161, 94, 0.45)',
   },
   mamai: {
-    backgroundColor: '#2B2319',
+    backgroundColor: 'rgba(46, 36, 26, 0.78)',
     borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.35)',
+    borderColor: 'rgba(233, 185, 127, 0.44)',
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'visible',
-  },
-  mamaiHead: {
-    backgroundColor: '#E8C15A',
-    borderWidth: 2,
-    borderColor: 'rgba(244, 236, 224, 0.9)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    zIndex: 2,
-  },
-  mamaiEye: {
-    borderRadius: 999,
-    backgroundColor: '#2B231D',
-  },
-  mamaiEar: {
-    position: 'absolute',
-    backgroundColor: '#E8C15A',
-    borderWidth: 1.5,
-    borderColor: 'rgba(244, 236, 224, 0.85)',
+    overflow: 'hidden',
   },
 });

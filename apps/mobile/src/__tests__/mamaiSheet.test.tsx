@@ -195,7 +195,7 @@ describe('Suspended MaMaiSheet in ConversationScreen', () => {
 
     const bubble = await screen.findByText('今天先不聊了吧');
     await fireEvent(bubble, 'longPress');
-    await fireEvent.press(await screen.findByText('跟麦麦聊聊这句'));
+    await fireEvent.press(await screen.findByText('跟麦麦聊这句'));
 
     expect(
       await screen.findByText('围绕这句聊：今天先不聊了吧'),

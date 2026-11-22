@@ -30,7 +30,7 @@ import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboard
 import { colors, fonts, radius, shadow, spacing } from '@/theme';
 
 const MOOD_PRESETS = ['平静', '开心', '想念', '微醺', '委屈', '疲惫'] as const;
-const RULED_LINE_COUNT = 16;
+const BODY_LINE_HEIGHT = 36;
 
 type SearchParamsShape = {
   id?: string;
@@ -117,6 +117,9 @@ export default function DiaryEditorScreen({
   const [archiving, setArchiving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [bodyAreaHeight, setBodyAreaHeight] = useState(BODY_LINE_HEIGHT * 10);
+
+  const ruledLineCount = Math.max(8, Math.floor(bodyAreaHeight / BODY_LINE_HEIGHT));
 
   const [paperTranslateY] = useState(() => new Animated.Value(0));
   const [paperScale] = useState(() => new Animated.Value(1));
@@ -329,19 +332,20 @@ export default function DiaryEditorScreen({
           >
             <View style={styles.paperMarginRule} />
 
-            <View pointerEvents="none" style={styles.ruledLinesOverlay}>
-              {Array.from({ length: RULED_LINE_COUNT }).map((_, index) => (
-                <View key={index} style={styles.ruledLine} />
-              ))}
-            </View>
-
             <View style={styles.paperTopRow}>
-              <Text style={styles.paperDateWatermark}>{entryDate || '日期'}</Text>
-              {mood ? <Text style={styles.paperMoodTag}>心情 · {mood}</Text> : null}
+              <Text allowFontScaling={false} style={styles.paperDateWatermark}>
+                {entryDate || '日期'}
+              </Text>
+              {mood ? (
+                <Text allowFontScaling={false} style={styles.paperMoodTag}>
+                  心情 · {mood}
+                </Text>
+              ) : null}
             </View>
 
             <TextInput
               accessibilityLabel="日记标题（可选）"
+              allowFontScaling={false}
               value={title}
               onChangeText={setTitle}
               placeholder="给这一页起个小标题（可选）"
@@ -350,16 +354,39 @@ export default function DiaryEditorScreen({
               style={styles.paperTitleInput}
             />
 
-            <TextInput
-              accessibilityLabel="日记正文"
-              multiline
-              value={content}
-              onChangeText={setContent}
-              placeholder="关上房门，把今晚真实的念头一字一句写在这张纸上…"
-              placeholderTextColor="rgba(110, 96, 83, 0.56)"
-              selectionColor={colors.amber}
-              style={styles.paperBodyInput}
-            />
+            <View
+              onLayout={(event) => {
+                const measured = Math.round(event.nativeEvent.layout.height);
+                if (measured > 0 && Math.abs(measured - bodyAreaHeight) > 2) {
+                  setBodyAreaHeight(measured);
+                }
+              }}
+              style={styles.bodyPaperArea}
+            >
+              <View pointerEvents="none" style={styles.ruledLinesOverlay}>
+                {Array.from({ length: ruledLineCount }).map((_, index) => (
+                  <View
+                    key={index}
+                    style={[
+                      styles.ruledLine,
+                      { top: (index + 1) * BODY_LINE_HEIGHT - 1 },
+                    ]}
+                  />
+                ))}
+              </View>
+
+              <TextInput
+                accessibilityLabel="日记正文"
+                allowFontScaling={false}
+                multiline
+                value={content}
+                onChangeText={setContent}
+                placeholder="关上房门，把今晚真实的念头一字一句写在这张纸上"
+                placeholderTextColor="rgba(110, 96, 83, 0.56)"
+                selectionColor={colors.amber}
+                style={styles.paperBodyInput}
+              />
+            </View>
 
             <Animated.View
               pointerEvents="none"
@@ -377,7 +404,7 @@ export default function DiaryEditorScreen({
 
           {!isIsoDateValid ? (
             <Text accessibilityRole="alert" style={styles.errorText}>
-              日期请使用 YYYY-MM-DD 格式（例如 2026-11-22）。
+              日期请使用 YYYY-MM-DD 格式（例如 2026-11-22）
             </Text>
           ) : null}
           {error ? (
@@ -557,12 +584,11 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    paddingTop: 108,
-    paddingHorizontal: spacing.x4,
-    paddingLeft: spacing.x7,
-    gap: 30,
   },
   ruledLine: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
     height: 1,
     backgroundColor: colors.diaryRule,
   },
@@ -588,18 +614,28 @@ const styles = StyleSheet.create({
     color: colors.diaryInk,
     fontFamily: fonts.handwriting,
     fontSize: 23,
-    lineHeight: 30,
+    lineHeight: 32,
+    includeFontPadding: false,
     paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.diaryRule,
+  },
+  bodyPaperArea: {
+    flex: 1,
+    minHeight: BODY_LINE_HEIGHT * 8,
+    position: 'relative',
   },
   paperBodyInput: {
     flex: 1,
-    minHeight: 260,
+    minHeight: BODY_LINE_HEIGHT * 8,
     color: colors.diaryInk,
     fontFamily: fonts.handwriting,
     fontSize: 20,
-    lineHeight: 31,
+    lineHeight: BODY_LINE_HEIGHT,
+    includeFontPadding: false,
     textAlignVertical: 'top',
-    paddingTop: 2,
+    paddingTop: 6,
+    paddingBottom: 0,
   },
   archiveStamp: {
     position: 'absolute',

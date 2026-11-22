@@ -317,7 +317,10 @@ export default function CapsuleScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={[styles.flex, styles.bodyContent]}>
-          <PageHeader title="情感胶囊" subtitle="装进真实的语音与真心话，由 TA 亲手拆封" />
+          <PageHeader
+            title="情感胶囊"
+            subtitle={'装进真实的语音与真心话\n由 TA 亲手拆封'}
+          />
 
           {!keyboardMetrics.visible ? (
             <View style={styles.artifactStage}>
@@ -365,10 +368,10 @@ export default function CapsuleScreen() {
                     ? '松开手指即可取消本次录音'
                     : '松开底部语音按钮保存声音并转文字，上滑取消'
                   : voiceStage === 'transcribing'
-                    ? '请稍候，很快会把你的原声与文字一起封存。'
+                    ? '请稍候，正在整理原声与文字'
                     : capsuleVoiceReady
-                      ? '可试听原声或微调文字；发出后对方轻点拆封即可同时听见与看见。'
-                      : '按住下方按钮录音；只有真实录下的心情才能装进情感胶囊。'}
+                      ? '可试听原声或微调文字\n对方拆封后即可同时听见与看见'
+                      : '按住下方按钮录音\n录下的声音才能封进情感胶囊'}
               </Text>
             </View>
             {capsuleVoiceReady && capsuleVoiceAudio?.uri && voiceStage === 'idle' ? (
@@ -538,7 +541,7 @@ export default function CapsuleScreen() {
           </View>
 
           <Text style={styles.disclaimer}>
-            发送到对话时表面会隐藏文字内容，保留拆封惊喜。
+            发送后界面默认隐藏正文，保留拆封惊喜
           </Text>
         </View>
       </KeyboardAvoidingView>
@@ -563,9 +566,10 @@ const styles = StyleSheet.create({
   },
   voiceNotice: {
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     padding: spacing.x3,
     flexDirection: 'row',
     alignItems: 'center',
@@ -681,9 +685,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x3,
     gap: spacing.x2,
-    backgroundColor: colors.desk,
+    backgroundColor: colors.glassSurfaceStrong,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopColor: colors.glassBorder,
   },
   voiceHoldBar: {
     minHeight: 48,

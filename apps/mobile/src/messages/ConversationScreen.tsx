@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { router } from 'expo-router';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -17,7 +17,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,15 +49,16 @@ import {
   type PermissionScope,
 } from '@/messages/components/PermissionDialog';
 import type { ConversationTransport, RealtimeMessage } from '@/messages/transport';
-import { usePrototype } from '@/prototype/PrototypeContext';
-import type { CommunicationStatusKind } from '@/prototype/types';
-import { ResponseGuidanceSheet } from '@/responseGuidance/ResponseGuidanceSheet';
-import type { ResponseGuidanceTransport } from '@/responseGuidance/types';
+import { PrivateVentScreen } from '@/privateVent/PrivateVentScreen';
 import type {
+  PrivateReflection,
   PrivateVentTransport,
   RecordedAudio,
   VoiceRecorder,
 } from '@/privateVent/types';
+import { usePrototype } from '@/prototype/PrototypeContext';
+import type { CommunicationStatusKind } from '@/prototype/types';
+import type { ResponseGuidanceTransport } from '@/responseGuidance/types';
 import type { SpeechToTextTransport } from '@/speechToText/types';
 import type {
   PartnerStatus,
@@ -66,6 +67,7 @@ import type {
   PartnerStatusTransport,
 } from '@/status/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { copyToClipboard } from '@/utils/clipboard';
 import { useVoicePlayback } from './useVoicePlayback';
 import { MediaPermissionError } from './attachments';
 import type { LocalMediaAsset, UploadedAttachment } from './attachments';
@@ -121,6 +123,8 @@ interface ConversationScreenProps {
   now?: () => Date;
   statusRefreshMs?: number;
   currentUserId: string;
+  currentUserAvatarKey?: AvatarKey;
+  currentUserAvatarUrl?: string | null;
   partnerName: string;
   partnerAvatarKey?: AvatarKey;
   partnerAvatarUrl?: string | null;
@@ -204,6 +208,10 @@ function partnerStatusExtension(status: PartnerStatus, now: Date): string {
   return new Date(Math.min(desired, latestAllowed)).toISOString();
 }
 
+function getTimestampMs(): number {
+  return Date.now();
+}
+
 function mergeServerMessages(
   current: RealtimeMessage[],
   incoming: RealtimeMessage[],
@@ -220,9 +228,12 @@ export function ConversationScreen({
   guidanceTransport,
   statusTransport,
   mamaiTransport,
+  privateVentTransport,
   now = () => new Date(),
   statusRefreshMs = 30_000,
   currentUserId,
+  currentUserAvatarKey,
+  currentUserAvatarUrl,
   partnerName,
   partnerAvatarKey,
   partnerAvatarUrl,
@@ -234,6 +245,7 @@ export function ConversationScreen({
   speechToTextTransport,
 }: ConversationScreenProps) {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const keyboardMetrics = useKeyboardMetrics();
   const {
     composerDraft,
@@ -241,8 +253,6 @@ export function ConversationScreen({
     partnerStatus,
     setPartnerStatus,
     clearPartnerStatus,
-    guidanceDraft,
-    setGuidanceDraft,
     refreshCommonMemories,
   } = usePrototype();
   const [messages, setMessages] = useState<RealtimeMessage[]>([]);
@@ -281,13 +291,31 @@ export function ConversationScreen({
   const [showReplyTimes, setShowReplyTimes] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [messageSheet, setMessageSheet] = useState<RealtimeMessage | null>(null);
+  const [popoverAnchor, setPopoverAnchor] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [replyingTo, setReplyingTo] = useState<RealtimeMessage | null>(null);
   const [editingMessage, setEditingMessage] = useState<RealtimeMessage | null>(null);
-  const [editDraft, setEditDraft] = useState('');
+  const [composerFocusSignal, setComposerFocusSignal] = useState(0);
+  const [copyToast, setCopyToast] = useState(false);
   const [messageActionError, setMessageActionError] = useState<string | null>(null);
   const [pendingMessageDeletion, setPendingMessageDeletion] = useState<
     'me' | 'everyone' | null
   >(null);
+  const bubbleRefs = useRef<
+    Record<
+      string,
+      {
+        measureInWindow?: (
+          callback: (x: number, y: number, width: number, height: number) => void,
+        ) => void;
+      } | null
+    >
+  >({});
+  const copyToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [recordingVoice, setRecordingVoice] = useState(false);
@@ -472,21 +500,89 @@ export function ConversationScreen({
       setNextCursor(page.next_cursor);
       setLoadError(null);
     } catch {
-      setLoadError('更早的消息暂时无法加载，请稍后重试。');
+      setLoadError('更早的消息暂时无法加载，请稍后重试');
     } finally {
       isLoadingOlderRef.current = false;
       setIsLoadingOlder(false);
     }
   };
 
+  const effectiveVentTransport = useMemo<PrivateVentTransport | null>(() => {
+    if (privateVentTransport) return privateVentTransport;
+    if (!guidanceTransport || !guidanceTarget) return null;
+    const targetId = guidanceTarget.id;
+    return {
+      createReflection: async (sourceText: string): Promise<PrivateReflection> => {
+        const res = await guidanceTransport.generate(targetId);
+        const nowIso = new Date().toISOString();
+        return {
+          id: `guidance-${targetId}`,
+          source_text: sourceText,
+          analysis: {
+            surface_emotion: res.context.guesses[0] || res.guidance.empathy,
+            triggering_event: res.context.observations[0] || sourceText,
+            possible_need: res.guidance.listening,
+            desired_response: res.guidance.action,
+          },
+          drafts: {
+            emotion_only: res.guidance.empathy,
+            need_minimal: res.guidance.action,
+            original: sourceText,
+          },
+          created_at: nowIso,
+          expires_at: nowIso,
+        };
+      },
+    };
+  }, [guidanceTarget, guidanceTransport, privateVentTransport]);
+
   const openGuidance = () => {
-    if (!messageSheet || !guidanceTransport) return;
-    if (guidanceTarget?.id !== messageSheet.id) {
-      setGuidanceDraft('');
+    if (!messageSheet) return;
+    if (!privateVentTransport && !guidanceTransport) {
+      setMessageSheet(null);
+      router.push('/private-vent');
+      return;
     }
     setGuidanceTarget(messageSheet);
     setMessageSheet(null);
     setGuidanceVisible(true);
+  };
+
+  const openMessagePopover = (message: RealtimeMessage) => {
+    setMessageActionError(null);
+    setPopoverAnchor(null);
+    setMessageSheet(message);
+    const node = bubbleRefs.current[message.id];
+    if (typeof node?.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        if (width > 0 && height > 0) {
+          setPopoverAnchor({ x, y, width, height });
+        }
+      });
+    }
+  };
+
+  const handleCopyMessage = (message: RealtimeMessage) => {
+    const text =
+      message.message_type === 'capsule'
+        ? '一枚封存的情感胶囊'
+        : message.content || '';
+    if (text) {
+      void copyToClipboard(text);
+      setCopyToast(true);
+      if (copyToastTimer.current) clearTimeout(copyToastTimer.current);
+      copyToastTimer.current = setTimeout(() => setCopyToast(false), 1600);
+    }
+    setMessageSheet(null);
+  };
+
+  const startInlineEdit = (message: RealtimeMessage) => {
+    setMessageActionError(null);
+    setReplyingTo(null);
+    setEditingMessage(message);
+    setComposerDraft(message.content);
+    setMessageSheet(null);
+    setComposerFocusSignal((v) => v + 1);
   };
 
   const updatePartnerStatus = async (
@@ -611,6 +707,25 @@ export function ConversationScreen({
   const sendComposerDraft = () => {
     const content = composerDraft.trim();
     if (!content) return;
+    if (editingMessage) {
+      if (!transport.editMessage) {
+        setMessageActionError('当前不支持修改这条消息');
+        return;
+      }
+      const targetId = editingMessage.id;
+      setMessageActionError(null);
+      void transport
+        .editMessage(targetId, content)
+        .then((updated) => {
+          applyUpdatedMessage(updated);
+          setEditingMessage(null);
+          setComposerDraft('');
+        })
+        .catch(() => {
+          setMessageActionError('消息没有修改成功，请稍后重试');
+        });
+      return;
+    }
     const pending: PendingMessage = {
       localId: newLocalId(),
       idempotencyKey: newIdempotencyKey(),
@@ -656,22 +771,7 @@ export function ConversationScreen({
       await refreshCommonMemories();
       setMessageSheet(null);
     } catch {
-      setMessageActionError('收藏状态没有保存成功，请稍后重试。');
-    }
-  };
-
-  const saveEditedMessage = async () => {
-    if (!editingMessage || !transport.editMessage) return;
-    const content = editDraft.trim();
-    if (!content) return;
-    setMessageActionError(null);
-    try {
-      const updated = await transport.editMessage(editingMessage.id, content);
-      applyUpdatedMessage(updated);
-      setEditingMessage(null);
-      setMessageSheet(null);
-    } catch {
-      setMessageActionError('消息没有修改成功，请稍后重试。');
+      setMessageActionError('收藏状态没有保存成功，请稍后重试');
     }
   };
 
@@ -687,7 +787,7 @@ export function ConversationScreen({
       }
       setMessageSheet(null);
     } catch {
-      setMessageActionError('消息没有删除成功，请稍后重试。');
+      setMessageActionError('消息没有删除成功，请稍后重试');
     }
   };
 
@@ -947,7 +1047,7 @@ export function ConversationScreen({
     }
     await voiceRecorder.start();
     recordingVoiceRef.current = true;
-    recordingStartedAt.current = Date.now();
+    recordingStartedAt.current = getTimestampMs();
     lastDurationSecRef.current = 0;
     lastMeteringBucketRef.current = -45;
     setRecordingVoice(true);
@@ -957,7 +1057,7 @@ export function ConversationScreen({
     recordingInterval.current = setInterval(() => {
       if (!recordingVoiceRef.current || !recordingStartedAt.current) return;
       const status = voiceRecorder.getStatus?.();
-      const elapsed = status?.duration_ms ?? Date.now() - recordingStartedAt.current;
+      const elapsed = status?.duration_ms ?? getTimestampMs() - recordingStartedAt.current;
       const elapsedSec = Math.floor(elapsed / 1000);
       if (elapsedSec !== lastDurationSecRef.current) {
         lastDurationSecRef.current = elapsedSec;
@@ -1016,6 +1116,7 @@ export function ConversationScreen({
   useEffect(
     () => () => {
       clearRecordingTimers();
+      if (copyToastTimer.current) clearTimeout(copyToastTimer.current);
       if (recordingVoiceRef.current) {
         recordingVoiceRef.current = false;
         void voiceRecorder?.cancel();
@@ -1074,7 +1175,7 @@ export function ConversationScreen({
               pressed && styles.pressed,
             ]}
           >
-            <MaMaiAvatar size={30} />
+            <MaMaiAvatar size={32} />
             {hasUnreadStateCard ? <View style={styles.mamaiUnreadDot} /> : null}
           </Pressable>
         </View>
@@ -1187,7 +1288,7 @@ export function ConversationScreen({
             <View style={styles.emptyState}>
               <Ionicons name="chatbubble-ellipses-outline" size={24} color={colors.lavenderDark} />
               <Text style={styles.emptyTitle}>从一句真心话开始</Text>
-              <Text style={styles.emptyBody}>这里只有你们两个人能看到。</Text>
+              <Text style={styles.emptyBody}>这里只有你们两个人能看到</Text>
             </View>
           ) : null}
           {loadState === 'ready' && nextCursor ? (
@@ -1225,41 +1326,56 @@ export function ConversationScreen({
                     <UserAvatar
                       avatarKey={partnerAvatarKey}
                       avatarUrl={partnerAvatarUrl}
-                      size={30}
+                      size={40}
                     />
                   </View>
                 ) : null}
                 <View style={[styles.messageColumn, mine && styles.messageColumnMine]}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      message.message_type === 'capsule' && !message.recalled_at
-                        ? '封存的情感胶囊，轻点开启'
-                        : mine
-                          ? `我发送的消息：${message.content || message.message_type}`
-                          : `收到的消息：${message.content || message.message_type}`
-                    }
-                    onPress={() => {
-                      if (message.message_type === 'capsule' && !message.recalled_at) {
-                        openCapsuleModal(message);
-                        return;
-                      }
-                      const url = message.metadata?.url;
-                      if (typeof url !== 'string') return;
-                      if (message.message_type === 'file') {
-                        void Linking.openURL(url);
-                      } else if (
-                        message.message_type === 'image' ||
-                        message.message_type === 'video'
-                      ) {
-                        setMediaViewer({
-                          kind: message.message_type,
-                          url,
-                        });
-                      }
+                  <View
+                    collapsable={false}
+                    ref={(node) => {
+                      bubbleRefs.current[message.id] = node as unknown as {
+                        measureInWindow?: (
+                          callback: (
+                            x: number,
+                            y: number,
+                            width: number,
+                            height: number,
+                          ) => void,
+                        ) => void;
+                      } | null;
                     }}
-                    onLongPress={() => setMessageSheet(message)}
-                    delayLongPress={260}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        message.message_type === 'capsule' && !message.recalled_at
+                          ? '封存的情感胶囊，轻点开启'
+                          : mine
+                            ? `我发送的消息：${message.content || message.message_type}`
+                            : `收到的消息：${message.content || message.message_type}`
+                      }
+                      onPress={() => {
+                        if (message.message_type === 'capsule' && !message.recalled_at) {
+                          openCapsuleModal(message);
+                          return;
+                        }
+                        const url = message.metadata?.url;
+                        if (typeof url !== 'string') return;
+                        if (message.message_type === 'file') {
+                          void Linking.openURL(url);
+                        } else if (
+                          message.message_type === 'image' ||
+                          message.message_type === 'video'
+                        ) {
+                          setMediaViewer({
+                            kind: message.message_type,
+                            url,
+                          });
+                        }
+                      }}
+                      onLongPress={() => openMessagePopover(message)}
+                      delayLongPress={260}
                     style={({ pressed }) => [
                       styles.bubble,
                       mine ? styles.myBubble : styles.partnerBubble,
@@ -1371,7 +1487,8 @@ export function ConversationScreen({
                         {message.content}
                       </Text>
                     )}
-                  </Pressable>
+                    </Pressable>
+                  </View>
                   <View style={[styles.messageMeta, mine && styles.messageMetaMine]}>
                     <Text style={styles.time}>{formatMessageTime(message.created_at)}</Text>
                     {mine ? (
@@ -1382,6 +1499,15 @@ export function ConversationScreen({
                     ) : null}
                   </View>
                 </View>
+                {mine ? (
+                  <View style={styles.smallAvatar}>
+                    <UserAvatar
+                      avatarKey={currentUserAvatarKey}
+                      avatarUrl={currentUserAvatarUrl}
+                      size={40}
+                    />
+                  </View>
+                ) : null}
               </View>
             );
           })}
@@ -1451,6 +1577,13 @@ export function ConversationScreen({
                   </Text>
                 )}
               </View>
+              <View style={styles.smallAvatar}>
+                <UserAvatar
+                  avatarKey={currentUserAvatarKey}
+                  avatarUrl={currentUserAvatarUrl}
+                  size={40}
+                />
+              </View>
             </View>
           ))}
         </ScrollView>
@@ -1482,6 +1615,35 @@ export function ConversationScreen({
           ) : null}
         </View>
 
+        {copyToast ? (
+          <View style={styles.copyToastPill}>
+            <Ionicons name="checkmark-circle" size={14} color={colors.amberBright} />
+            <Text style={styles.copyToastText}>已复制</Text>
+          </View>
+        ) : null}
+        {editingMessage ? (
+          <View style={styles.editComposerPreview}>
+            <View style={styles.replyComposerLine} />
+            <View style={styles.replyComposerCopy}>
+              <Text style={styles.replyComposerLabel}>正在编辑消息</Text>
+              <Text numberOfLines={1} style={styles.replyComposerText}>
+                {editingMessage.content}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="取消编辑"
+              onPress={() => {
+                setEditingMessage(null);
+                setComposerDraft('');
+                setMessageActionError(null);
+              }}
+              style={styles.replyComposerClose}
+            >
+              <Ionicons name="close" size={18} color={colors.inkSoft} />
+            </Pressable>
+          </View>
+        ) : null}
         {replyingTo ? (
           <View style={styles.replyComposerPreview}>
             <View style={styles.replyComposerLine} />
@@ -1518,6 +1680,11 @@ export function ConversationScreen({
               {attachmentError}
             </Text>
           ) : null}
+          {messageActionError ? (
+            <Text accessibilityRole="alert" style={styles.composerError}>
+              {messageActionError}
+            </Text>
+          ) : null}
           <MessageComposer
             value={composerDraft}
             onChangeText={setComposerDraft}
@@ -1530,7 +1697,6 @@ export function ConversationScreen({
             onCamera={handleCamera}
             onFile={handleFile}
             onStatus={handleStatus}
-            onPrivateVent={() => router.push('/private-vent')}
             recording={recordingVoice}
             recordingDurationMs={recordingDurationMs}
             recordingMetering={recordingMetering}
@@ -1538,6 +1704,7 @@ export function ConversationScreen({
             panelHeight={keyboardMetrics.panelHeight}
             keyboardVisible={keyboardMetrics.visible}
             onPanelChange={handlePanelChange}
+            focusSignal={composerFocusSignal}
           />
         </View>
       </KeyboardAvoidingView>
@@ -1559,7 +1726,7 @@ export function ConversationScreen({
       />
 
       <BottomSheet visible={statusSheet} onClose={() => setStatusSheet(false)} title="现在的沟通状态">
-        <Text style={styles.sheetDescription}>状态会显示具体结束时间，不产生催促提醒。</Text>
+        <Text style={styles.sheetDescription}>状态会显示具体结束时间，不产生催促提醒</Text>
         {activeOwnStatus && statusTransport ? (
           <View style={styles.currentStatusPanel}>
             <Text style={styles.currentStatusLabel}>你的当前状态</Text>
@@ -1622,7 +1789,7 @@ export function ConversationScreen({
           <View style={styles.replyTimePanel}>
             <Text style={styles.replyTimeTitle}>选择回复时间</Text>
             <Text style={styles.replyTimeHint}>
-              只显示明确时间，最多可以选择未来 24 小时。
+              只显示明确时间{'\n'}最多可选择未来 24 小时
             </Text>
             <View style={styles.replyTimeOptions}>
               {[1, 4, 8, 12].map((hours) => (
@@ -1664,153 +1831,241 @@ export function ConversationScreen({
         </Pressable>
       </BottomSheet>
 
-      <BottomSheet
-        visible={Boolean(messageSheet)}
-        onClose={() => {
+      <Modal
+        visible={Boolean(messageSheet) && pendingMessageDeletion === null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
           setMessageSheet(null);
-          setEditingMessage(null);
           setMessageActionError(null);
         }}
       >
-        {messageSheet ? (
-          <>
-            <View style={styles.quoteBubble}>
-              <Text numberOfLines={3} style={styles.quoteText}>
-                {messageSheet.recalled_at
-                  ? '这条消息已撤回'
-                  : messageSheet.message_type === 'capsule'
-                    ? '一枚封存的情感胶囊'
-                    : messageSheet.content || '一条附件消息'}
-              </Text>
+        {messageSheet ? (() => {
+          const isMine = messageSheet.sender_id === currentUserId;
+          const isRecalled = Boolean(messageSheet.recalled_at);
+          const vpWidth = screenWidth || 390;
+          const vpHeight = screenHeight || 844;
+          const popoverWidth = isRecalled ? 92 : isMine ? 236 : 292;
+          const popoverHeight = isRecalled ? 72 : 136;
+          const centerX = popoverAnchor
+            ? popoverAnchor.x + popoverAnchor.width / 2
+            : vpWidth / 2;
+          const left = popoverAnchor
+            ? Math.max(
+                12,
+                Math.min(centerX - popoverWidth / 2, vpWidth - popoverWidth - 12),
+              )
+            : Math.round((vpWidth - popoverWidth) / 2);
+          const showAbove = popoverAnchor
+            ? popoverAnchor.y - popoverHeight - 14 >= insets.top + 8
+            : true;
+          const top = popoverAnchor
+            ? showAbove
+              ? popoverAnchor.y - popoverHeight - 10
+              : Math.min(
+                  popoverAnchor.y + popoverAnchor.height + 10,
+                  vpHeight - popoverHeight - insets.bottom - 16,
+                )
+            : Math.round(vpHeight * 0.34);
+          const arrowLeft = Math.max(
+            16,
+            Math.min(centerX - left - 6, popoverWidth - 28),
+          );
+
+          return (
+            <View style={styles.popoverBackdrop}>
+              <Pressable
+                accessibilityLabel="关闭消息操作浮层"
+                onPress={() => {
+                  setMessageSheet(null);
+                  setMessageActionError(null);
+                }}
+                style={StyleSheet.absoluteFill}
+              />
+              <View
+                accessibilityLabel="消息操作浮层"
+                style={[styles.popoverCard, { left, top, width: popoverWidth }]}
+              >
+                {!showAbove ? (
+                  <View
+                    style={[
+                      styles.popoverArrow,
+                      styles.popoverArrowTop,
+                      { left: arrowLeft },
+                    ]}
+                  />
+                ) : null}
+                {isRecalled ? (
+                  <View style={styles.popoverRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setPendingMessageDeletion('me')}
+                      style={styles.popoverItem}
+                    >
+                      <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                      <Text style={[styles.popoverLabel, styles.dangerText]}>删除</Text>
+                    </Pressable>
+                  </View>
+                ) : isMine ? (
+                  <>
+                    <View style={styles.popoverRow}>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setReplyingTo(messageSheet);
+                          setMessageSheet(null);
+                        }}
+                        style={styles.popoverItem}
+                      >
+                        <Ionicons name="return-up-back-outline" size={20} color={colors.ink} />
+                        <Text style={styles.popoverLabel}>引用</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => handleCopyMessage(messageSheet)}
+                        style={styles.popoverItem}
+                      >
+                        <Ionicons name="copy-outline" size={19} color={colors.ink} />
+                        <Text style={styles.popoverLabel}>复制</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => void toggleMessageFavorite(messageSheet)}
+                        style={styles.popoverItem}
+                      >
+                        <Ionicons
+                          name={messageSheet.favorite ? 'star' : 'star-outline'}
+                          size={20}
+                          color={messageSheet.favorite ? colors.amberBright : colors.ink}
+                        />
+                        <Text style={styles.popoverLabel}>
+                          {messageSheet.favorite ? '取消收藏' : '收藏'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <View style={styles.popoverDivider} />
+                    <View style={styles.popoverRow}>
+                      {messageSheet.message_type === 'text' ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => startInlineEdit(messageSheet)}
+                          style={styles.popoverItem}
+                        >
+                          <Ionicons name="create-outline" size={20} color={colors.ink} />
+                          <Text style={styles.popoverLabel}>编辑</Text>
+                        </Pressable>
+                      ) : null}
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setPendingMessageDeletion('everyone')}
+                        style={styles.popoverItem}
+                      >
+                        <Ionicons name="arrow-undo-outline" size={20} color={colors.danger} />
+                        <Text style={[styles.popoverLabel, styles.dangerText]}>撤回</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setPendingMessageDeletion('me')}
+                        style={styles.popoverItem}
+                      >
+                        <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                        <Text style={[styles.popoverLabel, styles.dangerText]}>删除</Text>
+                      </Pressable>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <View style={styles.popoverRow}>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setReplyingTo(messageSheet);
+                          setMessageSheet(null);
+                        }}
+                        style={styles.popoverItem}
+                      >
+                        <Ionicons name="return-up-back-outline" size={20} color={colors.ink} />
+                        <Text style={styles.popoverLabel}>引用</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => handleCopyMessage(messageSheet)}
+                        style={styles.popoverItem}
+                      >
+                        <Ionicons name="copy-outline" size={19} color={colors.ink} />
+                        <Text style={styles.popoverLabel}>复制</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => void toggleMessageFavorite(messageSheet)}
+                        style={styles.popoverItem}
+                      >
+                        <Ionicons
+                          name={messageSheet.favorite ? 'star' : 'star-outline'}
+                          size={20}
+                          color={messageSheet.favorite ? colors.amberBright : colors.ink}
+                        />
+                        <Text style={styles.popoverLabel}>
+                          {messageSheet.favorite ? '取消收藏' : '收藏'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setPendingMessageDeletion('me')}
+                        style={styles.popoverItem}
+                      >
+                        <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                        <Text style={[styles.popoverLabel, styles.dangerText]}>删除</Text>
+                      </Pressable>
+                    </View>
+                    <View style={styles.popoverDivider} />
+                    <View style={styles.popoverRow}>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setMaMaiAnchorMessage(messageSheet);
+                          setMessageSheet(null);
+                          setMaMaiSheetVisible(true);
+                        }}
+                        style={styles.popoverItemWide}
+                      >
+                        <Ionicons
+                          name="chatbubble-ellipses-outline"
+                          size={19}
+                          color={colors.amberBright}
+                        />
+                        <Text style={styles.popoverLabelWide}>跟麦麦聊这句</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={openGuidance}
+                        style={styles.popoverItemWide}
+                      >
+                        <Ionicons name="sparkles-outline" size={19} color={colors.amberBright} />
+                        <Text style={styles.popoverLabelWide}>请麦麦帮我回应</Text>
+                      </Pressable>
+                    </View>
+                  </>
+                )}
+                {messageActionError ? (
+                  <Text accessibilityRole="alert" style={styles.actionError}>
+                    {messageActionError}
+                  </Text>
+                ) : null}
+                {showAbove ? (
+                  <View
+                    style={[
+                      styles.popoverArrow,
+                      styles.popoverArrowBottom,
+                      { left: arrowLeft },
+                    ]}
+                  />
+                ) : null}
+              </View>
             </View>
-            {editingMessage?.id === messageSheet.id ? (
-              <View style={styles.editPanel}>
-                <TextInput
-                  accessibilityLabel="编辑消息"
-                  multiline
-                  value={editDraft}
-                  onChangeText={setEditDraft}
-                  style={[styles.composerInput, styles.editInput]}
-                />
-                <View style={styles.editActions}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setEditingMessage(null)}
-                    style={styles.textAction}
-                  >
-                    <Text style={styles.textActionMuted}>取消</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => void saveEditedMessage()}
-                    style={styles.textAction}
-                  >
-                    <Text style={styles.textActionPrimary}>保存修改</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.messageActions}>
-                {!messageSheet.recalled_at ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setReplyingTo(messageSheet);
-                      setMessageSheet(null);
-                    }}
-                    style={styles.messageAction}
-                  >
-                    <Ionicons name="return-up-back-outline" size={20} color={colors.lavenderDark} />
-                    <Text style={styles.messageActionText}>引用</Text>
-                  </Pressable>
-                ) : null}
-                {!messageSheet.recalled_at ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => void toggleMessageFavorite(messageSheet)}
-                    style={styles.messageAction}
-                  >
-                    <Ionicons
-                      name={messageSheet.favorite ? 'star' : 'star-outline'}
-                      size={20}
-                      color="#C28A2C"
-                    />
-                    <Text style={styles.messageActionText}>
-                      {messageSheet.favorite ? '取消收藏' : '收藏'}
-                    </Text>
-                  </Pressable>
-                ) : null}
-                {messageSheet.sender_id === currentUserId &&
-                messageSheet.message_type === 'text' &&
-                !messageSheet.recalled_at ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setEditingMessage(messageSheet);
-                      setEditDraft(messageSheet.content);
-                    }}
-                    style={styles.messageAction}
-                  >
-                    <Ionicons name="create-outline" size={20} color={colors.lavenderDark} />
-                    <Text style={styles.messageActionText}>编辑</Text>
-                  </Pressable>
-                ) : null}
-                {messageSheet.sender_id !== currentUserId ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={openGuidance}
-                    style={styles.messageAction}
-                  >
-                    <Ionicons name="sparkles-outline" size={20} color={colors.lavenderDark} />
-                    <Text style={styles.messageActionText}>请麦麦帮我回应</Text>
-                  </Pressable>
-                ) : null}
-                {!messageSheet.recalled_at ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setMaMaiAnchorMessage(messageSheet);
-                      setMessageSheet(null);
-                      setMaMaiSheetVisible(true);
-                    }}
-                    style={styles.messageAction}
-                  >
-                    <Ionicons
-                      name="chatbubble-ellipses-outline"
-                      size={20}
-                      color={colors.lavenderDark}
-                    />
-                    <Text style={styles.messageActionText}>跟麦麦聊聊这句</Text>
-                  </Pressable>
-                ) : null}
-                {messageSheet.sender_id === currentUserId && !messageSheet.recalled_at ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setPendingMessageDeletion('everyone')}
-                    style={styles.messageAction}
-                  >
-                    <Ionicons name="arrow-undo-outline" size={20} color={colors.danger} />
-                    <Text style={[styles.messageActionText, styles.dangerText]}>撤回</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setPendingMessageDeletion('me')}
-                  style={styles.messageAction}
-                >
-                  <Ionicons name="trash-outline" size={20} color={colors.danger} />
-                  <Text style={[styles.messageActionText, styles.dangerText]}>删除</Text>
-                </Pressable>
-              </View>
-            )}
-            {messageActionError ? (
-              <Text accessibilityRole="alert" style={styles.actionError}>
-                {messageActionError}
-              </Text>
-            ) : null}
-          </>
-        ) : null}
-      </BottomSheet>
+          );
+        })() : null}
+      </Modal>
 
       <ConfirmDialog
         visible={pendingMessageDeletion !== null}
@@ -1835,23 +2090,27 @@ export function ConversationScreen({
         }}
       />
 
-      {guidanceTarget && guidanceTransport ? (
-        <ResponseGuidanceSheet
-          key={guidanceTarget.id}
-          visible={guidanceVisible}
-          message={guidanceTarget}
-          transport={guidanceTransport}
-          draft={guidanceDraft}
-          onDraftChange={setGuidanceDraft}
-          onPutInComposer={() => {
-            const text = guidanceDraft.trim();
-            if (!text) return;
-            setComposerDraft(text);
-            setGuidanceVisible(false);
-          }}
-          onClose={() => setGuidanceVisible(false)}
-        />
-      ) : null}
+      <Modal
+        visible={Boolean(guidanceVisible && guidanceTarget && effectiveVentTransport)}
+        animationType="slide"
+        onRequestClose={() => setGuidanceVisible(false)}
+      >
+        {guidanceTarget && effectiveVentTransport ? (
+          <PrivateVentScreen
+            key={guidanceTarget.id}
+            transport={effectiveVentTransport}
+            quotedMessage={guidanceTarget}
+            onPutInComposer={(text) => {
+              const trimmed = text.trim();
+              if (!trimmed) return;
+              setComposerDraft(trimmed);
+              setGuidanceVisible(false);
+              setComposerFocusSignal((v) => v + 1);
+            }}
+            onClose={() => setGuidanceVisible(false)}
+          />
+        ) : null}
+      </Modal>
 
       <MaMaiSheet
         visible={mamaiSheetVisible}
@@ -2098,9 +2357,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
   },
   mamaiUnreadDot: {
     position: 'absolute',
@@ -2154,9 +2413,9 @@ const styles = StyleSheet.create({
     minHeight: 42,
     borderRadius: 14,
     paddingHorizontal: spacing.x3,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -2318,21 +2577,21 @@ const styles = StyleSheet.create({
   },
   messageRow: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'flex-start',
     gap: spacing.x2,
   },
   messageRowMine: {
     justifyContent: 'flex-end',
   },
   smallAvatar: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   messageColumn: {
-    maxWidth: '76%',
+    maxWidth: '72%',
     gap: 5,
   },
   messageColumnMine: {
@@ -2345,13 +2604,15 @@ const styles = StyleSheet.create({
   },
   partnerBubble: {
     borderBottomLeftRadius: 7,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.glassBubblePartner,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
   },
   myBubble: {
     borderBottomRightRadius: 7,
-    backgroundColor: colors.amber,
+    backgroundColor: colors.glassBubbleMine,
+    borderWidth: 1,
+    borderColor: 'rgba(232,179,115,0.40)',
   },
   stickerBubble: {
     backgroundColor: 'transparent',
@@ -2423,7 +2684,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   myMessageText: {
-    color: colors.amberOn,
+    color: colors.ink,
   },
   capsuleMessage: {
     gap: 6,
@@ -2481,7 +2742,7 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   myReplyQuote: {
-    borderLeftColor: 'rgba(26,21,17,0.45)',
+    borderLeftColor: colors.amberBright,
   },
   replyQuoteText: {
     color: colors.inkSoft,
@@ -2490,7 +2751,7 @@ const styles = StyleSheet.create({
     lineHeight: 15,
   },
   myReplyQuoteText: {
-    color: colors.amberOn,
+    color: 'rgba(242,235,225,0.85)',
   },
   recalledText: {
     color: colors.inkSoft,
@@ -2608,16 +2869,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  composerArea: {
-    paddingTop: spacing.x3,
-    paddingHorizontal: spacing.x4,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing.x2,
-    backgroundColor: colors.desk,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
-  },
   composerDock: {
     backgroundColor: colors.desk,
   },
@@ -2629,14 +2880,46 @@ const styles = StyleSheet.create({
     fontSize: 10,
     textAlign: 'center',
   },
+  copyToastPill: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: spacing.x2,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+  },
+  copyToastText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  editComposerPreview: {
+    marginHorizontal: spacing.x4,
+    marginBottom: spacing.x1,
+    minHeight: 48,
+    borderRadius: radius.medium,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: 'rgba(232,179,115,0.34)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.x3,
+    gap: spacing.x2,
+  },
   replyComposerPreview: {
     marginHorizontal: spacing.x4,
     marginBottom: spacing.x1,
     minHeight: 48,
     borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.x3,
@@ -2669,40 +2952,6 @@ const styles = StyleSheet.create({
     height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  plusButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 16,
-    backgroundColor: colors.amberSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  composerInput: {
-    flex: 1,
-    minHeight: 42,
-    maxHeight: 104,
-    borderRadius: 16,
-    paddingHorizontal: spacing.x4,
-    paddingVertical: 10,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.warmBorder,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  sendButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 16,
-    backgroundColor: colors.amber,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendButtonDisabled: {
-    opacity: 0.38,
   },
   sheetAction: {
     minHeight: 70,
@@ -2893,71 +3142,87 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 12,
   },
-  quoteBubble: {
-    borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
-    padding: spacing.x4,
+  popoverBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 9, 8, 0.24)',
   },
-  quoteText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    ...typeScale.body,
-  },
-  messageActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.x2,
-  },
-  messageAction: {
-    minWidth: '30%',
-    minHeight: 52,
-    flexGrow: 1,
-    borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
+  popoverCard: {
+    position: 'absolute',
+    borderRadius: 14,
+    backgroundColor: 'rgba(34, 30, 27, 0.96)',
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    paddingHorizontal: spacing.x2,
+    paddingVertical: spacing.x2,
+    gap: spacing.x1,
+    shadowColor: '#000',
+    shadowOpacity: 0.42,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
+  },
+  popoverRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.x1,
-    paddingHorizontal: spacing.x2,
+    justifyContent: 'space-around',
   },
-  messageActionText: {
+  popoverItem: {
+    flex: 1,
+    minHeight: 54,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 4,
+    borderRadius: 10,
+  },
+  popoverItemWide: {
+    flex: 1,
+    minHeight: 54,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+  },
+  popoverLabel: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  popoverLabelWide: {
     color: colors.amberBright,
     fontFamily: fonts.body,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  popoverDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    marginHorizontal: spacing.x2,
+  },
+  popoverArrow: {
+    position: 'absolute',
+    width: 12,
+    height: 12,
+    backgroundColor: 'rgba(34, 30, 27, 0.96)',
+    transform: [{ rotate: '45deg' }],
+    borderColor: colors.glassBorder,
+  },
+  popoverArrowTop: {
+    top: -6,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+  },
+  popoverArrowBottom: {
+    bottom: -6,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
   },
   dangerText: {
     color: colors.danger,
-  },
-  editPanel: {
-    gap: spacing.x3,
-  },
-  editInput: {
-    minHeight: 100,
-    textAlignVertical: 'top',
-  },
-  editActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.x4,
-  },
-  textAction: {
-    minHeight: 42,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.x3,
-  },
-  textActionMuted: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-  },
-  textActionPrimary: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '700',
   },
   actionError: {
     color: colors.danger,
@@ -2976,9 +3241,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxHeight: '78%',
     borderRadius: 24,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.amber,
+    borderColor: colors.glassBorder,
     padding: spacing.x5,
     gap: spacing.x3,
   },
@@ -3015,9 +3280,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x3,
     borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
     padding: spacing.x3,
   },
   unsealVoiceCircle: {

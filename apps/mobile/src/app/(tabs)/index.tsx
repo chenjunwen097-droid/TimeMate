@@ -18,41 +18,49 @@ import {
   Screen,
   SectionTitle,
 } from '@/components/AppChrome';
-import { RelationshipOrbs, SunsetScene } from '@/components/Illustrations';
-import { UserAvatar } from '@/components/UserAvatar';
-import { emotions } from '@/prototype/fixtures';
+import { EmotionIcon } from '@/components/EmotionIcon';
+import {
+  CapsuleMiniArtifact,
+  DiaryMiniArtifact,
+  PolaroidMiniArtifact,
+  RelationshipOrbs,
+  SandboxMiniArtifact,
+  SunsetScene,
+} from '@/components/Illustrations';
+import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
+import { resolveEmotion } from '@/prototype/fixtures';
+import type { Emotion, StatusCard } from '@/prototype/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import type { StatusCard } from '@/prototype/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
 const quickEntries = [
   {
     title: '状态卡片',
-    subtitle: '共享状态',
-    icon: 'albums-outline' as const,
-    tint: 'rgba(217, 148, 120, 0.18)',
+    subtitle: '贴一张此刻拍立得',
+    glow: 'rgba(217, 148, 120, 0.24)',
     route: '/emotion/card' as const,
+    renderArtifact: () => <PolaroidMiniArtifact />,
   },
   {
     title: '情感胶囊',
-    subtitle: '快速发送',
-    icon: 'sparkles-outline' as const,
-    tint: 'rgba(221, 161, 94, 0.18)',
+    subtitle: '封存原声与心意',
+    glow: 'rgba(221, 161, 94, 0.26)',
     route: '/emotion/capsule' as const,
+    renderArtifact: () => <CapsuleMiniArtifact />,
   },
   {
-    title: '日记',
-    subtitle: '记录今日',
-    icon: 'book-outline' as const,
-    tint: 'rgba(108, 163, 142, 0.18)',
+    title: '私密日记',
+    subtitle: '暖米信纸钢笔手写',
+    glow: 'rgba(123, 181, 159, 0.22)',
     route: '/emotion/diary' as const,
+    renderArtifact: () => <DiaryMiniArtifact />,
   },
   {
     title: '关系沙盘',
-    subtitle: '探索内心',
-    icon: 'leaf-outline' as const,
-    tint: 'rgba(124, 147, 176, 0.18)',
+    subtitle: '看清彼此内心需求',
+    glow: 'rgba(133, 158, 192, 0.24)',
     route: '/relationship/sandbox' as const,
+    renderArtifact: () => <SandboxMiniArtifact />,
   },
 ];
 
@@ -68,16 +76,16 @@ export default function HomeScreen() {
   const compact = height < 760;
   const [selectedStatusCard, setSelectedStatusCard] = useState<{
     card: StatusCard;
-    emotion: (typeof emotions)[number];
+    emotion: Emotion;
   } | null>(null);
   const [confirmingCancelStatus, setConfirmingCancelStatus] = useState(false);
   const [cancellingStatus, setCancellingStatus] = useState(false);
   const [cancelStatusError, setCancelStatusError] = useState<string | null>(null);
   const myEmotion = currentStatusCard
-    ? emotions.find((emotion) => emotion.key === currentStatusCard.emotion) ?? emotions[0]
+    ? resolveEmotion(currentStatusCard.emotion)
     : null;
   const partnerEmotion = partnerStatusCard
-    ? emotions.find((emotion) => emotion.key === partnerStatusCard.emotion) ?? emotions[0]
+    ? resolveEmotion(partnerStatusCard.emotion)
     : null;
   const visibleStatusCards = [
     partnerStatusCard && partnerEmotion
@@ -97,17 +105,20 @@ export default function HomeScreen() {
     >
       <View style={styles.brandRow}>
         <View style={styles.brand}>
-          <LinearGradient
+          <View
             accessibilityLabel="TimeMate 品牌图标"
-            colors={['#DDA15E', '#9C6231']}
             style={styles.brandMark}
           >
-            <Ionicons name="heart" size={30} color={colors.white} />
-            <Ionicons name="heart" size={22} color="#E95668" style={styles.brandHeart} />
-            <View style={[styles.brandDot, styles.brandDotOne]} />
-            <View style={[styles.brandDot, styles.brandDotTwo]} />
-            <View style={[styles.brandDot, styles.brandDotThree]} />
-          </LinearGradient>
+            <View style={styles.brandLogoGlow} />
+            <View style={[styles.brandMiniBlob, styles.brandMiniBlue]}>
+              <View style={styles.brandMiniEye} />
+              <View style={styles.brandMiniEye} />
+            </View>
+            <View style={[styles.brandMiniBlob, styles.brandMiniPeach]}>
+              <View style={styles.brandMiniEye} />
+              <View style={styles.brandMiniEye} />
+            </View>
+          </View>
           <View>
             <Text style={styles.brandName}>TimeMate</Text>
             <Text style={styles.brandLine}>在意彼此，也照顾自己</Text>
@@ -121,23 +132,23 @@ export default function HomeScreen() {
           <Pressable
             accessibilityLabel="打开麦麦聊天"
             onPress={() => router.push('/mamai')}
-            style={styles.bell}
+            style={({ pressed }) => [styles.bell, pressed && styles.pressed]}
           >
-            <Ionicons name="chatbubble-ellipses-outline" size={21} color={colors.ink} />
+            <MaMaiAvatar size={28} />
           </Pressable>
         </View>
       </View>
 
       <View style={[styles.hero, compact && styles.heroCompact]}>
         <LinearGradient
-          colors={['#2B231C', '#211B17']}
+          colors={['rgba(54, 42, 33, 0.84)', 'rgba(29, 24, 20, 0.72)']}
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.heroHalo} />
         <View style={styles.heroCopy}>
           <Text style={styles.heroTitle}>今天过得怎么样？</Text>
           <Text numberOfLines={2} style={styles.heroBody}>
-            选一张照片和心情，分享你此刻的状态。
+            选一张照片和心情，分享你此刻的状态
           </Text>
           <View style={[styles.heroAction, compact && styles.heroActionCompact]}>
             <PrimaryButton
@@ -190,11 +201,7 @@ export default function HomeScreen() {
                       </View>
                     </View>
                     <View style={styles.statusMood}>
-                      <Ionicons
-                        name={emotion.icon as keyof typeof Ionicons.glyphMap}
-                        size={14}
-                        color={emotion.color}
-                      />
+                      <EmotionIcon emotionKey={emotion.key} size={16} />
                       <Text style={[styles.statusMoodText, { color: emotion.color }]}>
                         {emotion.label}
                       </Text>
@@ -235,11 +242,7 @@ export default function HomeScreen() {
                         </View>
                       </View>
                       <View style={styles.statusMood}>
-                        <Ionicons
-                          name={emotion.icon as keyof typeof Ionicons.glyphMap}
-                          size={13}
-                          color={emotion.color}
-                        />
+                        <EmotionIcon emotionKey={emotion.key} size={15} />
                         <Text style={[styles.statusMoodText, { color: emotion.color }]}>
                           {emotion.label}
                         </Text>
@@ -279,7 +282,7 @@ export default function HomeScreen() {
                   {statusSyncState === 'loading' ? '正在同步你们的状态' : '还没有共享状态'}
                 </Text>
                 <Text style={styles.statusEmptyBody}>
-                  {statusSyncError ?? '写下一张状态卡片，TA 打开首页就能看到。'}
+                  {statusSyncError ?? '写下一张状态卡片，TA 打开首页就能看到'}
                 </Text>
               </View>
             </Pressable>
@@ -301,13 +304,14 @@ export default function HomeScreen() {
                 pressed && styles.pressed,
               ]}
             >
-              <View style={[styles.quickIcon, compact && styles.quickIconCompact, { backgroundColor: entry.tint }]}>
-                <Ionicons name={entry.icon} size={compact ? 20 : 22} color={colors.lavenderDark} />
-              </View>
+              <View style={[styles.quickCornerGlow, { backgroundColor: entry.glow }]} />
               <View style={styles.quickCopy}>
                 <Text style={styles.quickTitle}>{entry.title}</Text>
-                <Text style={styles.quickSubtitle}>{entry.subtitle}</Text>
+                <Text numberOfLines={1} style={styles.quickSubtitle}>
+                  {entry.subtitle}
+                </Text>
               </View>
+              <View style={styles.quickArtifactWrap}>{entry.renderArtifact()}</View>
             </Pressable>
           ))}
         </View>
@@ -369,13 +373,9 @@ export default function HomeScreen() {
                       { backgroundColor: selectedStatusCard.emotion.tint },
                     ]}
                   >
-                    <Ionicons
-                      name={
-                        selectedStatusCard.emotion
-                          .icon as keyof typeof Ionicons.glyphMap
-                      }
-                      size={52}
-                      color={selectedStatusCard.emotion.color}
+                    <EmotionIcon
+                      emotionKey={selectedStatusCard.emotion.key}
+                      size={66}
                     />
                     <Text
                       style={[
@@ -395,13 +395,9 @@ export default function HomeScreen() {
                         { backgroundColor: selectedStatusCard.emotion.tint },
                       ]}
                     >
-                      <Ionicons
-                        name={
-                          selectedStatusCard.emotion
-                            .icon as keyof typeof Ionicons.glyphMap
-                        }
-                        size={15}
-                        color={selectedStatusCard.emotion.color}
+                      <EmotionIcon
+                        emotionKey={selectedStatusCard.emotion.key}
+                        size={17}
                       />
                       <Text
                         style={[
@@ -551,38 +547,51 @@ const styles = StyleSheet.create({
   },
   brandMark: {
     width: 44,
-    height: 40,
+    height: 44,
     borderRadius: 15,
+    backgroundColor: '#1E1814',
+    borderWidth: 1,
+    borderColor: 'rgba(233, 185, 127, 0.36)',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    overflow: 'hidden',
     transform: [{ rotate: '-5deg' }],
   },
-  brandHeart: {
+  brandLogoGlow: {
     position: 'absolute',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(221, 161, 94, 0.24)',
   },
-  brandDot: {
+  brandMiniBlob: {
     position: 'absolute',
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#F0C64C',
+    width: 19,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: '#F2EBE1',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
   },
-  brandDotOne: {
-    top: 1,
-    right: 2,
+  brandMiniBlue: {
+    left: 4,
+    bottom: 9,
+    backgroundColor: '#667D99',
   },
-  brandDotTwo: {
-    top: 10,
-    left: 1,
-    width: 3,
-    height: 3,
-  },
-  brandDotThree: {
+  brandMiniPeach: {
     right: 4,
-    bottom: 4,
-    width: 3,
-    height: 3,
+    bottom: 9,
+    backgroundColor: '#CE866A',
+  },
+  brandMiniEye: {
+    width: 2.5,
+    height: 2.5,
+    borderRadius: 1.5,
+    backgroundColor: '#1E1713',
   },
   brandName: {
     color: colors.lavenderDark,
@@ -610,9 +619,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     minHeight: 30,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
   },
   immersiveSlotText: {
     color: colors.amberBright,
@@ -624,9 +634,10 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 16,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -635,7 +646,8 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
     paddingHorizontal: spacing.x5,
     paddingVertical: spacing.x4,
   },
@@ -713,11 +725,12 @@ const styles = StyleSheet.create({
   statusCard: {
     flex: 1,
     minHeight: 96,
-    borderRadius: 18,
+    borderRadius: 20,
     padding: spacing.x2,
     gap: 6,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
   },
   statusCardCompact: {
     minHeight: 84,
@@ -744,10 +757,11 @@ const styles = StyleSheet.create({
   statusEmpty: {
     flex: 1,
     minHeight: 86,
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
-    backgroundColor: colors.surface,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
+    backgroundColor: colors.glassSurface,
     paddingHorizontal: spacing.x4,
     flexDirection: 'row',
     alignItems: 'center',
@@ -886,53 +900,58 @@ const styles = StyleSheet.create({
   quickGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.x2,
+    justifyContent: 'space-between',
+    rowGap: spacing.x2,
   },
   quickTile: {
-    width: '48%',
-    minHeight: 90,
-    borderRadius: 18,
-    backgroundColor: colors.surface,
+    width: '48.6%',
+    minHeight: 102,
+    borderRadius: 20,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
-    padding: spacing.x2,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing.x2,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: spacing.x3,
+    justifyContent: 'space-between',
+    overflow: 'hidden',
   },
   quickTileCompact: {
-    minHeight: 78,
+    minHeight: 86,
+    paddingVertical: spacing.x2,
   },
-  quickIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  quickIconCompact: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
+  quickCornerGlow: {
+    position: 'absolute',
+    right: -20,
+    bottom: -20,
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    opacity: 0.72,
   },
   quickCopy: {
-    alignItems: 'center',
-    gap: 3,
+    alignItems: 'flex-start',
+    gap: 2,
+    zIndex: 2,
   },
   quickTitle: {
     color: colors.ink,
     fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: '700',
-    textAlign: 'center',
   },
   quickSubtitle: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 10,
-    lineHeight: 14,
-    textAlign: 'center',
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  quickArtifactWrap: {
+    position: 'absolute',
+    right: 12,
+    bottom: 10,
+    zIndex: 2,
   },
   note: {
     borderRadius: 24,

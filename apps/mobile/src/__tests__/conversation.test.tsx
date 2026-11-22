@@ -1,6 +1,6 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { useState } from 'react';
-import { Linking, Pressable, ScrollView, Text } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ConversationScreen } from '@/messages/ConversationScreen';
@@ -106,6 +106,8 @@ async function renderConversation(
       file_name: string;
       size_bytes: number;
     }) => Promise<UploadedAttachment>;
+    currentUserAvatarUrl: string;
+    partnerAvatarUrl: string;
   }> = {},
 ) {
   return await render(
@@ -540,7 +542,7 @@ describe('Couple Conversation', () => {
     );
   });
 
-  it('edits an owned text message from the long-press menu', async () => {
+  it('edits an owned text message inline from the bottom composer and copies text via popover', async () => {
     const mine = message('mine-action', aliceId, '原来的表达');
     const editMessage = jest.fn(async (_messageId: string, content: string) => ({
       ...mine,
@@ -561,14 +563,29 @@ describe('Couple Conversation', () => {
       await screen.findByLabelText('我发送的消息：原来的表达'),
       'longPress',
     );
+    expect(screen.getByText('复制')).toBeTruthy();
     await fireEvent.press(screen.getByText('编辑'));
-    await fireEvent.changeText(screen.getByLabelText('编辑消息'), '更清楚的表达');
-    await fireEvent.press(screen.getByText('保存修改'));
+
+    expect(screen.getByText('正在编辑消息')).toBeTruthy();
+    expect(screen.getByLabelText('取消编辑')).toBeTruthy();
+    const composerInput = screen.getByLabelText('消息输入框');
+    expect(composerInput.props.value).toBe('原来的表达');
+
+    await fireEvent.changeText(composerInput, '更清楚的表达');
+    await fireEvent.press(screen.getByLabelText('发送消息'));
 
     await waitFor(() =>
       expect(editMessage).toHaveBeenCalledWith('mine-action', '更清楚的表达'),
     );
     expect(await screen.findByText('更清楚的表达')).toBeTruthy();
+    expect(screen.queryByText('正在编辑消息')).toBeNull();
+
+    await fireEvent(
+      screen.getByLabelText('我发送的消息：更清楚的表达'),
+      'longPress',
+    );
+    await fireEvent.press(screen.getByText('复制'));
+    expect(await screen.findByText('已复制')).toBeTruthy();
   });
 
   it('requires confirmation before recalling an owned message', async () => {
@@ -779,5 +796,57 @@ describe('Couple Conversation', () => {
 
     await fireEvent.press(screen.getByLabelText('合上胶囊'));
     expect(screen.queryByLabelText('情感胶囊拆封弹窗')).toBeNull();
+  });
+
+  it('renders 40px partner and own avatars beside chat messages', async () => {
+    const partnerMsg = message('m-bob', bobId, '到家啦', '2026-11-15T10:00:00Z');
+    const ownMsg = message('m-alice', aliceId, '我也刚到', '2026-11-15T10:01:00Z');
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn(async () => ({
+          items: [partnerMsg, ownMsg],
+          next_cursor: null,
+        })),
+      }),
+      {
+        currentUserAvatarUrl: 'https://cdn.example/alice-avatar.png',
+        partnerAvatarUrl: 'https://cdn.example/bob-avatar.png',
+      },
+    );
+
+    await screen.findByText('到家啦');
+    await screen.findByText('我也刚到');
+
+    type JsonNode = {
+      type: string;
+      props: { source?: { uri?: string }; style?: unknown };
+      children?: (JsonNode | string)[] | null;
+    };
+    const collectImages = (
+      node: JsonNode | JsonNode[] | string | null,
+    ): JsonNode[] => {
+      if (!node || typeof node === 'string') return [];
+      if (Array.isArray(node)) return node.flatMap(collectImages);
+      const own = node.type === 'Image' ? [node] : [];
+      const kids = node.children ? node.children.flatMap(collectImages) : [];
+      return [...own, ...kids];
+    };
+
+    const images = collectImages(screen.toJSON() as JsonNode | null);
+    const aliceAvatars = images.filter(
+      (node) => node.props.source?.uri === 'https://cdn.example/alice-avatar.png',
+    );
+    const bobRowAvatars = images.filter(
+      (node) =>
+        node.props.source?.uri === 'https://cdn.example/bob-avatar.png' &&
+        StyleSheet.flatten(node.props.style as never)?.width === 38 &&
+        StyleSheet.flatten(node.props.style as never)?.height === 38,
+    );
+    expect(aliceAvatars.length).toBeGreaterThanOrEqual(1);
+    expect(StyleSheet.flatten(aliceAvatars[0].props.style as never)).toMatchObject({
+      width: 38,
+      height: 38,
+    });
+    expect(bobRowAvatars.length).toBeGreaterThanOrEqual(1);
   });
 });
