@@ -7,13 +7,18 @@ from app.auth.schemas import AvatarKey
 
 StatusCardEmotion = Literal[
     "joy",
+    "excited",
     "missing",
-    "understood",
-    "sad",
+    "calm",
+    "expecting",
+    "cozy",
     "tired",
+    "sad",
+    "heartbroken",
     "anxious",
     "angry",
-    "calm",
+    "confused",
+    "understood",
     "other",
 ]
 

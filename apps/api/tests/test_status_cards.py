@@ -233,3 +233,21 @@ def test_owner_can_cancel_active_status_without_removing_common_memory(
     assert [item["id"] for item in alice_view["memories"]] == [card["id"]]
     assert [item["id"] for item in bob_view["memories"]] == [card["id"]]
     assert [item["source_id"] for item in bob_memories["items"]] == [card["id"]]
+
+
+def test_expanded_v2_1_status_card_emotions_are_accepted(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _session_factory = auth_runtime
+    alice = register(client, "alice@example.com")
+    bob = register(client, "bob@example.com")
+    pair_users(client, alice, bob)
+
+    for emotion in ("excited", "expecting", "cozy", "heartbroken", "confused"):
+        resp = client.post(
+            "/api/v1/status-cards",
+            headers=headers(alice),
+            json={"emotion": emotion, "note": f"mood {emotion}"},
+        )
+        assert resp.status_code == 201
+        assert resp.json()["emotion"] == emotion
