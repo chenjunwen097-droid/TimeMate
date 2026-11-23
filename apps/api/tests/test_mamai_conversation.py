@@ -328,3 +328,62 @@ def test_mamai_voice_anchor_keeps_duration_preview_and_feeds_silent_transcript(
         assert selected_ctx is not None
         assert "语音 6″" in selected_ctx
         assert "刚才语气太急了，其实只是怕你不开心" in selected_ctx
+
+
+def test_mamai_bilateral_translate_returns_gentle_and_empathy_drafts(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = auth_runtime
+    alice = _register(client, "bi-alice@example.com", "阿梨")
+
+    resp = client.post(
+        "/api/v1/mamai/bilateral-translate",
+        headers=_headers(alice),
+        json={"content": "你每次都是这样，根本不在乎我的感受"},
+    )
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["original"] == "你每次都是这样，根本不在乎我的感受"
+    assert payload["emotion_detected"]
+    assert payload["gentle_draft"]
+    assert payload["empathy_draft"]
+    assert payload["gentle_draft"] != payload["original"]
+
+    bad_resp = client.post(
+        "/api/v1/mamai/bilateral-translate",
+        headers=_headers(alice),
+        json={"content": "   "},
+    )
+    assert bad_resp.status_code == 422
+
+
+def test_mamai_four_stage_rich_blocks_and_history_restoration(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = auth_runtime
+    alice = _register(client, "blocks-alice@example.com", "阿梨")
+
+    stage1_resp = client.post(
+        "/api/v1/mamai/messages",
+        headers=_headers(alice),
+        json={"content": "今天心里堵堵的，也不知道为什么突然这么委屈"},
+    )
+    assert stage1_resp.status_code == 200
+    stage1_msg = stage1_resp.json()["assistant_message"]
+    assert stage1_msg["questions"]
+    assert len(stage1_msg["questions"]) >= 1
+
+    history = client.get("/api/v1/mamai/messages", headers=_headers(alice)).json()
+    assistant_items = [item for item in history["items"] if item["role"] == "assistant"]
+    assert assistant_items
+    assert assistant_items[-1]["questions"] == stage1_msg["questions"]
+
+    stage0_resp = client.post(
+        "/api/v1/mamai/messages",
+        headers=_headers(alice),
+        json={"content": "TA 说今晚有点累先睡了，请帮我想两句温柔一点的回复"},
+    )
+    assert stage0_resp.status_code == 200
+    stage0_msg = stage0_resp.json()["assistant_message"]
+    assert stage0_msg["table"] is not None
+    assert stage0_msg["draft_cards"] and len(stage0_msg["draft_cards"]) >= 2

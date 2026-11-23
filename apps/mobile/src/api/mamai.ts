@@ -11,6 +11,31 @@ export interface MaMaiEpisode {
   updated_at: string;
 }
 
+export interface MaMaiTableBlock {
+  headers: string[];
+  rows: string[][];
+}
+
+export interface MaMaiQuestionBlock {
+  id: string;
+  title: string;
+  allow_multiple?: boolean;
+  options: string[];
+  other_placeholder?: string;
+}
+
+export interface MaMaiDraftCard {
+  label: string;
+  text: string;
+}
+
+export interface BilateralTranslation {
+  original: string;
+  emotion_detected: string;
+  gentle_draft: string;
+  empathy_draft: string;
+}
+
 export interface MaMaiApiMessage {
   id: string;
   episode_id: string;
@@ -20,6 +45,9 @@ export interface MaMaiApiMessage {
   anchor_preview?: string | null;
   suggested_draft?: string | null;
   quick_prompts: string[];
+  table?: MaMaiTableBlock | null;
+  questions?: MaMaiQuestionBlock[];
+  draft_cards?: MaMaiDraftCard[];
   skill_used?: string | null;
   safety_triggered?: boolean;
   card_type?: string | null;
@@ -117,6 +145,7 @@ export interface MaMaiTransport {
   requestConflictAnalysis?: (
     evaluationId?: string | null,
   ) => Promise<ConflictAnalysisRecord>;
+  translateBilateralMessage?: (content: string) => Promise<BilateralTranslation>;
 }
 
 function parseSseFrames(
@@ -304,6 +333,14 @@ export function createMaMaiTransport(
       body: JSON.stringify({ evaluation_id: evaluationId ?? null }),
     });
 
+  const translateBilateralMessage = (
+    content: string,
+  ): Promise<BilateralTranslation> =>
+    request<BilateralTranslation>('/api/v1/mamai/bilateral-translate', {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    });
+
   return {
     loadHistory,
     sendMessage,
@@ -315,5 +352,6 @@ export function createMaMaiTransport(
     getMonitoringConsent,
     setMonitoringConsent,
     requestConflictAnalysis,
+    translateBilateralMessage,
   };
 }

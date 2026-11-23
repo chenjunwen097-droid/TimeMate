@@ -331,4 +331,45 @@ describe('Home', () => {
     );
     expect(removeMemory).not.toHaveBeenCalled();
   });
+
+  it('displays the full uncropped status photo with resizeMode="contain" inside the showcase modal', async () => {
+    const photoStatus = {
+      id: 'status-photo',
+      owner_id: 'me',
+      owner_name: '晚晚',
+      owner_avatar_key: 'lavender' as const,
+      emotion: 'calm' as const,
+      note: '今天傍晚的天色很温柔。',
+      has_photo: true,
+      photo_url: 'http://media.test/download/home-status.jpg',
+      published_at: '2026-11-17T11:00:00Z',
+      expires_at: '2099-11-19T11:00:00Z',
+    };
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider
+          statusSync={{
+            load: async () => ({
+              mine: photoStatus as never,
+              partner: null,
+              memories: [],
+            }),
+            publish: async () => photoStatus as never,
+            removeMemory: jest.fn(),
+            cancelActive: jest.fn(),
+          }}
+          useFixtureStatusCards={false}
+        >
+          <HomeScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.press(await screen.findByLabelText('查看晚晚的状态卡片'));
+    const fullImage = await screen.findByLabelText('状态卡片大图');
+    expect(fullImage.props.resizeMode).toBe('contain');
+    expect(fullImage.props.source).toEqual({
+      uri: 'http://media.test/download/home-status.jpg',
+    });
+  });
 });

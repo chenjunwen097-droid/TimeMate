@@ -27,6 +27,11 @@ import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { pickDynamicMaMaiPrompts } from '@/mamai/dynamicPrompts';
 import { MaMaiPreferencesPanel } from '@/mamai/MaMaiPreferencesPanel';
 import { MaMaiPromptCards } from '@/mamai/MaMaiPromptCards';
+import {
+  MaMaiDraftCardsView,
+  MaMaiQuestionGroupView,
+  MaMaiTableView,
+} from '@/mamai/MaMaiRichBlocks';
 import type { RealtimeMessage } from '@/messages/transport';
 import type { PrivateVentTransport } from '@/privateVent/types';
 import { useOptionalPrototype } from '@/prototype/PrototypeContext';
@@ -196,17 +201,61 @@ export function MaMaiSheet({
         trimmed.includes('回复') || trimmed.includes('开口')
           ? '我看到你发的消息了，这件事我有点在意，方便的时候我们可以慢慢聊聊吗？'
           : null;
-      const localReply: MaMaiApiMessage = {
-        id: nextLocalMessageId('local-ai'),
-        episode_id: 'local',
-        role: 'assistant',
-        content: localDraft
-          ? `我先帮你把情绪顺一顺，如果想回复对方，可以试试这样开口：「${localDraft}」`
-          : '我听见你了。先不用急着整理成体面的答案，愿意多说说让你最在意的那一点吗？',
-        suggested_draft: localDraft,
-        quick_prompts: quickPrompts,
-        created_at: nowIsoString(),
-      };
+      const localReply: MaMaiApiMessage = localDraft
+        ? {
+            id: nextLocalMessageId('local-ai'),
+            episode_id: 'local',
+            role: 'assistant',
+            content: `好，不绕弯子，你可以先试着用这句温柔起手：「${localDraft}」`,
+            suggested_draft: localDraft,
+            table: {
+              headers: ['回应角度', '适用效果'],
+              rows: [
+                ['柔和起手', '降温不指责，让对方更愿意听完'],
+                ['明确需要', '温和说出具体期待，减少猜忌'],
+              ],
+            },
+            draft_cards: [
+              { label: '柔和起手', text: localDraft },
+              {
+                label: '明确需要',
+                text: '我现在心里有点委屈，等你忙完方便时我们好好聊几句可以吗？',
+              },
+            ],
+            quick_prompts: quickPrompts,
+            created_at: nowIsoString(),
+          }
+        : {
+            id: nextLocalMessageId('local-ai'),
+            episode_id: 'local',
+            role: 'assistant',
+            content: '我听见你了。先帮你把浅层感受对一对，接下来按你舒服的节奏聊：',
+            suggested_draft: null,
+            questions: [
+              {
+                id: 'local-q1',
+                title: '下面哪种感觉最贴近你此刻的心境？',
+                allow_multiple: true,
+                options: [
+                  '有点委屈，觉得期待落空了',
+                  '想说出来但怕吵僵',
+                  '今天比较累，想被温柔接住',
+                ],
+              },
+              {
+                id: 'local-q2',
+                title: '你想怎么继续这一步？',
+                allow_multiple: false,
+                options: [
+                  '浅聊快回：问我1轮倾向马上拟回复',
+                  '深度梳理：分2~3轮理清真正卡点',
+                  '先不深聊：先陪我待会儿就好',
+                ],
+              },
+            ],
+            quick_prompts: quickPrompts,
+            created_at: nowIsoString(),
+          };
       setMessages((current) => [...current, optimisticUser, localReply]);
       setSending(false);
       scrollToEnd();
@@ -575,7 +624,20 @@ export function MaMaiSheet({
                         >
                           {item.content}
                         </Text>
-                        {!mine && item.suggested_draft ? (
+                        {!mine && item.table ? <MaMaiTableView table={item.table} /> : null}
+                        {!mine && item.questions && item.questions.length > 0 ? (
+                          <MaMaiQuestionGroupView
+                            questions={item.questions}
+                            disabled={sending}
+                            onSubmitAnswers={(answerText) => void handleSendChat(answerText)}
+                          />
+                        ) : null}
+                        {!mine && item.draft_cards && item.draft_cards.length > 0 ? (
+                          <MaMaiDraftCardsView
+                            draftCards={item.draft_cards}
+                            onFill={onPutInComposer}
+                          />
+                        ) : !mine && item.suggested_draft ? (
                           <View style={styles.draftCallout}>
                             <Text style={styles.draftCalloutText}>
                               参考表达：「{item.suggested_draft}」

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -319,5 +320,18 @@ describe('mobile authentication', () => {
     await waitFor(() => expect(screen.getByTestId('auth-status').props.children).toBe('authenticated'));
     expect(screen.getByText('lin@example.com')).toBeTruthy();
     expect(mockedSecureStore.deleteItemAsync).not.toHaveBeenCalled();
+  });
+
+  it('syncs the app brand mark, supports returning to login from register, and allows guest entry from login', async () => {
+    const loginScreen = await renderAuth(<LoginScreen />);
+    expect(loginScreen.getByLabelText('TimeMate 品牌图标')).toBeTruthy();
+    await fireEvent.press(loginScreen.getByLabelText('暂不登录，直接进入体验'));
+    expect(router.replace).toHaveBeenCalledWith('/');
+
+    jest.clearAllMocks();
+    const registerScreen = await renderAuth(<RegisterScreen />);
+    expect(registerScreen.getByLabelText('TimeMate 品牌图标')).toBeTruthy();
+    await fireEvent.press(registerScreen.getByLabelText('返回登录页'));
+    expect(router.replace).toHaveBeenCalledWith('/login');
   });
 });

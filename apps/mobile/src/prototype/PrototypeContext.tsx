@@ -37,6 +37,7 @@ import type {
   PartnerStatus,
   StatusCard,
 } from './types';
+import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
 
 interface PrototypeContextValue {
   selectedEmotion: EmotionKey;
@@ -331,14 +332,30 @@ export function PrototypeProvider({
         return;
       }
       lastStatusSigRef.current = nextSig;
-      setCurrentStatusCard(
-        collection.mine === null ? null : toStatusCard(collection.mine, 'me'),
-      );
-      setPartnerStatusCard(
-        collection.partner === null
-          ? null
-          : toStatusCard(collection.partner, 'partner'),
-      );
+      setCurrentStatusCard((previous) => {
+        if (collection.mine === null) return null;
+        const nextCard = toStatusCard(collection.mine, 'me');
+        return {
+          ...nextCard,
+          ownerAvatarUrl: preserveStableSignedUrl(
+            previous?.ownerAvatarUrl,
+            nextCard.ownerAvatarUrl,
+          ),
+          photoUrl: preserveStableSignedUrl(previous?.photoUrl, nextCard.photoUrl),
+        };
+      });
+      setPartnerStatusCard((previous) => {
+        if (collection.partner === null) return null;
+        const nextCard = toStatusCard(collection.partner, 'partner');
+        return {
+          ...nextCard,
+          ownerAvatarUrl: preserveStableSignedUrl(
+            previous?.ownerAvatarUrl,
+            nextCard.ownerAvatarUrl,
+          ),
+          photoUrl: preserveStableSignedUrl(previous?.photoUrl, nextCard.photoUrl),
+        };
+      });
       if (!memorySync) {
         setCommonMemories((current) =>
           [

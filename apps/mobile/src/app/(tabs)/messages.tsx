@@ -72,6 +72,7 @@ export function formatChatTime(value: string, now = new Date()): string {
 }
 
 export function MessagesScreenView({
+  isPaired = true,
   partnerName,
   partnerAvatarKey,
   partnerAvatarUrl,
@@ -82,6 +83,7 @@ export function MessagesScreenView({
   onOpenMaMai,
   onOpenPartner,
 }: {
+  isPaired?: boolean;
   partnerName: string;
   partnerAvatarKey?: AvatarKey;
   partnerAvatarUrl?: string | null;
@@ -104,7 +106,9 @@ export function MessagesScreenView({
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>消息</Text>
-          <Text style={styles.subtitle}>和麦麦、伴侣的对话</Text>
+          <Text style={styles.subtitle}>
+            {isPaired ? '和麦麦、伴侣的对话' : '先和麦麦聊聊，连接伴侣后这里会看到 TA'}
+          </Text>
         </View>
       </View>
 
@@ -133,40 +137,42 @@ export function MessagesScreenView({
           </View>
         </Pressable>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={onOpenPartner}
-          style={({ pressed }) => [styles.item, pressed && styles.pressed]}
-        >
-          <View style={styles.avatarWrap}>
-            <UserAvatar
-              avatarKey={partnerAvatarKey}
-              avatarUrl={partnerAvatarUrl}
-              size={52}
-            />
-            {partnerSummary.unread_count > 0 ? (
-              <View
-                accessibilityLabel={`${partnerSummary.unread_count} 条伴侣未读消息`}
-                style={styles.unreadBadge}
-              >
-                <Text style={styles.unreadBadgeText}>
-                  {partnerSummary.unread_count > 99
-                    ? '99+'
-                    : partnerSummary.unread_count}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-          <View style={styles.itemCopy}>
-            <View style={styles.itemTitleRow}>
-              <Text style={styles.itemTitle}>{partnerName}</Text>
-              <Text style={styles.itemTime}>{partnerTime}</Text>
+        {isPaired ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onOpenPartner}
+            style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+          >
+            <View style={styles.avatarWrap}>
+              <UserAvatar
+                avatarKey={partnerAvatarKey}
+                avatarUrl={partnerAvatarUrl}
+                size={52}
+              />
+              {partnerSummary.unread_count > 0 ? (
+                <View
+                  accessibilityLabel={`${partnerSummary.unread_count} 条伴侣未读消息`}
+                  style={styles.unreadBadge}
+                >
+                  <Text style={styles.unreadBadgeText}>
+                    {partnerSummary.unread_count > 99
+                      ? '99+'
+                      : partnerSummary.unread_count}
+                  </Text>
+                </View>
+              ) : null}
             </View>
-            <Text numberOfLines={1} style={styles.itemBody}>
-              {formatLatestMessagePreview(partnerSummary.latest)}
-            </Text>
-          </View>
-        </Pressable>
+            <View style={styles.itemCopy}>
+              <View style={styles.itemTitleRow}>
+                <Text style={styles.itemTitle}>{partnerName}</Text>
+                <Text style={styles.itemTime}>{partnerTime}</Text>
+              </View>
+              <Text numberOfLines={1} style={styles.itemBody}>
+                {formatLatestMessagePreview(partnerSummary.latest)}
+              </Text>
+            </View>
+          </Pressable>
+        ) : null}
       </View>
     </Screen>
   );
@@ -175,6 +181,7 @@ export function MessagesScreenView({
 export default function MessagesScreen() {
   const { request, accessToken } = useAuth();
   const { couple } = useCouple();
+  const isPaired = Boolean(couple);
   const { mamaiMessages, mamaiUnread, markMaMaiRead } = usePrototype();
   const [partnerSummary, setPartnerSummary] = useState<ChatSummary>({
     latest: null,
@@ -206,7 +213,9 @@ export default function MessagesScreen() {
       const load = async () => {
         try {
           const [summary, mamaiHistory] = await Promise.all([
-            getChatSummary(request),
+            isPaired
+              ? getChatSummary(request)
+              : Promise.resolve<ChatSummary>({ latest: null, unread_count: 0 }),
             mamaiTransport ? mamaiTransport.loadHistory(10) : Promise.resolve(null),
           ]);
           if (!active) return;
@@ -253,7 +262,7 @@ export default function MessagesScreen() {
         clearInterval(timer);
         unsubscribe?.();
       };
-    }, [liveTransport, mamaiTransport, request]),
+    }, [isPaired, liveTransport, mamaiTransport, request]),
   );
 
   const effectiveMaMaiLatest = accessToken
@@ -268,6 +277,7 @@ export default function MessagesScreen() {
 
   return (
     <MessagesScreenView
+      isPaired={isPaired}
       partnerName={couple?.partner.nickname ?? '伴侣'}
       partnerAvatarKey={couple?.partner.avatar_key}
       partnerAvatarUrl={couple?.partner.avatar_url}

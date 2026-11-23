@@ -5,6 +5,8 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   type GestureResponderEvent,
   Keyboard,
   KeyboardAvoidingView,
@@ -35,6 +37,11 @@ import { useCouple } from '@/couples/CoupleContext';
 import { pickDynamicMaMaiPrompts } from '@/mamai/dynamicPrompts';
 import { MaMaiPreferencesPanel } from '@/mamai/MaMaiPreferencesPanel';
 import { MaMaiPromptCards } from '@/mamai/MaMaiPromptCards';
+import {
+  MaMaiDraftCardsView,
+  MaMaiQuestionGroupView,
+  MaMaiTableView,
+} from '@/mamai/MaMaiRichBlocks';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
@@ -98,6 +105,7 @@ export default function MaMaiChatScreen() {
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingKeyboardFocusRef = useRef(false);
   const keyboardVisibleRef = useRef(keyboardMetrics.visible);
+  const [voiceRevealAnim] = useState(() => new Animated.Value(0));
   const recordingRef = useRef(false);
   const cancelZoneRef = useRef(false);
   const startedAtRef = useRef<number | null>(null);
@@ -736,7 +744,22 @@ export default function MaMaiChatScreen() {
                           >
                             {message.content}
                           </Text>
-                          {!mine && message.suggested_draft ? (
+                          {!mine && message.table ? (
+                            <MaMaiTableView table={message.table} />
+                          ) : null}
+                          {!mine && message.questions && message.questions.length > 0 ? (
+                            <MaMaiQuestionGroupView
+                              questions={message.questions}
+                              disabled={sendingLive}
+                              onSubmitAnswers={(answerText) => void sendTextMessage(answerText)}
+                            />
+                          ) : null}
+                          {!mine && message.draft_cards && message.draft_cards.length > 0 ? (
+                            <MaMaiDraftCardsView
+                              draftCards={message.draft_cards}
+                              onFill={handleFillInCoupleChat}
+                            />
+                          ) : !mine && message.suggested_draft ? (
                             <View style={styles.draftCallout}>
                               <Text style={styles.draftCalloutText}>
                                 参考表达：「{message.suggested_draft}」
@@ -901,43 +924,69 @@ export default function MaMaiChatScreen() {
                 </View>
                 {showVoiceBar ? (
                   <>
-                    <View
-                      accessibilityLabel="按住说话"
-                      accessibilityRole="button"
-                      onStartShouldSetResponder={() => true}
-                      onMoveShouldSetResponder={() => true}
-                      onResponderTerminationRequest={() => false}
-                      onResponderGrant={handleVoiceGrant}
-                      onResponderMove={handleVoiceMove}
-                      onResponderRelease={handleVoiceRelease}
-                      onResponderTerminate={handleVoiceTerminate}
+                    <Animated.View
                       style={[
-                        styles.voiceHoldBar,
-                        (voiceArmed || recording) && styles.voiceHoldBarActive,
+                        styles.voiceHoldAnimatedWrap,
+                        {
+                          opacity: voiceRevealAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0.4, 1],
+                          }),
+                          transform: [
+                            {
+                              translateX: voiceRevealAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [-40, 0],
+                              }),
+                            },
+                            {
+                              scaleX: voiceRevealAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0.9, 1],
+                              }),
+                            },
+                          ],
+                        },
                       ]}
                     >
-                      <Ionicons
-                        name="mic"
-                        size={18}
-                        color={
-                          voiceArmed || recording ? colors.amberOn : colors.amberBright
-                        }
-                      />
-                      <Text
+                      <View
+                        accessibilityLabel="按住说话"
+                        accessibilityRole="button"
+                        onStartShouldSetResponder={() => true}
+                        onMoveShouldSetResponder={() => true}
+                        onResponderTerminationRequest={() => false}
+                        onResponderGrant={handleVoiceGrant}
+                        onResponderMove={handleVoiceMove}
+                        onResponderRelease={handleVoiceRelease}
+                        onResponderTerminate={handleVoiceTerminate}
                         style={[
-                          styles.voiceHoldText,
-                          (voiceArmed || recording) && styles.voiceHoldTextActive,
+                          styles.voiceHoldBar,
+                          (voiceArmed || recording) && styles.voiceHoldBarActive,
                         ]}
                       >
-                        {transcribing
-                          ? '正在识别…'
-                          : recording
-                            ? '松开 结束'
-                            : voiceArmed
-                              ? '准备录音…'
-                              : '按住 说话'}
-                      </Text>
-                    </View>
+                        <Ionicons
+                          name="mic"
+                          size={18}
+                          color={
+                            voiceArmed || recording ? colors.amberOn : colors.amberBright
+                          }
+                        />
+                        <Text
+                          style={[
+                            styles.voiceHoldText,
+                            (voiceArmed || recording) && styles.voiceHoldTextActive,
+                          ]}
+                        >
+                          {transcribing
+                            ? '正在识别…'
+                            : recording
+                              ? '松开 结束'
+                              : voiceArmed
+                                ? '准备录音…'
+                                : '按住 说话'}
+                        </Text>
+                      </View>
+                    </Animated.View>
                     <Pressable
                       accessibilityLabel="展开键盘"
                       accessibilityRole="button"
@@ -989,6 +1038,17 @@ export default function MaMaiChatScreen() {
                           inputRef.current?.blur?.();
                           Keyboard.dismiss();
                           setVoiceMode(true);
+                          if (process.env.JEST_WORKER_ID) {
+                            voiceRevealAnim.setValue(1);
+                          } else {
+                            voiceRevealAnim.setValue(0);
+                            Animated.timing(voiceRevealAnim, {
+                              toValue: 1,
+                              duration: 240,
+                              easing: Easing.out(Easing.cubic),
+                              useNativeDriver: true,
+                            }).start();
+                          }
                         }}
                         style={({ pressed }) => [
                           styles.iconButton,
@@ -1403,8 +1463,11 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '90deg' }],
     marginLeft: 1,
   },
-  voiceHoldBar: {
+  voiceHoldAnimatedWrap: {
     flex: 1,
+  },
+  voiceHoldBar: {
+    width: '100%',
     minHeight: 42,
     borderRadius: 12,
     backgroundColor: colors.surfaceRaised,

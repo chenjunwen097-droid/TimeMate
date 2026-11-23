@@ -1,6 +1,12 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import type {
+  MaMaiEpisode,
+  MaMaiNewTopicResponse,
+  MaMaiSendResponse,
+  MaMaiTransport,
+} from '@/api/mamai';
 import { ConversationScreen } from '@/messages/ConversationScreen';
 import type {
   ConversationTransport,
@@ -24,6 +30,17 @@ const metrics = {
 
 const aliceId = 'user-alice';
 const bobId = 'user-bob';
+
+const activeEpisode: MaMaiEpisode = {
+  id: 'ep-rg-1',
+  status: 'active',
+  anchor_message_id: null,
+  anchor_preview: null,
+  summary: null,
+  turn_count: 0,
+  created_at: '2026-11-15T10:00:00Z',
+  updated_at: '2026-11-15T10:00:00Z',
+};
 
 function message(id: string, senderId: string, content: string): RealtimeMessage {
   return {
@@ -53,38 +70,112 @@ function createConversationTransport(
   };
 }
 
-function createGuidanceTransport() {
+function createUnifiedMaMaiTransport(): MaMaiTransport {
+  let turn = 0;
   return {
-    generate: jest.fn(async (messageId: string) => ({
-      source_message_id: messageId,
-      guidance: {
-        empathy: '听起来今天真的挺累的。谢谢你愿意告诉我。',
-        listening: '你现在更希望我先听你说，还是先给你一点空间？',
-        action: '晚一点方便的时候再聊，我们可以按你的节奏来。',
-      },
-      context: {
-        observations: ['对方明确说今天很累。'],
-        guesses: ['我不确定对方现在更想独处还是被陪伴。'],
-      },
+    loadHistory: jest.fn(async () => ({
+      items: [],
+      active_episode: activeEpisode,
+      quick_prompts: ['给我一句不带刺的回复'],
     })),
-    check: jest.fn(async (_messageId: string, _draft: string) => ({
-      emotion_acknowledged: true,
-      facts_and_guesses_distinguished: true,
-      clear_next_step: true,
+    sendMessage: jest.fn(
+      async (
+        content: string,
+        selectedMessageId?: string | null,
+      ): Promise<MaMaiSendResponse> => {
+        turn += 1;
+        const isFirstTurn = turn === 1;
+        return {
+          user_message: {
+            id: `u-${turn}`,
+            episode_id: activeEpisode.id,
+            role: 'user',
+            content,
+            anchor_message_id: selectedMessageId ?? null,
+            anchor_preview: selectedMessageId ? '今天真的有点累，晚一点再聊。' : null,
+            quick_prompts: [],
+            created_at: '2026-11-15T10:02:00Z',
+          },
+          assistant_message: isFirstTurn
+            ? {
+                id: 'a-1',
+                episode_id: activeEpisode.id,
+                role: 'assistant',
+                content: '先确认一下，你想怎么聊这句？',
+                quick_prompts: [],
+                questions: [
+                  {
+                    id: 'q-depth',
+                    title: '你想让我怎么帮你回应？',
+                    allow_multiple: false,
+                    options: ['浅聊快回 · 直接给表达', '先不深聊，谢谢'],
+                  },
+                ],
+                created_at: '2026-11-15T10:02:01Z',
+              }
+            : {
+                id: 'a-2',
+                episode_id: activeEpisode.id,
+                role: 'assistant',
+                content: '给你两版不带压力的表达对比：',
+                quick_prompts: [],
+                table: {
+                  headers: ['版本', '重点', '适合场景'],
+                  rows: [
+                    ['温柔承接', '先回应对方累了', '对方刚下班'],
+                    ['轻量约定', '留出休息后联系的窗口', '想保留联结感'],
+                  ],
+                },
+                draft_cards: [
+                  {
+                    label: '温柔承接版',
+                    text: '听起来你今天真的辛苦了，先好好休息，方便时再聊。',
+                  },
+                  {
+                    label: '轻量约定版',
+                    text: '抱抱你，今天先早点歇着，明晚有空再慢慢说。',
+                  },
+                ],
+                created_at: '2026-11-15T10:03:01Z',
+              },
+          active_episode: { ...activeEpisode, turn_count: turn },
+          quick_prompts: [],
+        };
+      },
+    ),
+    startNewTopic: jest.fn(async (): Promise<MaMaiNewTopicResponse> => ({
+      active_episode: { ...activeEpisode, id: 'ep-rg-2' },
+      divider_message: {
+        id: 'div-1',
+        episode_id: 'ep-rg-2',
+        role: 'divider',
+        content: '开始新话题',
+        quick_prompts: [],
+        created_at: '2026-11-15T10:04:00Z',
+      },
+      quick_prompts: [],
+    })),
+    listMemories: jest.fn(async () => ({ items: [] })),
+    getMonitoringConsent: jest.fn(async () => ({
+      own_consent: false,
+      partner_consent: false,
+      monitoring_active: false,
+      active_since: null,
+      status_message: '需双方开启后才会在对话出现摩擦时轻声提醒。',
     })),
   };
 }
 
 async function renderConversation(
   conversationTransport: ConversationTransport,
-  guidanceTransport: ReturnType<typeof createGuidanceTransport>,
+  mamaiTransport: MaMaiTransport,
 ) {
   return await render(
     <SafeAreaProvider initialMetrics={metrics}>
       <PrototypeProvider>
         <ConversationScreen
           transport={conversationTransport}
-          guidanceTransport={guidanceTransport}
+          mamaiTransport={mamaiTransport}
           currentUserId={aliceId}
           partnerName="林屿"
         />
@@ -93,139 +184,77 @@ async function renderConversation(
   );
 }
 
-describe('Response Guidance in PrivateVentScreen modal', () => {
+describe('Unified Response Guidance in MaMaiSheet (merged 请麦麦帮我回应 -> 跟麦麦聊这句)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('opens Ask MaMai from a received message and shows two private response drafts', async () => {
+  it('routes partner long-press guidance through 跟麦麦聊这句 with rich questions, other option, comparison table, and manual send', async () => {
     const source = message('partner-1', bobId, '今天真的有点累，晚一点再聊。');
     const conversationTransport = createConversationTransport([source]);
-    const guidanceTransport = createGuidanceTransport();
+    const mamaiTransport = createUnifiedMaMaiTransport();
     const screen = await renderConversation(
       conversationTransport,
-      guidanceTransport,
+      mamaiTransport,
     );
 
     await fireEvent(screen.getByText(source.content), 'longPress');
-    expect(screen.queryByText('这条消息对你意味着什么？')).toBeNull();
-    expect(await screen.findByText('请麦麦帮我回应')).toBeTruthy();
-    await fireEvent.press(screen.getByText('请麦麦帮我回应'));
+    expect(screen.queryByText('请麦麦帮我回应')).toBeNull();
+    expect(await screen.findByText('跟麦麦聊这句')).toBeTruthy();
+    await fireEvent.press(screen.getByText('跟麦麦聊这句'));
 
-    expect(await screen.findByText(`针对 TA 的这句：${source.content}`)).toBeTruthy();
+    expect(
+      await screen.findByText(`围绕这句聊：${source.content}`),
+    ).toBeTruthy();
+
     await fireEvent.changeText(
-      screen.getByLabelText('Private Vent 输入'),
-      '其实我也有点委屈，但想温柔回复',
+      screen.getByLabelText('跟麦麦说说'),
+      '有点委屈，不确定该怎么回才好',
     );
-    await fireEvent.press(screen.getByText('帮我理一理'));
+    await fireEvent.press(screen.getByLabelText('发送给麦麦'));
+
+    expect(await screen.findByText(/你想让我怎么帮你回应？/)).toBeTruthy();
+    expect(screen.getByText('其他（自己描述）')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('其他选项：你想让我怎么帮你回应？'));
+    await fireEvent.changeText(
+      screen.getByLabelText('其他补充：你想让我怎么帮你回应？'),
+      '希望语气柔和一点，不要显得在催他',
+    );
+    await fireEvent.press(screen.getByLabelText('发送回答给麦麦'));
 
     await waitFor(() =>
-      expect(guidanceTransport.generate).toHaveBeenCalledWith(source.id),
+      expect(mamaiTransport.sendMessage).toHaveBeenCalledTimes(2),
     );
-    expect(await screen.findByText('只说心情')).toBeTruthy();
-    expect(screen.getByText('说需要')).toBeTruthy();
-    expect(screen.queryByText('说完整')).toBeNull();
+    expect(await screen.findByLabelText('麦麦对比表格')).toBeTruthy();
+    expect(screen.getByText('温柔承接')).toBeTruthy();
     expect(
-      screen.getByLabelText('编辑表达草稿：只说心情').props.value,
-    ).toBe('听起来今天真的挺累的。谢谢你愿意告诉我。');
-    expect(
-      screen.getByLabelText('编辑表达草稿：说需要').props.value,
-    ).toBe('晚一点方便的时候再聊，我们可以按你的节奏来。');
-    expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
-  });
+      screen.getByText(/听起来你今天真的辛苦了，先好好休息，方便时再聊。/),
+    ).toBeTruthy();
 
-  it('keeps edits local and sends only through the explicit ordinary message path', async () => {
-    const source = message('partner-2', bobId, '今天有点累，晚一点再聊。');
-    const conversationTransport = createConversationTransport([source]);
-    const guidanceTransport = createGuidanceTransport();
-    const screen = await renderConversation(
-      conversationTransport,
-      guidanceTransport,
+    await fireEvent.press(screen.getByLabelText('填入聊天输入框'));
+    expect(screen.getByLabelText('消息输入框').props.value).toBe(
+      '听起来你今天真的辛苦了，先好好休息，方便时再聊。',
     );
-
-    await fireEvent(screen.getByText(source.content), 'longPress');
-    await fireEvent.press(await screen.findByText('请麦麦帮我回应'));
-    await fireEvent.changeText(
-      screen.getByLabelText('Private Vent 输入'),
-      '想让他早点休息',
-    );
-    await fireEvent.press(screen.getByText('帮我理一理'));
-    await screen.findByLabelText('编辑表达草稿：只说心情');
-
-    const editedDraft =
-      '听起来你今天真的很累。晚一点方便时再和我聊聊好吗？';
-    await fireEvent.changeText(
-      screen.getByLabelText('编辑表达草稿：只说心情'),
-      editedDraft,
-    );
-    expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
-
-    await fireEvent.press(screen.getByLabelText('选择并填入：只说心情'));
-    expect(screen.getByLabelText('消息输入框').props.value).toBe(editedDraft);
     expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByLabelText('发送消息'));
     await waitFor(() =>
       expect(conversationTransport.sendMessage).toHaveBeenCalledWith(
-        editedDraft,
+        '听起来你今天真的辛苦了，先好好休息，方便时再聊。',
         expect.any(String),
       ),
     );
-    expect(guidanceTransport.generate).toHaveBeenCalledTimes(1);
   });
 
-  it('retries a failed generation without creating a message', async () => {
-    const source = message('partner-3', bobId, '我现在有点乱，晚点再说。');
-    const conversationTransport = createConversationTransport([source]);
-    const guidanceTransport = createGuidanceTransport();
-    guidanceTransport.generate
-      .mockRejectedValueOnce(new Error('network unavailable'))
-      .mockResolvedValueOnce({
-        source_message_id: source.id,
-        guidance: {
-          empathy: '听起来你现在有点乱，我先不追问。',
-          listening: '你想先静一静，还是愿意说说发生了什么？',
-          action: '等你准备好时告诉我，我们再继续。',
-        },
-        context: {
-          observations: ['对方说现在有点乱。'],
-          guesses: ['我不确定对方更想独处还是被陪伴。'],
-        },
-      });
-    const screen = await renderConversation(
-      conversationTransport,
-      guidanceTransport,
-    );
-
-    await fireEvent(screen.getByText(source.content), 'longPress');
-    await fireEvent.press(await screen.findByText('请麦麦帮我回应'));
-    await fireEvent.changeText(
-      screen.getByLabelText('Private Vent 输入'),
-      '不知道该不该问',
-    );
-    await fireEvent.press(screen.getByText('帮我理一理'));
-
-    expect(await screen.findByText('这次没有整理成功')).toBeTruthy();
-    expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
-
-    await fireEvent.press(screen.getByText('重新整理'));
-
-    expect(await screen.findByText('只说心情')).toBeTruthy();
-    expect(
-      screen.getByLabelText('编辑表达草稿：只说心情').props.value,
-    ).toBe('听起来你现在有点乱，我先不追问。');
-    expect(guidanceTransport.generate).toHaveBeenCalledTimes(2);
-    expect(conversationTransport.sendMessage).not.toHaveBeenCalled();
-  });
-
-  it('shows 2x3 popover without MaMai on own message and 4+2 popover on partner message', async () => {
+  it('shows 2x3 popover without MaMai on own message and unified 跟麦麦聊这句 on partner message', async () => {
     const mine = message('mine-1', aliceId, '这是我自己发的消息。');
     const partner = message('partner-4', bobId, '这是对方发的消息。');
     const conversationTransport = createConversationTransport([mine, partner]);
-    const guidanceTransport = createGuidanceTransport();
+    const mamaiTransport = createUnifiedMaMaiTransport();
     const screen = await renderConversation(
       conversationTransport,
-      guidanceTransport,
+      mamaiTransport,
     );
 
     await fireEvent(
@@ -237,7 +266,6 @@ describe('Response Guidance in PrivateVentScreen modal', () => {
     expect(screen.getByText('复制')).toBeTruthy();
     expect(screen.queryByText('请麦麦帮我回应')).toBeNull();
     expect(screen.queryByText('跟麦麦聊这句')).toBeNull();
-    expect(guidanceTransport.generate).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByLabelText('关闭消息操作浮层'));
 
@@ -245,8 +273,8 @@ describe('Response Guidance in PrivateVentScreen modal', () => {
       screen.getByLabelText(`收到的消息：${partner.content}`),
       'longPress',
     );
-    expect(await screen.findByText('请麦麦帮我回应')).toBeTruthy();
-    expect(screen.getByText('跟麦麦聊这句')).toBeTruthy();
+    expect(await screen.findByText('跟麦麦聊这句')).toBeTruthy();
+    expect(screen.queryByText('请麦麦帮我回应')).toBeNull();
     expect(screen.getByText('复制')).toBeTruthy();
     expect(screen.queryByText('编辑')).toBeNull();
     expect(screen.queryByText('撤回')).toBeNull();

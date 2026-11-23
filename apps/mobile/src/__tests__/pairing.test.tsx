@@ -1,4 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -210,5 +211,26 @@ describe('mobile Couple pairing', () => {
     expect(await screen.findByTestId('pairing-redirect')).toBeTruthy();
     expect(screen.queryByText('创建邀请')).toBeNull();
     expect(screen.queryByLabelText('邀请码')).toBeNull();
+  });
+
+  it('syncs app brand mark, confirms returning to login, and lets unpaired users enter the app', async () => {
+    const fetchMock = jest.fn(async (input: string) => {
+      if (input.endsWith('/auth/me')) return jsonResponse(user);
+      if (input.endsWith('/couples/me')) return apiError(404, 'couple_not_found');
+      if (input.endsWith('/couples/invitations/active')) {
+        return apiError(404, 'invitation_not_active');
+      }
+      throw new Error(`Unexpected request: ${input}`);
+    });
+    const screen = await renderPairing(fetchMock);
+
+    expect(await screen.findByLabelText('TimeMate 品牌图标')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('返回登录页'));
+    expect(screen.getByText('返回登录页？')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('取消'));
+    expect(router.replace).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByText('暂不配对，先进入 App'));
+    expect(router.replace).toHaveBeenCalledWith('/');
   });
 });

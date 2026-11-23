@@ -28,6 +28,7 @@ import {
   SunsetScene,
 } from '@/components/Illustrations';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
+import { TimeMateBrandMark } from '@/components/TimeMateBrandMark';
 import { resolveEmotion } from '@/prototype/fixtures';
 import type { Emotion, StatusCard } from '@/prototype/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
@@ -105,20 +106,7 @@ export default function HomeScreen() {
     >
       <View style={styles.brandRow}>
         <View style={styles.brand}>
-          <View
-            accessibilityLabel="TimeMate 品牌图标"
-            style={styles.brandMark}
-          >
-            <View style={styles.brandLogoGlow} />
-            <View style={[styles.brandMiniBlob, styles.brandMiniBlue]}>
-              <View style={styles.brandMiniEye} />
-              <View style={styles.brandMiniEye} />
-            </View>
-            <View style={[styles.brandMiniBlob, styles.brandMiniPeach]}>
-              <View style={styles.brandMiniEye} />
-              <View style={styles.brandMiniEye} />
-            </View>
-          </View>
+          <TimeMateBrandMark size={44} />
           <View>
             <Text style={styles.brandName}>TimeMate</Text>
             <Text style={styles.brandLine}>在意彼此，也照顾自己</Text>
@@ -359,9 +347,10 @@ export default function HomeScreen() {
                 {selectedStatusCard.card.hasPhoto ? (
                   selectedStatusCard.card.photoUrl ? (
                     <Image
+                      accessibilityLabel="状态卡片大图"
                       source={{ uri: selectedStatusCard.card.photoUrl }}
                       style={styles.showcasePhoto}
-                      resizeMode="cover"
+                      resizeMode="contain"
                     />
                   ) : (
                     <SunsetScene tall />
@@ -544,54 +533,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
-  },
-  brandMark: {
-    width: 44,
-    height: 44,
-    borderRadius: 15,
-    backgroundColor: '#1E1814',
-    borderWidth: 1,
-    borderColor: 'rgba(233, 185, 127, 0.36)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    overflow: 'hidden',
-    transform: [{ rotate: '-5deg' }],
-  },
-  brandLogoGlow: {
-    position: 'absolute',
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(221, 161, 94, 0.24)',
-  },
-  brandMiniBlob: {
-    position: 'absolute',
-    width: 19,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    borderColor: '#F2EBE1',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-  },
-  brandMiniBlue: {
-    left: 4,
-    bottom: 9,
-    backgroundColor: '#667D99',
-  },
-  brandMiniPeach: {
-    right: 4,
-    bottom: 9,
-    backgroundColor: '#CE866A',
-  },
-  brandMiniEye: {
-    width: 2.5,
-    height: 2.5,
-    borderRadius: 1.5,
-    backgroundColor: '#1E1713',
   },
   brandName: {
     color: colors.lavenderDark,
@@ -1027,8 +968,9 @@ const styles = StyleSheet.create({
   },
   showcasePhoto: {
     width: '100%',
-    height: 260,
+    height: 280,
     borderRadius: 18,
+    backgroundColor: '#1E1814',
   },
   showcaseNoPhoto: {
     height: 240,

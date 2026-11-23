@@ -1,8 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 
 import type { AvatarKey } from '@/auth/types';
 import { colors } from '@/theme';
+import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
 
 const avatarStyles: Record<
   AvatarKey,
@@ -26,7 +28,20 @@ export function UserAvatar({
   size?: number;
 }) {
   const avatar = avatarStyles[avatarKey ?? 'lavender'];
-  if (avatarUrl) {
+  const [trackedAvatarUrl, setTrackedAvatarUrl] = useState(avatarUrl);
+  const [stableAvatarUrl, setStableAvatarUrl] = useState<string | null>(
+    () => avatarUrl ?? null,
+  );
+
+  if (avatarUrl !== trackedAvatarUrl) {
+    setTrackedAvatarUrl(avatarUrl);
+    const nextStable = preserveStableSignedUrl(stableAvatarUrl, avatarUrl);
+    if (nextStable !== stableAvatarUrl) {
+      setStableAvatarUrl(nextStable);
+    }
+  }
+
+  if (stableAvatarUrl) {
     return (
       <View
         style={[
@@ -42,7 +57,7 @@ export function UserAvatar({
       >
         <Image
           accessibilityLabel="自定义头像"
-          source={{ uri: avatarUrl }}
+          source={{ uri: stableAvatarUrl }}
           style={{
             width: size - 2,
             height: size - 2,

@@ -883,23 +883,6 @@ describe('Couple Conversation', () => {
           ? '晚点我带热奶茶回去'
           : '今天回来顺便散个步吧',
     }));
-    const createReflection = jest.fn(async (text: string) => ({
-      id: 'ref-voice',
-      source_text: text,
-      analysis: {
-        surface_emotion: '想被靠近',
-        triggering_event: '伴侣发了语音邀约',
-        possible_need: '温和回应',
-        desired_response: '轻松答应',
-      },
-      drafts: {
-        emotion_only: '好呀，我也刚好想走走',
-        need_minimal: '大概七点半楼下见可以吗',
-        original: text,
-      },
-      created_at: '2026-11-15T10:02:00Z',
-      expires_at: '2026-11-16T10:02:00Z',
-    }));
 
     const screen = await renderConversation(
       createTransport({
@@ -909,7 +892,6 @@ describe('Couple Conversation', () => {
         })),
         transcribeVoiceMessage,
       }),
-      { privateVentTransport: { createReflection } },
     );
 
     const ownVoiceBubble = await screen.findByLabelText('播放语音 4 秒');
@@ -936,7 +918,7 @@ describe('Couple Conversation', () => {
     const partnerVoiceBubble = screen.getByLabelText('播放语音 6 秒');
     await fireEvent(partnerVoiceBubble, 'longPress');
     expect(await screen.findByText('跟麦麦聊这句')).toBeTruthy();
-    expect(screen.getByText('请麦麦帮我回应')).toBeTruthy();
+    expect(screen.queryByText('请麦麦帮我回应')).toBeNull();
     expect(screen.getByText('转文字')).toBeTruthy();
     expect(screen.queryByText('复制')).toBeNull();
 
@@ -944,20 +926,95 @@ describe('Couple Conversation', () => {
     expect(await screen.findByText('围绕这句聊：语音 6″')).toBeTruthy();
     expect(screen.queryByText('今天回来顺便散个步吧')).toBeNull();
     await fireEvent.press(screen.getByLabelText('关闭麦麦'));
+  });
 
-    await fireEvent(partnerVoiceBubble, 'longPress');
-    await fireEvent.press(await screen.findByText('请麦麦帮我回应'));
-    expect(await screen.findByText('针对 TA 的这句：语音 6″')).toBeTruthy();
-    expect(screen.queryByText('今天回来顺便散个步吧')).toBeNull();
-    await fireEvent.changeText(
-      screen.getByLabelText('Private Vent 输入'),
-      '很开心想答应',
+  it('shows the warm icebreaker prompt when a newly paired conversation is empty', async () => {
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn(async () => ({ items: [], next_cursor: null })),
+      }),
     );
-    await fireEvent.press(screen.getByText('帮我理一理'));
+
+    expect(await screen.findByText('你们已连接彼此的书房')).toBeTruthy();
+    expect(
+      screen.getByText('发一句你好，或者在上方设置你此刻的沟通状态吧'),
+    ).toBeTruthy();
+  });
+
+  it('supports inviting and entering bilateral communication with MaMai neutral relay confirmation', async () => {
+    const inviteFromPartner: RealtimeMessage = {
+      ...message(
+        'bi-invite-1',
+        bobId,
+        '发起了一次双边温和沟通邀请，希望由麦麦作为中立传话筒帮我们温和表达',
+      ),
+      metadata: {
+        bilateral_kind: 'invite',
+        bilateral_session_id: 'bi-sess-1',
+      },
+    };
+    const sendRichMessage = jest.fn(
+      async (
+        payload: Parameters<NonNullable<ConversationTransport['sendRichMessage']>>[0],
+        _idempotencyKey: string,
+      ): Promise<RealtimeMessage> => ({
+        id: `bi-sent-${Date.now()}`,
+        couple_id: 'couple-1',
+        sender_id: aliceId,
+        content: payload.content ?? '',
+        message_type: payload.message_type ?? 'text',
+        metadata: payload.metadata,
+        created_at: '2026-11-15T10:05:00Z',
+      }),
+    );
+
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn(async () => ({
+          items: [inviteFromPartner],
+          next_cursor: null,
+        })),
+        sendRichMessage,
+      }),
+    );
+
+    expect(await screen.findByLabelText('双边沟通邀请卡')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('同意并进入双边沟通'));
+
     await waitFor(() =>
-      expect(createReflection).toHaveBeenCalledWith(
-        expect.stringContaining('今天回来顺便散个步吧'),
+      expect(sendRichMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({ bilateral_kind: 'accept' }),
+        }),
+        expect.any(String),
       ),
     );
+    expect(await screen.findByLabelText('双边沟通界面')).toBeTruthy();
+
+    await fireEvent.changeText(
+      screen.getByLabelText('双边沟通输入框'),
+      '你每次都这么说，我很失望',
+    );
+    await fireEvent.press(screen.getByLabelText('请麦麦转达'));
+
+    expect(await screen.findByLabelText('麦麦传话确认卡')).toBeTruthy();
+    expect(screen.getByLabelText('按麦麦推荐发送')).toBeTruthy();
+    expect(screen.getByLabelText('修改麦麦推荐')).toBeTruthy();
+    expect(screen.getByLabelText('坚持发送原话')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('按麦麦推荐发送'));
+    await waitFor(() =>
+      expect(sendRichMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({
+            bilateral_kind: 'relay',
+            relay_mode: 'recommended',
+          }),
+        }),
+        expect.any(String),
+      ),
+    );
+
+    await fireEvent.press(screen.getByLabelText('结束双边沟通'));
   });
 });

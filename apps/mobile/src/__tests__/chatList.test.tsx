@@ -117,4 +117,27 @@ describe('Chat list', () => {
       }),
     ).toBe('消息已撤回');
   });
+
+  it('shows only MaMai on the Messages tab when the user is not paired yet', async () => {
+    const openMaMai = jest.fn();
+    const openPartner = jest.fn();
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <MessagesScreenView
+          isPaired={false}
+          partnerName="伴侣"
+          partnerSummary={{ latest: null, unread_count: 0 }}
+          mamaiLatest={null}
+          mamaiUnread={false}
+          onOpenMaMai={openMaMai}
+          onOpenPartner={openPartner}
+        />
+      </SafeAreaProvider>,
+    );
+
+    expect(screen.getByText('麦麦')).toBeTruthy();
+    expect(screen.queryByText('伴侣')).toBeNull();
+    await fireEvent.press(screen.getByText('麦麦'));
+    expect(openMaMai).toHaveBeenCalledTimes(1);
+  });
 });

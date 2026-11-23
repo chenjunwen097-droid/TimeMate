@@ -87,7 +87,7 @@ function renderMemoryMedia(
         source={{ uri: url }}
         accessibilityLabel={`${entry.title}照片`}
         style={styles.memoryPhoto}
-        resizeMode="cover"
+        resizeMode="contain"
       />
     );
   }
@@ -489,9 +489,10 @@ export default function CommonMemoriesScreen() {
                 {selectedStatusMemory.hasPhoto ? (
                   selectedStatusPhotoUrl ? (
                     <Image
+                      accessibilityLabel="状态卡片大图"
                       source={{ uri: selectedStatusPhotoUrl }}
                       style={styles.showcasePhoto}
-                      resizeMode="cover"
+                      resizeMode="contain"
                     />
                   ) : (
                     <SunsetScene tall />
@@ -786,7 +787,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 176,
     borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: '#1E1814',
   },
   attachmentPreview: {
     flexDirection: 'row',
@@ -943,8 +944,9 @@ const styles = StyleSheet.create({
   },
   showcasePhoto: {
     width: '100%',
-    height: 260,
+    height: 280,
     borderRadius: 18,
+    backgroundColor: '#1E1814',
   },
   showcaseNoPhoto: {
     height: 240,

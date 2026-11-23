@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { router } from 'expo-router';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
   AppState,
+  Easing,
   Image,
   KeyboardAvoidingView,
   Linking,
@@ -41,6 +42,7 @@ import {
   type ComposerPanel,
   MessageComposer,
 } from '@/messages/components/MessageComposer';
+import { BilateralCommunicationModal } from '@/messages/components/BilateralCommunicationModal';
 import { VoiceMessageBubble } from '@/messages/components/VoiceMessageBubble';
 import { CameraCaptureModal } from '@/messages/components/CameraCaptureModal';
 import { MediaViewerModal } from '@/messages/components/MediaViewerModal';
@@ -49,9 +51,7 @@ import {
   type PermissionScope,
 } from '@/messages/components/PermissionDialog';
 import type { ConversationTransport, RealtimeMessage } from '@/messages/transport';
-import { PrivateVentScreen } from '@/privateVent/PrivateVentScreen';
 import type {
-  PrivateReflection,
   PrivateVentTransport,
   RecordedAudio,
   VoiceRecorder,
@@ -225,10 +225,10 @@ function mergeServerMessages(
 
 export function ConversationScreen({
   transport,
-  guidanceTransport,
+  guidanceTransport: _guidanceTransport,
   statusTransport,
   mamaiTransport,
-  privateVentTransport,
+  privateVentTransport: _privateVentTransport,
   now = () => new Date(),
   statusRefreshMs = 30_000,
   currentUserId,
@@ -335,11 +335,10 @@ export function ConversationScreen({
     kind: 'image' | 'video';
     url: string;
   } | null>(null);
-  const [guidanceTarget, setGuidanceTarget] = useState<RealtimeMessage | null>(null);
-  const [guidanceVisible, setGuidanceVisible] = useState(false);
   const [mamaiSheetVisible, setMaMaiSheetVisible] = useState(false);
   const [mamaiAnchorMessage, setMaMaiAnchorMessage] =
     useState<RealtimeMessage | null>(null);
+  const [bilateralVisible, setBilateralVisible] = useState(false);
   const [hasUnreadStateCard, setHasUnreadStateCard] = useState(false);
   const [unsealingCapsuleId, setUnsealingCapsuleId] = useState<string | null>(null);
   const [unsealScale] = useState(() => new Animated.Value(0.92));
@@ -439,6 +438,12 @@ export function ConversationScreen({
   useEffect(() => {
     return transport.subscribe({
       onMessage: (serverMessage) => {
+        if (
+          serverMessage.sender_id !== currentUserId &&
+          serverMessage.metadata?.bilateral_kind === 'accept'
+        ) {
+          setBilateralVisible(true);
+        }
         setMessages((current) => {
           const alreadyExists = current.some(
             (item) => item.id === serverMessage.id,
@@ -508,68 +513,6 @@ export function ConversationScreen({
       isLoadingOlderRef.current = false;
       setIsLoadingOlder(false);
     }
-  };
-
-  const effectiveVentTransport = useMemo<PrivateVentTransport | null>(() => {
-    if (privateVentTransport) {
-      if (guidanceTarget?.message_type === 'voice') {
-        const targetId = guidanceTarget.id;
-        return {
-          createReflection: async (sourceText: string): Promise<PrivateReflection> => {
-            let augmentedText = sourceText;
-            try {
-              const transcript = transport.transcribeVoiceMessage
-                ? (await transport.transcribeVoiceMessage(targetId)).transcript.trim()
-                : '';
-              if (transcript) {
-                augmentedText = `${sourceText}\n[伴侣这条语音的实际内容转写：${transcript}]`;
-              }
-            } catch {
-              // Silent fallback when STT is unavailable
-            }
-            return privateVentTransport.createReflection(augmentedText);
-          },
-        };
-      }
-      return privateVentTransport;
-    }
-    if (!guidanceTransport || !guidanceTarget) return null;
-    const targetId = guidanceTarget.id;
-    return {
-      createReflection: async (sourceText: string): Promise<PrivateReflection> => {
-        const res = await guidanceTransport.generate(targetId);
-        const nowIso = new Date().toISOString();
-        return {
-          id: `guidance-${targetId}`,
-          source_text: sourceText,
-          analysis: {
-            surface_emotion: res.context.guesses[0] || res.guidance.empathy,
-            triggering_event: res.context.observations[0] || sourceText,
-            possible_need: res.guidance.listening,
-            desired_response: res.guidance.action,
-          },
-          drafts: {
-            emotion_only: res.guidance.empathy,
-            need_minimal: res.guidance.action,
-            original: sourceText,
-          },
-          created_at: nowIso,
-          expires_at: nowIso,
-        };
-      },
-    };
-  }, [guidanceTarget, guidanceTransport, privateVentTransport, transport]);
-
-  const openGuidance = () => {
-    if (!messageSheet) return;
-    if (!privateVentTransport && !guidanceTransport) {
-      setMessageSheet(null);
-      router.push('/private-vent');
-      return;
-    }
-    setGuidanceTarget(messageSheet);
-    setMessageSheet(null);
-    setGuidanceVisible(true);
   };
 
   const openMessagePopover = (message: RealtimeMessage) => {
@@ -1161,6 +1104,89 @@ export function ConversationScreen({
     setComposerPanel(next);
   }, []);
 
+  const rawKeyboardPadding =
+    composerPanel !== null
+      ? 0
+      : manualKeyboardPadding(
+          Platform.OS,
+          keyboardMetrics.visible,
+          keyboardMetrics.height,
+        );
+  const [keyboardPaddingAnim] = useState(
+    () => new Animated.Value(rawKeyboardPadding),
+  );
+  const prevComposerPanelRef = useRef<ComposerPanel>(composerPanel);
+
+  useEffect(() => {
+    const prevPanel = prevComposerPanelRef.current;
+    prevComposerPanelRef.current = composerPanel;
+    if (
+      process.env.JEST_WORKER_ID ||
+      composerPanel !== null ||
+      (prevPanel !== null && rawKeyboardPadding > 0)
+    ) {
+      keyboardPaddingAnim.setValue(rawKeyboardPadding);
+      return;
+    }
+    Animated.timing(keyboardPaddingAnim, {
+      toValue: rawKeyboardPadding,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [composerPanel, keyboardPaddingAnim, rawKeyboardPadding]);
+
+  const sendBilateralControlMessage = useCallback(
+    async (
+      content: string,
+      metadata: Record<string, unknown>,
+    ): Promise<RealtimeMessage> => {
+      const idempotencyKey = newIdempotencyKey();
+      const serverMessage = transport.sendRichMessage
+        ? await transport.sendRichMessage(
+            { content, message_type: 'text', metadata },
+            idempotencyKey,
+          )
+        : await transport.sendMessage(content, idempotencyKey);
+      pinScrollToBottom(true);
+      setMessages((current) => mergeServerMessages(current, [serverMessage]));
+      return serverMessage;
+    },
+    [pinScrollToBottom, transport],
+  );
+
+  const handleInitiateBilateral = useCallback(() => {
+    setAttachmentError(null);
+    void sendBilateralControlMessage(
+      '发起了一次双边温和沟通邀请，希望由麦麦作为中立传话筒帮我们温和表达',
+      { bilateral_kind: 'invite', bilateral_session_id: newLocalId() },
+    ).catch(() => {
+      setAttachmentError('双边沟通邀请没能发出，请稍后重试。');
+    });
+  }, [sendBilateralControlMessage]);
+
+  function handleAcceptBilateral(inviteMessage: RealtimeMessage) {
+    setBilateralVisible(true);
+    void sendBilateralControlMessage('已同意开启麦麦双边温和沟通', {
+      bilateral_kind: 'accept',
+      bilateral_session_id:
+        inviteMessage.metadata?.bilateral_session_id ?? inviteMessage.id,
+    }).catch(() => undefined);
+  }
+
+  const handleSendBilateralMessage = useCallback(
+    async (
+      content: string,
+      mode: 'recommended' | 'edited' | 'original',
+    ) => {
+      await sendBilateralControlMessage(content, {
+        bilateral_kind: 'relay',
+        relay_mode: mode,
+      });
+    },
+    [sendBilateralControlMessage],
+  );
+
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active' && recordingVoiceRef.current) {
@@ -1185,19 +1211,7 @@ export function ConversationScreen({
   return (
     <Screen scroll={false} padded={false} bottomInset={false}>
       <KeyboardAvoidingView
-        style={[
-          styles.flex,
-          {
-            paddingBottom:
-              composerPanel !== null
-                ? 0
-                : manualKeyboardPadding(
-                    Platform.OS,
-                    keyboardMetrics.visible,
-                    keyboardMetrics.height,
-                  ),
-          },
-        ]}
+        style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.header}>
@@ -1341,11 +1355,13 @@ export function ConversationScreen({
               </Pressable>
             </View>
           ) : null}
-          {loadState === 'ready' && messages.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Ionicons name="chatbubble-ellipses-outline" size={24} color={colors.lavenderDark} />
-              <Text style={styles.emptyTitle}>从一句真心话开始</Text>
-              <Text style={styles.emptyBody}>这里只有你们两个人能看到</Text>
+          {loadState === 'ready' && messages.length === 0 && pendingMessages.length === 0 ? (
+            <View accessibilityLabel="初见破冰提示" style={styles.emptyState}>
+              <Ionicons name="sparkles-outline" size={24} color={colors.amberBright} />
+              <Text style={styles.emptyTitle}>你们已连接彼此的书房</Text>
+              <Text style={styles.emptyBody}>
+                发一句你好，或者在上方设置你此刻的沟通状态吧
+              </Text>
             </View>
           ) : null}
           {loadState === 'ready' && nextCursor ? (
@@ -1543,10 +1559,63 @@ export function ConversationScreen({
                             : '封缄心意 · 轻点开启'}
                         </Text>
                       </View>
+                    ) : message.metadata?.bilateral_kind === 'invite' ? (
+                      <View
+                        accessibilityLabel="双边沟通邀请卡"
+                        style={styles.bilateralInviteCard}
+                      >
+                        <View style={styles.bilateralInviteHead}>
+                          <Ionicons
+                            name="git-compare-outline"
+                            size={15}
+                            color={colors.amberBright}
+                          />
+                          <Text style={styles.bilateralInviteTitle}>
+                            麦麦双边温和沟通邀请
+                          </Text>
+                        </View>
+                        <Text style={[styles.messageText, mine && styles.myMessageText]}>
+                          {message.content}
+                        </Text>
+                        {!mine ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="同意并进入双边沟通"
+                            onPress={() => handleAcceptBilateral(message)}
+                            style={({ pressed }) => [
+                              styles.bilateralActionBtn,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <Text style={styles.bilateralActionText}>
+                              同意并进入双边沟通
+                            </Text>
+                          </Pressable>
+                        ) : (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="进入双边沟通界面"
+                            onPress={() => setBilateralVisible(true)}
+                            style={({ pressed }) => [
+                              styles.bilateralActionBtn,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <Text style={styles.bilateralActionText}>
+                              进入双边沟通界面
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
                     ) : (
-                      <Text style={[styles.messageText, mine && styles.myMessageText]}>
-                        {message.content}
-                      </Text>
+                      <View>
+                        {message.metadata?.bilateral_kind === 'relay' ? (
+                          <Text style={styles.bilateralRelayTag}>麦麦传话</Text>
+                        ) : null}
+                        <Text style={[styles.messageText, mine && styles.myMessageText]}>
+                          {message.content}
+                        </Text>
+                      </View>
                     )}
                     </Pressable>
                   </View>
@@ -1827,6 +1896,7 @@ export function ConversationScreen({
             onCamera={handleCamera}
             onFile={handleFile}
             onStatus={handleStatus}
+            onBilateral={handleInitiateBilateral}
             recording={recordingVoice}
             recordingDurationMs={recordingDurationMs}
             recordingMetering={recordingMetering}
@@ -1837,6 +1907,7 @@ export function ConversationScreen({
             focusSignal={composerFocusSignal}
           />
         </View>
+        <Animated.View style={{ height: keyboardPaddingAnim }} />
       </KeyboardAvoidingView>
 
       <CameraCaptureModal
@@ -2184,7 +2255,8 @@ export function ConversationScreen({
                       <Pressable
                         accessibilityRole="button"
                         onPress={() => {
-                          setMaMaiAnchorMessage(messageSheet);
+                          const target = messageSheet;
+                          setMaMaiAnchorMessage(target);
                           setMessageSheet(null);
                           setMaMaiSheetVisible(true);
                         }}
@@ -2196,14 +2268,6 @@ export function ConversationScreen({
                           color={colors.amberBright}
                         />
                         <Text style={styles.popoverLabelWide}>跟麦麦聊这句</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={openGuidance}
-                        style={styles.popoverItemWide}
-                      >
-                        <Ionicons name="sparkles-outline" size={19} color={colors.amberBright} />
-                        <Text style={styles.popoverLabelWide}>请麦麦帮我回应</Text>
                       </Pressable>
                     </View>
                   </>
@@ -2251,28 +2315,6 @@ export function ConversationScreen({
         }}
       />
 
-      <Modal
-        visible={Boolean(guidanceVisible && guidanceTarget && effectiveVentTransport)}
-        animationType="slide"
-        onRequestClose={() => setGuidanceVisible(false)}
-      >
-        {guidanceTarget && effectiveVentTransport ? (
-          <PrivateVentScreen
-            key={guidanceTarget.id}
-            transport={effectiveVentTransport}
-            quotedMessage={guidanceTarget}
-            onPutInComposer={(text) => {
-              const trimmed = text.trim();
-              if (!trimmed) return;
-              setComposerDraft(trimmed);
-              setGuidanceVisible(false);
-              setComposerFocusSignal((v) => v + 1);
-            }}
-            onClose={() => setGuidanceVisible(false)}
-          />
-        ) : null}
-      </Modal>
-
       <MaMaiSheet
         visible={mamaiSheetVisible}
         onClose={() => setMaMaiSheetVisible(false)}
@@ -2286,6 +2328,20 @@ export function ConversationScreen({
           setComposerDraft(trimmed);
           setMaMaiSheetVisible(false);
         }}
+      />
+
+      <BilateralCommunicationModal
+        visible={bilateralVisible}
+        onClose={() => setBilateralVisible(false)}
+        currentUserId={currentUserId}
+        currentUserAvatarKey={currentUserAvatarKey}
+        currentUserAvatarUrl={currentUserAvatarUrl}
+        partnerName={partnerName}
+        partnerAvatarKey={partnerAvatarKey}
+        partnerAvatarUrl={partnerAvatarUrl}
+        messages={messages}
+        translateBilateral={mamaiTransport?.translateBilateralMessage}
+        onSendMessage={handleSendBilateralMessage}
       />
 
       <Modal
@@ -2700,16 +2756,53 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
+    paddingHorizontal: spacing.x5,
   },
   emptyTitle: {
     color: colors.ink,
     fontFamily: fonts.display,
     ...typeScale.subtitle,
+    textAlign: 'center',
   },
   emptyBody: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
+    textAlign: 'center',
+  },
+  bilateralInviteCard: {
+    gap: spacing.x2,
+  },
+  bilateralInviteHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bilateralInviteTitle: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  bilateralActionBtn: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: colors.amber,
+  },
+  bilateralActionText: {
+    color: colors.amberOn,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  bilateralRelayTag: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '700',
+    marginBottom: 3,
   },
   loadOlder: {
     minHeight: 44,

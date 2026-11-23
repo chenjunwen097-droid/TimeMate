@@ -5,6 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.ai.schemas import (
+    BilateralTranslateResponse,
+    MaMaiDraftCard,
+    MaMaiQuestionBlock,
+    MaMaiTableBlock,
+)
+
 
 class MaMaiSendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
@@ -43,6 +50,9 @@ class MaMaiMessageResponse(BaseModel):
     anchor_preview: str | None = None
     suggested_draft: str | None = None
     quick_prompts: list[str] = Field(default_factory=list)
+    table: MaMaiTableBlock | None = None
+    questions: list[MaMaiQuestionBlock] = Field(default_factory=list)
+    draft_cards: list[MaMaiDraftCard] = Field(default_factory=list)
     skill_used: str | None = None
     safety_triggered: bool = False
     card_type: str | None = None
@@ -50,6 +60,18 @@ class MaMaiMessageResponse(BaseModel):
     state: str | None = None
     signals: list[str] = Field(default_factory=list)
     created_at: datetime
+
+
+class BilateralTranslateRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("content")
+    @classmethod
+    def strip_non_blank(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Content cannot be blank")
+        return stripped
 
 
 class MaMaiHistoryResponse(BaseModel):
@@ -86,3 +108,22 @@ class PrivateMemoryListResponse(BaseModel):
 
 class ClearMemoriesResponse(BaseModel):
     deleted_count: int
+
+
+__all__ = [
+    "BilateralTranslateRequest",
+    "BilateralTranslateResponse",
+    "ClearMemoriesResponse",
+    "MaMaiDraftCard",
+    "MaMaiEpisodeResponse",
+    "MaMaiHistoryResponse",
+    "MaMaiMessageResponse",
+    "MaMaiNewTopicRequest",
+    "MaMaiNewTopicResponse",
+    "MaMaiQuestionBlock",
+    "MaMaiSendMessageRequest",
+    "MaMaiSendMessageResponse",
+    "MaMaiTableBlock",
+    "PrivateMemoryListResponse",
+    "PrivateMemoryResponse",
+]

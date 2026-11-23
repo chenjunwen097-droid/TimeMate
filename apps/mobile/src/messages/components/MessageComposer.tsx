@@ -3,7 +3,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Dimensions,
+  Easing,
   type GestureResponderEvent,
   Keyboard,
   PanResponder,
@@ -23,6 +25,20 @@ import { colors, fonts, radius, spacing } from '@/theme';
 export type ComposerPanel = 'emoji' | 'add' | null;
 type VoiceZone = 'send' | 'cancel' | 'transcribe';
 
+const COMPOSER_ANIMATION_MS = 240;
+const COMPOSER_EASING = Easing.out(Easing.cubic);
+
+export function computeComposerPanelTargetHeight(
+  panel: ComposerPanel,
+  panelHeight: number,
+  reservePanelSpace = false,
+): number {
+  if (panel === 'emoji') return panelHeight;
+  if (panel === 'add') return Math.round(panelHeight * 0.6);
+  if (panel === null && reservePanelSpace) return panelHeight;
+  return 0;
+}
+
 interface MessageComposerProps {
   value: string;
   onChangeText: (value: string) => void;
@@ -35,6 +51,7 @@ interface MessageComposerProps {
   onCamera: () => void;
   onFile: () => void;
   onStatus: () => void;
+  onBilateral?: () => void;
   recording: boolean;
   recordingDurationMs?: number;
   recordingMetering?: number;
@@ -95,6 +112,7 @@ export const MessageComposer = memo(function MessageComposer({
   onCamera,
   onFile,
   onStatus,
+  onBilateral,
   recording,
   recordingDurationMs = 0,
   recordingMetering = -45,
@@ -119,7 +137,11 @@ export const MessageComposer = memo(function MessageComposer({
     emojiSelection && emojiSelection.value === value
       ? emojiSelection.range
       : undefined;
-  const inputRef = useRef<{ focus: () => void; blur?: () => void } | null>(null);
+  const inputRef = useRef<{
+    focus: () => void;
+    blur?: () => void;
+    isFocused?: () => boolean;
+  } | null>(null);
   const selectionRef = useRef<TextSelection>({
     start: value.length,
     end: value.length,
@@ -132,6 +154,7 @@ export const MessageComposer = memo(function MessageComposer({
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusBackupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emojiCursorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const spaceFallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recordingRef = useRef(false);
   const voiceZoneRef = useRef<VoiceZone>('send');
@@ -139,6 +162,10 @@ export const MessageComposer = memo(function MessageComposer({
     dx: 0,
     dy: 0,
   });
+  const [voiceRevealAnim] = useState(() => new Animated.Value(0));
+  const [panelAnimHeight] = useState(() => new Animated.Value(0));
+  const [panelSlideY] = useState(() => new Animated.Value(24));
+  const currentPanelHeightRef = useRef(0);
   const onChangeTextRef = useRef(onChangeText);
   const onVoiceStartRef = useRef(onVoiceStart);
   const onVoiceReleaseRef = useRef(onVoiceRelease);
@@ -209,7 +236,7 @@ export const MessageComposer = memo(function MessageComposer({
         focusBackupTimer.current = null;
       }
       setReservePanelSpace(false);
-      if (panelRef.current !== null) {
+      if (panelRef.current !== null && panelRef.current !== 'emoji') {
         panelRef.current = null;
         setPanel(null);
       }
@@ -222,12 +249,50 @@ export const MessageComposer = memo(function MessageComposer({
       if (holdTimer.current) clearTimeout(holdTimer.current);
       if (focusTimer.current) clearTimeout(focusTimer.current);
       if (focusBackupTimer.current) clearTimeout(focusBackupTimer.current);
+      if (emojiCursorTimer.current) clearTimeout(emojiCursorTimer.current);
       if (spaceFallbackTimer.current) clearTimeout(spaceFallbackTimer.current);
     },
     [],
   );
 
+  const targetPanelHeight = computeComposerPanelTargetHeight(
+    panel,
+    panelHeight,
+    reservePanelSpace,
+  );
+
+  useEffect(() => {
+    const previousHeight = currentPanelHeightRef.current;
+    currentPanelHeightRef.current = targetPanelHeight;
+    if (process.env.JEST_WORKER_ID) {
+      panelAnimHeight.setValue(targetPanelHeight);
+      panelSlideY.setValue(targetPanelHeight > 0 ? 0 : 24);
+      return;
+    }
+    if (targetPanelHeight > 0 && previousHeight === 0) {
+      panelSlideY.setValue(24);
+    }
+    Animated.parallel([
+      Animated.timing(panelAnimHeight, {
+        toValue: targetPanelHeight,
+        duration: COMPOSER_ANIMATION_MS,
+        easing: COMPOSER_EASING,
+        useNativeDriver: false,
+      }),
+      Animated.timing(panelSlideY, {
+        toValue: targetPanelHeight > 0 ? 0 : 24,
+        duration: COMPOSER_ANIMATION_MS,
+        easing: COMPOSER_EASING,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [panelAnimHeight, panelSlideY, targetPanelHeight]);
+
   const requestKeyboardFocus = useCallback((resetFocus = true) => {
+    if (emojiCursorTimer.current) {
+      clearTimeout(emojiCursorTimer.current);
+      emojiCursorTimer.current = null;
+    }
     if (focusTimer.current) {
       clearTimeout(focusTimer.current);
       focusTimer.current = null;
@@ -257,53 +322,85 @@ export const MessageComposer = memo(function MessageComposer({
     }, 180);
   }, []);
 
-  const openPanel = useCallback((next: Exclude<ComposerPanel, null>) => {
-    pendingKeyboardFocusRef.current = false;
-    setVoiceMode(false);
-    setReservePanelSpace(false);
-    if (spaceFallbackTimer.current) {
-      clearTimeout(spaceFallbackTimer.current);
-      spaceFallbackTimer.current = null;
-    }
-    if (focusTimer.current) {
-      clearTimeout(focusTimer.current);
-      focusTimer.current = null;
-    }
-    if (focusBackupTimer.current) {
-      clearTimeout(focusBackupTimer.current);
-      focusBackupTimer.current = null;
-    }
-    const willOpen = panelRef.current !== next;
-    if (willOpen && next === 'emoji') {
-      setEmojiMounted(true);
-    }
-    const nextPanel = willOpen ? next : null;
-    panelRef.current = nextPanel;
-    if (nextPanel === null) {
+  const switchPanelToKeyboard = useCallback(
+    (forceResetFocus = false) => {
+      const previousPanel = panelRef.current;
+      if (previousPanel === null) {
+        requestKeyboardFocus(forceResetFocus);
+        return;
+      }
+      panelRef.current = null;
       setEmojiSelection(null);
-    }
-    setPanel(nextPanel);
-    inputRef.current?.blur?.();
-    Keyboard.dismiss();
-  }, []);
+      const shouldReserveSpacer = !keyboardVisibleRef.current;
+      if (shouldReserveSpacer) {
+        setReservePanelSpace(true);
+        if (spaceFallbackTimer.current) clearTimeout(spaceFallbackTimer.current);
+        spaceFallbackTimer.current = setTimeout(() => {
+          spaceFallbackTimer.current = null;
+          setReservePanelSpace(false);
+        }, 360);
+      }
+      setPanel(null);
+      requestKeyboardFocus(forceResetFocus || previousPanel === 'emoji');
+    },
+    [requestKeyboardFocus],
+  );
 
-  const switchPanelToKeyboard = useCallback(() => {
-    if (panelRef.current === null) return;
-    panelRef.current = null;
-    setEmojiSelection(null);
-    const shouldReserveSpacer =
-      Platform.OS === 'android' && !keyboardVisibleRef.current;
-    if (shouldReserveSpacer) {
-      setReservePanelSpace(true);
-      if (spaceFallbackTimer.current) clearTimeout(spaceFallbackTimer.current);
-      spaceFallbackTimer.current = setTimeout(() => {
+  const openPanel = useCallback(
+    (next: Exclude<ComposerPanel, null>) => {
+      pendingKeyboardFocusRef.current = false;
+      setVoiceMode(false);
+      setReservePanelSpace(false);
+      if (spaceFallbackTimer.current) {
+        clearTimeout(spaceFallbackTimer.current);
         spaceFallbackTimer.current = null;
-        setReservePanelSpace(false);
-      }, 360);
-    }
-    setPanel(null);
-    requestKeyboardFocus(false);
-  }, [requestKeyboardFocus]);
+      }
+      if (focusTimer.current) {
+        clearTimeout(focusTimer.current);
+        focusTimer.current = null;
+      }
+      if (focusBackupTimer.current) {
+        clearTimeout(focusBackupTimer.current);
+        focusBackupTimer.current = null;
+      }
+      if (emojiCursorTimer.current) {
+        clearTimeout(emojiCursorTimer.current);
+        emojiCursorTimer.current = null;
+      }
+      const isClosingCurrent = panelRef.current === next;
+      if (isClosingCurrent) {
+        switchPanelToKeyboard(next === 'emoji');
+        return;
+      }
+      if (keyboardVisibleRef.current && currentPanelHeightRef.current === 0) {
+        currentPanelHeightRef.current = panelHeight;
+        panelAnimHeight.setValue(panelHeight);
+        panelSlideY.setValue(0);
+      }
+      if (next === 'emoji') {
+        setEmojiMounted(true);
+      }
+      panelRef.current = next;
+      setPanel(next);
+      if (next === 'emoji') {
+        // Hide the OS soft keyboard while preserving TextInput focus and blinking caret.
+        Keyboard.dismiss();
+        if (!process.env.JEST_WORKER_ID) {
+          emojiCursorTimer.current = setTimeout(() => {
+            emojiCursorTimer.current = null;
+            if (panelRef.current === 'emoji') {
+              inputRef.current?.focus();
+            }
+          }, 45);
+        }
+      } else {
+        setEmojiSelection(null);
+        inputRef.current?.blur?.();
+        Keyboard.dismiss();
+      }
+    },
+    [panelAnimHeight, panelHeight, panelSlideY, switchPanelToKeyboard],
+  );
 
   const enterVoiceMode = useCallback(() => {
     pendingKeyboardFocusRef.current = false;
@@ -315,13 +412,28 @@ export const MessageComposer = memo(function MessageComposer({
       clearTimeout(focusBackupTimer.current);
       focusBackupTimer.current = null;
     }
+    if (emojiCursorTimer.current) {
+      clearTimeout(emojiCursorTimer.current);
+      emojiCursorTimer.current = null;
+    }
     panelRef.current = null;
     setPanel(null);
     setReservePanelSpace(false);
     inputRef.current?.blur?.();
     Keyboard.dismiss();
     setVoiceMode(true);
-  }, []);
+    if (process.env.JEST_WORKER_ID) {
+      voiceRevealAnim.setValue(1);
+    } else {
+      voiceRevealAnim.setValue(0);
+      Animated.timing(voiceRevealAnim, {
+        toValue: 1,
+        duration: COMPOSER_ANIMATION_MS,
+        easing: COMPOSER_EASING,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [voiceRevealAnim]);
 
   const exitVoiceMode = useCallback(() => {
     panelRef.current = null;
@@ -474,10 +586,13 @@ export const MessageComposer = memo(function MessageComposer({
               inputRef.current = node as unknown as {
                 focus: () => void;
                 blur?: () => void;
+                isFocused?: () => boolean;
               } | null;
             }}
             accessibilityLabel="消息输入框"
             editable={!showVoiceBar}
+            showSoftInputOnFocus={panel !== 'emoji'}
+            caretHidden={false}
             multiline
             value={value}
             selection={selection}
@@ -489,12 +604,12 @@ export const MessageComposer = memo(function MessageComposer({
             }}
             onPressIn={() => {
               if (panelRef.current !== null) {
-                switchPanelToKeyboard();
+                switchPanelToKeyboard(panelRef.current === 'emoji');
               }
             }}
             onFocus={() => {
-              if (panelRef.current !== null) {
-                switchPanelToKeyboard();
+              if (panelRef.current !== null && panelRef.current !== 'emoji') {
+                switchPanelToKeyboard(false);
               }
             }}
             onSelectionChange={(event) => {
@@ -508,56 +623,82 @@ export const MessageComposer = memo(function MessageComposer({
 
         {showVoiceBar ? (
           <>
-            <View
-              accessibilityLabel="按住说话"
-              accessibilityRole="button"
-              {...voiceResponder.panHandlers}
+            <Animated.View
               style={[
-                styles.voiceHoldBar,
-                (voiceArmed || recording) && styles.voiceHoldBarActive,
-                recording && voiceZone === 'cancel' && styles.voiceHoldBarCancel,
-                recording && voiceZone === 'transcribe' && styles.voiceHoldBarTranscribe,
+                styles.voiceHoldAnimatedWrap,
+                {
+                  opacity: voiceRevealAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.4, 1],
+                  }),
+                  transform: [
+                    {
+                      translateX: voiceRevealAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [-40, 0],
+                      }),
+                    },
+                    {
+                      scaleX: voiceRevealAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.9, 1],
+                      }),
+                    },
+                  ],
+                },
               ]}
             >
-              {uploading && !recording && !voiceArmed ? (
-                <ActivityIndicator
-                  testID="composer-uploading-indicator"
-                  accessibilityLabel="正在处理"
-                  color={colors.amberBright}
-                  size="small"
-                />
-              ) : (
-                <Ionicons
-                  name={
-                    recording && voiceZone === 'cancel'
-                      ? 'close-circle'
-                      : recording && voiceZone === 'transcribe'
-                        ? 'text-outline'
-                        : 'mic'
-                  }
-                  size={18}
-                  color={voiceArmed || recording ? colors.amberOn : colors.amberBright}
-                />
-              )}
-              <Text
+              <View
+                accessibilityLabel="按住说话"
+                accessibilityRole="button"
+                {...voiceResponder.panHandlers}
                 style={[
-                  styles.voiceHoldText,
-                  (voiceArmed || recording) && styles.voiceHoldTextActive,
+                  styles.voiceHoldBar,
+                  (voiceArmed || recording) && styles.voiceHoldBarActive,
+                  recording && voiceZone === 'cancel' && styles.voiceHoldBarCancel,
+                  recording && voiceZone === 'transcribe' && styles.voiceHoldBarTranscribe,
                 ]}
               >
-                {recording
-                  ? voiceZone === 'cancel'
-                    ? '松开 取消'
-                    : voiceZone === 'transcribe'
-                      ? '松开 转文字'
-                      : '松开 结束'
-                  : voiceArmed
-                    ? '准备录音…'
-                    : uploading
-                      ? '正在处理…'
-                      : '按住 说话'}
-              </Text>
-            </View>
+                {uploading && !recording && !voiceArmed ? (
+                  <ActivityIndicator
+                    testID="composer-uploading-indicator"
+                    accessibilityLabel="正在处理"
+                    color={colors.amberBright}
+                    size="small"
+                  />
+                ) : (
+                  <Ionicons
+                    name={
+                      recording && voiceZone === 'cancel'
+                        ? 'close-circle'
+                        : recording && voiceZone === 'transcribe'
+                          ? 'text-outline'
+                          : 'mic'
+                    }
+                    size={18}
+                    color={voiceArmed || recording ? colors.amberOn : colors.amberBright}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.voiceHoldText,
+                    (voiceArmed || recording) && styles.voiceHoldTextActive,
+                  ]}
+                >
+                  {recording
+                    ? voiceZone === 'cancel'
+                      ? '松开 取消'
+                      : voiceZone === 'transcribe'
+                        ? '松开 转文字'
+                        : '松开 结束'
+                    : voiceArmed
+                      ? '准备录音…'
+                      : uploading
+                        ? '正在处理…'
+                        : '按住 说话'}
+                </Text>
+              </View>
+            </Animated.View>
             <ComposerIcon
               label="展开键盘"
               icon="keypad-outline"
@@ -622,47 +763,83 @@ export const MessageComposer = memo(function MessageComposer({
         )}
       </View>
 
-      {emojiMounted ? (
-        <EmojiPanelGrid
-          visible={panel === 'emoji'}
-          panelHeight={panelHeight}
-          onSelect={insertEmoji}
-        />
-      ) : null}
-
-      {panel === 'add' ? (
-        <View
-          accessibilityLabel="更多操作面板"
-          style={[styles.panel, styles.addPanel, { height: panelHeight }]}
+      {panel !== null || reservePanelSpace || emojiMounted ? (
+        <Animated.View
+          style={[
+            styles.animatedPanelShell,
+            { height: panelAnimHeight },
+            panel === null && !reservePanelSpace && styles.hiddenPanel,
+          ]}
         >
-          {[
-            { label: '相册', icon: 'images-outline' as const, action: onAlbum },
-            { label: '拍照', icon: 'camera-outline' as const, action: onCamera },
-            { label: '文件', icon: 'document-attach-outline' as const, action: onFile },
-            { label: '沟通状态', icon: 'alarm-outline' as const, action: onStatus },
-          ].map((item) => (
-            <TouchableOpacity
-              key={item.label}
-              accessibilityLabel={item.label}
-              accessibilityRole="button"
-              activeOpacity={0.7}
-              onPress={() => {
-                setPanel(null);
-                item.action();
-              }}
-              style={styles.addAction}
-            >
-              <View style={styles.addIcon}>
-                <Ionicons name={item.icon} size={27} color={colors.amberBright} />
-              </View>
-              <Text style={styles.addLabel}>{item.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      ) : null}
+          <Animated.View
+            style={[
+              styles.animatedPanelSlide,
+              { transform: [{ translateY: panelSlideY }] },
+            ]}
+          >
+            {emojiMounted ? (
+              <EmojiPanelGrid
+                visible={panel === 'emoji'}
+                panelHeight={panelHeight}
+                onSelect={insertEmoji}
+              />
+            ) : null}
 
-      {panel === null && reservePanelSpace ? (
-        <View style={[styles.panel, { height: panelHeight }]} />
+            {panel === 'add' ? (
+              <View
+                accessibilityLabel="更多操作面板"
+                style={[
+                  styles.panel,
+                  styles.addPanel,
+                  { height: computeComposerPanelTargetHeight('add', panelHeight) },
+                ]}
+              >
+                {[
+                  { label: '相册', icon: 'images-outline' as const, action: onAlbum },
+                  { label: '拍照', icon: 'camera-outline' as const, action: onCamera },
+                  {
+                    label: '文件',
+                    icon: 'document-attach-outline' as const,
+                    action: onFile,
+                  },
+                  { label: '沟通状态', icon: 'alarm-outline' as const, action: onStatus },
+                  {
+                    label: '双边沟通',
+                    icon: 'git-compare-outline' as const,
+                    action: () => onBilateral?.(),
+                  },
+                ].map((item) => (
+                  <TouchableOpacity
+                    key={item.label}
+                    accessibilityLabel={item.label}
+                    accessibilityRole="button"
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      panelRef.current = null;
+                      setPanel(null);
+                      item.action();
+                    }}
+                    style={styles.addAction}
+                  >
+                    <View style={styles.addIcon}>
+                      <Ionicons
+                        name={item.icon}
+                        size={22}
+                        color={colors.amberBright}
+                      />
+                    </View>
+                    <Text style={styles.addLabel}>{item.label}</Text>
+                  </TouchableOpacity>
+                ))}
+                <View style={styles.addActionSpacer} />
+              </View>
+            ) : null}
+
+            {panel === null && reservePanelSpace ? (
+              <View style={[styles.panel, { height: panelHeight }]} />
+            ) : null}
+          </Animated.View>
+        </Animated.View>
       ) : null}
     </View>
   );
@@ -959,8 +1136,11 @@ const styles = StyleSheet.create({
   voiceButtonArmed: {
     backgroundColor: colors.amberSoft,
   },
-  voiceHoldBar: {
+  voiceHoldAnimatedWrap: {
     flex: 1,
+  },
+  voiceHoldBar: {
+    width: '100%',
     minHeight: 44,
     borderRadius: 18,
     backgroundColor: colors.surfaceRaised,
@@ -1003,6 +1183,12 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.68,
   },
+  animatedPanelShell: {
+    overflow: 'hidden',
+  },
+  animatedPanelSlide: {
+    flex: 1,
+  },
   panel: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.glassBorder,
@@ -1042,30 +1228,36 @@ const styles = StyleSheet.create({
     lineHeight: 31,
   },
   addPanel: {
-    paddingHorizontal: spacing.x4,
-    paddingTop: spacing.x4,
+    paddingHorizontal: spacing.x3,
+    paddingTop: spacing.x3,
+    paddingBottom: spacing.x2,
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignContent: 'flex-start',
-    rowGap: spacing.x3,
+    alignContent: 'center',
+    rowGap: spacing.x2,
   },
   addAction: {
-    width: '48%',
-    minHeight: 98,
-    borderRadius: 20,
+    width: '31.5%',
+    minHeight: 74,
+    borderRadius: 18,
     backgroundColor: colors.glassSurface,
     borderWidth: 1,
     borderColor: colors.glassBorder,
     borderTopColor: colors.glassHighlight,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.x2,
+    gap: 6,
+    paddingVertical: spacing.x2,
+  },
+  addActionSpacer: {
+    width: '31.5%',
+    minHeight: 74,
   },
   addIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 15,
+    width: 38,
+    height: 38,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.amberSoft,
@@ -1075,7 +1267,7 @@ const styles = StyleSheet.create({
   addLabel: {
     color: colors.ink,
     fontFamily: fonts.body,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
   recordingArea: {

@@ -346,6 +346,7 @@ describe('Common Memories', () => {
     await fireEvent.press(screen.getByLabelText('查看阿梨的状态详情'));
     expect(await screen.findByLabelText('状态卡片详情弹窗')).toBeTruthy();
     expect(screen.getByText('来自阿梨')).toBeTruthy();
+    expect(screen.getByLabelText('状态卡片大图').props.resizeMode).toBe('contain');
     await fireEvent.press(screen.getByLabelText('关闭状态卡片'));
     expect(screen.queryByLabelText('状态卡片详情弹窗')).toBeNull();
 

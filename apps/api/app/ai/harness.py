@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic import BaseModel, Field, ValidationError
+
 from app.ai.context import build_messages
 from app.ai.providers import AICallError, AIProviderRouter
 from app.ai.rag import KnowledgeRetriever, RetrievedKnowledgeCard
+from app.ai.schemas import (
+    BilateralTranslateResponse,
+    MaMaiDraftCard,
+    MaMaiQuestionBlock,
+    MaMaiTableBlock,
+)
 from app.ai.skills import SAFETY_SUPPORT_MESSAGE
 from app.ai.verifier import (
     VerificationFailedError,
@@ -30,6 +39,23 @@ from app.providers.text_analysis import (
 from app.settings import Settings
 
 _QUOTED_DRAFT_RE = re.compile(r"「([^」]{4,180})」")
+_MAMAI_BLOCKS_RE = re.compile(
+    r"<mamai_blocks>\s*(\{.*?\})\s*</mamai_blocks>",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+class _MaMaiRichBlocksPayload(BaseModel):
+    table: MaMaiTableBlock | None = None
+    questions: list[MaMaiQuestionBlock] = Field(default_factory=list)
+    draft_cards: list[MaMaiDraftCard] = Field(default_factory=list)
+
+
+class _BilateralRelayPayload(BaseModel):
+    emotion_detected: str = Field(min_length=2, max_length=120)
+    gentle_draft: str = Field(min_length=4, max_length=300)
+    empathy_draft: str = Field(min_length=4, max_length=300)
+
 
 DEFAULT_CHAT_PROMPTS: list[str] = [
     "刚聊得有点卡，帮我理一理",
@@ -54,6 +80,9 @@ class MaMaiReplyResult:
     safety_triggered: bool = False
     rag_card_ids: list[str] = field(default_factory=list)
     rag_film_used: bool = False
+    table: MaMaiTableBlock | None = None
+    questions: list[MaMaiQuestionBlock] = field(default_factory=list)
+    draft_cards: list[MaMaiDraftCard] = field(default_factory=list)
 
 
 class MaMaiHarness:
@@ -190,6 +219,7 @@ class MaMaiHarness:
             return self._fallback_chat_reply(
                 user_input=user_input,
                 selected_context=selected_context,
+                recent_turns=recent_turns,
             )
 
         cards = (
@@ -212,13 +242,13 @@ class MaMaiHarness:
         )
 
         try:
-            response = self.router.chat("primary", messages, temperature=0.75, max_tokens=600)
-            cleaned = sanitize_chat_text(response.content)
-            violations = validate_safe_output(cleaned)
+            response = self.router.chat("primary", messages, temperature=0.75, max_tokens=950)
+            cleaned_text, blocks = self._extract_and_validate_blocks(response.content)
+            violations = validate_safe_output(cleaned_text)
             if violations:
                 repair_messages = [
                     *messages,
-                    {"role": "assistant", "content": cleaned},
+                    {"role": "assistant", "content": cleaned_text},
                     {
                         "role": "user",
                         "content": (
@@ -228,27 +258,38 @@ class MaMaiHarness:
                     },
                 ]
                 repaired = self.router.chat(
-                    "primary", repair_messages, temperature=0.4, max_tokens=600
+                    "primary", repair_messages, temperature=0.4, max_tokens=950
                 )
-                cleaned = sanitize_chat_text(repaired.content)
-                if validate_safe_output(cleaned):
+                cleaned_text, blocks = self._extract_and_validate_blocks(repaired.content)
+                if validate_safe_output(cleaned_text):
                     return self._fallback_chat_reply(
                         user_input=user_input,
                         selected_context=selected_context,
+                        recent_turns=recent_turns,
                     )
+            suggested_draft = self._extract_suggested_draft(cleaned_text)
+            draft_cards = list(blocks.draft_cards)
+            if not draft_cards and suggested_draft:
+                draft_cards = [MaMaiDraftCard(label="温和表达", text=suggested_draft)]
+            elif not suggested_draft and draft_cards:
+                suggested_draft = draft_cards[0].text
             return MaMaiReplyResult(
-                content=cleaned,
+                content=cleaned_text,
                 skill="mamai-chat",
                 provider=f"{response.provider}:{response.model}",
-                suggested_draft=self._extract_suggested_draft(cleaned),
+                suggested_draft=suggested_draft,
                 quick_prompts=self.suggest_prompts(has_anchor=bool(selected_context)),
                 rag_card_ids=[card.id for card in cards],
                 rag_film_used=any(card.category == "film" for card in cards),
+                table=blocks.table,
+                questions=list(blocks.questions),
+                draft_cards=draft_cards,
             )
         except Exception:
             return self._fallback_chat_reply(
                 user_input=user_input,
                 selected_context=selected_context,
+                recent_turns=recent_turns,
             )
 
     def stream_mamai_chat(
@@ -261,6 +302,7 @@ class MaMaiHarness:
         recent_turns: Sequence[tuple[str, str]] = (),
         allow_film: bool = True,
         pre_retrieved_cards: Sequence[RetrievedKnowledgeCard] | None = None,
+        rich_blocks_out: dict[str, Any] | None = None,
     ) -> tuple[str, Iterator[str]]:
         if contains_safety_risk(user_input):
             return "safety-support", iter([SAFETY_SUPPORT_MESSAGE])
@@ -269,7 +311,10 @@ class MaMaiHarness:
             fallback = self._fallback_chat_reply(
                 user_input=user_input,
                 selected_context=selected_context,
+                recent_turns=recent_turns,
             )
+            if rich_blocks_out is not None:
+                rich_blocks_out["reply_override"] = fallback
             return fallback.skill, iter([fallback.content])
 
         cards = (
@@ -294,43 +339,80 @@ class MaMaiHarness:
         def _generate() -> Iterator[str]:
             emitted_any = False
             buffer = ""
+            blocks_buffer = ""
+            in_blocks = False
             sentence_end_re = re.compile(r"[。！？\n.!?]")
             try:
                 for chunk in self.router.stream_chat(
-                    "primary", messages, temperature=0.75, max_tokens=600
+                    "primary", messages, temperature=0.75, max_tokens=950
                 ):
                     if not chunk:
                         continue
+                    if in_blocks:
+                        blocks_buffer += chunk
+                        continue
                     buffer += chunk
+                    lower = buffer.lower()
+                    block_idx = lower.find("<mamai_blocks>")
+                    if block_idx != -1:
+                        before = buffer[:block_idx]
+                        blocks_buffer = buffer[block_idx:]
+                        buffer = ""
+                        in_blocks = True
+                        if before:
+                            safe = sanitize_stream_sentence(before)
+                            if safe:
+                                emitted_any = True
+                                yield safe
+                        continue
+
+                    # Hold back any trailing '<...' that might be the prefix of '<mamai_blocks>'
+                    tail_lt = buffer.rfind("<")
+                    flushable = buffer if tail_lt == -1 else buffer[:tail_lt]
+                    remainder = "" if tail_lt == -1 else buffer[tail_lt:]
+
                     while True:
-                        match = sentence_end_re.search(buffer)
+                        match = sentence_end_re.search(flushable)
                         if not match:
                             break
                         cut = match.end()
-                        sentence = buffer[:cut]
-                        buffer = buffer[cut:]
+                        sentence = flushable[:cut]
+                        flushable = flushable[cut:]
                         safe = sanitize_stream_sentence(sentence)
                         if safe:
                             emitted_any = True
                             yield safe
-                if buffer:
+                    buffer = flushable + remainder
+
+                if not in_blocks and buffer:
                     safe = sanitize_stream_sentence(buffer)
                     if safe:
                         emitted_any = True
                         yield safe
+                if blocks_buffer and rich_blocks_out is not None:
+                    _, parsed_blocks = self._extract_and_validate_blocks(blocks_buffer)
+                    rich_blocks_out["table"] = parsed_blocks.table
+                    rich_blocks_out["questions"] = list(parsed_blocks.questions)
+                    rich_blocks_out["draft_cards"] = list(parsed_blocks.draft_cards)
             except Exception:
                 if not emitted_any:
                     fallback = self._fallback_chat_reply(
                         user_input=user_input,
                         selected_context=selected_context,
+                        recent_turns=recent_turns,
                     )
+                    if rich_blocks_out is not None:
+                        rich_blocks_out["reply_override"] = fallback
                     yield fallback.content
                     return
             if not emitted_any:
                 fallback = self._fallback_chat_reply(
                     user_input=user_input,
                     selected_context=selected_context,
+                    recent_turns=recent_turns,
                 )
+                if rich_blocks_out is not None:
+                    rich_blocks_out["reply_override"] = fallback
                 yield fallback.content
 
         return "mamai-chat", _generate()
@@ -430,6 +512,78 @@ class MaMaiHarness:
             ],
         )
 
+    def translate_bilateral_message(self, raw_text: str) -> BilateralTranslateResponse:
+        cleaned_raw = raw_text.strip()
+        if contains_safety_risk(cleaned_raw):
+            return BilateralTranslateResponse(
+                original=cleaned_raw,
+                emotion_detected="检测到强烈压力或人身安全风险，当前最先要紧的是你的安全",
+                gentle_draft="我现在状态有点绷不住，先暂停一会儿对话，让我先确保自己处于安全的环境里。",
+                empathy_draft="我现在情绪很重、需要一点时间先照顾好自己的安全，稍后再谈这件事。",
+            )
+        if not self.router.has_live_provider:
+            return self._fallback_bilateral_translation(cleaned_raw)
+
+        messages = build_messages("bilateral-relay", user_input=cleaned_raw)
+        try:
+            payload = run_verified_json(
+                self.router,
+                "primary",
+                messages,
+                _BilateralRelayPayload,
+                max_repairs=1,
+            )
+            return BilateralTranslateResponse(
+                original=cleaned_raw,
+                emotion_detected=payload.emotion_detected,
+                gentle_draft=payload.gentle_draft,
+                empathy_draft=payload.empathy_draft,
+            )
+        except (AICallError, VerificationFailedError, Exception):
+            return self._fallback_bilateral_translation(cleaned_raw)
+
+    @staticmethod
+    def _fallback_bilateral_translation(raw_text: str) -> BilateralTranslateResponse:
+        softened = raw_text
+        for harsh in ("你总是", "你每次都", "天天", "烦死了", "随便你", "算了", "滚"):
+            softened = softened.replace(harsh, "")
+        snippet = re.sub(r"[!！?？]+", "", softened).strip()[:48] or "刚才发生的事"
+        return BilateralTranslateResponse(
+            original=raw_text,
+            emotion_detected="这句话里带着憋住的委屈和期待落空，其实你是想被认真看见",
+            gentle_draft=(
+                f"我刚才心里其实有点着急和委屈（关于「{snippet}」），"
+                "并不是想指责你，只是希望我的感受能被认真听见。"
+            ),
+            empathy_draft=(
+                f"我知道你那边也许正忙或累着，不过关于「{snippet}」我确实有点难受，"
+                "等双方心稳一点时，我们好好对齐一下可以吗？"
+            ),
+        )
+
+    @staticmethod
+    def _extract_and_validate_blocks(
+        raw_text: str,
+    ) -> tuple[str, _MaMaiRichBlocksPayload]:
+        match = _MAMAI_BLOCKS_RE.search(raw_text)
+        blocks = _MaMaiRichBlocksPayload()
+        stripped_text = raw_text
+        if match:
+            stripped_text = (raw_text[: match.start()] + raw_text[match.end() :]).strip()
+            try:
+                raw_json = json.loads(match.group(1))
+                candidate = _MaMaiRichBlocksPayload.model_validate(raw_json)
+                if not validate_safe_output(candidate):
+                    blocks = candidate
+            except (ValueError, json.JSONDecodeError, ValidationError):
+                blocks = _MaMaiRichBlocksPayload()
+        else:
+            # Strip incomplete trailing <mamai_blocks> tag if any
+            tag_idx = stripped_text.lower().find("<mamai_blocks>")
+            if tag_idx != -1:
+                stripped_text = stripped_text[:tag_idx].strip()
+        return sanitize_chat_text(stripped_text), blocks
+
     @staticmethod
     def suggest_prompts(*, has_anchor: bool) -> list[str]:
         return list(ANCHORED_CHAT_PROMPTS if has_anchor else DEFAULT_CHAT_PROMPTS)
@@ -447,45 +601,190 @@ class MaMaiHarness:
         *,
         user_input: str,
         selected_context: str | None,
+        recent_turns: Sequence[tuple[str, str]] = (),
     ) -> MaMaiReplyResult:
-        wants_reply = any(
-            word in user_input for word in ("怎么回", "回复", "开口", "怎么说", "不带刺", "表达")
+        prompts = self.suggest_prompts(has_anchor=bool(selected_context))
+        wants_stop_probing = any(
+            word in user_input
+            for word in ("先不深聊", "别提问", "不用问", "不想聊太多", "陪我待会儿", "只想要安慰")
         )
-        if wants_reply:
-            draft = "我看到你发来的消息了，我现在有点在乎这件事，方便的时候我们可以慢慢聊聊吗？"
+        if wants_stop_probing:
+            return MaMaiReplyResult(
+                content=(
+                    "好，那我先不问任何问题。你今天已经很努力在消化这些情绪了，"
+                    "就在这盏暖灯下歇一会儿，想怎么吐槽我都在这儿听着。"
+                ),
+                skill="mamai-chat",
+                provider="local-fallback",
+                suggested_draft=None,
+                quick_prompts=prompts,
+            )
+
+        wants_direct_reply = any(
+            word in user_input
+            for word in ("怎么回", "回复", "开口", "怎么说", "不带刺", "表达", "拟回复")
+        )
+        has_choice_submission = (
+            "【我的选择】" in user_input or "浅聊快回" in user_input or "深度梳理" in user_input
+        )
+        turn_pairs = len(recent_turns) // 2
+
+        if has_choice_submission:
+            if "浅聊快回" in user_input and turn_pairs < 2:
+                return MaMaiReplyResult(
+                    content=(
+                        "收到，谢谢你让我知道你此刻更想先抓重点。有委屈和失落是很正常的，"
+                        "我们再核对两个小问题，下一轮我就直接给你可发的回复草稿。"
+                    ),
+                    skill="mamai-chat",
+                    provider="local-fallback",
+                    quick_prompts=prompts,
+                    questions=[
+                        MaMaiQuestionBlock(
+                            id="shallow-goal",
+                            title="这一轮你最希望 TA 听到哪一层心意？",
+                            allow_multiple=False,
+                            options=[
+                                "让他知道我其实很在意，但不想吵架",
+                                "把期望说清楚，约一个双方方便的时间再聊",
+                                "先稳住气氛，留个温柔台阶彼此缓一缓",
+                            ],
+                        ),
+                        MaMaiQuestionBlock(
+                            id="shallow-tone",
+                            title="你更喜欢哪种说话分寸？",
+                            allow_multiple=False,
+                            options=[
+                                "软一点，带着点坦白的小示弱",
+                                "平和直接，不带刺地把事说清",
+                            ],
+                        ),
+                    ],
+                )
+
+            if "深度梳理" in user_input and turn_pairs < 2:
+                return MaMaiReplyResult(
+                    content=(
+                        "谢谢你愿意再往深处多看一步，心里紧绷着其实很耗神。先抱抱此刻还在硬撑的自己，"
+                        "我们顺着刚才的感受再往下轻轻摸一层："
+                    ),
+                    skill="mamai-chat",
+                    provider="local-fallback",
+                    quick_prompts=prompts,
+                    questions=[
+                        MaMaiQuestionBlock(
+                            id="eft-hurt",
+                            title="把表层火气拨开一点，刚才那一刻最让你心头发酸的是？",
+                            allow_multiple=True,
+                            options=[
+                                "感觉自己排在了很多事情后面，怕分量变轻",
+                                "心里攒了一堆话，却突然找不到安全接住我的人",
+                                "总是我在主动找台阶，有点委屈和疲惫",
+                            ],
+                        ),
+                        MaMaiQuestionBlock(
+                            id="eft-need",
+                            title="如果不用装作无所谓，你最渴望 TA 现在怎么接住你？",
+                            allow_multiple=False,
+                            options=[
+                                "先别讲道理，只要一句“我在，刚才忽略你的感受了”",
+                                "认真解释刚才的情况，让我心里落到实处",
+                                "给一个明确的下一次见面/连线小约定",
+                            ],
+                        ),
+                    ],
+                )
+
+            draft_emotion = (
+                "我看到你发的消息了，刚才我其实有点失落和委屈，只是因为太在意我们才会心里紧绷。"
+            )
+            draft_need = (
+                "我现在情绪缓下来一点了，等双方都方便的时候，我们好好听听彼此真实想法可以吗？"
+            )
+            return MaMaiReplyResult(
+                content=(
+                    "谢谢你坦诚选出自己的感受，我已经把你真正卡住和在意的点理清了。"
+                    f"你可以试着这样开口：「{draft_emotion}」"
+                ),
+                skill="mamai-chat",
+                provider="local-fallback",
+                suggested_draft=draft_emotion,
+                quick_prompts=prompts,
+                table=MaMaiTableBlock(
+                    headers=["梳理维度", "看见的核心"],
+                    rows=[
+                        ["表面摩擦", "等待或语气落差带来防卫与紧绷"],
+                        ["心底真正在意", "希望被放在心上、感受被温柔接住"],
+                        ["沟通切入点", "用“我感到…我期待…”替代对对方意图的猜测"],
+                    ],
+                ),
+                draft_cards=[
+                    MaMaiDraftCard(label="只说心情", text=draft_emotion),
+                    MaMaiDraftCard(label="温和说需要", text=draft_need),
+                ],
+            )
+
+        if wants_direct_reply:
+            draft_emotion = (
+                "我看到你发来的消息了，我现在有点在乎这件事，方便的时候我们可以慢慢聊聊吗？"
+            )
+            draft_need = "其实我今天只是有点想你和需要被安抚，等你手头忙完，能陪我聊几句吗？"
             content = (
-                "先别急着把情绪一次性压住或顶回去。你可以试着用一句温和、不预设对方恶意的表达起头，"
-                f"比如：「{draft}」\n\n你想先聊聊你此刻最委屈的那部分吗？"
+                "好，不绕弯子，我们先把刺去掉、保留你的真心话。"
+                f"你可以直接试着用这一句开头：「{draft_emotion}」"
             )
             return MaMaiReplyResult(
                 content=content,
                 skill="mamai-chat",
                 provider="local-fallback",
-                suggested_draft=draft,
-                quick_prompts=self.suggest_prompts(has_anchor=bool(selected_context)),
+                suggested_draft=draft_emotion,
+                quick_prompts=prompts,
+                table=MaMaiTableBlock(
+                    headers=["回应角度", "适用效果"],
+                    rows=[
+                        ["柔和起手（只说心情）", "降温不指责，对方更容易接住你的在意"],
+                        ["明确需要（约定节点）", "直接给出温和请求，减少来回猜忌"],
+                    ],
+                ),
+                draft_cards=[
+                    MaMaiDraftCard(label="柔和起手", text=draft_emotion),
+                    MaMaiDraftCard(label="明确需要", text=draft_need),
+                ],
             )
 
-        if selected_context:
-            content = (
-                "我陪你一起看看刚才选中的这段对话。面对文字消息时，我们很容易因为语气留白而觉得委屈或紧绷。\n"
-                "现在这一刻，这句话最让你在意或心里发紧的点是什么？"
-            )
-        elif any(word in user_input for word in ("难过", "委屈", "失落", "累", "卡")):
-            content = (
-                "听到你这么说，感觉你心里攒了不少委屈和疲惫。先在这里慢下来，不用急着变得通情达理。\n"
-                "愿意跟我多说说，刚才具体发生了哪件小事让你突然觉得有点难受吗？"
-            )
-        else:
-            content = (
-                "我在这里听你说。无论是想先把心里混乱的感受倒出来，还是想一起琢磨怎么跟对方表达，"
-                "都可以按你舒服的节奏慢慢聊。"
-            )
+        opener = (
+            "我陪你一起看看刚才选中的这段对话，面对文字留白时心里会发紧太正常了。"
+            if selected_context
+            else "听到你这么说，感觉你心里攒了不少没说出口的委屈或无力。"
+        )
         return MaMaiReplyResult(
-            content=content,
+            content=f"{opener}我先试着核对一下你的浅层感受，也把节奏交给你选：",
             skill="mamai-chat",
             provider="local-fallback",
             suggested_draft=None,
-            quick_prompts=self.suggest_prompts(has_anchor=bool(selected_context)),
+            quick_prompts=prompts,
+            questions=[
+                MaMaiQuestionBlock(
+                    id="stage1-feeling",
+                    title="下面哪种感受最接近你此刻心里的卡点？",
+                    allow_multiple=True,
+                    options=[
+                        "期待落空后的失落，觉得没被及时放在心上",
+                        "想表达不满又怕越吵越僵，正憋着难受",
+                        "其实只是今天太累了，想讨一个偏爱和抱抱",
+                    ],
+                ),
+                MaMaiQuestionBlock(
+                    id="stage1-depth",
+                    title="你希望麦麦接下来怎么陪你聊？（由你决定深浅）",
+                    allow_multiple=False,
+                    options=[
+                        "浅聊快回：问我1轮关键倾向，马上帮我拟回复",
+                        "深度梳理：分2~3轮帮我理透情绪与真实需要",
+                        "先不深聊：别提问了，就站我这边陪我吐槽安慰我",
+                    ],
+                ),
+            ],
         )
 
 

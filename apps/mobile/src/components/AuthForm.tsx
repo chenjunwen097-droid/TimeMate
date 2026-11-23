@@ -17,6 +17,7 @@ import { authenticationErrorMessage } from '@/auth/errors';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
 import { PrimaryButton, Screen, sharedStyles } from './AppChrome';
+import { TimeMateBrandMark } from './TimeMateBrandMark';
 import {
   composerBottomPadding,
   manualKeyboardPadding,
@@ -80,10 +81,20 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               keyboardMetrics.visible && styles.contentKeyboardOpen,
             ]}
           >
+          {!isLogin ? (
+            <Pressable
+              accessibilityLabel="返回登录页"
+              accessibilityRole="button"
+              onPress={() => router.replace('/login')}
+              style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}
+            >
+              <Ionicons name="arrow-back" size={16} color={colors.amberBright} />
+              <Text style={styles.backText}>返回登录页</Text>
+            </Pressable>
+          ) : null}
+
           <View style={styles.brandRow}>
-            <View style={styles.brandMark}>
-              <Ionicons name="moon" size={18} color={colors.amberOn} />
-            </View>
+            <TimeMateBrandMark size={42} />
             <View>
               <Text style={styles.brandName}>TimeMate</Text>
               <Text style={styles.brandLine}>深夜一盏暖灯，在意彼此也照顾自己</Text>
@@ -177,6 +188,20 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               <Text style={styles.switchAction}>{isLogin ? '去注册' : '去登录'}</Text>
             </Pressable>
           </View>
+
+          {isLogin ? (
+            <Pressable
+              accessibilityLabel="暂不登录，直接进入体验"
+              accessibilityRole="button"
+              onPress={() => {
+                auth.enterGuestMode?.();
+                router.replace('/');
+              }}
+              style={({ pressed }) => [styles.guestButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.guestButtonText}>暂不登录，直接进入体验</Text>
+            </Pressable>
+          ) : null}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -203,25 +228,31 @@ const styles = StyleSheet.create({
     paddingTop: spacing.x4,
     paddingBottom: spacing.x4,
     justifyContent: 'center',
-    gap: spacing.x5,
+    gap: spacing.x4,
   },
   contentKeyboardOpen: {
     justifyContent: 'flex-start',
     paddingTop: spacing.x3,
-    gap: spacing.x4,
+    gap: spacing.x3,
+  },
+  backRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: spacing.x1,
+    paddingVertical: 4,
+  },
+  backText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
   },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
-  },
-  brandMark: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: colors.amber,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   brandName: {
     color: colors.lavenderDark,
@@ -287,5 +318,24 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
+  },
+  guestButton: {
+    alignSelf: 'center',
+    paddingHorizontal: spacing.x4,
+    paddingVertical: spacing.x2,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    backgroundColor: colors.glassSurface,
+  },
+  guestButtonText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  pressed: {
+    opacity: 0.78,
   },
 });

@@ -115,7 +115,8 @@ describe('Understanding Feedback', () => {
       'longPress',
     );
 
-    expect(await screen.findByText('请麦麦帮我回应')).toBeTruthy();
+    expect(await screen.findByText('跟麦麦聊这句')).toBeTruthy();
+    expect(screen.queryByText('请麦麦帮我回应')).toBeNull();
     expect(screen.queryByText('我听懂了')).toBeNull();
     expect(screen.queryByText('想再确认一下')).toBeNull();
     expect(screen.queryByText('需要一点时间')).toBeNull();

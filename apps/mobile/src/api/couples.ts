@@ -52,3 +52,11 @@ export async function bindCouple(
     body: JSON.stringify({ code }),
   });
 }
+
+export async function unlinkCurrentCouple(
+  request: AuthenticatedRequest,
+): Promise<void> {
+  await request<void>('/api/v1/couples/me', {
+    method: 'DELETE',
+  });
+}

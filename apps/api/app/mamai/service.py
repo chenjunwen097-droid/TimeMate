@@ -16,11 +16,14 @@ from app.ai.rag import FILM_COOLDOWN_TURNS, RetrievedKnowledgeCard
 from app.ai.verifier import contains_safety_risk, sanitize_chat_text, validate_safe_output
 from app.errors import APIError
 from app.mamai.schemas import (
+    MaMaiDraftCard,
     MaMaiEpisodeResponse,
     MaMaiHistoryResponse,
     MaMaiMessageResponse,
     MaMaiNewTopicResponse,
+    MaMaiQuestionBlock,
     MaMaiSendMessageResponse,
+    MaMaiTableBlock,
     PrivateMemoryListResponse,
     PrivateMemoryResponse,
 )
@@ -286,6 +289,7 @@ class MaMaiService:
             safety_triggered = fallback.safety_triggered
             effective_card_ids = []
             effective_film_used = False
+            reply_override = fallback
 
         suggested_draft = (
             reply_override.suggested_draft
@@ -297,6 +301,11 @@ class MaMaiService:
             if reply_override is not None
             else self.harness.suggest_prompts(has_anchor=has_anchor)
         )
+        table_block = reply_override.table if reply_override is not None else None
+        question_blocks = list(reply_override.questions) if reply_override is not None else []
+        draft_card_blocks = list(reply_override.draft_cards) if reply_override is not None else []
+        if not draft_card_blocks and suggested_draft:
+            draft_card_blocks = [MaMaiDraftCard(label="温和表达", text=suggested_draft)]
 
         # Ensure assistant message timestamp never precedes user message on fast clocks.
         user_created = self._as_utc(user_message.created_at)
@@ -313,6 +322,9 @@ class MaMaiService:
                 {
                     "suggested_draft": suggested_draft,
                     "quick_prompts": quick_prompts,
+                    "table": table_block.model_dump() if table_block else None,
+                    "questions": [q.model_dump() for q in question_blocks],
+                    "draft_cards": [d.model_dump() for d in draft_card_blocks],
                     "skill_used": skill_used,
                     "provider_used": provider_used,
                     "safety_triggered": safety_triggered,
@@ -654,6 +666,29 @@ class MaMaiService:
             role_val = "assistant"
         quick_prompts = meta.get("quick_prompts")
         raw_signals = meta.get("signals")
+        raw_table = meta.get("table")
+        table_block = None
+        if isinstance(raw_table, dict):
+            try:
+                table_block = MaMaiTableBlock.model_validate(raw_table)
+            except Exception:
+                table_block = None
+        raw_questions = meta.get("questions")
+        question_blocks: list[MaMaiQuestionBlock] = []
+        if isinstance(raw_questions, list):
+            for item in raw_questions:
+                try:
+                    question_blocks.append(MaMaiQuestionBlock.model_validate(item))
+                except Exception:
+                    pass
+        raw_draft_cards = meta.get("draft_cards")
+        draft_card_blocks: list[MaMaiDraftCard] = []
+        if isinstance(raw_draft_cards, list):
+            for item in raw_draft_cards:
+                try:
+                    draft_card_blocks.append(MaMaiDraftCard.model_validate(item))
+                except Exception:
+                    pass
         return MaMaiMessageResponse(
             id=message.id,
             episode_id=message.episode_id,
@@ -663,6 +698,9 @@ class MaMaiService:
             anchor_preview=meta.get("anchor_preview"),
             suggested_draft=meta.get("suggested_draft"),
             quick_prompts=quick_prompts if isinstance(quick_prompts, list) else [],
+            table=table_block,
+            questions=question_blocks,
+            draft_cards=draft_card_blocks,
             skill_used=meta.get("skill_used"),
             safety_triggered=bool(meta.get("safety_triggered", False)),
             card_type=meta.get("card_type"),

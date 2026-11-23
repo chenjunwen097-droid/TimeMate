@@ -7,9 +7,11 @@ import {
   createCoupleInvitation,
   getActiveCoupleInvitation,
   getCurrentCouple,
+  unlinkCurrentCouple,
 } from '@/api/couples';
 import { useAuth } from '@/auth/AuthContext';
 import { AuthApiError } from '@/auth/authClient';
+import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
 
 export type CoupleStatus = 'loading' | 'unpaired' | 'paired' | 'error';
 
@@ -18,31 +20,71 @@ interface CoupleContextValue {
   couple: Couple | null;
   invitation: CoupleInvitation | null;
   error: string | null;
+  skippedPairing: boolean;
+  skipPairing: () => void;
   refresh: () => void;
   createInvitation: () => Promise<CoupleInvitation>;
   redeemInvitation: (code: string) => Promise<Couple>;
+  unlinkCouple: () => Promise<void>;
 }
 
 const CoupleContext = createContext<CoupleContextValue | null>(null);
 
+function mergeStableCouple(previous: Couple | null, current: Couple): Couple {
+  const stabilized: Couple = {
+    ...current,
+    partner: {
+      ...current.partner,
+      avatar_url: preserveStableSignedUrl(
+        previous?.partner.avatar_url,
+        current.partner.avatar_url,
+      ),
+    },
+  };
+  if (previous && JSON.stringify(previous) === JSON.stringify(stabilized)) {
+    return previous;
+  }
+  return stabilized;
+}
+
 export function CoupleProvider({ children }: PropsWithChildren) {
   const { status: authStatus, request } = useAuth();
-  const [status, setStatus] = useState<CoupleStatus>('loading');
+  const [status, setStatus] = useState<CoupleStatus>(() =>
+    authStatus === 'anonymous' ? 'unpaired' : 'loading',
+  );
   const [couple, setCouple] = useState<Couple | null>(null);
   const [invitation, setInvitation] = useState<CoupleInvitation | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [skippedPairing, setSkippedPairing] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [trackedAuthStatus, setTrackedAuthStatus] = useState(authStatus);
+
+  if (authStatus !== trackedAuthStatus) {
+    setTrackedAuthStatus(authStatus);
+    if (authStatus !== 'authenticated') {
+      setCouple(null);
+      setInvitation(null);
+      setError(null);
+      setSkippedPairing(false);
+      setStatus(authStatus === 'anonymous' ? 'unpaired' : 'loading');
+    } else {
+      setStatus('loading');
+    }
+  }
 
   useEffect(() => {
-    if (authStatus !== 'authenticated') return;
+    if (authStatus !== 'authenticated') {
+      return;
+    }
     let isCurrent = true;
 
     void (async () => {
       try {
         const current = await getCurrentCouple(request);
         if (!isCurrent) return;
-        setCouple(current);
+        setCouple((previous) => mergeStableCouple(previous, current));
         setStatus('paired');
+        setSkippedPairing(false);
         setError(null);
       } catch (loadError) {
         if (!isCurrent) return;
@@ -77,8 +119,9 @@ export function CoupleProvider({ children }: PropsWithChildren) {
     const timer = setInterval(() => {
       void getCurrentCouple(request)
         .then((current) => {
-          setCouple(current);
+          setCouple((previous) => mergeStableCouple(previous, current));
           setStatus('paired');
+          setSkippedPairing(false);
           setError(null);
         })
         .catch(() => {
@@ -93,11 +136,7 @@ export function CoupleProvider({ children }: PropsWithChildren) {
     const timer = setInterval(() => {
       void getCurrentCouple(request)
         .then((current) => {
-          setCouple((previous) =>
-            previous && JSON.stringify(previous) === JSON.stringify(current)
-              ? previous
-              : current,
-          );
+          setCouple((previous) => mergeStableCouple(previous, current));
           setError((previous) => (previous === null ? previous : null));
         })
         .catch(() => {
@@ -115,11 +154,25 @@ export function CoupleProvider({ children }: PropsWithChildren) {
 
   async function redeemInvitation(code: string) {
     const paired = await bindCouple(request, code);
-    setCouple(paired);
+    setCouple((previous) => mergeStableCouple(previous, paired));
     setInvitation(null);
     setStatus('paired');
+    setSkippedPairing(false);
     setError(null);
     return paired;
+  }
+
+  function skipPairing() {
+    setSkippedPairing(true);
+  }
+
+  async function unlinkCouple() {
+    await unlinkCurrentCouple(request);
+    setCouple(null);
+    setInvitation(null);
+    setStatus('unpaired');
+    setSkippedPairing(true);
+    setError(null);
   }
 
   function refresh() {
@@ -133,9 +186,12 @@ export function CoupleProvider({ children }: PropsWithChildren) {
     couple,
     invitation,
     error,
+    skippedPairing,
+    skipPairing,
     refresh,
     createInvitation,
     redeemInvitation,
+    unlinkCouple,
   };
 
   return <CoupleContext.Provider value={value}>{children}</CoupleContext.Provider>;

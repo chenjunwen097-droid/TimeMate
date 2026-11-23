@@ -7,9 +7,11 @@ from typing import Any
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
-from app.ai.harness import MaMaiHarness
+from app.ai.harness import MaMaiHarness, MaMaiReplyResult
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.mamai.schemas import (
+    BilateralTranslateRequest,
+    BilateralTranslateResponse,
     ClearMemoriesResponse,
     MaMaiHistoryResponse,
     MaMaiNewTopicRequest,
@@ -106,6 +108,7 @@ def stream_mamai_message(
                 "user_message": prepared.user_message.model_dump(mode="json"),
             },
         )
+        rich_blocks_out: dict[str, Any] = {}
         skill_used, chunks = harness.stream_mamai_chat(
             user_input=payload.content,
             episode_summary=prepared.episode_summary,
@@ -114,6 +117,7 @@ def stream_mamai_message(
             recent_turns=prepared.recent_turns,
             allow_film=prepared.allow_film,
             pre_retrieved_cards=prepared.rag_cards,
+            rich_blocks_out=rich_blocks_out,
         )
         collected: list[str] = []
         for delta in chunks:
@@ -122,6 +126,22 @@ def stream_mamai_message(
                 yield _sse_event("delta", {"text": delta})
 
         full_text = "".join(collected)
+        reply_override: MaMaiReplyResult | None = rich_blocks_out.get("reply_override")
+        if reply_override is None and (
+            rich_blocks_out.get("table") is not None
+            or rich_blocks_out.get("questions")
+            or rich_blocks_out.get("draft_cards")
+        ):
+            reply_override = MaMaiReplyResult(
+                content=full_text,
+                skill=skill_used,
+                provider="stream",
+                suggested_draft=harness._extract_suggested_draft(full_text),
+                quick_prompts=harness.suggest_prompts(has_anchor=prepared.has_anchor),
+                table=rich_blocks_out.get("table"),
+                questions=list(rich_blocks_out.get("questions") or []),
+                draft_cards=list(rich_blocks_out.get("draft_cards") or []),
+            )
         used_live_rag = harness.router.has_live_provider and skill_used != "safety-support"
         rag_card_ids = [card.id for card in prepared.rag_cards] if used_live_rag else []
         rag_film_used = (
@@ -144,6 +164,7 @@ def stream_mamai_message(
                 provider_used="stream",
                 safety_triggered=skill_used == "safety-support",
                 has_anchor=prepared.has_anchor,
+                reply_override=reply_override,
                 rag_card_ids=rag_card_ids,
                 rag_film_used=rag_film_used,
             )
@@ -187,3 +208,14 @@ def clear_private_memories(
 ) -> ClearMemoriesResponse:
     deleted = _service(session, request).clear_private_memories(user_id=user.id)
     return ClearMemoriesResponse(deleted_count=deleted)
+
+
+@router.post("/bilateral-translate", response_model=BilateralTranslateResponse)
+def translate_bilateral_message(
+    payload: BilateralTranslateRequest,
+    user: CurrentUser,
+    request: Request,
+) -> BilateralTranslateResponse:
+    _ = user
+    harness: MaMaiHarness = request.app.state.ai_harness
+    return harness.translate_bilateral_message(payload.content)

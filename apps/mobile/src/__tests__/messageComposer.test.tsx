@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Dimensions, Keyboard, StyleSheet, TextInput } from 'react-native';
 
 import {
+  computeComposerPanelTargetHeight,
   MessageComposer,
   resolveVoiceZone,
 } from '@/messages/components/MessageComposer';
@@ -14,6 +15,7 @@ function ComposerHarness({
   onCamera = jest.fn(),
   onFile = jest.fn(),
   onStatus = jest.fn(),
+  onBilateral = jest.fn(),
   onVoiceStart = jest.fn(async () => true),
   onVoiceRelease = jest.fn(),
   initialValue = '',
@@ -24,6 +26,7 @@ function ComposerHarness({
   onCamera?: jest.Mock;
   onFile?: jest.Mock;
   onStatus?: jest.Mock;
+  onBilateral?: jest.Mock;
   onVoiceStart?: jest.Mock;
   onVoiceRelease?: jest.Mock;
   initialValue?: string;
@@ -43,6 +46,7 @@ function ComposerHarness({
       onCamera={onCamera}
       onFile={onFile}
       onStatus={onStatus}
+      onBilateral={onBilateral}
       recording={false}
       uploading={uploading}
     />
@@ -381,7 +385,7 @@ describe('MessageComposer', () => {
     });
     expect(dismissSpy).toHaveBeenCalled();
     expect(focusSpy).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('消息输入框').props.showSoftInputOnFocus).not.toBe(false);
+    expect(screen.getByLabelText('消息输入框').props.showSoftInputOnFocus).toBe(false);
 
     await fireEvent.press(screen.getByLabelText('插入表情 😊'));
     await act(async () => {
@@ -398,17 +402,23 @@ describe('MessageComposer', () => {
     jest.useRealTimers();
   });
 
-  it('exposes only the agreed add-menu destinations', async () => {
+  it('exposes only the agreed add-menu destinations, lowers panel height to 3/5, and returns to keyboard on close', async () => {
+    expect(computeComposerPanelTargetHeight('add', 300, true)).toBe(180);
+    expect(computeComposerPanelTargetHeight('emoji', 300, true)).toBe(300);
+
     const onAlbum = jest.fn();
     const onCamera = jest.fn();
     const onFile = jest.fn();
     const onStatus = jest.fn();
+    const onBilateral = jest.fn();
+    const focusSpy = jest.spyOn(TextInput.prototype, 'focus');
     const screen = await render(
       <ComposerHarness
         onAlbum={onAlbum}
         onCamera={onCamera}
         onFile={onFile}
         onStatus={onStatus}
+        onBilateral={onBilateral}
       />,
     );
 
@@ -417,9 +427,22 @@ describe('MessageComposer', () => {
     expect(screen.getByText('拍照')).toBeTruthy();
     expect(screen.getByText('文件')).toBeTruthy();
     expect(screen.getByText('沟通状态')).toBeTruthy();
+    expect(screen.getByText('双边沟通')).toBeTruthy();
+    expect(screen.queryByText('情感胶囊')).toBeNull();
     expect(screen.queryByText('图片')).toBeNull();
     expect(screen.queryByText('视频')).toBeNull();
 
+    focusSpy.mockClear();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    await act(async () => {
+      jest.advanceTimersByTime(120);
+    });
+    jest.useRealTimers();
+    expect(focusSpy).toHaveBeenCalled();
+    focusSpy.mockRestore();
+
+    await fireEvent.press(screen.getByLabelText('更多操作'));
     await fireEvent.press(screen.getByText('相册'));
     await fireEvent.press(screen.getByLabelText('更多操作'));
     await fireEvent.press(screen.getByText('拍照'));
@@ -427,11 +450,14 @@ describe('MessageComposer', () => {
     await fireEvent.press(screen.getByText('文件'));
     await fireEvent.press(screen.getByLabelText('更多操作'));
     await fireEvent.press(screen.getByText('沟通状态'));
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    await fireEvent.press(screen.getByText('双边沟通'));
 
     expect(onAlbum).toHaveBeenCalledTimes(1);
     expect(onCamera).toHaveBeenCalledTimes(1);
     expect(onFile).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledTimes(1);
+    expect(onBilateral).toHaveBeenCalledTimes(1);
   });
 
   it('shows an uploading indicator in empty-draft mode while transcribing', async () => {

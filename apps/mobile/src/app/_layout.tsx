@@ -110,7 +110,7 @@ function PrototypeBoundary({ children }: { children: React.ReactNode }) {
 }
 
 function RootNavigator() {
-  const { status } = useAuth();
+  const { status, guestMode } = useAuth();
   const couple = useCouple();
 
   if (
@@ -130,11 +130,12 @@ function RootNavigator() {
 
   const authenticated = status === 'authenticated';
   const paired = authenticated && couple.status === 'paired';
+  const canEnterApp = paired || (authenticated && couple.skippedPairing) || guestMode;
   const needsPairing = authenticated && !paired;
   return (
     <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
       <Stack.Protected
-        guard={paired}
+        guard={canEnterApp}
         redirectTo={authenticated ? '/pairing' : '/login'}
       >
         <Stack.Screen name="(tabs)" />
@@ -159,12 +160,12 @@ function RootNavigator() {
 
       <Stack.Protected
         guard={needsPairing}
-        redirectTo={authenticated ? '/' : '/login'}
+        redirectTo={canEnterApp ? '/' : '/login'}
       >
         <Stack.Screen name="pairing/index" />
       </Stack.Protected>
 
-      <Stack.Protected guard={!authenticated} redirectTo="/">
+      <Stack.Protected guard={!authenticated && !guestMode} redirectTo="/">
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
     </Stack>

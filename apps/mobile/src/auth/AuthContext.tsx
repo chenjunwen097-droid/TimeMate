@@ -26,6 +26,8 @@ interface AuthContextValue {
   status: AuthStatus;
   user: AuthUser | null;
   accessToken: string | null;
+  guestMode: boolean;
+  enterGuestMode: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (nickname: string, email: string, password: string) => Promise<void>;
   updateProfile: (changes: ProfileChanges) => Promise<AuthUser>;
@@ -39,6 +41,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [guestMode, setGuestMode] = useState(false);
   const sessionRef = useRef<AuthSession | null>(null);
   const refreshInFlightRef = useRef<Promise<AuthSession> | null>(null);
 
@@ -167,11 +170,16 @@ export function AuthProvider({ children }: PropsWithChildren) {
       await authSessionStorage.save(nextSession);
       await authSessionStorage.saveUserCache(response.user);
       commitSession(nextSession);
+      setGuestMode(false);
       setUser(response.user);
       setStatus('authenticated');
     },
     [commitSession],
   );
+
+  const enterGuestMode = useCallback(() => {
+    setGuestMode(true);
+  }, []);
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -201,6 +209,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       } catch {
         // Local state still needs to be cleared even if secure storage is unavailable.
       } finally {
+        setGuestMode(false);
         commitSession(null);
         setUser(null);
         setStatus('anonymous');
@@ -254,13 +263,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
       status,
       user,
       accessToken: session?.accessToken ?? null,
+      guestMode,
+      enterGuestMode,
       login,
       register,
       updateProfile,
       logout,
       request,
     }),
-    [status, user, session?.accessToken, login, register, updateProfile, logout, request],
+    [
+      status,
+      user,
+      session?.accessToken,
+      guestMode,
+      enterGuestMode,
+      login,
+      register,
+      updateProfile,
+      logout,
+      request,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
