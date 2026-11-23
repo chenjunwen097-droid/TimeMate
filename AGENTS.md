@@ -14,4 +14,4 @@ This is a single-context repository using the root `GLOSSARY.md` and `docs/adr/`
 
 ### Current handoff
 
-Before changing application behavior, read `docs/handoffs/2026-11-21-production-deployment-and-apk-handoff.md`; it defines the current state, deployment details, and context-loading order.
+Before changing application behavior, read `docs/handoffs/2026-11-23-v2.2-voice-diary-memories-handoff.md`; it defines the current state, deployment details, and context-loading order.

@@ -1,0 +1,33 @@
+继续推进 TimeMate 项目，请先熟悉以下上下文、约束与当前系统状态：
+
+### 1. 必读上下文与硬约束
+- 请先仔细阅读：
+  - `AGENTS.md`
+  - `docs/handoffs/2026-11-23-v2.2-voice-diary-memories-handoff.md`（定义了当前系统状态、部署详情、v2.2 功能及上下文读取顺序）
+  - `.scratch/mamai-agent/spec.md`（麦麦 AI 架构、分层模型路由、pgvector RAG 60 张种子卡、矛盾哨兵与三层记忆规格）
+  - `.scratch/v2-ui-and-experience/spec.md` 与 `v2.1-polish-spec.md`（v2.0/v2.1「深夜暖灯书房」视觉重塑与核心体验闭环）
+- 硬约束：
+  - 严禁修改或提交 `prd.md`、`技术文档.md`、`ui参考图.png`；
+  - 严禁打印或提交 `.env*`、API Key、keystore 密码等任何明文密钥；
+  - Git 提交必须使用显式路径 `git add <files>`，严禁 `git add -A` / `git add .`；
+  - Windows 环境终端命令统一用 `cmd /c` 且全程非交互；跑本地 `pytest` 时指定 `--basetemp .uv-cache\pytest-basetemp -p no:cacheprovider`。
+
+### 2. 当前代码、部署与产物状态
+- **Git 基线**（`master` 分支，工作区干净）：
+  - `4c5ab14`：移动端落地己方/伴侣语音长按差异化悬浮栏、按需转文字（磨砂卡片展开）与静默上下文转写、日记 `2×6` 纯文字情绪网格与顶栏避让、统一麦麦守护与偏好入口及透明边界说明卡、共同回忆微缩徽章与拍立得/相框弹窗及原声播放；
+  - `ca58ad7`：后端新增语音按需转文字端点 `/api/v1/messages/{message_id}/transcribe`、消息列表转写结果脱敏，以及麦麦和改写器对语音锚点的静默转写增强；
+  - `eb3c4b5`：落地毛玻璃磨砂视觉规范（Home、Chat、Capsule、Status）、定制 12 款情绪贴纸、麦麦头像及全新 App 图标；
+  - `cc4db23`：扩展后端 12 种情绪枚举校验与 RAG 兼容；
+  - `a544d6f` & `036c1e9`：深夜暖灯书房全局重塑、真实私密日记 CRUD、自定义头像裁剪上传、认证状态防抖刷新与保活。
+- **全量校验基线**：
+  - `.\scripts\verify.ps1` 退出码 `0`（后端 186 passed + Ruff 校验/格式化全过；移动端 39 套件 144 passed + TypeScript + Expo lint + Expo Web 导出全过）。
+- **阿里云 ECS 生产环境**（`root@47.115.148.30`，`/opt/timemate`，SSH 密钥 `%USERPROFILE%\.ssh\timemate_stt_ed25519`）：
+  - `api`、`postgres`（pgvector 60 张种子卡已入库）、`redis`、`minio` 四容器均 `healthy`；
+  - 宿主机运行 `timemate-funasr` 语音识别服务；
+  - 公网 `http://47.115.148.30:8001/api/v1/health` 及 `/dependencies` 实测正常返回 200。
+- **Android 签名 Release APK**：
+  - 最新安装包已打包并验签完成：`apps/mobile/dist/TimeMate-preview.apk`（45.5 MB，`arm64-v8a`，固化生产地址 `http://47.115.148.30:8001`）；
+  - 本地构建工程位于 `D:\tm-apk\a`，需镜像同步 `src` 与 `assets` 并使用 `D:\tm-apk\a\android\app\timemate-preview.jks` 验签（环境配置在未提交的 `apps/mobile/.env.keystore.local`）。
+
+### 3. 接下来要做的事
+- 请先执行 `git status --short` 和 `git log -n 3 --oneline` 确认接手状态，并等待我发送具体的下一步指令（例如：针对真机测试反馈微调、启动「虚拟沉浸房间」或「关系沙盘」的方案设计与开发）。
