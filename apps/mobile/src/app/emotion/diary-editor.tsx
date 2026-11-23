@@ -29,7 +29,10 @@ import {
 import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboardOverlap';
 import { colors, fonts, radius, shadow, spacing } from '@/theme';
 
-const MOOD_PRESETS = ['平静', '开心', '想念', '微醺', '委屈', '疲惫'] as const;
+const MOOD_ROWS = [
+  ['开心', '兴奋', '想念', '平静', '期待', '惬意'],
+  ['疲惫', '委屈', '伤心', '焦虑', '生气', '迷茫'],
+] as const;
 const BODY_LINE_HEIGHT = 36;
 
 type SearchParamsShape = {
@@ -289,33 +292,35 @@ export default function DiaryEditorScreen({
               </Pressable>
             </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.moodRow}
-            >
-              {MOOD_PRESETS.map((item) => {
-                const selected = mood === item;
-                return (
-                  <Pressable
-                    key={item}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => setMood((prev) => (prev === item ? null : item))}
-                    style={[styles.moodPill, selected && styles.moodPillSelected]}
-                  >
-                    <Text
-                      style={[
-                        styles.moodPillText,
-                        selected && styles.moodPillTextSelected,
-                      ]}
-                    >
-                      {item}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+            <View style={styles.moodGrid}>
+              {MOOD_ROWS.map((row, rowIndex) => (
+                <View key={rowIndex} style={styles.moodRow}>
+                  {row.map((item) => {
+                    const selected = mood === item;
+                    return (
+                      <Pressable
+                        key={item}
+                        accessibilityRole="button"
+                        accessibilityLabel={`心情 ${item}`}
+                        accessibilityState={{ selected }}
+                        onPress={() => setMood((prev) => (prev === item ? null : item))}
+                        style={[styles.moodPill, selected && styles.moodPillSelected]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.moodPillText,
+                            selected && styles.moodPillTextSelected,
+                          ]}
+                        >
+                          {item}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
           </View>
 
           <Animated.View
@@ -527,18 +532,22 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  moodRow: {
-    flexDirection: 'row',
-    gap: spacing.x2,
+  moodGrid: {
+    gap: 6,
     paddingVertical: 2,
   },
+  moodRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
   moodPill: {
-    minHeight: 30,
+    flex: 1,
+    minHeight: 32,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
-    paddingHorizontal: spacing.x3,
+    borderColor: colors.glassBorder,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },

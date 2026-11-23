@@ -90,21 +90,25 @@ export default function DiaryScreen({
 
   return (
     <Screen style={styles.screen}>
-      <PageHeader
-        title="私人日记本"
-        subtitle="台灯下的秘密信纸 · 不会同步给伴侣"
-        right={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="写日记"
-            onPress={openNewDiary}
-            style={({ pressed }) => [styles.writeBtn, pressed && styles.pressed]}
-          >
-            <Ionicons name="create-outline" size={16} color={colors.amberOn} />
-            <Text style={styles.writeBtnText}>写日记</Text>
-          </Pressable>
-        }
-      />
+      <View style={styles.headerBlock}>
+        <PageHeader
+          title="私人日记本"
+          right={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="写日记"
+              onPress={openNewDiary}
+              style={({ pressed }) => [styles.writeBtn, pressed && styles.pressed]}
+            >
+              <Ionicons name="create-outline" size={16} color={colors.amberOn} />
+              <Text style={styles.writeBtnText}>写日记</Text>
+            </Pressable>
+          }
+        />
+        <Text style={styles.headerSubtitle}>
+          台灯下的秘密信纸 · 不会同步给伴侣
+        </Text>
+      </View>
 
       <View style={styles.drawerNotice}>
         <View style={styles.drawerNoticeIcon}>
@@ -194,14 +198,28 @@ const styles = StyleSheet.create({
   screen: {
     gap: spacing.x3,
   },
+  headerBlock: {
+    gap: 2,
+  },
+  headerSubtitle: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    ...typeScale.small,
+    textAlign: 'center',
+    marginTop: 2,
+    marginBottom: spacing.x1,
+  },
   writeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 5,
     backgroundColor: colors.amber,
     borderRadius: radius.medium,
     paddingHorizontal: spacing.x3,
-    minHeight: 38,
+    minWidth: 84,
+    minHeight: 36,
+    marginBottom: 4,
   },
   writeBtnText: {
     color: colors.amberOn,

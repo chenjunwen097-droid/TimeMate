@@ -53,22 +53,22 @@ export default function ProfileScreen() {
       <View style={styles.section}>
         <SectionTitle title="产品设置" />
         <Pressable
-          accessibilityLabel="麦麦偏好与沟通守护"
+          accessibilityLabel="麦麦守护与偏好"
           accessibilityRole="button"
           onPress={() => router.push('/profile/mamai-settings' as Href)}
           style={({ pressed }) => [styles.settingRow, pressed && styles.pressed]}
         >
           <View style={styles.settingIcon}>
             <Ionicons
-              name="sparkles-outline"
+              name="shield-checkmark-outline"
               size={19}
-              color={colors.lavenderDark}
+              color={colors.amberBright}
             />
           </View>
           <View style={styles.settingCopy}>
-            <Text style={styles.settingTitle}>麦麦偏好与沟通守护</Text>
+            <Text style={styles.settingTitle}>麦麦守护与偏好</Text>
             <Text style={styles.settingBody}>
-              查看或删除麦麦记住的偏好，管理双方守护开关
+              沟通守护开关、透明隐私边界与麦麦记住的偏好
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.inkSoft} />

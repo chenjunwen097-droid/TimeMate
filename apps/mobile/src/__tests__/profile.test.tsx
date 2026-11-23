@@ -58,6 +58,10 @@ describe('Profile names', () => {
     expect(screen.getByText('小满')).toBeTruthy();
     expect(screen.getByText('已和 阿屿 完成连接')).toBeTruthy();
     expect(screen.queryByText('晚晚')).toBeNull();
+    expect(screen.getByText('麦麦守护与偏好')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('麦麦守护与偏好'));
+    expect(router.push).toHaveBeenCalledWith('/profile/mamai-settings');
 
     await fireEvent.press(screen.getByLabelText('编辑个人资料'));
     expect(router.push).toHaveBeenCalledWith('/profile/edit');

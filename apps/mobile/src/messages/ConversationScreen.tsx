@@ -301,6 +301,9 @@ export function ConversationScreen({
   const [editingMessage, setEditingMessage] = useState<RealtimeMessage | null>(null);
   const [composerFocusSignal, setComposerFocusSignal] = useState(0);
   const [copyToast, setCopyToast] = useState(false);
+  const [voiceTranscripts, setVoiceTranscripts] = useState<
+    Record<string, { status: 'loading' | 'ready' | 'error'; text: string }>
+  >({});
   const [messageActionError, setMessageActionError] = useState<string | null>(null);
   const [pendingMessageDeletion, setPendingMessageDeletion] = useState<
     'me' | 'everyone' | null
@@ -508,7 +511,28 @@ export function ConversationScreen({
   };
 
   const effectiveVentTransport = useMemo<PrivateVentTransport | null>(() => {
-    if (privateVentTransport) return privateVentTransport;
+    if (privateVentTransport) {
+      if (guidanceTarget?.message_type === 'voice') {
+        const targetId = guidanceTarget.id;
+        return {
+          createReflection: async (sourceText: string): Promise<PrivateReflection> => {
+            let augmentedText = sourceText;
+            try {
+              const transcript = transport.transcribeVoiceMessage
+                ? (await transport.transcribeVoiceMessage(targetId)).transcript.trim()
+                : '';
+              if (transcript) {
+                augmentedText = `${sourceText}\n[伴侣这条语音的实际内容转写：${transcript}]`;
+              }
+            } catch {
+              // Silent fallback when STT is unavailable
+            }
+            return privateVentTransport.createReflection(augmentedText);
+          },
+        };
+      }
+      return privateVentTransport;
+    }
     if (!guidanceTransport || !guidanceTarget) return null;
     const targetId = guidanceTarget.id;
     return {
@@ -534,7 +558,7 @@ export function ConversationScreen({
         };
       },
     };
-  }, [guidanceTarget, guidanceTransport, privateVentTransport]);
+  }, [guidanceTarget, guidanceTransport, privateVentTransport, transport]);
 
   const openGuidance = () => {
     if (!messageSheet) return;
@@ -562,18 +586,51 @@ export function ConversationScreen({
     }
   };
 
+  const handleCopyText = (text: string) => {
+    if (!text) return;
+    void copyToClipboard(text);
+    setCopyToast(true);
+    if (copyToastTimer.current) clearTimeout(copyToastTimer.current);
+    copyToastTimer.current = setTimeout(() => setCopyToast(false), 1600);
+  };
+
   const handleCopyMessage = (message: RealtimeMessage) => {
     const text =
       message.message_type === 'capsule'
         ? '一枚封存的情感胶囊'
         : message.content || '';
-    if (text) {
-      void copyToClipboard(text);
-      setCopyToast(true);
-      if (copyToastTimer.current) clearTimeout(copyToastTimer.current);
-      copyToastTimer.current = setTimeout(() => setCopyToast(false), 1600);
-    }
+    handleCopyText(text);
     setMessageSheet(null);
+  };
+
+  const handleTranscribeVoiceMessage = async (message: RealtimeMessage) => {
+    setMessageSheet(null);
+    setMessageActionError(null);
+    setVoiceTranscripts((current) => ({
+      ...current,
+      [message.id]: { status: 'loading', text: '' },
+    }));
+    try {
+      let text = '';
+      if (transport.transcribeVoiceMessage) {
+        const res = await transport.transcribeVoiceMessage(message.id);
+        text = res.transcript.trim();
+      } else if (typeof message.metadata?.transcript === 'string') {
+        text = message.metadata.transcript.trim();
+      }
+      if (!text) {
+        throw new Error('Empty transcript');
+      }
+      setVoiceTranscripts((current) => ({
+        ...current,
+        [message.id]: { status: 'ready', text },
+      }));
+    } catch {
+      setVoiceTranscripts((current) => ({
+        ...current,
+        [message.id]: { status: 'error', text: '语音暂时没能转成文字' },
+      }));
+    }
   };
 
   const startInlineEdit = (message: RealtimeMessage) => {
@@ -1397,7 +1454,9 @@ export function ConversationScreen({
                         >
                           {message.reply_to.recalled_at
                             ? '引用了一条已撤回的消息'
-                            : message.reply_to.content || '引用了一条附件消息'}
+                            : message.reply_to.message_type === 'voice'
+                              ? '[语音消息]'
+                              : message.reply_to.content || '引用了一条附件消息'}
                         </Text>
                       </View>
                     ) : null}
@@ -1451,6 +1510,8 @@ export function ConversationScreen({
                             : 0
                         }
                         onPress={() => toggleVoicePlayback(message)}
+                        onLongPress={() => openMessagePopover(message)}
+                        delayLongPress={260}
                       />
                     ) : message.message_type === 'sticker' ? (
                       <Text style={styles.stickerText}>{message.content}</Text>
@@ -1489,6 +1550,71 @@ export function ConversationScreen({
                     )}
                     </Pressable>
                   </View>
+                  {message.message_type === 'voice' && voiceTranscripts[message.id] ? (
+                    <View
+                      accessibilityLabel="语音转文字结果"
+                      style={[
+                        styles.voiceTranscriptCard,
+                        mine && styles.voiceTranscriptCardMine,
+                      ]}
+                    >
+                      {voiceTranscripts[message.id].status === 'loading' ? (
+                        <View style={styles.voiceTranscriptLoading}>
+                          <ActivityIndicator size="small" color={colors.amberBright} />
+                          <Text style={styles.voiceTranscriptHint}>正在转成文字…</Text>
+                        </View>
+                      ) : voiceTranscripts[message.id].status === 'error' ? (
+                        <View style={styles.voiceTranscriptErrorRow}>
+                          <Text style={styles.voiceTranscriptErrorText}>
+                            {voiceTranscripts[message.id].text}
+                          </Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="收起语音文字"
+                            onPress={() =>
+                              setVoiceTranscripts((current) => {
+                                const next = { ...current };
+                                delete next[message.id];
+                                return next;
+                              })
+                            }
+                          >
+                            <Text style={styles.voiceTranscriptMutedAction}>收起</Text>
+                          </Pressable>
+                        </View>
+                      ) : (
+                        <>
+                          <Text style={styles.voiceTranscriptBody}>
+                            {voiceTranscripts[message.id].text}
+                          </Text>
+                          <View style={styles.voiceTranscriptActions}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="复制语音文字"
+                              onPress={() =>
+                                handleCopyText(voiceTranscripts[message.id]?.text ?? '')
+                              }
+                            >
+                              <Text style={styles.voiceTranscriptActionText}>复制</Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="收起语音文字"
+                              onPress={() =>
+                                setVoiceTranscripts((current) => {
+                                  const next = { ...current };
+                                  delete next[message.id];
+                                  return next;
+                                })
+                              }
+                            >
+                              <Text style={styles.voiceTranscriptMutedAction}>收起</Text>
+                            </Pressable>
+                          </View>
+                        </>
+                      )}
+                    </View>
+                  ) : null}
                   <View style={[styles.messageMeta, mine && styles.messageMetaMine]}>
                     <Text style={styles.time}>{formatMessageTime(message.created_at)}</Text>
                     {mine ? (
@@ -1652,7 +1778,11 @@ export function ConversationScreen({
               <Text numberOfLines={1} style={styles.replyComposerText}>
                 {replyingTo.recalled_at
                   ? '消息已撤回'
-                  : replyingTo.content || '一条附件消息'}
+                  : replyingTo.message_type === 'voice'
+                    ? Number(replyingTo.metadata?.duration_ms ?? 0) > 0
+                      ? `语音 ${Math.max(1, Math.round(Number(replyingTo.metadata?.duration_ms ?? 0) / 1000))}″`
+                      : '语音消息'
+                    : replyingTo.content || '一条附件消息'}
               </Text>
             </View>
             <Pressable
@@ -1843,6 +1973,7 @@ export function ConversationScreen({
         {messageSheet ? (() => {
           const isMine = messageSheet.sender_id === currentUserId;
           const isRecalled = Boolean(messageSheet.recalled_at);
+          const isVoice = messageSheet.message_type === 'voice';
           const vpWidth = screenWidth || 390;
           const vpHeight = screenHeight || 844;
           const popoverWidth = isRecalled ? 92 : isMine ? 236 : 292;
@@ -1920,14 +2051,29 @@ export function ConversationScreen({
                         <Ionicons name="return-up-back-outline" size={20} color={colors.ink} />
                         <Text style={styles.popoverLabel}>引用</Text>
                       </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => handleCopyMessage(messageSheet)}
-                        style={styles.popoverItem}
-                      >
-                        <Ionicons name="copy-outline" size={19} color={colors.ink} />
-                        <Text style={styles.popoverLabel}>复制</Text>
-                      </Pressable>
+                      {isVoice ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => void handleTranscribeVoiceMessage(messageSheet)}
+                          style={styles.popoverItem}
+                        >
+                          <Ionicons
+                            name="document-text-outline"
+                            size={19}
+                            color={colors.ink}
+                          />
+                          <Text style={styles.popoverLabel}>转文字</Text>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => handleCopyMessage(messageSheet)}
+                          style={styles.popoverItem}
+                        >
+                          <Ionicons name="copy-outline" size={19} color={colors.ink} />
+                          <Text style={styles.popoverLabel}>复制</Text>
+                        </Pressable>
+                      )}
                       <Pressable
                         accessibilityRole="button"
                         onPress={() => void toggleMessageFavorite(messageSheet)}
@@ -1987,14 +2133,29 @@ export function ConversationScreen({
                         <Ionicons name="return-up-back-outline" size={20} color={colors.ink} />
                         <Text style={styles.popoverLabel}>引用</Text>
                       </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => handleCopyMessage(messageSheet)}
-                        style={styles.popoverItem}
-                      >
-                        <Ionicons name="copy-outline" size={19} color={colors.ink} />
-                        <Text style={styles.popoverLabel}>复制</Text>
-                      </Pressable>
+                      {isVoice ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => void handleTranscribeVoiceMessage(messageSheet)}
+                          style={styles.popoverItem}
+                        >
+                          <Ionicons
+                            name="document-text-outline"
+                            size={19}
+                            color={colors.ink}
+                          />
+                          <Text style={styles.popoverLabel}>转文字</Text>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => handleCopyMessage(messageSheet)}
+                          style={styles.popoverItem}
+                        >
+                          <Ionicons name="copy-outline" size={19} color={colors.ink} />
+                          <Text style={styles.popoverLabel}>复制</Text>
+                        </Pressable>
+                      )}
                       <Pressable
                         accessibilityRole="button"
                         onPress={() => void toggleMessageFavorite(messageSheet)}
@@ -3329,6 +3490,62 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '700',
+  },
+  voiceTranscriptCard: {
+    maxWidth: 236,
+    borderRadius: 14,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: spacing.x2,
+    gap: 6,
+  },
+  voiceTranscriptCardMine: {
+    borderColor: 'rgba(232,179,115,0.34)',
+  },
+  voiceTranscriptLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  voiceTranscriptHint: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+  },
+  voiceTranscriptBody: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  voiceTranscriptActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.x3,
+  },
+  voiceTranscriptActionText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  voiceTranscriptMutedAction: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  voiceTranscriptErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.x3,
+  },
+  voiceTranscriptErrorText: {
+    color: colors.danger,
+    fontFamily: fonts.body,
+    fontSize: 12,
   },
   pressed: {
     opacity: 0.8,

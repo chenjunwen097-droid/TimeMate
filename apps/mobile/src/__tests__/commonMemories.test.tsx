@@ -13,6 +13,22 @@ import type {
 } from '@/commonMemories/types';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 
+const mockMemoryVoicePlayer = {
+  pause: jest.fn(),
+  play: jest.fn(),
+  replace: jest.fn(),
+};
+
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: () => mockMemoryVoicePlayer,
+  useAudioPlayerStatus: () => ({
+    currentTime: 0,
+    didJustFinish: false,
+    duration: 5,
+    playing: false,
+  }),
+}));
+
 jest.mock('expo-router', () => ({
   router: {
     back: jest.fn(),
@@ -326,5 +342,53 @@ describe('Common Memories', () => {
     expect(screen.getByLabelText('你们收藏的文件预览')).toBeTruthy();
     expect(screen.getAllByText('plan.pdf').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('2 KB')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('查看阿梨的状态详情'));
+    expect(await screen.findByLabelText('状态卡片详情弹窗')).toBeTruthy();
+    expect(screen.getByText('来自阿梨')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('关闭状态卡片'));
+    expect(screen.queryByLabelText('状态卡片详情弹窗')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('放大查看你们收藏的图片'));
+    expect(await screen.findByLabelText('聊天图片相框弹窗')).toBeTruthy();
+    expect(screen.getByLabelText('相框放大图片')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('关闭相框'));
+    expect(screen.queryByLabelText('聊天图片相框弹窗')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('你们收藏的语音预览'));
+    expect(mockMemoryVoicePlayer.replace).toHaveBeenCalledWith(
+      'http://media.test/download/voice.m4a',
+    );
+    expect(mockMemoryVoicePlayer.play).toHaveBeenCalled();
+  });
+
+  it('plays voice audio attached to a shared emotion capsule memory', async () => {
+    const capsuleWithAudio: SharedCommonMemory = {
+      ...capsuleMemory,
+      media: {
+        url: 'http://media.test/download/capsule-voice.m4a',
+        content_type: 'audio/mp4',
+        duration_ms: 9000,
+      },
+    };
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider
+          memorySync={{
+            load: jest.fn().mockResolvedValue({ items: [capsuleWithAudio] }),
+            setFavorite: jest.fn(),
+            remove: jest.fn(),
+          }}
+        >
+          <CommonMemoriesScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.press(await screen.findByLabelText('播放小柏的情感胶囊原声'));
+    expect(mockMemoryVoicePlayer.replace).toHaveBeenCalledWith(
+      'http://media.test/download/capsule-voice.m4a',
+    );
+    expect(mockMemoryVoicePlayer.play).toHaveBeenCalled();
   });
 });

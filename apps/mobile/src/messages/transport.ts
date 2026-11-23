@@ -84,6 +84,9 @@ export interface ConversationTransport {
   editMessage?: (messageId: string, content: string) => Promise<RealtimeMessage>;
   setFavorite?: (messageId: string, favorite: boolean) => Promise<RealtimeMessage>;
   deleteMessage?: (messageId: string, scope: 'me' | 'everyone') => Promise<void>;
+  transcribeVoiceMessage?: (
+    messageId: string,
+  ) => Promise<{ message_id: string; transcript: string }>;
   markRead: (messageId: string) => Promise<RealtimeMessageRead>;
   subscribe: (handlers: MessageEventHandlers) => () => void;
 }

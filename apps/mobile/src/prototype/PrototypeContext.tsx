@@ -167,11 +167,13 @@ function toStatusMemory(card: SharedStatusCard): MemoryEntry {
     date: formatPublishedAt(card.published_at),
     createdAt: card.published_at,
     ownerName: card.owner_name,
+    ownerAvatarKey: card.owner_avatar_key,
+    emotion: card.emotion,
     icon: 'cloud-outline',
     tint: 'rgba(221, 161, 94, 0.16)',
     favorite: false,
     hasPhoto: card.has_photo,
-    media: card.photo_url ? { url: card.photo_url } : null,
+    media: card.photo_url ? { url: card.photo_url, emotion: card.emotion } : { emotion: card.emotion },
   };
 }
 
@@ -188,6 +190,7 @@ function toCommonMemory(entry: SharedCommonMemory): MemoryEntry {
       : entry.kind === 'capsule'
         ? '#FFE5DE'
         : '#DFF1E9';
+  const rawEmotion = entry.media?.emotion;
   return {
     id: entry.id,
     sourceId: entry.source_id,
@@ -197,6 +200,8 @@ function toCommonMemory(entry: SharedCommonMemory): MemoryEntry {
     date: formatMemoryDate(entry.created_at),
     createdAt: entry.created_at,
     ownerName: entry.owner_name,
+    ownerAvatarKey: entry.owner_avatar_key,
+    emotion: typeof rawEmotion === 'string' ? (rawEmotion as EmotionKey) : undefined,
     icon,
     tint,
     favorite: entry.favorite,
@@ -234,6 +239,7 @@ function memoriesFingerprint(items: SharedCommonMemory[]): string {
       item.owner_name,
       item.favorite,
       item.has_photo,
+      item.media?.emotion ?? null,
       typeof item.media?.url === 'string' && item.media.url.length > 0,
       item.media?.file_name ?? null,
     ]),

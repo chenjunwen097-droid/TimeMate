@@ -23,8 +23,8 @@ export default function MaMaiSettingsScreen() {
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
       <PageHeader
-        title="麦麦偏好与沟通守护"
-        subtitle="私人记忆仅自己可见，守护开关需双方共同同意"
+        title="麦麦守护与偏好"
+        subtitle="透明掌握隐私边界 · 记忆与守护均可随时撤回"
       />
       <ScrollView
         showsVerticalScrollIndicator={false}

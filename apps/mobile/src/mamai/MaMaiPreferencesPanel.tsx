@@ -132,66 +132,110 @@ export function MaMaiPreferencesPanel({
         </Text>
       ) : null}
 
-      <View style={styles.unifiedCard}>
-        {transport.getMonitoringConsent ? (
-          <>
-            <View style={styles.sectionBlock}>
-              <View style={styles.cardHeader}>
-                <View style={styles.titleRow}>
-                  <Ionicons
-                    name="shield-checkmark-outline"
-                    size={17}
-                    color={colors.amberBright}
-                  />
+      {transport.getMonitoringConsent ? (
+        <>
+          <View style={styles.guardianControlCard}>
+            <View style={styles.cardHeader}>
+              <View style={styles.titleRow}>
+                <Ionicons
+                  name="shield-checkmark-outline"
+                  size={18}
+                  color={colors.amberBright}
+                />
+                <View style={styles.controlCopy}>
                   <Text style={styles.cardTitle}>麦麦沟通守护</Text>
+                  <Text style={styles.controlStateLine}>{consentDescription}</Text>
                 </View>
+              </View>
 
-                {consent && transport.setMonitoringConsent ? (
-                  <Pressable
-                    accessibilityRole="switch"
-                    accessibilityState={{ checked: consent.own_consent }}
-                    accessibilityLabel={
-                      consent.own_consent ? '暂停沟通守护' : '开启沟通守护'
-                    }
-                    disabled={mutating}
-                    onPress={() => void handleToggleConsent()}
-                    style={({ pressed }) => [
-                      styles.consentToggle,
-                      consent.own_consent && styles.consentToggleOn,
-                      pressed && styles.pressed,
+              {consent && transport.setMonitoringConsent ? (
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: consent.own_consent }}
+                  accessibilityLabel={
+                    consent.own_consent ? '暂停沟通守护' : '开启沟通守护'
+                  }
+                  disabled={mutating}
+                  onPress={() => void handleToggleConsent()}
+                  style={({ pressed }) => [
+                    styles.consentToggle,
+                    consent.own_consent && styles.consentToggleOn,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.toggleDot,
+                      consent.own_consent && styles.toggleDotOn,
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.toggleText,
+                      consent.own_consent && styles.toggleTextOn,
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.toggleDot,
-                        consent.own_consent && styles.toggleDotOn,
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        styles.toggleText,
-                        consent.own_consent && styles.toggleTextOn,
-                      ]}
-                    >
-                      {consent.monitoring_active
-                        ? '已生效'
-                        : consent.own_consent
-                          ? '已开启'
-                          : '未开启'}
-                    </Text>
-                  </Pressable>
-                ) : consent ? (
-                  <Text style={styles.toggleText}>
-                    {consent.monitoring_active ? '已生效' : '未生效'}
+                    {consent.monitoring_active
+                      ? '已生效'
+                      : consent.own_consent
+                        ? '已开启'
+                        : '未开启'}
                   </Text>
-                ) : null}
-              </View>
-              <Text style={styles.cardBody}>{consentDescription}</Text>
+                </Pressable>
+              ) : consent ? (
+                <Text style={styles.toggleText}>
+                  {consent.monitoring_active ? '已生效' : '未生效'}
+                </Text>
+              ) : null}
             </View>
-            <View style={styles.divider} />
-          </>
-        ) : null}
+          </View>
 
+          <View style={styles.privacyBoundaryCard}>
+            <View style={styles.titleRow}>
+              <Ionicons
+                name="eye-outline"
+                size={16}
+                color={colors.amberBright}
+              />
+              <Text style={styles.boundaryHeader}>隐私与能力边界说明</Text>
+            </View>
+
+            <View style={styles.boundaryGroup}>
+              <Text style={styles.boundaryGroupTitle}>
+                默认不开启时，麦麦能做什么
+              </Text>
+              <Text style={styles.boundaryBullet}>
+                • 仅响应你主动发起的 1 对 1 倾诉，绝不自动读取双人聊天
+              </Text>
+              <Text style={styles.boundaryBullet}>
+                • 长按单条消息点「跟麦麦聊这句 / 帮我回应」时，仅读取你点选的那一句
+              </Text>
+              <Text style={styles.boundaryBullet}>
+                • 仅记住你在麦麦对话中透露的个人偏好，伴侣不可见且可随时删清
+              </Text>
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.boundaryGroup}>
+              <Text style={styles.boundaryGroupTitleAccent}>
+                双方开启沟通守护后，新增什么
+              </Text>
+              <Text style={styles.boundaryBullet}>
+                • 每 5 轮授权对话轻度感知情绪升温或摩擦，仅向你私密亮起红点提醒
+              </Text>
+              <Text style={styles.boundaryBullet}>
+                • 检测到极端高风险表达时，第一时间私密推送安全支持卡
+              </Text>
+              <Text style={styles.boundaryBullet}>
+                • 从双方均开启起算，不回溯历史聊天，永不读取私人日记与私密吐槽
+              </Text>
+            </View>
+          </View>
+        </>
+      ) : null}
+
+      <View style={styles.unifiedCard}>
         <View style={styles.sectionBlock}>
           <View style={styles.cardHeader}>
             <View style={styles.titleRow}>
@@ -273,6 +317,59 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 12,
   },
+  guardianControlCard: {
+    padding: spacing.x4,
+    borderRadius: 20,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
+  },
+  controlCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  controlStateLine: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  privacyBoundaryCard: {
+    padding: spacing.x4,
+    borderRadius: 20,
+    backgroundColor: 'rgba(26, 22, 19, 0.72)',
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    gap: spacing.x3,
+  },
+  boundaryHeader: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  boundaryGroup: {
+    gap: 5,
+  },
+  boundaryGroupTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  boundaryGroupTitleAccent: {
+    color: colors.mintDark,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  boundaryBullet: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    lineHeight: 17,
+  },
   unifiedCard: {
     padding: spacing.x4,
     borderRadius: 20,
@@ -296,21 +393,16 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   titleRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   cardTitle: {
     color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '700',
-  },
-  cardBody: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
   },
   cardHint: {
     color: colors.inkSoft,

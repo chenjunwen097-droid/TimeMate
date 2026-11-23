@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   ConfirmDialog,
@@ -8,7 +8,17 @@ import {
   Pill,
   Screen,
 } from '@/components/AppChrome';
+import { EmotionIcon } from '@/components/EmotionIcon';
+import {
+  CapsuleMiniArtifact,
+  ChatFavoriteMiniArtifact,
+  PolaroidMiniArtifact,
+  SunsetScene,
+} from '@/components/Illustrations';
+import { UserAvatar } from '@/components/UserAvatar';
+import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { usePrototype } from '@/prototype/PrototypeContext';
+import { resolveEmotion } from '@/prototype/fixtures';
 import type { MemoryEntry } from '@/prototype/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 
@@ -44,7 +54,14 @@ function formatDurationSeconds(durationMs: number): string {
   return `${Math.max(1, Math.round(durationMs / 1000))} 秒`;
 }
 
-function renderMemoryMedia(entry: MemoryEntry) {
+function renderMemoryMedia(
+  entry: MemoryEntry,
+  options: {
+    playingAudioId: string | null;
+    onToggleAudio: (entryId: string, url: string) => void;
+    onOpenPhotoFrame: (entry: MemoryEntry, url: string) => void;
+  },
+) {
   const media = entry.media;
   if (!media) return null;
 
@@ -75,16 +92,62 @@ function renderMemoryMedia(entry: MemoryEntry) {
     );
   }
 
+  if (entry.kind === 'capsule') {
+    if (!url) return null;
+    const isPlaying = options.playingAudioId === entry.id;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`播放${entry.title}原声`}
+        accessibilityState={{ selected: isPlaying }}
+        onPress={() => options.onToggleAudio(entry.id, url)}
+        style={({ pressed }) => [
+          styles.voiceMemoryBar,
+          isPlaying && styles.voiceMemoryBarActive,
+          pressed && styles.pressed,
+        ]}
+      >
+        <View style={styles.voicePlayCircle}>
+          <Ionicons
+            name={isPlaying ? 'pause' : 'play'}
+            size={15}
+            color={colors.amberOn}
+          />
+        </View>
+        <View style={styles.voiceTextWrap}>
+          <Text style={styles.attachmentTitle}>
+            {durationMs !== null
+              ? `胶囊原声 · ${formatDurationSeconds(durationMs)}`
+              : '胶囊原声'}
+          </Text>
+          <Text style={styles.attachmentMeta}>
+            {isPlaying ? '正在播放…' : '轻点收听当时留下的语音'}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  }
+
   if (entry.kind !== 'message') return null;
 
   if (isImageMessageMemory(entry) && url) {
     return (
-      <Image
-        source={{ uri: url }}
-        accessibilityLabel={`${entry.title}预览`}
-        style={styles.memoryPhoto}
-        resizeMode="cover"
-      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`放大查看${entry.title}`}
+        onPress={() => options.onOpenPhotoFrame(entry, url)}
+        style={({ pressed }) => [styles.photoPressable, pressed && styles.pressed]}
+      >
+        <Image
+          source={{ uri: url }}
+          accessibilityLabel={`${entry.title}预览`}
+          style={styles.memoryPhoto}
+          resizeMode="cover"
+        />
+        <View style={styles.photoZoomBadge}>
+          <Ionicons name="expand-outline" size={13} color={colors.ink} />
+        </View>
+      </Pressable>
     );
   }
 
@@ -110,22 +173,50 @@ function renderMemoryMedia(entry: MemoryEntry) {
   }
 
   if (contentType.startsWith('audio/') || entry.title.includes('语音')) {
-    return (
-      <View
-        accessibilityLabel={`${entry.title}预览`}
-        style={styles.attachmentPreview}
-      >
-        <View style={styles.attachmentIconWrap}>
-          <Ionicons name="mic-outline" size={18} color={colors.lavenderDark} />
+    const durationLabel =
+      durationMs !== null ? `语音 ${formatDurationSeconds(durationMs)}` : '语音消息';
+    if (!url) {
+      return (
+        <View
+          accessibilityLabel={`${entry.title}预览`}
+          style={styles.attachmentPreview}
+        >
+          <View style={styles.attachmentIconWrap}>
+            <Ionicons name="mic-outline" size={18} color={colors.lavenderDark} />
+          </View>
+          <View style={styles.attachmentTextWrap}>
+            <Text style={styles.attachmentTitle}>{durationLabel}</Text>
+          </View>
         </View>
-        <View style={styles.attachmentTextWrap}>
-          <Text style={styles.attachmentTitle}>
-            {durationMs !== null
-              ? `语音 ${formatDurationSeconds(durationMs)}`
-              : '语音消息'}
+      );
+    }
+    const isPlaying = options.playingAudioId === entry.id;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${entry.title}预览`}
+        accessibilityState={{ selected: isPlaying }}
+        onPress={() => options.onToggleAudio(entry.id, url)}
+        style={({ pressed }) => [
+          styles.voiceMemoryBar,
+          isPlaying && styles.voiceMemoryBarActive,
+          pressed && styles.pressed,
+        ]}
+      >
+        <View style={styles.voicePlayCircle}>
+          <Ionicons
+            name={isPlaying ? 'pause' : 'play'}
+            size={15}
+            color={colors.amberOn}
+          />
+        </View>
+        <View style={styles.voiceTextWrap}>
+          <Text style={styles.attachmentTitle}>{durationLabel}</Text>
+          <Text style={styles.attachmentMeta}>
+            {isPlaying ? '正在播放…' : '轻点播放语音'}
           </Text>
         </View>
-      </View>
+      </Pressable>
     );
   }
 
@@ -180,6 +271,34 @@ export default function CommonMemoriesScreen() {
   const [pendingRemoval, setPendingRemoval] = useState<
     (typeof commonMemories)[number] | null
   >(null);
+  const [selectedStatusMemory, setSelectedStatusMemory] =
+    useState<MemoryEntry | null>(null);
+  const [framedPhoto, setFramedPhoto] = useState<{
+    entry: MemoryEntry;
+    url: string;
+  } | null>(null);
+  const { player: voicePlayer, status: voiceStatus } = useVoicePlayback();
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
+  const effectivePlayingAudioId = voiceStatus.didJustFinish
+    ? null
+    : playingAudioId;
+
+  const toggleAudioPlayback = (entryId: string, url: string) => {
+    if (effectivePlayingAudioId === entryId) {
+      if (voiceStatus.playing) {
+        voicePlayer.pause();
+        setPlayingAudioId(null);
+      } else {
+        voicePlayer.play();
+        setPlayingAudioId(entryId);
+      }
+      return;
+    }
+    voicePlayer.replace(url);
+    voicePlayer.play();
+    setPlayingAudioId(entryId);
+  };
+
   const visibleMemories = useMemo(
     () =>
       commonMemories.filter((entry) => {
@@ -189,6 +308,16 @@ export default function CommonMemoriesScreen() {
       }),
     [commonMemories, filter],
   );
+
+  const selectedStatusEmotion = selectedStatusMemory
+    ? resolveEmotion(selectedStatusMemory.emotion)
+    : null;
+  const selectedStatusPhotoUrl =
+    selectedStatusMemory &&
+    typeof selectedStatusMemory.media?.url === 'string' &&
+    selectedStatusMemory.media.url.length > 0
+      ? selectedStatusMemory.media.url
+      : null;
 
   return (
     <Screen>
@@ -230,57 +359,86 @@ export default function CommonMemoriesScreen() {
       </View>
 
       <View style={styles.timeline}>
-        {visibleMemories.map((entry, index) => (
-          <View key={entry.id} style={styles.memoryRow}>
-            <View style={styles.rail}>
-              <View style={[styles.memoryIcon, { backgroundColor: entry.tint }]}>
-                <Ionicons
-                  name={entry.icon as keyof typeof Ionicons.glyphMap}
-                  size={18}
-                  color={colors.lavenderDark}
-                />
+        {visibleMemories.map((entry, index) => {
+          const mediaBlock = renderMemoryMedia(entry, {
+            playingAudioId: effectivePlayingAudioId,
+            onToggleAudio: toggleAudioPlayback,
+            onOpenPhotoFrame: (targetEntry, url) =>
+              setFramedPhoto({ entry: targetEntry, url }),
+          });
+          return (
+            <View key={entry.id} style={styles.memoryRow}>
+              <View style={styles.rail}>
+                <View style={styles.memoryArtifactSlot}>
+                  {entry.kind === 'status' ? (
+                    <PolaroidMiniArtifact />
+                  ) : entry.kind === 'capsule' ? (
+                    <CapsuleMiniArtifact />
+                  ) : (
+                    <ChatFavoriteMiniArtifact />
+                  )}
+                </View>
+                {index < visibleMemories.length - 1 ? <View style={styles.line} /> : null}
               </View>
-              {index < visibleMemories.length - 1 ? <View style={styles.line} /> : null}
+              <View style={styles.memoryCopy}>
+                <View style={styles.memoryMeta}>
+                  <Text style={styles.memoryKind}>{kindLabels[entry.kind]}</Text>
+                  <Text style={styles.memoryDate}>{entry.date}</Text>
+                </View>
+                <Text style={styles.memoryTitle}>{entry.title}</Text>
+                {entry.kind === 'status' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`查看${entry.title}详情`}
+                    onPress={() => setSelectedStatusMemory(entry)}
+                    style={({ pressed }) => [
+                      styles.statusClickableArea,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {shouldShowMemoryBody(entry) ? (
+                      <Text style={styles.memoryBody}>{entry.body}</Text>
+                    ) : null}
+                    {mediaBlock}
+                  </Pressable>
+                ) : (
+                  <>
+                    {shouldShowMemoryBody(entry) ? (
+                      <Text style={styles.memoryBody}>{entry.body}</Text>
+                    ) : null}
+                    {mediaBlock}
+                  </>
+                )}
+                <View style={styles.memoryFooter}>
+                  <Text style={styles.memoryOwner}>来自 {entry.ownerName}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      entry.favorite ? `取消收藏${entry.title}` : `收藏${entry.title}`
+                    }
+                    onPress={() => void toggleMemoryFavorite(entry)}
+                    style={styles.favoriteButton}
+                  >
+                    <Ionicons
+                      name={entry.favorite ? 'star' : 'star-outline'}
+                      size={17}
+                      color={entry.favorite ? '#D49A34' : colors.inkSoft}
+                    />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`移除${entry.title}`}
+                    onPress={() => setPendingRemoval(entry)}
+                    style={styles.removeButton}
+                  >
+                    <Ionicons name="trash-outline" size={15} color={colors.inkSoft} />
+                    <Text style={styles.removeText}>移除回忆</Text>
+                  </Pressable>
+                </View>
+              </View>
             </View>
-            <View style={styles.memoryCopy}>
-              <View style={styles.memoryMeta}>
-                <Text style={styles.memoryKind}>{kindLabels[entry.kind]}</Text>
-                <Text style={styles.memoryDate}>{entry.date}</Text>
-              </View>
-              <Text style={styles.memoryTitle}>{entry.title}</Text>
-              {shouldShowMemoryBody(entry) ? (
-                <Text style={styles.memoryBody}>{entry.body}</Text>
-              ) : null}
-              {renderMemoryMedia(entry)}
-              <View style={styles.memoryFooter}>
-                <Text style={styles.memoryOwner}>来自 {entry.ownerName}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    entry.favorite ? `取消收藏${entry.title}` : `收藏${entry.title}`
-                  }
-                  onPress={() => void toggleMemoryFavorite(entry)}
-                  style={styles.favoriteButton}
-                >
-                  <Ionicons
-                    name={entry.favorite ? 'star' : 'star-outline'}
-                    size={17}
-                    color={entry.favorite ? '#D49A34' : colors.inkSoft}
-                  />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`移除${entry.title}`}
-                  onPress={() => setPendingRemoval(entry)}
-                  style={styles.removeButton}
-                >
-                  <Ionicons name="trash-outline" size={15} color={colors.inkSoft} />
-                  <Text style={styles.removeText}>移除回忆</Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
 
       {visibleMemories.length === 0 ? (
@@ -291,11 +449,185 @@ export default function CommonMemoriesScreen() {
           </Text>
           <Text style={styles.emptyBody}>
             {filter === 'favorite'
-              ? '在 TA 的聊天里点亮收藏，或直接收藏一条回忆。'
-              : '发布一张状态卡片，或给 TA 发送一枚情感胶囊。'}
+              ? '在 TA 的聊天里点亮收藏，或直接收藏一条回忆'
+              : '发布一张状态卡片，或给 TA 发送一枚情感胶囊'}
           </Text>
         </View>
       ) : null}
+
+      <Modal
+        visible={selectedStatusMemory !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedStatusMemory(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            accessibilityLabel="关闭状态卡片背景"
+            onPress={() => setSelectedStatusMemory(null)}
+            style={StyleSheet.absoluteFill}
+          />
+          {selectedStatusMemory && selectedStatusEmotion ? (
+            <View
+              accessibilityLabel="状态卡片详情弹窗"
+              style={styles.showcaseWrap}
+            >
+              <View style={styles.showcaseCard}>
+                <View style={styles.showcaseTape} />
+                <Pressable
+                  accessibilityLabel="收起状态卡片"
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => setSelectedStatusMemory(null)}
+                  style={({ pressed }) => [
+                    styles.showcaseDismissIcon,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Ionicons name="close" size={18} color={colors.diaryInkSoft} />
+                </Pressable>
+                {selectedStatusMemory.hasPhoto ? (
+                  selectedStatusPhotoUrl ? (
+                    <Image
+                      source={{ uri: selectedStatusPhotoUrl }}
+                      style={styles.showcasePhoto}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <SunsetScene tall />
+                  )
+                ) : (
+                  <View
+                    style={[
+                      styles.showcaseNoPhoto,
+                      { backgroundColor: selectedStatusEmotion.tint },
+                    ]}
+                  >
+                    <EmotionIcon
+                      emotionKey={selectedStatusEmotion.key}
+                      size={66}
+                    />
+                    <Text
+                      style={[
+                        styles.showcaseNoPhotoText,
+                        { color: selectedStatusEmotion.color },
+                      ]}
+                    >
+                      {selectedStatusEmotion.label}
+                    </Text>
+                  </View>
+                )}
+                <View style={styles.showcaseCopy}>
+                  <View style={styles.showcaseBadges}>
+                    <View
+                      style={[
+                        styles.showcaseEmotionBadge,
+                        { backgroundColor: selectedStatusEmotion.tint },
+                      ]}
+                    >
+                      <EmotionIcon
+                        emotionKey={selectedStatusEmotion.key}
+                        size={17}
+                      />
+                      <Text
+                        style={[
+                          styles.showcaseEmotionText,
+                          { color: selectedStatusEmotion.color },
+                        ]}
+                      >
+                        {selectedStatusEmotion.label}
+                      </Text>
+                    </View>
+                    <Text style={styles.showcaseExpiry}>
+                      {selectedStatusMemory.date}
+                    </Text>
+                  </View>
+                  <Text style={styles.showcaseNote}>
+                    {selectedStatusMemory.body || '今天的心情，想让你知道'}
+                  </Text>
+                  <View style={styles.showcaseSignature}>
+                    <UserAvatar
+                      avatarKey={selectedStatusMemory.ownerAvatarKey ?? 'lavender'}
+                      size={24}
+                    />
+                    <Text style={styles.showcaseSignatureText}>
+                      来自{selectedStatusMemory.ownerName}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+              <Pressable
+                accessibilityLabel="关闭状态卡片"
+                accessibilityRole="button"
+                onPress={() => setSelectedStatusMemory(null)}
+                style={({ pressed }) => [
+                  styles.showcaseCloseButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.showcaseCloseText}>关闭</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+
+      <Modal
+        visible={framedPhoto !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFramedPhoto(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            accessibilityLabel="关闭相框背景"
+            onPress={() => setFramedPhoto(null)}
+            style={StyleSheet.absoluteFill}
+          />
+          {framedPhoto ? (
+            <View
+              accessibilityLabel="聊天图片相框弹窗"
+              style={styles.photoFrameCard}
+            >
+              <View style={styles.photoFrameHeader}>
+                <View style={styles.photoFrameBadge}>
+                  <Ionicons name="images-outline" size={14} color={colors.amberBright} />
+                  <Text style={styles.photoFrameBadgeText}>珍藏瞬间</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭相框"
+                  onPress={() => setFramedPhoto(null)}
+                  style={({ pressed }) => [
+                    styles.photoFrameCloseBtn,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Ionicons name="close" size={18} color={colors.ink} />
+                </Pressable>
+              </View>
+              <View style={styles.photoFrameMat}>
+                <Image
+                  accessibilityLabel="相框放大图片"
+                  source={{ uri: framedPhoto.url }}
+                  style={styles.photoFrameImage}
+                  resizeMode="contain"
+                />
+              </View>
+              <View style={styles.photoFramePlaque}>
+                <Text style={styles.photoFrameMeta}>
+                  来自 {framedPhoto.entry.ownerName} · {framedPhoto.entry.date}
+                </Text>
+                {shouldShowMemoryBody(framedPhoto.entry) ? (
+                  <Text style={styles.photoFrameCaption}>
+                    {framedPhoto.entry.body}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
 
       <ConfirmDialog
         visible={pendingRemoval !== null}
@@ -380,10 +712,9 @@ const styles = StyleSheet.create({
     width: 42,
     alignItems: 'center',
   },
-  memoryIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 16,
+  memoryArtifactSlot: {
+    width: 44,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -420,6 +751,9 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     fontWeight: '700',
   },
+  statusClickableArea: {
+    gap: spacing.x2,
+  },
   memoryBody: {
     color: colors.ink,
     fontFamily: fonts.body,
@@ -427,9 +761,26 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     padding: spacing.x3,
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
+  },
+  photoPressable: {
+    position: 'relative',
+  },
+  photoZoomBadge: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(22, 20, 18, 0.72)',
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   memoryPhoto: {
     width: '100%',
@@ -443,9 +794,36 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
     padding: spacing.x3,
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.glassBorder,
+  },
+  voiceMemoryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x3,
+    padding: spacing.x3,
+    borderRadius: radius.medium,
+    backgroundColor: colors.glassSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
+  },
+  voiceMemoryBarActive: {
+    backgroundColor: colors.glassBubbleMine,
+    borderColor: 'rgba(232, 179, 115, 0.45)',
+  },
+  voicePlayCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.amber,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceTextWrap: {
+    flex: 1,
+    gap: 2,
   },
   attachmentIconWrap: {
     width: 34,
@@ -514,5 +892,208 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     ...typeScale.small,
     textAlign: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(12, 10, 9, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.x5,
+  },
+  showcaseWrap: {
+    width: '100%',
+    maxWidth: 360,
+    gap: spacing.x4,
+  },
+  showcaseCard: {
+    borderRadius: 26,
+    backgroundColor: colors.diaryPaper,
+    borderWidth: 1,
+    borderColor: colors.diaryPaperEdge,
+    padding: spacing.x4,
+    gap: spacing.x4,
+    shadowColor: '#000000',
+    shadowOpacity: 0.4,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 14 },
+    elevation: 9,
+  },
+  showcaseTape: {
+    position: 'absolute',
+    width: 74,
+    height: 22,
+    borderRadius: 4,
+    backgroundColor: 'rgba(221, 161, 94, 0.62)',
+    top: -10,
+    alignSelf: 'center',
+    transform: [{ rotate: '4deg' }],
+    zIndex: 2,
+  },
+  showcaseDismissIcon: {
+    position: 'absolute',
+    top: spacing.x3,
+    right: spacing.x3,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(244, 236, 224, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 3,
+  },
+  showcasePhoto: {
+    width: '100%',
+    height: 260,
+    borderRadius: 18,
+  },
+  showcaseNoPhoto: {
+    height: 240,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x2,
+  },
+  showcaseNoPhotoText: {
+    fontFamily: fonts.display,
+    fontSize: 22,
+    fontWeight: '700',
+  },
+  showcaseCopy: {
+    paddingHorizontal: spacing.x1,
+    paddingBottom: spacing.x1,
+    gap: spacing.x3,
+  },
+  showcaseBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.x2,
+  },
+  showcaseEmotionBadge: {
+    borderRadius: 999,
+    paddingHorizontal: spacing.x3,
+    minHeight: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x1,
+  },
+  showcaseEmotionText: {
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  showcaseExpiry: {
+    color: colors.diaryInkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  showcaseNote: {
+    color: colors.diaryInk,
+    fontFamily: fonts.display,
+    fontSize: 19,
+    lineHeight: 28,
+    fontWeight: '600',
+  },
+  showcaseSignature: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x1,
+  },
+  showcaseSignatureText: {
+    color: colors.diaryInkSoft,
+    fontFamily: fonts.body,
+    ...typeScale.small,
+  },
+  showcaseCloseButton: {
+    height: 48,
+    minHeight: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  showcaseCloseText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  photoFrameCard: {
+    width: '100%',
+    maxWidth: 368,
+    borderRadius: 24,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: 'rgba(232, 179, 115, 0.36)',
+    padding: spacing.x4,
+    gap: spacing.x3,
+    shadowColor: '#000',
+    shadowOpacity: 0.45,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 10,
+  },
+  photoFrameHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  photoFrameBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.amberSoft,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 4,
+  },
+  photoFrameBadgeText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  photoFrameCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoFrameMat: {
+    padding: spacing.x2,
+    borderRadius: 18,
+    backgroundColor: colors.diaryPaper,
+    borderWidth: 1.5,
+    borderColor: colors.diaryPaperEdge,
+  },
+  photoFrameImage: {
+    width: '100%',
+    height: 300,
+    borderRadius: 12,
+    backgroundColor: '#1E1814',
+  },
+  photoFramePlaque: {
+    gap: 4,
+    paddingHorizontal: spacing.x1,
+  },
+  photoFrameMeta: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  photoFrameCaption: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+  pressed: {
+    opacity: 0.8,
   },
 });

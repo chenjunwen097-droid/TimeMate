@@ -48,6 +48,12 @@ function nowIsoString(): string {
 function previewOfMessage(message: RealtimeMessage | null | undefined): string {
   if (!message) return '';
   if (message.message_type === 'capsule') return '[封存的情感胶囊]';
+  if (message.message_type === 'voice') {
+    const durationMs = Number(message.metadata?.duration_ms ?? 0);
+    return durationMs > 0
+      ? `语音 ${Math.max(1, Math.round(durationMs / 1000))}″`
+      : '[语音消息]';
+  }
   if (message.content.trim()) return message.content.trim();
   const labels: Record<string, string> = {
     image: '[图片消息]',
@@ -371,7 +377,7 @@ export function MaMaiSheet({
                   ]}
                 >
                   <Ionicons
-                    name={view === 'preferences' ? 'chatbubble-outline' : 'options-outline'}
+                    name={view === 'preferences' ? 'chatbubble-outline' : 'shield-checkmark-outline'}
                     size={14}
                     color={view === 'preferences' ? colors.amberOn : colors.amberBright}
                   />
@@ -381,7 +387,7 @@ export function MaMaiSheet({
                       view === 'preferences' && styles.headerPillTextActive,
                     ]}
                   >
-                    偏好
+                    {view === 'preferences' ? '回对话' : '守护与偏好'}
                   </Text>
                 </Pressable>
               ) : null}

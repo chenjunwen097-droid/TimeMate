@@ -26,7 +26,7 @@ const activeEpisode: MaMaiEpisode = {
 };
 
 describe('MaMaiSheet L2 memory transparency, monitoring consent & state card', () => {
-  it('renders memories and monitoring consent in 偏好 tab, deletes single item and clears all', async () => {
+  it('renders memories and monitoring consent in 守护与偏好 tab with transparent disclosure, deletes single item and clears all', async () => {
     let consentState: MonitoringConsentStatus = {
       own_consent: false,
       partner_consent: false,
@@ -92,7 +92,10 @@ describe('MaMaiSheet L2 memory transparency, monitoring consent & state card', (
       </SafeAreaProvider>,
     );
 
-    await fireEvent.press(await screen.findByText('偏好'));
+    await fireEvent.press(await screen.findByText('守护与偏好'));
+    expect(await screen.findByText('隐私与能力边界说明')).toBeTruthy();
+    expect(screen.getByText('默认不开启时，麦麦能做什么')).toBeTruthy();
+    expect(screen.getByText('双方开启沟通守护后，新增什么')).toBeTruthy();
     expect(await screen.findByText('麦麦记住的偏好')).toBeTruthy();
     expect(
       await screen.findByText('希望伴侣忙碌前提前打招呼或报备'),

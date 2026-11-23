@@ -102,3 +102,13 @@ export function getChatSummary(
 ): Promise<ChatSummary> {
   return request<ChatSummary>('/api/v1/messages/summary');
 }
+
+export function transcribeVoiceMessage(
+  request: AuthenticatedRequest,
+  messageId: string,
+): Promise<{ message_id: string; transcript: string }> {
+  return request<{ message_id: string; transcript: string }>(
+    `/api/v1/messages/${encodeURIComponent(messageId)}/transcribe`,
+    { method: 'POST' },
+  );
+}

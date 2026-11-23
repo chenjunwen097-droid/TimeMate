@@ -540,7 +540,7 @@ export default function MaMaiChatScreen() {
                 ]}
               >
                 <Ionicons
-                  name={view === 'preferences' ? 'chatbubble-outline' : 'options-outline'}
+                  name={view === 'preferences' ? 'chatbubble-outline' : 'shield-checkmark-outline'}
                   size={14}
                   color={view === 'preferences' ? colors.amberOn : colors.amberBright}
                 />
@@ -550,7 +550,7 @@ export default function MaMaiChatScreen() {
                     view === 'preferences' && styles.headerPillTextActive,
                   ]}
                 >
-                  偏好
+                  {view === 'preferences' ? '回对话' : '守护与偏好'}
                 </Text>
               </Pressable>
             ) : null}

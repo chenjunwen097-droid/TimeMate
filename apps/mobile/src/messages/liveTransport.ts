@@ -8,6 +8,7 @@ import {
   sendSharedMessage,
   setMessageFavorite,
   sendTextMessage,
+  transcribeVoiceMessage,
 } from '@/api/messages';
 import { apiBaseUrl } from '@/api/client';
 import type { AuthenticatedRequest } from '@/api/client';
@@ -103,6 +104,8 @@ export function createLiveConversationTransport({
       setMessageFavorite(request, messageId, favorite),
     deleteMessage: (messageId, scope) =>
       deleteMessage(request, messageId, scope),
+    transcribeVoiceMessage: (messageId) =>
+      transcribeVoiceMessage(request, messageId),
     markRead: (messageId) => markTextMessageRead(request, messageId),
     subscribe(handlers: MessageEventHandlers) {
       if (!effectiveSocketFactory) {

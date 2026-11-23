@@ -128,6 +128,18 @@ export function CapsuleMiniArtifact() {
   );
 }
 
+export function ChatFavoriteMiniArtifact() {
+  return (
+    <View style={styles.miniFavoriteCard}>
+      <View style={styles.miniFavoriteLine} />
+      <View style={[styles.miniFavoriteLine, styles.miniFavoriteLineShort]} />
+      <View style={styles.miniFavoriteStar}>
+        <Ionicons name="star" size={9} color="#1E1814" />
+      </View>
+    </View>
+  );
+}
+
 export function DiaryMiniArtifact() {
   return (
     <View style={styles.miniDiary}>
@@ -494,6 +506,39 @@ const styles = StyleSheet.create({
     backgroundColor: '#A94A3E',
     borderWidth: 1,
     borderColor: '#E9B97F',
+  },
+  miniFavoriteCard: {
+    width: 34,
+    height: 38,
+    borderRadius: 9,
+    backgroundColor: 'rgba(221, 161, 94, 0.22)',
+    borderWidth: 1.4,
+    borderColor: '#E9B97F',
+    paddingTop: 11,
+    paddingHorizontal: 6,
+    gap: 5,
+    transform: [{ rotate: '-5deg' }],
+  },
+  miniFavoriteLine: {
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: '#EFE4D4',
+  },
+  miniFavoriteLineShort: {
+    width: '66%',
+  },
+  miniFavoriteStar: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: 15,
+    height: 15,
+    borderRadius: 8,
+    backgroundColor: '#DDA15E',
+    borderWidth: 1.2,
+    borderColor: '#F6E8D5',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   miniDiary: {
     width: 34,

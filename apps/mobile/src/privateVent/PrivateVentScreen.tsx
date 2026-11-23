@@ -97,7 +97,11 @@ export function PrivateVentScreen({
       ? '这条消息已撤回'
       : quotedMessage.message_type === 'capsule'
         ? '[情感胶囊]'
-        : quotedMessage.content.trim() || '[附件消息]'
+        : quotedMessage.message_type === 'voice'
+          ? Number(quotedMessage.metadata?.duration_ms ?? 0) > 0
+            ? `语音 ${Math.max(1, Math.round(Number(quotedMessage.metadata?.duration_ms ?? 0) / 1000))}″`
+            : '[语音消息]'
+          : quotedMessage.content.trim() || '[附件消息]'
     : null;
 
   const submitPrivateVent = async () => {

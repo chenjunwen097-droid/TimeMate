@@ -108,6 +108,21 @@ async function renderConversation(
     }) => Promise<UploadedAttachment>;
     currentUserAvatarUrl: string;
     partnerAvatarUrl: string;
+    privateVentTransport: {
+      createReflection: (text: string) => Promise<{
+        id: string;
+        source_text: string;
+        analysis: {
+          surface_emotion: string;
+          triggering_event: string;
+          possible_need: string;
+          desired_response: string;
+        };
+        drafts: { emotion_only: string; need_minimal: string; original: string };
+        created_at: string;
+        expires_at: string;
+      }>;
+    };
   }> = {},
 ) {
   return await render(
@@ -848,5 +863,101 @@ describe('Couple Conversation', () => {
       height: 38,
     });
     expect(bobRowAvatars.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supports long-pressing own and partner voice messages with transcription and duration-only anchor', async () => {
+    const ownVoice: RealtimeMessage = {
+      ...message('voice-mine', aliceId, ''),
+      message_type: 'voice',
+      metadata: { url: 'https://cdn.example/own.m4a', duration_ms: 4000 },
+    };
+    const partnerVoice: RealtimeMessage = {
+      ...message('voice-bob', bobId, ''),
+      message_type: 'voice',
+      metadata: { url: 'https://cdn.example/bob.m4a', duration_ms: 6000 },
+    };
+    const transcribeVoiceMessage = jest.fn(async (messageId: string) => ({
+      message_id: messageId,
+      transcript:
+        messageId === 'voice-mine'
+          ? '晚点我带热奶茶回去'
+          : '今天回来顺便散个步吧',
+    }));
+    const createReflection = jest.fn(async (text: string) => ({
+      id: 'ref-voice',
+      source_text: text,
+      analysis: {
+        surface_emotion: '想被靠近',
+        triggering_event: '伴侣发了语音邀约',
+        possible_need: '温和回应',
+        desired_response: '轻松答应',
+      },
+      drafts: {
+        emotion_only: '好呀，我也刚好想走走',
+        need_minimal: '大概七点半楼下见可以吗',
+        original: text,
+      },
+      created_at: '2026-11-15T10:02:00Z',
+      expires_at: '2026-11-16T10:02:00Z',
+    }));
+
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn(async () => ({
+          items: [ownVoice, partnerVoice],
+          next_cursor: null,
+        })),
+        transcribeVoiceMessage,
+      }),
+      { privateVentTransport: { createReflection } },
+    );
+
+    const ownVoiceBubble = await screen.findByLabelText('播放语音 4 秒');
+    await fireEvent(ownVoiceBubble, 'longPress');
+    expect(await screen.findByText('引用')).toBeTruthy();
+    expect(screen.getByText('转文字')).toBeTruthy();
+    expect(screen.getByText('收藏')).toBeTruthy();
+    expect(screen.getByText('撤回')).toBeTruthy();
+    expect(screen.getByText('删除')).toBeTruthy();
+    expect(screen.queryByText('编辑')).toBeNull();
+    expect(screen.queryByText('复制')).toBeNull();
+    expect(screen.queryByText('跟麦麦聊这句')).toBeNull();
+    expect(screen.queryByText('请麦麦帮我回应')).toBeNull();
+
+    await fireEvent.press(screen.getByText('转文字'));
+    await waitFor(() =>
+      expect(transcribeVoiceMessage).toHaveBeenCalledWith('voice-mine'),
+    );
+    expect(await screen.findByText('晚点我带热奶茶回去')).toBeTruthy();
+    expect(screen.getByLabelText('复制语音文字')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('收起语音文字'));
+    expect(screen.queryByText('晚点我带热奶茶回去')).toBeNull();
+
+    const partnerVoiceBubble = screen.getByLabelText('播放语音 6 秒');
+    await fireEvent(partnerVoiceBubble, 'longPress');
+    expect(await screen.findByText('跟麦麦聊这句')).toBeTruthy();
+    expect(screen.getByText('请麦麦帮我回应')).toBeTruthy();
+    expect(screen.getByText('转文字')).toBeTruthy();
+    expect(screen.queryByText('复制')).toBeNull();
+
+    await fireEvent.press(screen.getByText('跟麦麦聊这句'));
+    expect(await screen.findByText('围绕这句聊：语音 6″')).toBeTruthy();
+    expect(screen.queryByText('今天回来顺便散个步吧')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('关闭麦麦'));
+
+    await fireEvent(partnerVoiceBubble, 'longPress');
+    await fireEvent.press(await screen.findByText('请麦麦帮我回应'));
+    expect(await screen.findByText('针对 TA 的这句：语音 6″')).toBeTruthy();
+    expect(screen.queryByText('今天回来顺便散个步吧')).toBeNull();
+    await fireEvent.changeText(
+      screen.getByLabelText('Private Vent 输入'),
+      '很开心想答应',
+    );
+    await fireEvent.press(screen.getByText('帮我理一理'));
+    await waitFor(() =>
+      expect(createReflection).toHaveBeenCalledWith(
+        expect.stringContaining('今天回来顺便散个步吧'),
+      ),
+    );
   });
 });

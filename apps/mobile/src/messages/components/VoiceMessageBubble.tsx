@@ -9,12 +9,16 @@ export function VoiceMessageBubble({
   progress,
   playing,
   onPress,
+  onLongPress,
+  delayLongPress = 260,
 }: {
   durationMs: number;
   mine: boolean;
   progress: number;
   playing: boolean;
   onPress: () => void;
+  onLongPress?: () => void;
+  delayLongPress?: number;
 }) {
   const { width } = useWindowDimensions();
   const durationSeconds = Math.max(1, Math.round(durationMs / 1000));
@@ -34,6 +38,8 @@ export function VoiceMessageBubble({
       accessibilityRole="button"
       accessibilityState={{ selected: playing }}
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={delayLongPress}
       style={({ pressed }) => [
         { width: bubbleWidth },
         styles.root,

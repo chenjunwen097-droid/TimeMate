@@ -75,6 +75,8 @@ export interface MemoryEntry {
   date: string;
   createdAt: string;
   ownerName: string;
+  ownerAvatarKey?: AvatarKey;
+  emotion?: EmotionKey;
   icon: string;
   tint: string;
   favorite: boolean;

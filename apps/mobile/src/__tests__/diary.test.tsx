@@ -99,6 +99,23 @@ describe('Private Diary Library & Fountain-Pen Paper Editor', () => {
     const bodyInput = screen.getByLabelText('日记正文');
     expect(bodyInput.props.style.fontFamily).toBe('DiaryPen');
 
+    for (const moodLabel of [
+      '开心',
+      '兴奋',
+      '想念',
+      '平静',
+      '期待',
+      '惬意',
+      '疲惫',
+      '委屈',
+      '伤心',
+      '焦虑',
+      '生气',
+      '迷茫',
+    ]) {
+      expect(screen.getByLabelText(`心情 ${moodLabel}`)).toBeTruthy();
+    }
+
     await fireEvent.press(screen.getByText('想念'));
     await fireEvent.changeText(
       screen.getByLabelText('日记标题（可选）'),
