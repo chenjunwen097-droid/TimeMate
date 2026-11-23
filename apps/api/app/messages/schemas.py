@@ -87,3 +87,8 @@ class MessageReadResponse(BaseModel):
     message_id: str
     reader_id: str
     read_at: datetime
+
+
+class MessageTranscriptResponse(BaseModel):
+    message_id: str
+    transcript: str

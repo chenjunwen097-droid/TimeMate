@@ -205,3 +205,84 @@ def test_chat_summary_returns_latest_message_and_unread_count_for_each_viewer(
     assert alice_summary.json()["unread_count"] == 1
     assert alice_after_read.json()["unread_count"] == 0
     assert first["id"] != second["id"] != third["id"]
+
+
+def test_voice_message_transcribes_and_hides_transcript_from_message_feed(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    from app.providers.speech_to_text import TranscriptResult
+
+    client, _session_factory = auth_runtime
+    downloaded_keys: list[str] = []
+
+    class FakeAudioStorage:
+        def download(self, object_key: str) -> bytes:
+            downloaded_keys.append(object_key)
+            return b"voice-bytes"
+
+    class FakeSpeechProvider:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def transcribe(self, audio: bytes, content_type: str) -> TranscriptResult:
+            self.calls += 1
+            assert audio == b"voice-bytes"
+            assert content_type == "audio/m4a"
+            return TranscriptResult(text="今天加班晚点回家，先吃吧。")
+
+    speech = FakeSpeechProvider()
+    client.app.state.private_audio_storage = FakeAudioStorage()
+    client.app.state.speech_to_text_provider = speech
+
+    alice = register(client, "alice@example.com")
+    bob = register(client, "bob@example.com")
+    pair_users(client, alice, bob)
+
+    voice_msg = client.post(
+        "/api/v1/messages",
+        headers={**headers(alice), "Idempotency-Key": "voice-msg-transcribe-0001"},
+        json={
+            "message_type": "voice",
+            "metadata": {
+                "object_key": "shared-media/couple/voice-1.m4a",
+                "content_type": "audio/m4a",
+                "duration_ms": 6000,
+            },
+        },
+    )
+    assert voice_msg.status_code == 201
+    message_id = voice_msg.json()["id"]
+
+    transcribed = client.post(
+        f"/api/v1/messages/{message_id}/transcribe",
+        headers=headers(bob),
+    )
+    assert transcribed.status_code == 200
+    assert transcribed.json() == {
+        "message_id": message_id,
+        "transcript": "今天加班晚点回家，先吃吧。",
+    }
+    assert speech.calls == 1
+    assert downloaded_keys == ["shared-media/couple/voice-1.m4a"]
+
+    # Cached transcript avoids duplicate STT call
+    cached = client.post(
+        f"/api/v1/messages/{message_id}/transcribe",
+        headers=headers(alice),
+    )
+    assert cached.status_code == 200
+    assert cached.json()["transcript"] == "今天加班晚点回家，先吃吧。"
+    assert speech.calls == 1
+
+    # Message feed omits cached transcript from metadata so UI never auto-exposes it
+    listed = client.get("/api/v1/messages", headers=headers(bob))
+    assert listed.status_code == 200
+    assert "transcript" not in listed.json()["items"][0]["metadata"]
+
+    # Text message returns 422
+    text_msg = send_message(client, alice, "纯文本", "text-not-voice-0001")
+    invalid = client.post(
+        f"/api/v1/messages/{text_msg['id']}/transcribe",
+        headers=headers(bob),
+    )
+    assert invalid.status_code == 422

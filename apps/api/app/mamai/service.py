@@ -64,11 +64,15 @@ class MaMaiService:
         harness: MaMaiHarness,
         *,
         clock: Callable[[], datetime] | None = None,
+        audio_storage: Any = None,
+        speech_provider: Any = None,
     ) -> None:
         self.session = session
         self.settings = settings
         self.harness = harness
         self.clock = clock or (lambda: datetime.now(UTC))
+        self.audio_storage = audio_storage
+        self.speech_provider = speech_provider
 
     def get_history(self, *, user_id: str, limit: int = 60) -> MaMaiHistoryResponse:
         now = self.clock()
@@ -532,21 +536,66 @@ class MaMaiService:
             "video": "[视频消息]",
             "file": "[文件消息]",
         }
-        preview = message.content.strip()[:160] or type_labels.get(message.message_type, "[消息]")
+        duration_ms = message.message_metadata.get("duration_ms")
+        if (
+            message.message_type == "voice"
+            and isinstance(duration_ms, (int, float))
+            and duration_ms > 0
+        ):
+            preview = f"语音 {max(1, round(duration_ms / 1000))}″"
+        else:
+            preview = message.content.strip()[:160] or type_labels.get(
+                message.message_type,
+                "[消息]",
+            )
         image_caption: str | None = None
         if message.message_type == "image":
             image_caption = self._describe_message_image(message)
+        elif message.message_type == "voice":
+            voice_transcript = self._transcribe_message_voice(message)
+            if voice_transcript:
+                image_caption = f"语音转写内容：{voice_transcript}"
 
         speaker = "我发给伴侣的消息" if message.sender_id == user_id else "伴侣发来的消息"
         context_lines = [f"{speaker}：{preview}"]
         if image_caption:
-            context_lines.append(f"[图片客观画面描述：{image_caption}]")
+            if image_caption.startswith("语音转写内容："):
+                context_lines.append(f"[{image_caption}]")
+            else:
+                context_lines.append(f"[图片客观画面描述：{image_caption}]")
         return _SelectedAnchor(
             message_id=message.id,
             preview=preview,
             context_text="\n".join(context_lines),
             image_caption=image_caption,
         )
+
+    def _transcribe_message_voice(self, message: Message) -> str | None:
+        meta = dict(message.message_metadata)
+        cached = meta.get("transcript")
+        if isinstance(cached, str) and cached.strip():
+            return cached.strip()
+        object_key = meta.get("object_key")
+        if not isinstance(object_key, str) or not object_key or self.speech_provider is None:
+            return None
+        content_type = meta.get("content_type")
+        safe_type = content_type if isinstance(content_type, str) and content_type else "audio/m4a"
+        try:
+            if self.audio_storage is not None:
+                raw_bytes = self.audio_storage.download(object_key)
+            else:
+                client = build_internal_s3_client(self.settings)
+                obj = client.get_object(Bucket=self.settings.s3_bucket, Key=object_key)
+                raw_bytes = obj["Body"].read()
+            result = self.speech_provider.transcribe(raw_bytes, safe_type)
+            text = (result.text if hasattr(result, "text") else result.get("text", "")).strip()
+        except Exception:
+            return None
+        if not text:
+            return None
+        meta["transcript"] = text
+        message.metadata_json = self._dump_meta(meta)
+        return text
 
     def _describe_message_image(self, message: Message) -> str | None:
         if not self.harness.router.has_vision_provider:
@@ -573,7 +622,10 @@ class MaMaiService:
         if episode.anchor_preview:
             lines.append(f"引用消息：{episode.anchor_preview}")
         if episode.anchor_image_caption:
-            lines.append(f"[图片客观画面描述：{episode.anchor_image_caption}]")
+            if episode.anchor_image_caption.startswith("语音转写内容："):
+                lines.append(f"[{episode.anchor_image_caption}]")
+            else:
+                lines.append(f"[图片客观画面描述：{episode.anchor_image_caption}]")
         return "\n".join(lines)
 
     @staticmethod

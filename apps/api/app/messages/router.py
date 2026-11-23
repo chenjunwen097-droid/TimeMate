@@ -24,6 +24,7 @@ from app.messages.schemas import (
     MessageReadResponse,
     MessageReplyPreview,
     MessageResponse,
+    MessageTranscriptResponse,
     SendMessageRequest,
 )
 from app.messages.service import MessageService
@@ -48,6 +49,7 @@ def _message_response(
 ) -> MessageResponse:
     metadata = dict(message.message_metadata)
     object_key = metadata.pop("object_key", None)
+    metadata.pop("transcript", None)
     if media_storage is not None and isinstance(object_key, str) and object_key:
         metadata["url"] = media_storage.create_download_url(object_key=object_key)
     return MessageResponse(
@@ -363,4 +365,23 @@ def mark_message_read(
         message_id=read_event.message_id,
         reader_id=read_event.reader_id,
         read_at=read_event.read_at,
+    )
+
+
+@router.post("/{message_id}/transcribe", response_model=MessageTranscriptResponse)
+def transcribe_voice_message(
+    message_id: str,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> MessageTranscriptResponse:
+    transcript = MessageService(session).transcribe_voice_message(
+        user_id=user.id,
+        message_id=message_id,
+        audio_storage=getattr(request.app.state, "private_audio_storage", None),
+        speech_provider=getattr(request.app.state, "speech_to_text_provider", None),
+    )
+    return MessageTranscriptResponse(
+        message_id=message_id,
+        transcript=transcript,
     )

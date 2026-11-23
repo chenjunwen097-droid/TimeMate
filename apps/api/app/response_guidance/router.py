@@ -23,7 +23,12 @@ def generate_response_guidance(
     request: Request,
 ) -> ResponseGuidanceResponse:
     provider: ResponseGuidanceProvider = request.app.state.response_guidance_provider
-    message, result = ResponseGuidanceService(session, provider).generate(
+    message, result = ResponseGuidanceService(
+        session,
+        provider,
+        audio_storage=getattr(request.app.state, "private_audio_storage", None),
+        speech_provider=getattr(request.app.state, "speech_to_text_provider", None),
+    ).generate(
         user_id=user.id,
         message_id=message_id,
     )

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -120,6 +121,9 @@ class CommonMemoryService:
         profiles: dict[str, tuple[str, str]],
     ) -> CommonMemoryResponse:
         owner_name, avatar_key = profiles.get(card.owner_id, ("伴侣", "lavender"))
+        media: dict[str, Any] = {"emotion": card.emotion}
+        if card.photo_object_key is not None and self.media_storage is not None:
+            media["url"] = self.media_storage.create_download_url(object_key=card.photo_object_key)
         return CommonMemoryResponse(
             id=f"status:{card.id}",
             source_id=card.id,
@@ -132,11 +136,7 @@ class CommonMemoryService:
             created_at=self._as_utc(card.published_at),
             favorite=card.favorite_at is not None,
             has_photo=card.has_photo,
-            media=(
-                {"url": self.media_storage.create_download_url(object_key=card.photo_object_key)}
-                if card.photo_object_key is not None and self.media_storage is not None
-                else None
-            ),
+            media=media,
         )
 
     def _message_memory(

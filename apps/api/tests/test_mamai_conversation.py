@@ -260,3 +260,71 @@ def test_active_episode_compacts_summary_beyond_window_without_deleting_history(
 
     history = client.get("/api/v1/mamai/messages", headers=_headers(alice)).json()
     assert len(history["items"]) == 14
+
+
+def test_mamai_voice_anchor_keeps_duration_preview_and_feeds_silent_transcript(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    from app.providers.speech_to_text import TranscriptResult
+
+    client, session_factory = auth_runtime
+
+    class FakeAudioStorage:
+        def download(self, object_key: str) -> bytes:
+            assert object_key == "shared-media/couple/voice-anchor.m4a"
+            return b"voice-anchor-bytes"
+
+    class FakeSpeechProvider:
+        def transcribe(self, audio: bytes, content_type: str) -> TranscriptResult:
+            assert audio == b"voice-anchor-bytes"
+            return TranscriptResult(text="刚才语气太急了，其实只是怕你不开心")
+
+    client.app.state.private_audio_storage = FakeAudioStorage()
+    client.app.state.speech_to_text_provider = FakeSpeechProvider()
+
+    alice = _register(client, "voice-alice@example.com", "阿梨")
+    bob = _register(client, "voice-bob@example.com", "小柏")
+    _pair(client, alice, bob)
+
+    voice_msg = client.post(
+        "/api/v1/messages",
+        headers={**_headers(bob), "Idempotency-Key": "voice-anchor-0001"},
+        json={
+            "message_type": "voice",
+            "metadata": {
+                "object_key": "shared-media/couple/voice-anchor.m4a",
+                "content_type": "audio/m4a",
+                "duration_ms": 6200,
+            },
+        },
+    ).json()
+
+    resp = client.post(
+        "/api/v1/mamai/messages",
+        headers=_headers(alice),
+        json={
+            "content": "TA 这句语音让我有点不知所措，帮我想想怎么回",
+            "selected_message_id": voice_msg["id"],
+        },
+    )
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["active_episode"]["anchor_preview"] == "语音 6″"
+    assert "刚才语气太急了" not in payload["active_episode"]["anchor_preview"]
+
+    from app.mamai.service import MaMaiService
+
+    with session_factory() as db:
+        svc = MaMaiService(
+            db,
+            client.app.state.settings,
+            client.app.state.ai_harness,
+            audio_storage=client.app.state.private_audio_storage,
+            speech_provider=client.app.state.speech_to_text_provider,
+        )
+        ep = svc._latest_active_episode(user_id=alice["user"]["id"])
+        assert ep is not None
+        selected_ctx = svc._episode_selected_context(ep)
+        assert selected_ctx is not None
+        assert "语音 6″" in selected_ctx
+        assert "刚才语气太急了，其实只是怕你不开心" in selected_ctx

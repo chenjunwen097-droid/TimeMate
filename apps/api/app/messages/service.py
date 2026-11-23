@@ -244,6 +244,70 @@ class MessageService:
             return existing
         return read_event
 
+    def transcribe_voice_message(
+        self,
+        *,
+        user_id: str,
+        message_id: str,
+        audio_storage: Any,
+        speech_provider: Any,
+    ) -> str:
+        message = self._message_for_member(user_id, message_id)
+        if message.recalled_at is not None or message.message_type != "voice":
+            raise APIError(
+                422,
+                "message_not_voice",
+                "Only active voice messages can be transcribed",
+            )
+        meta = dict(message.message_metadata)
+        cached = meta.get("transcript")
+        if isinstance(cached, str) and cached.strip():
+            return cached.strip()
+
+        object_key = meta.get("object_key")
+        content_type = meta.get("content_type")
+        safe_type = content_type if isinstance(content_type, str) and content_type else "audio/m4a"
+        if (
+            not isinstance(object_key, str)
+            or not object_key
+            or audio_storage is None
+            or speech_provider is None
+        ):
+            raise APIError(
+                409,
+                "voice_audio_unavailable",
+                "Voice audio object is unavailable",
+            )
+
+        try:
+            audio_bytes = audio_storage.download(object_key)
+            raw = speech_provider.transcribe(audio_bytes, safe_type)
+            text = (raw.text if hasattr(raw, "text") else raw.get("text", "")).strip()
+        except APIError:
+            raise
+        except Exception as exception:
+            raise APIError(
+                502,
+                "transcription_failed",
+                "Voice message could not be transcribed",
+            ) from exception
+
+        if not text:
+            raise APIError(
+                502,
+                "transcription_failed",
+                "Voice message could not be transcribed",
+            )
+
+        meta["transcript"] = text
+        message.metadata_json = json.dumps(
+            meta,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        self.session.commit()
+        return text
+
     def _require_membership(self, user_id: str) -> CoupleMember:
         membership = self.session.get(CoupleMember, user_id)
         if membership is None:

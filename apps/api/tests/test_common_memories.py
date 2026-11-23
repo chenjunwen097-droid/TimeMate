@@ -335,7 +335,10 @@ def test_common_memories_return_signed_media_urls_without_raw_object_keys(
     items = {item["id"]: item for item in listed.json()["items"]}
 
     status_memory = items[f"status:{card['id']}"]
-    assert status_memory["media"] == {"url": f"http://media.test/download/{status_key}"}
+    assert status_memory["media"] == {
+        "emotion": "calm",
+        "url": f"http://media.test/download/{status_key}",
+    }
     assert "object_key" not in status_memory["media"]
 
     message_memory = items[f"message:{message['id']}"]
@@ -356,5 +359,20 @@ def test_common_memories_return_signed_media_urls_without_raw_object_keys(
         json={"favorite": True},
     )
     assert favorited.status_code == 200
-    assert favorited.json()["media"] == {"url": f"http://media.test/download/{status_key}"}
+    assert favorited.json()["media"] == {
+        "emotion": "calm",
+        "url": f"http://media.test/download/{status_key}",
+    }
     assert "object_key" not in favorited.json()["media"]
+
+    plain_status = client.post(
+        "/api/v1/status-cards",
+        headers=headers(bob),
+        json={"emotion": "heartbroken", "note": "有点想抱抱。", "has_photo": False},
+    ).json()
+    plain_memories = client.get(
+        "/api/v1/common-memories?filter=status",
+        headers=headers(alice),
+    ).json()["items"]
+    by_source = {item["source_id"]: item for item in plain_memories}
+    assert by_source[plain_status["id"]]["media"] == {"emotion": "heartbroken"}

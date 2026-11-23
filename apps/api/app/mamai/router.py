@@ -27,7 +27,14 @@ def _service(session, request: Request) -> MaMaiService:
     harness: MaMaiHarness = request.app.state.ai_harness
     settings = request.app.state.settings
     clock = getattr(request.app.state, "mamai_clock", None)
-    return MaMaiService(session, settings, harness, clock=clock)
+    return MaMaiService(
+        session,
+        settings,
+        harness,
+        clock=clock,
+        audio_storage=getattr(request.app.state, "private_audio_storage", None),
+        speech_provider=getattr(request.app.state, "speech_to_text_provider", None),
+    )
 
 
 def _sse_event(event_name: str, payload: dict[str, Any]) -> str:
@@ -126,6 +133,8 @@ def stream_mamai_message(
                 settings,
                 harness,
                 clock=clock,
+                audio_storage=getattr(request.app.state, "private_audio_storage", None),
+                speech_provider=getattr(request.app.state, "speech_to_text_provider", None),
             ).finalize_stream_message(
                 user_id=user.id,
                 episode_id=prepared.episode_id,

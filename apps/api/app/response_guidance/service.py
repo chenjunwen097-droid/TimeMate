@@ -1,7 +1,10 @@
+from typing import Any
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import APIError
+from app.messages.service import MessageService
 from app.models import CoupleMember, Message
 from app.providers.text_analysis import (
     ResponseDraftCheck,
@@ -11,9 +14,18 @@ from app.providers.text_analysis import (
 
 
 class ResponseGuidanceService:
-    def __init__(self, session: Session, provider: ResponseGuidanceProvider) -> None:
+    def __init__(
+        self,
+        session: Session,
+        provider: ResponseGuidanceProvider,
+        *,
+        audio_storage: Any = None,
+        speech_provider: Any = None,
+    ) -> None:
         self.session = session
         self.provider = provider
+        self.audio_storage = audio_storage
+        self.speech_provider = speech_provider
 
     def generate(
         self,
@@ -22,7 +34,21 @@ class ResponseGuidanceService:
         message_id: str,
     ) -> tuple[Message, ResponseGuidanceResult]:
         message = self._received_message(user_id, message_id)
-        received_text = message.content.strip() or f"[对方发来了一条{message.message_type}消息]"
+        received_text = message.content.strip()
+        if not received_text and message.message_type == "voice":
+            try:
+                transcript = MessageService(self.session).transcribe_voice_message(
+                    user_id=user_id,
+                    message_id=message_id,
+                    audio_storage=self.audio_storage,
+                    speech_provider=self.speech_provider,
+                )
+                if transcript:
+                    received_text = f"[伴侣发来了一条语音消息，转写内容：{transcript}]"
+            except Exception:
+                received_text = ""
+        if not received_text:
+            received_text = f"[对方发来了一条{message.message_type}消息]"
         try:
             return message, ResponseGuidanceResult.model_validate(
                 self.provider.build_response_guidance(received_text)
