@@ -297,7 +297,7 @@ export const MessageComposer = memo(function MessageComposer({
   }, [recording]);
 
   useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const showEvent = 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const showSub = Keyboard.addListener(showEvent, () => {
       if (spaceFallbackTimer.current) {
@@ -316,13 +316,13 @@ export const MessageComposer = memo(function MessageComposer({
       setKeepEmojiUnderKeyboard(false);
       setKeepAddUnderKeyboard(false);
       setReservedPanelHeight(0);
-      if (panelRef.current !== null && panelRef.current !== 'emoji' && panelRef.current !== 'add') {
+      if (panelRef.current !== null) {
         panelRef.current = null;
         setPanel(null);
       }
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      if (panelRef.current === null) {
+      if (panelRef.current === null && !spaceFallbackTimer.current) {
         setKeepEmojiUnderKeyboard(false);
         setKeepAddUnderKeyboard(false);
         setReservedPanelHeight(0);
@@ -359,9 +359,10 @@ export const MessageComposer = memo(function MessageComposer({
 
   useEffect(() => {
     if (process.env.JEST_WORKER_ID) return undefined;
+    // Wait until after the ~350ms screen slide transition finishes before pre-mounting emoji grid.
     return scheduleAfterTransition(() => {
       setEmojiMounted(true);
-    }, 180);
+    }, 650);
   }, []);
 
   useEffect(() => {
@@ -398,66 +399,61 @@ export const MessageComposer = memo(function MessageComposer({
     assignSharedValue(panelOffset, withTiming(targetPanelHeight, K1_PANEL_TIMING_CONFIG));
   }, [panelOffset, targetPanelHeight]);
 
-  const requestKeyboardFocus = useCallback((resetFocus = true) => {
+  const requestKeyboardFocus = useCallback(() => {
     clearAllPendingTimers();
-    const triggerFocus = (reset: boolean) => {
-      if (reset) {
-        inputRef.current?.blur?.();
-      }
+    const triggerFocus = () => {
       inputRef.current?.focus();
     };
-    requestAnimationFrame(() => triggerFocus(resetFocus));
+    requestAnimationFrame(triggerFocus);
     focusTimer.current = setTimeout(() => {
       focusTimer.current = null;
       if (!keyboardVisibleRef.current) {
-        triggerFocus(resetFocus);
+        triggerFocus();
       }
-    }, 60);
+    }, 80);
     focusBackupTimer.current = setTimeout(() => {
       focusBackupTimer.current = null;
       if (!keyboardVisibleRef.current) {
-        triggerFocus(false);
+        triggerFocus();
       }
-    }, 180);
+    }, 200);
   }, [clearAllPendingTimers]);
 
-  const switchPanelToKeyboard = useCallback(
-    (forceResetFocus = false) => {
-      const previousPanel = panelRef.current;
-      if (previousPanel === null) {
-        requestKeyboardFocus(forceResetFocus);
-        return;
-      }
-      clearAllPendingTimers();
-      panelRef.current = null;
-      setStationaryReveal(false);
-      setEmojiSelection(null);
-      const shouldReserveSpacer = !keyboardVisibleRef.current;
-      if (shouldReserveSpacer) {
-        const spacerHeight = computeComposerPanelTargetHeight(
-          previousPanel,
-          panelHeight,
-        );
-        skipNextPanelAnimRef.current = true;
-        setKeepEmojiUnderKeyboard(previousPanel === 'emoji');
-        setKeepAddUnderKeyboard(previousPanel === 'add');
-        setReservedPanelHeight(spacerHeight);
-        spaceFallbackTimer.current = setTimeout(() => {
-          spaceFallbackTimer.current = null;
-          setKeepEmojiUnderKeyboard(false);
-          setKeepAddUnderKeyboard(false);
-          setReservedPanelHeight(0);
-        }, 650);
-      } else {
+  const switchPanelToKeyboard = useCallback(() => {
+    const previousPanel = panelRef.current;
+    if (previousPanel === null) {
+      requestKeyboardFocus();
+      return;
+    }
+    clearAllPendingTimers();
+    panelRef.current = null;
+    setStationaryReveal(false);
+    setEmojiSelection(null);
+    const shouldReserveSpacer = !keyboardVisibleRef.current;
+    if (shouldReserveSpacer) {
+      const spacerHeight = computeComposerPanelTargetHeight(
+        previousPanel,
+        panelHeight,
+      );
+      skipNextPanelAnimRef.current = true;
+      assignSharedValue(panelOffset, spacerHeight);
+      setKeepEmojiUnderKeyboard(previousPanel === 'emoji');
+      setKeepAddUnderKeyboard(previousPanel === 'add');
+      setReservedPanelHeight(spacerHeight);
+      spaceFallbackTimer.current = setTimeout(() => {
+        spaceFallbackTimer.current = null;
         setKeepEmojiUnderKeyboard(false);
         setKeepAddUnderKeyboard(false);
         setReservedPanelHeight(0);
-      }
-      setPanel(null);
-      requestKeyboardFocus(forceResetFocus || previousPanel === 'emoji' || previousPanel === 'add');
-    },
-    [clearAllPendingTimers, panelHeight, requestKeyboardFocus],
-  );
+      }, 650);
+    } else {
+      setKeepEmojiUnderKeyboard(false);
+      setKeepAddUnderKeyboard(false);
+      setReservedPanelHeight(0);
+    }
+    setPanel(null);
+    requestKeyboardFocus();
+  }, [clearAllPendingTimers, panelHeight, panelOffset, requestKeyboardFocus]);
 
   const openPanel = useCallback(
     (next: Exclude<ComposerPanel, null>) => {
@@ -469,13 +465,15 @@ export const MessageComposer = memo(function MessageComposer({
       clearAllPendingTimers();
       const isClosingCurrent = panelRef.current === next;
       if (isClosingCurrent) {
-        switchPanelToKeyboard(true);
+        switchPanelToKeyboard();
         return;
       }
+      const isSwitchingBetweenPanels =
+        panelRef.current !== null && panelRef.current !== next;
       const unveilBehindKeyboard =
         keyboardVisibleRef.current && currentPanelHeightRef.current === 0;
-      if (unveilBehindKeyboard) {
-        // Keep emoji / "+" panel stationary behind the dropping keyboard with zero toolbar drop.
+      if (unveilBehindKeyboard || isSwitchingBetweenPanels) {
+        // Keep outer tray height and composer stationary (0px jump) during keyboard<->panel or emoji<->add switch.
         skipNextPanelAnimRef.current = true;
         assignSharedValue(panelOffset, panelHeight);
         setStationaryReveal(true);
@@ -673,7 +671,7 @@ export const MessageComposer = memo(function MessageComposer({
       setPanel(null);
       setReservedPanelHeight(0);
       setVoiceMode(false);
-      requestKeyboardFocus(false);
+      requestKeyboardFocus();
     });
     return () => cancelAnimationFrame(frame);
   }, [clearAllPendingTimers, focusSignal, requestKeyboardFocus]);
@@ -714,12 +712,12 @@ export const MessageComposer = memo(function MessageComposer({
             }}
             onPressIn={() => {
               if (panelRef.current !== null) {
-                switchPanelToKeyboard(panelRef.current === 'emoji');
+                switchPanelToKeyboard();
               }
             }}
             onFocus={() => {
               if (panelRef.current !== null && panelRef.current !== 'emoji') {
-                switchPanelToKeyboard(false);
+                switchPanelToKeyboard();
               }
             }}
             onSelectionChange={(event) => {
@@ -947,6 +945,37 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
     panelHeight,
     reservedPanelHeight,
   );
+  const contentOpacity = useSharedValue(1);
+  const contentTranslateY = useSharedValue(0);
+  const prevPanelRef = useRef<ComposerPanel>(panel);
+
+  useEffect(() => {
+    const prev = prevPanelRef.current;
+    prevPanelRef.current = panel;
+    if (
+      !process.env.JEST_WORKER_ID &&
+      prev !== null &&
+      panel !== null &&
+      prev !== panel
+    ) {
+      // Smooth subtle cross-fade when switching between Emoji and "+" while outer tray stays stationary.
+      assignSharedValue(contentOpacity, 0.35);
+      assignSharedValue(contentTranslateY, 8);
+      assignSharedValue(
+        contentOpacity,
+        withTiming(1, { duration: 170 }),
+      );
+      assignSharedValue(
+        contentTranslateY,
+        withTiming(0, { duration: 170 }),
+      );
+    }
+  }, [contentOpacity, contentTranslateY, panel]);
+
+  const contentCrossfadeStyle = useAnimatedStyle(() => ({
+    opacity: contentOpacity.value,
+    transform: [{ translateY: contentTranslateY.value }],
+  }));
 
   const floatingAnimatedStyle = useAnimatedStyle(() => {
     if (!floating) return {};
@@ -957,7 +986,8 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
     ) {
       return { transform: [{ translateY: 0 }] };
     }
-    const delta = trayHeight - panelOffset.value;
+    const baseHeight = trayHeight > 0 ? trayHeight : panelHeight;
+    const delta = baseHeight - panelOffset.value;
     return {
       transform: [{ translateY: delta > 0 ? delta : 0 }],
     };
@@ -966,6 +996,7 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
     keepAddUnderKeyboard,
     keepEmojiUnderKeyboard,
     panel,
+    panelHeight,
     stationaryReveal,
     trayHeight,
   ]);
@@ -986,6 +1017,7 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
         !isVisible && styles.hiddenPanel,
       ]}
     >
+      <Reanimated.View style={contentCrossfadeStyle}>
       {emojiMounted ? (
         <EmojiPanelGrid
           visible={panel === 'emoji' || keepEmojiUnderKeyboard}
@@ -1003,47 +1035,74 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
             { height: computeComposerPanelTargetHeight('add', panelHeight) },
           ]}
         >
-          {[
-            { label: '相册', icon: 'images-outline' as const, action: onAlbum },
-            { label: '拍照', icon: 'camera-outline' as const, action: onCamera },
-            {
-              label: '文件',
-              icon: 'document-attach-outline' as const,
-              action: onFile,
-            },
-            { label: '沟通状态', icon: 'alarm-outline' as const, action: onStatus },
-            {
-              label: '双边沟通',
-              icon: 'git-compare-outline' as const,
-              action: () => onBilateral?.(),
-            },
-          ].map((item) => (
-            <TouchableOpacity
-              key={item.label}
-              accessibilityLabel={item.label}
-              accessibilityRole="button"
-              activeOpacity={0.7}
-              onPress={() => {
-                onClosePanel();
-                item.action();
-              }}
-              style={styles.addAction}
-            >
-              <View style={styles.addIcon}>
-                <Ionicons
-                  name={item.icon}
-                  size={22}
-                  color={colors.amberBright}
-                />
-              </View>
-              <Text style={styles.addLabel}>{item.label}</Text>
-            </TouchableOpacity>
-          ))}
-          <View style={styles.addActionSpacer} />
+          <View style={styles.addRow}>
+            {[
+              { label: '相册', icon: 'images-outline' as const, action: onAlbum },
+              { label: '拍照', icon: 'camera-outline' as const, action: onCamera },
+              {
+                label: '文件',
+                icon: 'document-attach-outline' as const,
+                action: onFile,
+              },
+            ].map((item) => (
+              <TouchableOpacity
+                key={item.label}
+                accessibilityLabel={item.label}
+                accessibilityRole="button"
+                activeOpacity={0.7}
+                onPress={() => {
+                  onClosePanel();
+                  item.action();
+                }}
+                style={styles.addAction}
+              >
+                <View style={styles.addIcon}>
+                  <Ionicons
+                    name={item.icon}
+                    size={22}
+                    color={colors.amberBright}
+                  />
+                </View>
+                <Text style={styles.addLabel}>{item.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <View style={styles.addRowSecondary}>
+            {[
+              { label: '沟通状态', icon: 'alarm-outline' as const, action: onStatus },
+              {
+                label: '双边沟通',
+                icon: 'git-compare-outline' as const,
+                action: () => onBilateral?.(),
+              },
+            ].map((item) => (
+              <TouchableOpacity
+                key={item.label}
+                accessibilityLabel={item.label}
+                accessibilityRole="button"
+                activeOpacity={0.7}
+                onPress={() => {
+                  onClosePanel();
+                  item.action();
+                }}
+                style={styles.addAction}
+              >
+                <View style={styles.addIcon}>
+                  <Ionicons
+                    name={item.icon}
+                    size={22}
+                    color={colors.amberBright}
+                  />
+                </View>
+                <Text style={styles.addLabel}>{item.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
       ) : null}
+      </Reanimated.View>
 
-      {panel === null && reservedPanelHeight > 0 ? (
+      {panel === null && reservedPanelHeight > 0 && !keepEmojiUnderKeyboard && !keepAddUnderKeyboard ? (
         <View style={[styles.panel, { height: reservedPanelHeight }]} />
       ) : null}
     </Reanimated.View>
@@ -1441,31 +1500,35 @@ const styles = StyleSheet.create({
     lineHeight: 31,
   },
   addPanel: {
-    paddingHorizontal: spacing.x3,
-    paddingTop: spacing.x3,
-    paddingBottom: spacing.x2,
+    paddingHorizontal: spacing.x4,
+    paddingVertical: spacing.x4,
+    justifyContent: 'space-evenly',
+  },
+  addRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignContent: 'center',
-    rowGap: spacing.x2,
+    gap: spacing.x3,
+  },
+  addRowSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+    gap: spacing.x3,
+    paddingHorizontal: spacing.x4,
   },
   addAction: {
-    width: '31.5%',
-    minHeight: 74,
-    borderRadius: 18,
+    width: '30%',
+    minHeight: 82,
+    borderRadius: 20,
     backgroundColor: colors.glassSurface,
     borderWidth: 1,
     borderColor: colors.glassBorder,
     borderTopColor: colors.glassHighlight,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 8,
     paddingVertical: spacing.x2,
-  },
-  addActionSpacer: {
-    width: '31.5%',
-    minHeight: 74,
   },
   addIcon: {
     width: 38,

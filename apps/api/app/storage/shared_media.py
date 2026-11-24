@@ -1,9 +1,13 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from app.settings import Settings
 from app.storage.private_audio import PresignedUpload
 from app.storage.s3_clients import build_presign_s3_client
+
+DOWNLOAD_URL_EXPIRES_IN = timedelta(hours=2)
+DOWNLOAD_URL_CACHE_TTL = timedelta(minutes=45)
+MAX_CACHED_DOWNLOAD_URLS = 1024
 
 
 class SharedMediaStorage(Protocol):
@@ -22,6 +26,7 @@ class S3SharedMediaStorage:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.presign_client = build_presign_s3_client(settings)
+        self._download_url_cache: dict[str, tuple[str, datetime]] = {}
 
     def create_upload_target(
         self,
@@ -44,9 +49,26 @@ class S3SharedMediaStorage:
             headers={"Content-Type": content_type},
         )
 
-    def create_download_url(self, *, object_key: str) -> str:
-        return self.presign_client.generate_presigned_url(
+    def create_download_url(
+        self,
+        *,
+        object_key: str,
+        now: datetime | None = None,
+    ) -> str:
+        current_time = now or datetime.now(UTC)
+        cached = self._download_url_cache.get(object_key)
+        if cached is not None and cached[1] > current_time:
+            return cached[0]
+
+        url = self.presign_client.generate_presigned_url(
             "get_object",
             Params={"Bucket": self.settings.s3_bucket, "Key": object_key},
-            ExpiresIn=int(timedelta(hours=1).total_seconds()),
+            ExpiresIn=int(DOWNLOAD_URL_EXPIRES_IN.total_seconds()),
         )
+        if len(self._download_url_cache) >= MAX_CACHED_DOWNLOAD_URLS:
+            self._download_url_cache.clear()
+        self._download_url_cache[object_key] = (
+            url,
+            current_time + DOWNLOAD_URL_CACHE_TTL,
+        )
+        return url

@@ -79,7 +79,7 @@ export async function pickMediaLibraryAssets(): Promise<LocalMediaAsset[]> {
     allowsMultipleSelection: true,
     orderedSelection: true,
     selectionLimit: 9,
-    quality: 1,
+    quality: 0.72,
   });
   if (picked.canceled) return [];
   return picked.assets.map((asset) => {

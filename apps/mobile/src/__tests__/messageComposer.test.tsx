@@ -356,7 +356,7 @@ describe('MessageComposer', () => {
     jest.useRealTimers();
     expect(screen.getByLabelText('消息输入框').props.editable).toBe(true);
     expect(screen.getByLabelText('切换语音输入')).toBeTruthy();
-    expect(blurSpy).toHaveBeenCalled();
+    expect(blurSpy).not.toHaveBeenCalled();
     expect(focusSpy).toHaveBeenCalled();
     focusSpy.mockRestore();
     blurSpy.mockRestore();

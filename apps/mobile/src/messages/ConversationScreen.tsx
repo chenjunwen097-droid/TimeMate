@@ -37,16 +37,17 @@ import {
 } from '@/components/AppChrome';
 import { CapsuleArtifact } from '@/components/Illustrations';
 import {
-  composerBottomPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
 import {
   assignSharedValue,
   K1_PANEL_TIMING_CONFIG,
+  resolveComposerDockBottomPadding,
   scheduleAfterTransition,
   useRealtimeKeyboardHeight,
   useSmartKeyboardListShift,
 } from '@/components/keyboardSync';
+import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import type { AvatarKey } from '@/auth/types';
 import type { MaMaiTransport } from '@/api/mamai';
@@ -278,7 +279,27 @@ function mergeServerMessages(
   incoming: RealtimeMessage[],
 ): RealtimeMessage[] {
   const byId = new Map(current.map((item) => [item.id, item]));
-  incoming.forEach((item) => byId.set(item.id, item));
+  incoming.forEach((item) => {
+    const existing = byId.get(item.id);
+    const prevUrl =
+      typeof existing?.metadata?.url === 'string' ? existing.metadata.url : null;
+    const nextUrl =
+      typeof item.metadata?.url === 'string' ? item.metadata.url : null;
+    if (prevUrl && nextUrl) {
+      const stableUrl = preserveStableSignedUrl(prevUrl, nextUrl);
+      if (stableUrl && stableUrl !== nextUrl) {
+        byId.set(item.id, {
+          ...item,
+          metadata: {
+            ...item.metadata,
+            url: stableUrl,
+          },
+        });
+        return;
+      }
+    }
+    byId.set(item.id, item);
+  });
   return Array.from(byId.values()).sort(
     (first, second) =>
       first.created_at.localeCompare(second.created_at) ||
@@ -1439,6 +1460,8 @@ export function ConversationScreen({
     listShiftStyle,
     onListLayout,
     onListContentSizeChange,
+    reportItemHeight,
+    pruneMeasuredItems,
   } = useSmartKeyboardListShift(imeHeight, panelOffset);
   const [bilateralChoiceVisible, setBilateralChoiceVisible] = useState(false);
   const [bilateralMode, setBilateralMode] = useState<'solo' | 'invited'>('solo');
@@ -1817,6 +1840,10 @@ export function ConversationScreen({
     return items;
   }, [messages, pendingMessages]);
 
+  useEffect(() => {
+    pruneMeasuredItems(new Set(chatListItems.map((item) => item.key)));
+  }, [chatListItems, pruneMeasuredItems]);
+
   return (
     <Screen scroll={false} padded={false} bottomInset={false}>
       {voicePlaybackReady ? (
@@ -1897,8 +1924,8 @@ export function ConversationScreen({
                   data={chatListItems}
                   inverted={isInvertedList}
                   keyExtractor={(item) => item.key}
-                  initialNumToRender={8}
-                  maxToRenderPerBatch={5}
+                  initialNumToRender={6}
+                  maxToRenderPerBatch={4}
                   windowSize={5}
                   removeClippedSubviews={Platform.OS === 'android'}
                   onLayout={onListLayout}
@@ -1949,7 +1976,6 @@ export function ConversationScreen({
                             </Pressable>
                           </>
                         ) : null}
-                        <Text style={styles.dayLabel}>今天</Text>
                       </>
                     ) : undefined
                   }
@@ -2005,7 +2031,12 @@ export function ConversationScreen({
                   renderItem={({ item }) => {
                     if (item.kind === 'time_divider') {
                       return (
-                        <View style={styles.timeDividerRow}>
+                        <View
+                          onLayout={(e) =>
+                            reportItemHeight(item.key, e.nativeEvent.layout.height)
+                          }
+                          style={styles.timeDividerRow}
+                        >
                           <Text style={styles.timeDividerText}>{item.label}</Text>
                         </View>
                       );
@@ -2013,7 +2044,12 @@ export function ConversationScreen({
                     if (item.kind === 'pending') {
                       const pending = item.pending;
                       return (
-                        <View style={[styles.messageRow, styles.messageRowMine]}>
+                        <View
+                          onLayout={(e) =>
+                            reportItemHeight(item.key, e.nativeEvent.layout.height)
+                          }
+                          style={[styles.messageRow, styles.messageRowMine]}
+                        >
                           <View style={[styles.messageColumn, styles.messageColumnMine]}>
                             <View
                               style={[
@@ -2123,6 +2159,11 @@ export function ConversationScreen({
                           )
                         : null;
                     return (
+                      <View
+                        onLayout={(e) =>
+                          reportItemHeight(item.key, e.nativeEvent.layout.height)
+                        }
+                      >
                       <SwipeableMessageRow
                         disabled={Boolean(message.recalled_at)}
                         onQuote={() => startQuoteReply(message)}
@@ -2216,6 +2257,7 @@ export function ConversationScreen({
                       typeof message.metadata?.url === 'string' ? (
                         <Image
                           source={{ uri: message.metadata.url }}
+                          fadeDuration={120}
                           style={styles.messageImage}
                           resizeMode="cover"
                         />
@@ -2427,6 +2469,7 @@ export function ConversationScreen({
                 ) : null}
                 </View>
               </SwipeableMessageRow>
+                      </View>
                     );
                   }}
                 />
@@ -2536,10 +2579,12 @@ export function ConversationScreen({
           style={[
             styles.composerDock,
             {
-              paddingBottom:
-                keyboardMetrics.visible || composerPanel !== null
-                  ? 8
-                  : composerBottomPadding(insets.bottom),
+              paddingBottom: resolveComposerDockBottomPadding(
+                insets.bottom,
+                keyboardMetrics.visible ||
+                  composerPanel !== null ||
+                  trayState.reservedPanelHeight > 0,
+              ),
             },
           ]}
         >
@@ -2609,6 +2654,7 @@ export function ConversationScreen({
         />
       ) : null}
 
+      {statusSheet ? (
       <BottomSheet visible={statusSheet} onClose={() => setStatusSheet(false)} title="现在的沟通状态">
         <Text style={styles.sheetDescription}>状态会显示具体结束时间，不产生催促提醒</Text>
         {activeOwnStatus && statusTransport ? (
@@ -2714,7 +2760,9 @@ export function ConversationScreen({
           <Text style={styles.clearStatusText}>清除当前状态</Text>
         </Pressable>
       </BottomSheet>
+      ) : null}
 
+      {Boolean(messageSheet) && pendingMessageDeletion === null ? (
       <Modal
         visible={Boolean(messageSheet) && pendingMessageDeletion === null}
         transparent
@@ -2968,7 +3016,9 @@ export function ConversationScreen({
           );
         })() : null}
       </Modal>
+      ) : null}
 
+      {pendingMessageDeletion !== null ? (
       <ConfirmDialog
         visible={pendingMessageDeletion !== null}
         title={
@@ -2991,6 +3041,7 @@ export function ConversationScreen({
           if (scope) void deleteSelectedMessage(scope);
         }}
       />
+      ) : null}
 
       {mamaiSheetVisible ? (
         <MaMaiSheet
@@ -3031,6 +3082,7 @@ export function ConversationScreen({
         />
       ) : null}
 
+      {bilateralChoiceVisible ? (
       <BottomSheet
         visible={bilateralChoiceVisible}
         onClose={() => setBilateralChoiceVisible(false)}
@@ -3066,7 +3118,9 @@ export function ConversationScreen({
           </View>
         </Pressable>
       </BottomSheet>
+      ) : null}
 
+      {unsealingCapsule !== null ? (
       <Modal
         visible={unsealingCapsule !== null}
         transparent
@@ -3179,6 +3233,7 @@ export function ConversationScreen({
           ) : null}
         </View>
       </Modal>
+      ) : null}
     </Screen>
   );
 }

@@ -113,6 +113,7 @@ export function MaMaiSheet({
     listShiftStyle,
     onListLayout,
     onListContentSizeChange,
+    reportItemHeight,
   } = useSmartKeyboardListShift(imeHeight);
   const prototype = useOptionalPrototype();
   const partnerStatus = prototype?.partnerStatus;
@@ -810,6 +811,9 @@ export function MaMaiSheet({
                     return (
                       <View
                         key={item.id}
+                        onLayout={(e) =>
+                          reportItemHeight(item.id, e.nativeEvent.layout.height)
+                        }
                         style={[styles.messageRow, styles.messageRowMine]}
                       >
                         <View style={[styles.bubble, styles.userBubble]}>
@@ -826,7 +830,13 @@ export function MaMaiSheet({
                     );
                   }
                   return (
-                    <View key={item.id} style={styles.mamaiBlock}>
+                    <View
+                      key={item.id}
+                      onLayout={(e) =>
+                        reportItemHeight(item.id, e.nativeEvent.layout.height)
+                      }
+                      style={styles.mamaiBlock}
+                    >
                       <View style={styles.mamaiSenderRow}>
                         <MaMaiAvatar size={18} />
                         <Text style={styles.mamaiSenderName}>麦麦</Text>

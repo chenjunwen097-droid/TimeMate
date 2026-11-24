@@ -80,6 +80,7 @@ export default function MaMaiChatScreen() {
     listShiftStyle,
     onListLayout,
     onListContentSizeChange,
+    reportItemHeight,
   } = useSmartKeyboardListShift(imeHeight);
   const { accessToken, request } = useAuth();
   const {
@@ -738,7 +739,11 @@ export default function MaMaiChatScreen() {
                   const message = item.message;
                   const mine = message.author === 'me';
                   return (
-                    <View>
+                    <View
+                      onLayout={(e) =>
+                        reportItemHeight(item.key, e.nativeEvent.layout.height)
+                      }
+                    >
                       {!mine ? (
                         <View style={styles.mamaiBlock}>
                           <View style={styles.mamaiSenderRow}>
@@ -873,7 +878,12 @@ export default function MaMaiChatScreen() {
                 const mine = message.role === 'user';
                 if (mine) {
                   return (
-                    <View style={[styles.messageRow, styles.messageRowMine]}>
+                    <View
+                      onLayout={(e) =>
+                        reportItemHeight(item.key, e.nativeEvent.layout.height)
+                      }
+                      style={[styles.messageRow, styles.messageRowMine]}
+                    >
                       <View style={[styles.bubble, styles.myBubble]}>
                         <Text style={[styles.messageText, styles.myMessageText]}>
                           {message.content}
@@ -883,7 +893,12 @@ export default function MaMaiChatScreen() {
                   );
                 }
                 return (
-                  <View style={styles.mamaiBlock}>
+                  <View
+                    onLayout={(e) =>
+                      reportItemHeight(item.key, e.nativeEvent.layout.height)
+                    }
+                    style={styles.mamaiBlock}
+                  >
                     <View style={styles.mamaiSenderRow}>
                       <MaMaiAvatar size={18} />
                       <Text style={styles.mamaiSenderName}>麦麦</Text>

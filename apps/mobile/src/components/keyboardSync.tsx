@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { type LayoutChangeEvent, Platform } from 'react-native';
 import {
   KeyboardProvider,
@@ -7,14 +7,21 @@ import {
 } from 'react-native-keyboard-controller';
 import {
   Easing,
+  runOnJS,
   type SharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
 } from 'react-native-reanimated';
 
+import {
+  composerBottomPadding,
+  persistMeasuredKeyboardHeight,
+} from '@/components/keyboardOverlap';
+
 export const K1_PANEL_TIMING_CONFIG = {
-  duration: 260,
+  duration: 240,
   easing: Easing.bezier(0.22, 1, 0.36, 1),
 };
 
@@ -24,7 +31,7 @@ export function assignSharedValue<T>(shared: SharedValue<T>, next: T): void {
 
 export function scheduleAfterTransition(
   callback: () => void,
-  delayMs = 340,
+  delayMs = 380,
 ): () => void {
   let cancelled = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -65,11 +72,37 @@ export function useRealtimeKeyboardHeight(): SharedValue<number> {
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const { height } = useReanimatedKeyboardAnimation();
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  return useDerivedValue(() => {
+  const positiveHeight = useDerivedValue(() => {
     'worklet';
     const raw = height.value;
     return raw < 0 ? -raw : raw;
   });
+
+  // Sync the real UI-thread IME height into the shared persisted keyboard height cache
+  // so panelOffset and imeHeight share the exact same pixel coordinate system (0px jump).
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  useAnimatedReaction(
+    () => Math.round(positiveHeight.value),
+    (curr, prev) => {
+      if (curr > 160 && curr === prev) return;
+      if (curr > 160 && prev !== null && curr > prev) {
+        runOnJS(persistMeasuredKeyboardHeight)(curr);
+      }
+    },
+  );
+
+  return positiveHeight;
+}
+
+/**
+ * Resolve bottom padding of the composer dock without mid-transition jumps.
+ * Whenever keyboard, panel, or a reserved switch placeholder is active, keep padding at 8.
+ */
+export function resolveComposerDockBottomPadding(
+  safeAreaBottom: number,
+  activeOrReserved: boolean,
+): number {
+  return activeOrReserved ? 8 : composerBottomPadding(safeAreaBottom);
 }
 
 /**
@@ -96,6 +129,9 @@ export function computeSmartListOverlap(
   return overlap > activeOffset ? activeOffset : overlap;
 }
 
+const ITEM_GAP_ESTIMATE = 10;
+const LIST_VERTICAL_CHROME_PADDING = 28;
+
 export function useSmartKeyboardListShift(
   imeHeight: SharedValue<number>,
   panelOffset?: SharedValue<number>,
@@ -103,7 +139,9 @@ export function useSmartKeyboardListShift(
   const zeroOffset = useSharedValue(0);
   const activePanelOffset = panelOffset ?? zeroOffset;
   const listViewportHeight = useSharedValue(0);
-  const listContentHeight = useSharedValue(0);
+  const fallbackContentHeight = useSharedValue(0);
+  const measuredItemsHeight = useSharedValue(0);
+  const itemHeightsRef = useRef<Map<string, number>>(new Map());
 
   const onListLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -118,10 +156,54 @@ export function useSmartKeyboardListShift(
   const onListContentSizeChange = useCallback(
     (_width: number, height: number) => {
       if (Number.isFinite(height) && height >= 0) {
-        assignSharedValue(listContentHeight, height);
+        assignSharedValue(fallbackContentHeight, height);
       }
     },
-    [listContentHeight],
+    [fallbackContentHeight],
+  );
+
+  /**
+   * Measure true rendered item heights so inverted FlatLists with `flexGrow: 1`
+   * do not report an inflated viewport-sized contentHeight on sparse chats.
+   */
+  const reportItemHeight = useCallback(
+    (itemKey: string, height: number) => {
+      if (!Number.isFinite(height) || height <= 0) return;
+      const map = itemHeightsRef.current;
+      const prev = map.get(itemKey);
+      if (prev !== undefined && Math.abs(prev - height) < 1) return;
+      map.set(itemKey, height);
+      let sum = LIST_VERTICAL_CHROME_PADDING;
+      map.forEach((h) => {
+        sum += h + ITEM_GAP_ESTIMATE;
+      });
+      assignSharedValue(measuredItemsHeight, Math.round(sum));
+    },
+    [measuredItemsHeight],
+  );
+
+  const pruneMeasuredItems = useCallback(
+    (activeKeys: Set<string>) => {
+      const map = itemHeightsRef.current;
+      let changed = false;
+      map.forEach((_v, k) => {
+        if (!activeKeys.has(k)) {
+          map.delete(k);
+          changed = true;
+        }
+      });
+      if (!changed) return;
+      if (map.size === 0) {
+        assignSharedValue(measuredItemsHeight, 0);
+        return;
+      }
+      let sum = LIST_VERTICAL_CHROME_PADDING;
+      map.forEach((h) => {
+        sum += h + ITEM_GAP_ESTIMATE;
+      });
+      assignSharedValue(measuredItemsHeight, Math.round(sum));
+    },
+    [measuredItemsHeight],
   );
 
   const composerShiftStyle = useAnimatedStyle(() => {
@@ -139,10 +221,14 @@ export function useSmartKeyboardListShift(
       imeHeight.value > activePanelOffset.value
         ? imeHeight.value
         : activePanelOffset.value;
+    const effectiveContentHeight =
+      measuredItemsHeight.value > 0
+        ? measuredItemsHeight.value
+        : fallbackContentHeight.value;
     const shift = computeSmartListOverlap(
       activeOffset,
       listViewportHeight.value,
-      listContentHeight.value,
+      effectiveContentHeight,
     );
     return {
       transform: [{ translateY: -shift }],
@@ -154,5 +240,7 @@ export function useSmartKeyboardListShift(
     listShiftStyle,
     onListLayout,
     onListContentSizeChange,
+    reportItemHeight,
+    pruneMeasuredItems,
   };
 }
