@@ -195,7 +195,7 @@ describe('Couple Conversation', () => {
 
     await fireEvent.press(screen.getByLabelText('重试发送'));
 
-    await waitFor(() => expect(screen.getByText('已发送')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByLabelText('重试发送')).toBeNull());
     expect(sendMessage).toHaveBeenCalledTimes(2);
     expect(sendMessage.mock.calls[0][0]).toBe('这次应该发出去。');
     expect(sendMessage.mock.calls[1][0]).toBe('这次应该发出去。');
@@ -203,7 +203,7 @@ describe('Couple Conversation', () => {
     expect(screen.getAllByText('这次应该发出去。')).toHaveLength(1);
   });
 
-  it('merges live messages by server id and reflects partner read events', async () => {
+  it('merges live messages by server id and omits per-bubble read receipts', async () => {
     const initial = message(
       'mine-1',
       aliceId,
@@ -228,7 +228,8 @@ describe('Couple Conversation', () => {
     const screen = await renderConversation(createTransport({ loadPage, subscribe }));
 
     expect(await screen.findByText('我已经发出这一条了。')).toBeTruthy();
-    expect(screen.getByText('已发送')).toBeTruthy();
+    expect(screen.queryByText('已发送')).toBeNull();
+    expect(screen.queryByText('已读')).toBeNull();
     await waitFor(() => expect(handlers).not.toBeNull());
 
     await act(async () => {
@@ -249,7 +250,7 @@ describe('Couple Conversation', () => {
         read_at: '2026-11-15T10:03:00Z',
       });
     });
-    expect(screen.getByText('已读')).toBeTruthy();
+    expect(screen.queryByText('已读')).toBeNull();
     expect(screen.queryByText('已发送')).toBeNull();
   });
 
@@ -474,7 +475,7 @@ describe('Couple Conversation', () => {
     await act(async () => {
       resolveSend(message('server-new', aliceId, '新发出一条'));
     });
-    await waitFor(() => expect(screen.getByText('已发送')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('新发出一条')).toBeTruthy());
     expect(scrollToOffsetSpy).toHaveBeenCalledWith({ offset: 0, animated: false });
     scrollToOffsetSpy.mockRestore();
   });
@@ -868,13 +869,13 @@ describe('Couple Conversation', () => {
     const bobRowAvatars = images.filter(
       (node) =>
         node.props.source?.uri === 'https://cdn.example/bob-avatar.png' &&
-        StyleSheet.flatten(node.props.style as never)?.width === 38 &&
-        StyleSheet.flatten(node.props.style as never)?.height === 38,
+        StyleSheet.flatten(node.props.style as never)?.width === 34 &&
+        StyleSheet.flatten(node.props.style as never)?.height === 34,
     );
     expect(aliceAvatars.length).toBeGreaterThanOrEqual(1);
     expect(StyleSheet.flatten(aliceAvatars[0].props.style as never)).toMatchObject({
-      width: 38,
-      height: 38,
+      width: 34,
+      height: 34,
     });
     expect(bobRowAvatars.length).toBeGreaterThanOrEqual(1);
   });
@@ -1009,7 +1010,7 @@ describe('Couple Conversation', () => {
       screen.getByLabelText('双边沟通输入框'),
       '你每次都这么说，我很失望',
     );
-    await fireEvent.press(screen.getByLabelText('请麦麦转达'));
+    await fireEvent.press(screen.getByLabelText('请麦麦整理'));
 
     expect(await screen.findByLabelText('麦麦传话确认卡')).toBeTruthy();
     expect(screen.getByLabelText('按麦麦推荐发送')).toBeTruthy();

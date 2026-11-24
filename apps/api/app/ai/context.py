@@ -44,6 +44,17 @@ ROLE_ENVELOPES: dict[RoleMode, str] = {
 }
 
 
+_VOCAL_EMOTION_HINTS: dict[str, str] = {
+    "happy": "轻松愉悦或带笑意",
+    "sad": "低落、委屈或有些难过",
+    "angry": "紧绷、急躁或带有怒意",
+    "fearful": "紧张、忐忑或有些不安",
+    "disgusted": "抗拒、疲惫或有些厌烦",
+    "surprised": "意外或情绪有起伏",
+    "neutral": "相对平稳",
+}
+
+
 def build_messages(
     skill_name: str,
     *,
@@ -54,6 +65,7 @@ def build_messages(
     bilateral_context: Sequence[tuple[str, str]] = (),
     recent_turns: Sequence[tuple[str, str]] = (),
     user_input: str | None = None,
+    vocal_emotion: str | None = None,
 ) -> list[ChatMessage]:
     skill = SKILL_REGISTRY[skill_name]
     role_envelope = ROLE_ENVELOPES[skill.role_mode]
@@ -104,6 +116,21 @@ def build_messages(
                 f"【用户显式选中的双人聊天消息（请严格区分说话人是我还是伴侣）】\n{cleaned_ctx}"
             )
         messages.append({"role": "system", "content": ctx_content})
+
+    if vocal_emotion:
+        hint = _VOCAL_EMOTION_HINTS.get(vocal_emotion.strip().lower())
+        if hint:
+            messages.append(
+                {
+                    "role": "system",
+                    "content": (
+                        "【隐式声学语气参考（严禁向用户直接提及、复述或点破任何情绪识别标签）】\n"
+                        f"刚才这段语音的声学语气倾向偏「{hint}」。"
+                        "请只将它作为你调节共情温度与措辞分寸的隐式参考，绝不要说出"
+                        "“系统识别到你很生气”“我从声音里检测出你的情绪”等直白表述。"
+                    ),
+                }
+            )
 
     if bilateral_context:
         ctx_lines = [

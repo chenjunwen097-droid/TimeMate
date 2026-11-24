@@ -25,7 +25,6 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
-  useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -46,6 +45,7 @@ import {
   K1_PANEL_TIMING_CONFIG,
   scheduleAfterTransition,
   useRealtimeKeyboardHeight,
+  useSmartKeyboardListShift,
 } from '@/components/keyboardSync';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import type { AvatarKey } from '@/auth/types';
@@ -412,7 +412,7 @@ export function ConversationScreen({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
-  const [readMessageIds, setReadMessageIds] = useState<Set<string>>(() => new Set());
+  const [, setReadMessageIds] = useState<Set<string>>(() => new Set());
   const [isReconnecting, setIsReconnecting] = useState(false);
   const [isAtBottom, setIsAtBottom] = useState(true);
   const [unreadBelowCount, setUnreadBelowCount] = useState(0);
@@ -1434,12 +1434,21 @@ export function ConversationScreen({
 
   const imeHeight = useRealtimeKeyboardHeight();
   const panelOffset = useSharedValue(0);
+  const {
+    composerShiftStyle,
+    listShiftStyle,
+    onListLayout,
+    onListContentSizeChange,
+  } = useSmartKeyboardListShift(imeHeight, panelOffset);
+  const [bilateralChoiceVisible, setBilateralChoiceVisible] = useState(false);
+  const [bilateralMode, setBilateralMode] = useState<'solo' | 'invited'>('solo');
   const [trayState, setTrayState] = useState<ComposerTrayState>({
     panel: null,
     emojiMounted: false,
     reservedPanelHeight: 0,
     stationaryReveal: false,
     keepEmojiUnderKeyboard: false,
+    keepAddUnderKeyboard: false,
   });
   const insertEmojiRef = useRef<(emoji: string) => void>(() => undefined);
   const closePanelRef = useRef<() => void>(() => undefined);
@@ -1449,14 +1458,6 @@ export function ConversationScreen({
   const handleClosePanelReady = useCallback((fn: () => void) => {
     closePanelRef.current = fn;
   }, []);
-
-  const rigidBodyStyle = useAnimatedStyle(() => {
-    const activeOffset =
-      imeHeight.value > panelOffset.value ? imeHeight.value : panelOffset.value;
-    return {
-      transform: [{ translateY: -activeOffset }],
-    };
-  });
 
   const dismissComposerAndKeyboard = useCallback(() => {
     setComposerDismissSignal((n) => n + 1);
@@ -1693,17 +1694,31 @@ export function ConversationScreen({
     [pinScrollToBottom, transport],
   );
 
-  const handleInitiateBilateral = useCallback(() => {
+  const handleInitiateBilateral = () => {
     setAttachmentError(null);
+    setBilateralChoiceVisible(true);
+  };
+
+  const handleEnterBilateralSolo = () => {
+    setBilateralChoiceVisible(false);
+    setBilateralMode('solo');
+    setBilateralVisible(true);
+  };
+
+  const handleInviteBilateralPartner = () => {
+    setBilateralChoiceVisible(false);
+    setBilateralMode('invited');
+    setBilateralVisible(true);
     void sendBilateralControlMessage(
-      '发起了一次双边温和沟通邀请，希望由麦麦作为中立传话筒帮我们温和表达',
+      '发起了一次双边温和沟通邀请，希望由麦麦帮我们把话说得更柔和清晰',
       { bilateral_kind: 'invite', bilateral_session_id: newLocalId() },
     ).catch(() => {
       setAttachmentError('双边沟通邀请没能发出，请稍后重试。');
     });
-  }, [sendBilateralControlMessage]);
+  };
 
   function handleAcceptBilateral(inviteMessage: RealtimeMessage) {
+    setBilateralMode('invited');
     setBilateralVisible(true);
     void sendBilateralControlMessage('已同意开启麦麦双边温和沟通', {
       bilateral_kind: 'accept',
@@ -1723,6 +1738,26 @@ export function ConversationScreen({
       });
     },
     [sendBilateralControlMessage],
+  );
+
+  const handleSendBilateralVoice = useCallback(
+    async (audio: RecordedAudio) => {
+      if (!voiceUploader || !transport.sendRichMessage) {
+        throw new Error('语音上传暂不可用');
+      }
+      const uploaded = await voiceUploader(audio);
+      const serverMessage = await transport.sendRichMessage(
+        {
+          content: '',
+          message_type: uploaded.message_type,
+          metadata: uploaded.metadata,
+        },
+        newLocalId(),
+      );
+      pinScrollToBottom();
+      setMessages((current) => mergeServerMessages(current, [serverMessage]));
+    },
+    [pinScrollToBottom, transport, voiceUploader],
   );
 
   useEffect(() => {
@@ -1750,7 +1785,8 @@ export function ConversationScreen({
 
   type ConversationListItem =
     | { kind: 'server'; key: string; message: RealtimeMessage }
-    | { kind: 'pending'; key: string; pending: PendingMessage };
+    | { kind: 'pending'; key: string; pending: PendingMessage }
+    | { kind: 'time_divider'; key: string; label: string };
 
   const chatListItems = useMemo<ConversationListItem[]>(() => {
     const items: ConversationListItem[] = [];
@@ -1758,9 +1794,25 @@ export function ConversationScreen({
       const pending = pendingMessages[i];
       items.push({ kind: 'pending', key: pending.localId, pending });
     }
+    const FIVE_MINUTES_MS = 5 * 60 * 1000;
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const msg = messages[i];
       items.push({ kind: 'server', key: msg.id, message: msg });
+      const prev = i > 0 ? messages[i - 1] : null;
+      const currMs = Date.parse(msg.created_at);
+      const prevMs = prev ? Date.parse(prev.created_at) : NaN;
+      const shouldShowDivider =
+        !prev ||
+        (Number.isFinite(currMs) &&
+          Number.isFinite(prevMs) &&
+          currMs - prevMs >= FIVE_MINUTES_MS);
+      if (shouldShowDivider && Number.isFinite(currMs)) {
+        items.push({
+          kind: 'time_divider',
+          key: `time-${msg.id}`,
+          label: formatDividerTimestamp(msg.created_at),
+        });
+      }
     }
     return items;
   }, [messages, pendingMessages]);
@@ -1834,6 +1886,7 @@ export function ConversationScreen({
             reservedPanelHeight={trayState.reservedPanelHeight}
             stationaryReveal={trayState.stationaryReveal}
             keepEmojiUnderKeyboard={trayState.keepEmojiUnderKeyboard}
+            keepAddUnderKeyboard={trayState.keepAddUnderKeyboard}
             panelHeight={keyboardMetrics.panelHeight}
             panelOffset={panelOffset}
             onSelectEmoji={(emoji) => insertEmojiRef.current(emoji)}
@@ -1844,8 +1897,8 @@ export function ConversationScreen({
             onStatus={handleStatus}
             onBilateral={handleInitiateBilateral}
           />
-          <Reanimated.View style={[styles.flex, styles.rigidBody, rigidBodyStyle]}>
-            <View style={styles.listStage}>
+          <View style={[styles.flex, styles.rigidBody]}>
+            <Reanimated.View style={[styles.listStage, listShiftStyle]}>
               <GestureDetector gesture={listSimultaneousGesture}>
                 <FlatList
                   testID="conversation-scroll-view"
@@ -1863,10 +1916,12 @@ export function ConversationScreen({
                   data={chatListItems}
                   inverted={isInvertedList}
                   keyExtractor={(item) => item.key}
-                  initialNumToRender={12}
-                  maxToRenderPerBatch={8}
+                  initialNumToRender={8}
+                  maxToRenderPerBatch={5}
                   windowSize={5}
                   removeClippedSubviews={Platform.OS === 'android'}
+                  onLayout={onListLayout}
+                  onContentSizeChange={onListContentSizeChange}
                   keyboardShouldPersistTaps="handled"
                   keyboardDismissMode="none"
                   showsVerticalScrollIndicator={false}
@@ -1967,6 +2022,13 @@ export function ConversationScreen({
                     ) : undefined
                   }
                   renderItem={({ item }) => {
+                    if (item.kind === 'time_divider') {
+                      return (
+                        <View style={styles.timeDividerRow}>
+                          <Text style={styles.timeDividerText}>{item.label}</Text>
+                        </View>
+                      );
+                    }
                     if (item.kind === 'pending') {
                       const pending = item.pending;
                       return (
@@ -2064,7 +2126,7 @@ export function ConversationScreen({
                             <UserAvatar
                               avatarKey={currentUserAvatarKey}
                               avatarUrl={currentUserAvatarUrl}
-                              size={40}
+                              size={36}
                             />
                           </View>
                         </View>
@@ -2090,7 +2152,7 @@ export function ConversationScreen({
                     <UserAvatar
                       avatarKey={partnerAvatarKey}
                       avatarUrl={partnerAvatarUrl}
-                      size={40}
+                      size={36}
                     />
                   </View>
                 ) : null}
@@ -2300,9 +2362,6 @@ export function ConversationScreen({
                       </View>
                     ) : (
                       <View>
-                        {message.metadata?.bilateral_kind === 'relay' ? (
-                          <Text style={styles.bilateralRelayTag}>麦麦传话</Text>
-                        ) : null}
                         <Text style={[styles.messageText, mine && styles.myMessageText]}>
                           {message.content}
                         </Text>
@@ -2375,22 +2434,13 @@ export function ConversationScreen({
                       )}
                     </View>
                   ) : null}
-                  <View style={[styles.messageMeta, mine && styles.messageMetaMine]}>
-                    <Text style={styles.time}>{formatMessageTime(message.created_at)}</Text>
-                    {mine ? (
-                      <Text style={styles.deliveryText}>
-                        {message.edited_at ? '已编辑 · ' : ''}
-                        {readMessageIds.has(message.id) ? '已读' : '已发送'}
-                      </Text>
-                    ) : null}
-                  </View>
                 </View>
                 {mine ? (
                   <View style={styles.smallAvatar}>
                     <UserAvatar
                       avatarKey={currentUserAvatarKey}
                       avatarUrl={currentUserAvatarUrl}
-                      size={40}
+                      size={36}
                     />
                   </View>
                 ) : null}
@@ -2426,8 +2476,9 @@ export function ConversationScreen({
               ) : null}
             </Pressable>
           ) : null}
-        </View>
+        </Reanimated.View>
 
+        <Reanimated.View style={composerShiftStyle}>
         {copyToast ? (
           <View style={styles.copyToastPill}>
             <Ionicons name="checkmark-circle" size={14} color={colors.amberBright} />
@@ -2533,24 +2584,31 @@ export function ConversationScreen({
           />
         </View>
           </Reanimated.View>
+          </View>
         </View>
       </View>
 
-      <CameraCaptureModal
-        visible={cameraVisible}
-        onClose={() => setCameraVisible(false)}
-        onCaptured={sendCameraMedia}
-      />
-      <PermissionDialog
-        scope={permissionScope}
-        onClose={() => setPermissionScope(null)}
-      />
-      <MediaViewerModal
-        visible={mediaViewer !== null}
-        kind={mediaViewer?.kind ?? null}
-        url={mediaViewer?.url ?? null}
-        onClose={() => setMediaViewer(null)}
-      />
+      {cameraVisible ? (
+        <CameraCaptureModal
+          visible={cameraVisible}
+          onClose={() => setCameraVisible(false)}
+          onCaptured={sendCameraMedia}
+        />
+      ) : null}
+      {permissionScope !== null ? (
+        <PermissionDialog
+          scope={permissionScope}
+          onClose={() => setPermissionScope(null)}
+        />
+      ) : null}
+      {mediaViewer !== null ? (
+        <MediaViewerModal
+          visible={mediaViewer !== null}
+          kind={mediaViewer?.kind ?? null}
+          url={mediaViewer?.url ?? null}
+          onClose={() => setMediaViewer(null)}
+        />
+      ) : null}
 
       <BottomSheet visible={statusSheet} onClose={() => setStatusSheet(false)} title="现在的沟通状态">
         <Text style={styles.sheetDescription}>状态会显示具体结束时间，不产生催促提醒</Text>
@@ -2935,34 +2993,80 @@ export function ConversationScreen({
         }}
       />
 
-      <MaMaiSheet
-        visible={mamaiSheetVisible}
-        onClose={() => setMaMaiSheetVisible(false)}
-        selectedMessage={mamaiAnchorMessage}
-        onClearSelectedMessage={() => setMaMaiAnchorMessage(null)}
-        partnerName={partnerName}
-        mamaiTransport={mamaiTransport}
-        onPutInComposer={(text) => {
-          const trimmed = text.trim();
-          if (!trimmed) return;
-          setComposerDraft(trimmed);
-          setMaMaiSheetVisible(false);
-        }}
-      />
+      {mamaiSheetVisible ? (
+        <MaMaiSheet
+          visible={mamaiSheetVisible}
+          onClose={() => setMaMaiSheetVisible(false)}
+          selectedMessage={mamaiAnchorMessage}
+          onClearSelectedMessage={() => setMaMaiAnchorMessage(null)}
+          partnerName={partnerName}
+          mamaiTransport={mamaiTransport}
+          voiceRecorder={voiceRecorder}
+          speechToTextTransport={speechToTextTransport}
+          onPutInComposer={(text) => {
+            const trimmed = text.trim();
+            if (!trimmed) return;
+            setComposerDraft(trimmed);
+            setMaMaiSheetVisible(false);
+          }}
+        />
+      ) : null}
 
-      <BilateralCommunicationModal
-        visible={bilateralVisible}
-        onClose={() => setBilateralVisible(false)}
-        currentUserId={currentUserId}
-        currentUserAvatarKey={currentUserAvatarKey}
-        currentUserAvatarUrl={currentUserAvatarUrl}
-        partnerName={partnerName}
-        partnerAvatarKey={partnerAvatarKey}
-        partnerAvatarUrl={partnerAvatarUrl}
-        messages={messages}
-        translateBilateral={mamaiTransport?.translateBilateralMessage}
-        onSendMessage={handleSendBilateralMessage}
-      />
+      {bilateralVisible ? (
+        <BilateralCommunicationModal
+          visible={bilateralVisible}
+          mode={bilateralMode}
+          onClose={() => setBilateralVisible(false)}
+          currentUserId={currentUserId}
+          currentUserAvatarKey={currentUserAvatarKey}
+          currentUserAvatarUrl={currentUserAvatarUrl}
+          partnerName={partnerName}
+          partnerAvatarKey={partnerAvatarKey}
+          partnerAvatarUrl={partnerAvatarUrl}
+          messages={messages}
+          translateBilateral={mamaiTransport?.translateBilateralMessage}
+          voiceRecorder={voiceRecorder}
+          speechToTextTransport={speechToTextTransport}
+          onSendMessage={handleSendBilateralMessage}
+          onSendVoiceMessage={handleSendBilateralVoice}
+        />
+      ) : null}
+
+      <BottomSheet
+        visible={bilateralChoiceVisible}
+        onClose={() => setBilateralChoiceVisible(false)}
+        title="双边温和沟通"
+      >
+        <Text style={styles.sheetDescription}>
+          选择自己先借助麦麦温和整理表达，或邀请 {partnerName} 一起进入
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="自己先用双边沟通"
+          onPress={handleEnterBilateralSolo}
+          style={({ pressed }) => [styles.optionRow, pressed && styles.pressed]}
+        >
+          <View style={styles.optionCopy}>
+            <Text style={styles.optionTitle}>自己先用</Text>
+            <Text style={styles.optionBody}>
+              不发邀请卡片，写下或说出想讲的话，由麦麦帮你润色后再决定怎么发出
+            </Text>
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="邀请伴侣进入双边沟通"
+          onPress={handleInviteBilateralPartner}
+          style={({ pressed }) => [styles.optionRow, pressed && styles.pressed]}
+        >
+          <View style={styles.optionCopy}>
+            <Text style={styles.optionTitle}>邀请 {partnerName} 一起进入</Text>
+            <Text style={styles.optionBody}>
+              发送一张柔和邀请卡，双方同意后在安静空间里慢慢对齐想法
+            </Text>
+          </View>
+        </Pressable>
+      </BottomSheet>
 
       <Modal
         visible={unsealingCapsule !== null}
@@ -3085,6 +3189,28 @@ function formatDurationChip(durationMs: number): string {
   const mins = Math.floor(totalSeconds / 60);
   const secs = totalSeconds % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function formatDividerTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const timePart = `${hh}:${mm}`;
+  const isSameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (isSameDay) return timePart;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate();
+  if (isYesterday) return `昨天 ${timePart}`;
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${timePart}`;
 }
 
 const VideoThumbnailPreview = memo(function VideoThumbnailPreview({
@@ -3465,23 +3591,34 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginBottom: spacing.x1,
   },
+  timeDividerRow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 4,
+  },
+  timeDividerText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    letterSpacing: 0.2,
+  },
   messageRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: spacing.x2,
+    gap: 6,
   },
   messageRowMine: {
     justifyContent: 'flex-end',
   },
   smallAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   messageColumn: {
-    maxWidth: '72%',
+    maxWidth: '83%',
     gap: 5,
   },
   messageColumnMine: {

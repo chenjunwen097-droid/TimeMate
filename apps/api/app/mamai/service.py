@@ -22,13 +22,15 @@ from app.mamai.schemas import (
     MaMaiHistoryResponse,
     MaMaiMessageResponse,
     MaMaiNewTopicResponse,
+    MaMaiPreferencesResponse,
     MaMaiQuestionBlock,
     MaMaiSendMessageResponse,
     MaMaiTableBlock,
     PrivateMemoryListResponse,
     PrivateMemoryResponse,
 )
-from app.models import AssistantEpisode, AssistantMessage, CoupleMember, Message
+from app.models import AssistantEpisode, AssistantMessage, CoupleMember, Message, User
+from app.providers.speech_to_text import VALID_VOCAL_EMOTIONS
 from app.settings import Settings
 from app.storage.s3_clients import build_internal_s3_client
 
@@ -48,6 +50,7 @@ class PreparedStreamContext:
     allow_film: bool = True
     rag_cards: list[RetrievedKnowledgeCard] = field(default_factory=list)
     memory_items: list[str] = field(default_factory=list)
+    vocal_emotion: str | None = None
 
 
 @dataclass(frozen=True)
@@ -166,12 +169,14 @@ class MaMaiService:
         user_id: str,
         content: str,
         selected_message_id: str | None = None,
+        vocal_emotion: str | None = None,
         schedule_compaction: Callable[[str], None] | None = None,
     ) -> MaMaiSendMessageResponse:
         prepared = self.prepare_stream_message(
             user_id=user_id,
             content=content,
             selected_message_id=selected_message_id,
+            vocal_emotion=vocal_emotion,
             schedule_compaction=schedule_compaction,
         )
         reply = self.harness.reply_mamai_chat(
@@ -182,6 +187,7 @@ class MaMaiService:
             recent_turns=prepared.recent_turns,
             allow_film=prepared.allow_film,
             pre_retrieved_cards=prepared.rag_cards,
+            vocal_emotion=prepared.vocal_emotion,
         )
         return self.finalize_stream_message(
             user_id=user_id,
@@ -203,8 +209,13 @@ class MaMaiService:
         user_id: str,
         content: str,
         selected_message_id: str | None = None,
+        vocal_emotion: str | None = None,
         schedule_compaction: Callable[[str], None] | None = None,
     ) -> PreparedStreamContext:
+        effective_vocal_emotion = self._resolve_effective_vocal_emotion(
+            user_id=user_id,
+            vocal_emotion=vocal_emotion,
+        )
         now = self.clock()
         episode = self._ensure_active_episode(
             user_id=user_id,
@@ -263,6 +274,7 @@ class MaMaiService:
             allow_film=allow_film,
             rag_cards=rag_cards,
             memory_items=memory_items,
+            vocal_emotion=effective_vocal_emotion,
         )
 
     def finalize_stream_message(
@@ -402,12 +414,51 @@ class MaMaiService:
     def clear_private_memories(self, *, user_id: str) -> int:
         return MemoryManager.clear_private_memories(self.session, user_id=user_id)
 
+    def get_preferences(self, *, user_id: str) -> MaMaiPreferencesResponse:
+        user = self.session.get(User, user_id)
+        enabled = bool(user.vocal_emotion_enabled) if user is not None else True
+        return MaMaiPreferencesResponse(vocal_emotion_enabled=enabled)
+
+    def update_preferences(
+        self,
+        *,
+        user_id: str,
+        vocal_emotion_enabled: bool,
+    ) -> MaMaiPreferencesResponse:
+        user = self.session.get(User, user_id)
+        if user is None:
+            raise APIError(404, "user_not_found", "User not found")
+        user.vocal_emotion_enabled = bool(vocal_emotion_enabled)
+        self.session.commit()
+        return MaMaiPreferencesResponse(vocal_emotion_enabled=bool(user.vocal_emotion_enabled))
+
+    def _resolve_effective_vocal_emotion(
+        self,
+        *,
+        user_id: str,
+        vocal_emotion: str | None,
+    ) -> str | None:
+        if not vocal_emotion:
+            return None
+        normalized = vocal_emotion.strip().lower()
+        if normalized not in VALID_VOCAL_EMOTIONS:
+            return None
+        user = self.session.get(User, user_id)
+        if user is not None and not bool(user.vocal_emotion_enabled):
+            return None
+        return normalized
+
     def translate_bilateral_message(
         self,
         *,
         user_id: str,
         content: str,
+        vocal_emotion: str | None = None,
     ) -> BilateralTranslateResponse:
+        effective_vocal_emotion = self._resolve_effective_vocal_emotion(
+            user_id=user_id,
+            vocal_emotion=vocal_emotion,
+        )
         recent_turns: list[tuple[str, str]] = []
         membership = self.session.get(CoupleMember, user_id)
         if membership is not None:
@@ -438,6 +489,7 @@ class MaMaiService:
         return self.harness.translate_bilateral_message(
             content,
             recent_couple_turns=recent_turns,
+            vocal_emotion=effective_vocal_emotion,
         )
 
     def _latest_active_episode(self, *, user_id: str) -> AssistantEpisode | None:

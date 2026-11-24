@@ -209,6 +209,7 @@ class MaMaiHarness:
         recent_turns: Sequence[tuple[str, str]] = (),
         allow_film: bool = True,
         pre_retrieved_cards: Sequence[RetrievedKnowledgeCard] | None = None,
+        vocal_emotion: str | None = None,
     ) -> MaMaiReplyResult:
         if contains_safety_risk(user_input):
             return MaMaiReplyResult(
@@ -244,6 +245,7 @@ class MaMaiHarness:
             selected_context=selected_context,
             recent_turns=recent_turns,
             user_input=user_input,
+            vocal_emotion=vocal_emotion,
         )
 
         try:
@@ -308,6 +310,7 @@ class MaMaiHarness:
         allow_film: bool = True,
         pre_retrieved_cards: Sequence[RetrievedKnowledgeCard] | None = None,
         rich_blocks_out: dict[str, Any] | None = None,
+        vocal_emotion: str | None = None,
     ) -> tuple[str, Iterator[str]]:
         if contains_safety_risk(user_input):
             return "safety-support", iter([SAFETY_SUPPORT_MESSAGE])
@@ -339,6 +342,7 @@ class MaMaiHarness:
             selected_context=selected_context,
             recent_turns=recent_turns,
             user_input=user_input,
+            vocal_emotion=vocal_emotion,
         )
 
         def _generate() -> Iterator[str]:
@@ -522,6 +526,7 @@ class MaMaiHarness:
         raw_text: str,
         *,
         recent_couple_turns: Sequence[tuple[str, str]] = (),
+        vocal_emotion: str | None = None,
     ) -> BilateralTranslateResponse:
         cleaned_raw = raw_text.strip()
         if contains_safety_risk(cleaned_raw):
@@ -542,6 +547,7 @@ class MaMaiHarness:
             "bilateral-relay",
             bilateral_context=recent_couple_turns,
             user_input=cleaned_raw,
+            vocal_emotion=vocal_emotion,
         )
         try:
             payload = run_verified_json(

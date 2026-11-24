@@ -1,12 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import Reanimated, {
   Easing,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
-  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -20,59 +18,46 @@ const GLOW_ASSET = require('../../assets/images/splash-warm-glow.png');
 export function LaunchSplashOverlay({
   appReady,
   forceVisibleForTests = false,
+  onFirstPaint,
 }: {
   appReady: boolean;
   forceVisibleForTests?: boolean;
+  onFirstPaint?: () => void;
 }) {
   const skipInTests = Boolean(process.env.JEST_WORKER_ID) && !forceVisibleForTests;
   const [minDurationElapsed, setMinDurationElapsed] = useState(skipInTests);
   const [dismissed, setDismissed] = useState(skipInTests);
+  const paintedRef = useRef(false);
 
-  const iconScale = useSharedValue(0.94);
-  const contentOpacity = useSharedValue(0);
-  const glowOpacity = useSharedValue(0.32);
-  const glowScale = useSharedValue(0.92);
+  const iconScale = useSharedValue(1);
+  const glowOpacity = useSharedValue(0.58);
+  const glowScale = useSharedValue(0.98);
   const overlayOpacity = useSharedValue(1);
   const overlayScale = useSharedValue(1);
 
+  const handleOverlayLayout = useCallback(() => {
+    if (paintedRef.current) return;
+    paintedRef.current = true;
+    onFirstPaint?.();
+  }, [onFirstPaint]);
+
   useEffect(() => {
     if (skipInTests) return undefined;
-    iconScale.value = withTiming(1, {
-      duration: 420,
-      easing: Easing.out(Easing.cubic),
+    // Gentle single warm-lamp swell without abrupt 0->1 fade-in or rapid flicker.
+    glowOpacity.value = withTiming(0.84, {
+      duration: 850,
+      easing: Easing.inOut(Easing.ease),
     });
-    contentOpacity.value = withTiming(1, {
-      duration: 340,
-      easing: Easing.out(Easing.cubic),
+    glowScale.value = withTiming(1.06, {
+      duration: 850,
+      easing: Easing.inOut(Easing.ease),
     });
-    glowOpacity.value = withRepeat(
-      withSequence(
-        withTiming(0.88, { duration: 640, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.45, { duration: 640, easing: Easing.inOut(Easing.ease) }),
-      ),
-      -1,
-      true,
-    );
-    glowScale.value = withRepeat(
-      withSequence(
-        withTiming(1.1, { duration: 640, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.95, { duration: 640, easing: Easing.inOut(Easing.ease) }),
-      ),
-      -1,
-      true,
-    );
 
     const timer = setTimeout(() => {
       setMinDurationElapsed(true);
     }, MIN_LAUNCH_SPLASH_MS);
     return () => clearTimeout(timer);
-  }, [
-    contentOpacity,
-    glowOpacity,
-    glowScale,
-    iconScale,
-    skipInTests,
-  ]);
+  }, [glowOpacity, glowScale, skipInTests]);
 
   const canExit = appReady && minDurationElapsed;
 
@@ -113,7 +98,6 @@ export function LaunchSplashOverlay({
   }));
 
   const iconAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: contentOpacity.value,
     transform: [{ scale: iconScale.value }],
   }));
 
@@ -124,6 +108,7 @@ export function LaunchSplashOverlay({
   return (
     <Reanimated.View
       accessibilityLabel="TimeMate 启动加载"
+      onLayout={handleOverlayLayout}
       pointerEvents={canExit ? 'none' : 'auto'}
       style={[styles.overlay, overlayAnimatedStyle]}
     >
@@ -136,9 +121,9 @@ export function LaunchSplashOverlay({
         <Reanimated.View style={[styles.iconFrame, iconAnimatedStyle]}>
           <Image source={APP_ICON} style={styles.iconImage} resizeMode="cover" />
         </Reanimated.View>
-        <Reanimated.View style={[styles.wordmarkWrap, { opacity: contentOpacity }]}>
+        <View style={styles.wordmarkWrap}>
           <Text style={styles.title}>TimeMate</Text>
-        </Reanimated.View>
+        </View>
       </View>
     </Reanimated.View>
   );

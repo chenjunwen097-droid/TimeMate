@@ -32,6 +32,7 @@ export function MaMaiPreferencesPanel({
 }: MaMaiPreferencesPanelProps) {
   const [memories, setMemories] = useState<PrivateMemoryItem[]>([]);
   const [consent, setConsent] = useState<MonitoringConsentStatus | null>(null);
+  const [vocalEmotionEnabled, setVocalEmotionEnabled] = useState<boolean>(true);
   const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,17 +45,21 @@ export function MaMaiPreferencesPanel({
       setLoading(true);
       setError(null);
       try {
-        const [memRes, consentRes] = await Promise.all([
+        const [memRes, consentRes, prefRes] = await Promise.all([
           transport.listMemories
             ? transport.listMemories()
             : Promise.resolve({ items: [] }),
           transport.getMonitoringConsent
             ? transport.getMonitoringConsent()
             : Promise.resolve(null),
+          transport.getPreferences
+            ? transport.getPreferences().catch(() => ({ vocal_emotion_enabled: true }))
+            : Promise.resolve({ vocal_emotion_enabled: true }),
         ]);
         if (cancelled) return;
         setMemories(memRes.items);
         setConsent(consentRes);
+        setVocalEmotionEnabled(prefRes.vocal_emotion_enabled);
       } catch {
         if (!cancelled) {
           setError('暂时没能加载偏好与守护设置，请稍后重试');
@@ -69,6 +74,21 @@ export function MaMaiPreferencesPanel({
       cancelled = true;
     };
   }, [active, transport]);
+
+  const handleToggleVocalEmotion = async () => {
+    if (!transport.updatePreferences || mutating) return;
+    setMutating(true);
+    setError(null);
+    const nextValue = !vocalEmotionEnabled;
+    try {
+      const updated = await transport.updatePreferences(nextValue);
+      setVocalEmotionEnabled(updated.vocal_emotion_enabled);
+    } catch {
+      setError('语音情绪感知设置暂时没有保存成功，请稍后再试');
+    } finally {
+      setMutating(false);
+    }
+  };
 
   const handleToggleConsent = async () => {
     if (!transport.setMonitoringConsent || !consent || mutating) return;
@@ -211,6 +231,9 @@ export function MaMaiPreferencesPanel({
                 • 长按单条消息点「跟麦麦聊这句 / 帮我回应」时，仅读取你点选的那一句
               </Text>
               <Text style={styles.boundaryBullet}>
+                • 与麦麦对话或双边沟通发语音时，默认隐式感知语气以提供更贴合的回应（不直出情绪标签）
+              </Text>
+              <Text style={styles.boundaryBullet}>
                 • 仅记住你在麦麦对话中透露的个人偏好，伴侣不可见且可随时删清
               </Text>
             </View>
@@ -228,12 +251,61 @@ export function MaMaiPreferencesPanel({
                 • 检测到极端高风险表达时，第一时间私密推送安全支持卡
               </Text>
               <Text style={styles.boundaryBullet}>
-                • 从双方均开启起算，不回溯历史聊天，永不读取私人日记与私密吐槽
+                • 后台错峰整理授权对话中的语音语气与关系记忆，不回溯历史，永不读取私人日记与私密吐槽
               </Text>
             </View>
           </View>
         </>
       ) : null}
+
+      <View style={styles.guardianControlCard}>
+        <View style={styles.cardHeader}>
+          <View style={styles.titleRow}>
+            <Ionicons
+              name="mic-outline"
+              size={18}
+              color={colors.amberBright}
+            />
+            <View style={styles.controlCopy}>
+              <Text style={styles.cardTitle}>语音语气隐式感知</Text>
+              <Text style={styles.controlStateLine}>
+                在麦麦对话与双边沟通发语音时隐式参考语气，不直接展示情绪标签{'\n'}关闭后零等待跳过，不影响语音转文字与正常对话
+              </Text>
+            </View>
+          </View>
+          {transport.updatePreferences ? (
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: vocalEmotionEnabled }}
+              accessibilityLabel={
+                vocalEmotionEnabled ? '关闭语音语气隐式感知' : '开启语音语气隐式感知'
+              }
+              disabled={mutating}
+              onPress={() => void handleToggleVocalEmotion()}
+              style={({ pressed }) => [
+                styles.consentToggle,
+                vocalEmotionEnabled && styles.consentToggleOn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View
+                style={[
+                  styles.toggleDot,
+                  vocalEmotionEnabled && styles.toggleDotOn,
+                ]}
+              />
+              <Text
+                style={[
+                  styles.toggleText,
+                  vocalEmotionEnabled && styles.toggleTextOn,
+                ]}
+              >
+                {vocalEmotionEnabled ? '已开启' : '已关闭'}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
 
       <View style={styles.unifiedCard}>
         <View style={styles.sectionBlock}>

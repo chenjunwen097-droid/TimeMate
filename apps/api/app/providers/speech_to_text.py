@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -11,11 +12,35 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+VALID_VOCAL_EMOTIONS: frozenset[str] = frozenset(
+    {"happy", "sad", "angry", "neutral", "fearful", "disgusted", "surprised"}
+)
+_SENSEVOICE_TAG_RE = re.compile(r"<\|([^|]+)\|>")
+
+
+def parse_sensevoice_output(
+    raw_text: str,
+    explicit_emotion: str | None = None,
+) -> tuple[str, str | None]:
+    """Strip SenseVoice control tokens and extract an optional normalized vocal emotion."""
+    detected: str | None = None
+    for match in _SENSEVOICE_TAG_RE.finditer(raw_text):
+        token = match.group(1).strip().lower()
+        if token in VALID_VOCAL_EMOTIONS:
+            detected = token
+    if explicit_emotion:
+        normalized = explicit_emotion.strip().lower()
+        if normalized in VALID_VOCAL_EMOTIONS:
+            detected = normalized
+    cleaned = _SENSEVOICE_TAG_RE.sub("", raw_text).strip()
+    return cleaned, detected
+
 
 class TranscriptResult(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     text: str = Field(min_length=1, max_length=10000)
+    vocal_emotion: str | None = Field(default=None, max_length=24)
 
 
 class SpeechToTextProvider(Protocol):
@@ -70,9 +95,14 @@ class FunAsrSpeechToTextProvider:
         except (UnicodeDecodeError, json.JSONDecodeError) as exception:
             raise ValueError("Speech-to-text service returned invalid JSON") from exception
         text = payload.get("text") if isinstance(payload, dict) else None
+        raw_emotion = payload.get("emotion") if isinstance(payload, dict) else None
+        explicit_emotion = raw_emotion if isinstance(raw_emotion, str) else None
         if not isinstance(text, str) or not text.strip():
             raise ValueError("Speech-to-text service returned an empty transcript")
-        return TranscriptResult(text=text)
+        cleaned_text, vocal_emotion = parse_sensevoice_output(text, explicit_emotion)
+        if not cleaned_text:
+            raise ValueError("Speech-to-text service returned an empty transcript")
+        return TranscriptResult(text=cleaned_text, vocal_emotion=vocal_emotion)
 
     @staticmethod
     def _default_transport(request: Request, timeout: float) -> bytes:

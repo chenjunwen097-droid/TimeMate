@@ -93,8 +93,12 @@ Private empathy, listening, or action suggestions that MaMai offers after a user
 _Avoid_: Automatic reply, partner-visible assistant, shared script
 
 **Bilateral Relay**:
-A shared gentle-communication mode in which either partner drafts a message to the other and asks MaMai to rephrase it from the sender's own perspective; draft translations remain private to the sender until explicitly confirmed and sent as an ordinary message.
-_Avoid_: Automatic relay, AI reply, shared draft, partner response
+A gentle-communication mode that a user can enter either solo or by inviting the Partner; either participant drafts text or voice for MaMai to rephrase or coach from the sender's own perspective, while pre-send drafts and suggestions remain private until explicitly confirmed and sent as ordinary Couple Conversation messages without any relay badge.
+_Avoid_: Automatic relay, AI reply, shared draft, partner response, MaMai relay badge
+
+**Vocal Emotion Signal**:
+An implicit acoustic emotion cue inferred from a user's voice input that informs MaMai's private empathy, communication coaching, or authorized relationship memory without being surfaced directly to the user as an emotion verdict or diagnostic label.
+_Avoid_: Emotion score, diagnostic label, visible mood tag
 
 **Partner Communication Status**:
 A time-bounded statement one partner chooses to share about whether they can talk now, need space, cannot reply temporarily, or expect to reply by a stated time.

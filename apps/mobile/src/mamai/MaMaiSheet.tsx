@@ -3,10 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type {
@@ -21,12 +22,15 @@ import type {
   MaMaiApiMessage,
   MaMaiTransport,
 } from '@/api/mamai';
-import { useOptionalAuth } from '@/auth/AuthContext';
 import {
-  manualKeyboardPadding,
+  composerBottomPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
-import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
+import {
+  useRealtimeKeyboardHeight,
+  useSmartKeyboardListShift,
+} from '@/components/keyboardSync';
+import { MaMaiAvatar } from '@/components/UserAvatar';
 import { pickDynamicMaMaiPrompts } from '@/mamai/dynamicPrompts';
 import { MaMaiPreferencesPanel } from '@/mamai/MaMaiPreferencesPanel';
 import { MaMaiPromptCards } from '@/mamai/MaMaiPromptCards';
@@ -40,8 +44,9 @@ import {
   setCachedMaMaiMessages,
 } from '@/messages/messageCache';
 import type { RealtimeMessage } from '@/messages/transport';
-import type { PrivateVentTransport } from '@/privateVent/types';
+import type { PrivateVentTransport, VoiceRecorder } from '@/privateVent/types';
 import { useOptionalPrototype } from '@/prototype/PrototypeContext';
+import type { SpeechToTextTransport } from '@/speechToText/types';
 import { colors, fonts, radius, spacing } from '@/theme';
 
 type SheetView = 'chat' | 'preferences';
@@ -84,6 +89,8 @@ interface MaMaiSheetProps {
   partnerName?: string;
   mamaiTransport?: MaMaiTransport;
   privateVentTransport?: PrivateVentTransport;
+  voiceRecorder?: VoiceRecorder;
+  speechToTextTransport?: SpeechToTextTransport;
   onPutInComposer: (text: string) => void;
 }
 
@@ -94,16 +101,19 @@ export function MaMaiSheet({
   onClearSelectedMessage,
   partnerName = '伴侣',
   mamaiTransport,
+  voiceRecorder,
+  speechToTextTransport,
   onPutInComposer,
 }: MaMaiSheetProps) {
   const insets = useSafeAreaInsets();
-  const auth = useOptionalAuth();
   const keyboardMetrics = useKeyboardMetrics();
-  const keyboardPadding = manualKeyboardPadding(
-    Platform.OS,
-    keyboardMetrics.visible,
-    keyboardMetrics.height,
-  );
+  const imeHeight = useRealtimeKeyboardHeight();
+  const {
+    composerShiftStyle,
+    listShiftStyle,
+    onListLayout,
+    onListContentSizeChange,
+  } = useSmartKeyboardListShift(imeHeight);
   const prototype = useOptionalPrototype();
   const partnerStatus = prototype?.partnerStatus;
 
@@ -118,6 +128,10 @@ export function MaMaiSheet({
   const [sending, setSending] = useState(false);
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [transcribingVoice, setTranscribingVoice] = useState(false);
+  const voiceStartedAtRef = useRef<number | null>(null);
 
   const [analysisByMessageId, setAnalysisByMessageId] = useState<
     Record<string, ConflictAnalysisRecord>
@@ -250,7 +264,10 @@ export function MaMaiSheet({
     [],
   );
 
-  const handleSendChat = async (overrideText?: string) => {
+  const handleSendChat = async (
+    overrideText?: string,
+    vocalEmotion?: string | null,
+  ) => {
     const trimmed = (overrideText ?? input).trim();
     if (!trimmed || sending) return;
     setSending(true);
@@ -343,6 +360,7 @@ export function MaMaiSheet({
       const response = mamaiTransport.streamMessage
         ? await mamaiTransport.streamMessage(trimmed, {
             selectedMessageId: selectedMessage?.id ?? null,
+            vocalEmotion: vocalEmotion ?? null,
             onMeta: ({ user_message }) => {
               setMessages((current) =>
                 current.map((item) =>
@@ -355,7 +373,13 @@ export function MaMaiSheet({
               scrollToEnd();
             },
           })
-        : await mamaiTransport.sendMessage(trimmed, selectedMessage?.id ?? null);
+        : vocalEmotion
+          ? await mamaiTransport.sendMessage(
+              trimmed,
+              selectedMessage?.id ?? null,
+              vocalEmotion,
+            )
+          : await mamaiTransport.sendMessage(trimmed, selectedMessage?.id ?? null);
 
       setMessages((current) => {
         const replaced = current.map((item) =>
@@ -435,6 +459,69 @@ export function MaMaiSheet({
       (Boolean(selectedMessage) &&
         messages[messages.length - 1]?.anchor_message_id !== selectedMessage?.id));
 
+  const handleStartSheetVoice = async () => {
+    if (!voiceRecorder || !speechToTextTransport || sending || transcribingVoice) return;
+    setChatError(null);
+    const granted = await voiceRecorder.requestPermission();
+    if (!granted) {
+      setChatError('需要麦克风权限才能发送语音');
+      return;
+    }
+    try {
+      await voiceRecorder.start();
+      voiceStartedAtRef.current = Date.now();
+      setRecordingVoice(true);
+    } catch {
+      setChatError('录音启动失败，请再试一次');
+    }
+  };
+
+  const handleFinishSheetVoice = async (cancel = false) => {
+    if (!recordingVoice || !voiceRecorder) return;
+    setRecordingVoice(false);
+    const elapsed = voiceStartedAtRef.current
+      ? Date.now() - voiceStartedAtRef.current
+      : 0;
+    voiceStartedAtRef.current = null;
+    if (cancel) {
+      await voiceRecorder.cancel().catch(() => undefined);
+      return;
+    }
+    let audio;
+    try {
+      audio = await voiceRecorder.stop();
+    } catch {
+      setChatError('录音没有保存成功，请重试');
+      return;
+    }
+    const effectiveDurationMs = Math.max(audio.duration_ms, elapsed);
+    if (effectiveDurationMs < 600) {
+      await voiceRecorder.discard(audio).catch(() => undefined);
+      setChatError('说话时间太短');
+      return;
+    }
+    if (!speechToTextTransport) {
+      await voiceRecorder.discard(audio).catch(() => undefined);
+      return;
+    }
+    setTranscribingVoice(true);
+    try {
+      const result = await speechToTextTransport.transcribe(
+        { ...audio, duration_ms: effectiveDurationMs },
+        () => undefined,
+      );
+      const text = result.transcript.trim();
+      if (text) {
+        await handleSendChat(text, result.vocal_emotion ?? null);
+      }
+    } catch {
+      setChatError('语音识别暂时失败，请重试');
+    } finally {
+      await voiceRecorder.discard(audio).catch(() => undefined);
+      setTranscribingVoice(false);
+    }
+  };
+
   return (
     <Modal
       visible={visible}
@@ -453,8 +540,8 @@ export function MaMaiSheet({
             styles.sheet,
             {
               paddingBottom: keyboardMetrics.visible
-                ? keyboardPadding + spacing.x2
-                : Math.max(insets.bottom + 12, 18),
+                ? 8
+                : composerBottomPadding(insets.bottom),
             },
           ]}
         >
@@ -538,6 +625,7 @@ export function MaMaiSheet({
             </ScrollView>
           ) : (
             <View style={styles.body}>
+              <Reanimated.View style={[styles.scrollArea, listShiftStyle]}>
               <FlatList
                 testID="mamai-sheet-list"
                 ref={(node) => {
@@ -553,9 +641,11 @@ export function MaMaiSheet({
                 data={reversedMessages}
                 inverted={isInverted}
                 keyExtractor={(item) => item.id}
-                initialNumToRender={12}
-                maxToRenderPerBatch={8}
+                initialNumToRender={10}
+                maxToRenderPerBatch={6}
                 windowSize={5}
+                onLayout={onListLayout}
+                onContentSizeChange={onListContentSizeChange}
                 contentContainerStyle={[
                   styles.messagesContainer,
                   isInverted && styles.invertedMessages,
@@ -567,9 +657,10 @@ export function MaMaiSheet({
                 ListHeaderComponent={
                   <>
                     {streamingText !== null ? (
-                      <View style={styles.messageRow}>
-                        <View style={styles.smallAvatar}>
-                          <MaMaiAvatar size={40} />
+                      <View style={styles.mamaiBlock}>
+                        <View style={styles.mamaiSenderRow}>
+                          <MaMaiAvatar size={18} />
+                          <Text style={styles.mamaiSenderName}>麦麦</Text>
                         </View>
                         <View style={[styles.bubble, styles.assistantBubble]}>
                           {streamingText ? (
@@ -715,49 +806,47 @@ export function MaMaiSheet({
                   }
 
                   const mine = item.role === 'user';
-                  return (
-                    <View
-                      key={item.id}
-                      style={[styles.messageRow, mine && styles.messageRowMine]}
-                    >
-                      {!mine ? (
-                        <View style={styles.smallAvatar}>
-                          <MaMaiAvatar size={40} />
-                        </View>
-                      ) : null}
+                  if (mine) {
+                    return (
                       <View
-                        style={[
-                          styles.bubble,
-                          mine ? styles.userBubble : styles.assistantBubble,
-                        ]}
+                        key={item.id}
+                        style={[styles.messageRow, styles.messageRowMine]}
                       >
-                        {mine && item.anchor_preview ? (
-                          <Text numberOfLines={1} style={styles.bubbleQuote}>
-                            引用：{item.anchor_preview}
+                        <View style={[styles.bubble, styles.userBubble]}>
+                          {item.anchor_preview ? (
+                            <Text numberOfLines={1} style={styles.bubbleQuote}>
+                              引用：{item.anchor_preview}
+                            </Text>
+                          ) : null}
+                          <Text style={[styles.bubbleText, styles.userBubbleText]}>
+                            {item.content}
                           </Text>
-                        ) : null}
-                        <Text
-                          style={[
-                            styles.bubbleText,
-                            mine && styles.userBubbleText,
-                          ]}
-                        >
-                          {item.content}
-                        </Text>
-                        {!mine && item.table ? <MaMaiTableView table={item.table} /> : null}
-                        {!mine && item.questions && item.questions.length > 0 ? (
+                        </View>
+                      </View>
+                    );
+                  }
+                  return (
+                    <View key={item.id} style={styles.mamaiBlock}>
+                      <View style={styles.mamaiSenderRow}>
+                        <MaMaiAvatar size={18} />
+                        <Text style={styles.mamaiSenderName}>麦麦</Text>
+                      </View>
+                      <View style={[styles.bubble, styles.assistantBubble]}>
+                        <Text style={styles.bubbleText}>{item.content}</Text>
+                        {item.table ? <MaMaiTableView table={item.table} /> : null}
+                        {item.questions && item.questions.length > 0 ? (
                           <MaMaiQuestionGroupView
                             questions={item.questions}
                             disabled={sending}
                             onSubmitAnswers={(answerText) => void handleSendChat(answerText)}
                           />
                         ) : null}
-                        {!mine && item.draft_cards && item.draft_cards.length > 0 ? (
+                        {item.draft_cards && item.draft_cards.length > 0 ? (
                           <MaMaiDraftCardsView
                             draftCards={item.draft_cards}
                             onFill={onPutInComposer}
                           />
-                        ) : !mine && item.suggested_draft ? (
+                        ) : item.suggested_draft ? (
                           <View style={styles.draftCallout}>
                             <Text style={styles.draftCalloutText}>
                               参考表达：「{item.suggested_draft}」
@@ -782,20 +871,13 @@ export function MaMaiSheet({
                           </View>
                         ) : null}
                       </View>
-                      {mine ? (
-                        <View style={styles.smallAvatar}>
-                          <UserAvatar
-                            avatarKey={auth?.user?.avatar_key}
-                            avatarUrl={auth?.user?.avatar_url}
-                            size={40}
-                          />
-                        </View>
-                      ) : null}
                     </View>
                   );
                 }}
               />
+              </Reanimated.View>
 
+              <Reanimated.View style={composerShiftStyle}>
               {selectedMessage ? (
                 <View style={styles.anchorBanner}>
                   <Ionicons
@@ -825,32 +907,74 @@ export function MaMaiSheet({
               ) : null}
 
               <View style={styles.composerRow}>
-                <TextInput
-                  accessibilityLabel="跟麦麦说说"
-                  multiline
-                  value={input}
-                  onChangeText={setInput}
-                  placeholder="和麦麦说说，这里只对你可见…"
-                  placeholderTextColor="#7D7368"
-                  style={styles.input}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="发送给麦麦"
-                  disabled={!input.trim() || sending}
-                  onPress={() => void handleSendChat()}
-                  style={[
-                    styles.sendButton,
-                    (!input.trim() || sending) && styles.disabledButton,
-                  ]}
-                >
-                  {sending ? (
-                    <ActivityIndicator size="small" color={colors.amberOn} />
-                  ) : (
-                    <Ionicons name="paper-plane" size={17} color={colors.amberOn} />
-                  )}
-                </Pressable>
+                {voiceRecorder && speechToTextTransport ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={voiceMode ? '切回文字输入' : '切换到语音输入'}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setVoiceMode((v) => !v);
+                    }}
+                    style={styles.voiceToggleButton}
+                  >
+                    <Ionicons
+                      name={voiceMode ? 'keypad-outline' : 'mic-outline'}
+                      size={18}
+                      color={colors.amberBright}
+                    />
+                  </Pressable>
+                ) : null}
+                {voiceMode && voiceRecorder && speechToTextTransport ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="按住跟麦麦说话"
+                    disabled={sending || transcribingVoice}
+                    onPressIn={() => void handleStartSheetVoice()}
+                    onPressOut={() => void handleFinishSheetVoice(false)}
+                    style={({ pressed }) => [
+                      styles.voiceHoldBar,
+                      (pressed || recordingVoice) && styles.voiceHoldBarActive,
+                    ]}
+                  >
+                    <Text style={styles.voiceHoldText}>
+                      {transcribingVoice
+                        ? '正在转写并轻声梳理…'
+                        : recordingVoice
+                          ? '松开发送给麦麦'
+                          : '按住跟麦麦说话'}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <>
+                    <TextInput
+                      accessibilityLabel="跟麦麦说说"
+                      multiline
+                      value={input}
+                      onChangeText={setInput}
+                      placeholder="和麦麦说说，这里只对你可见…"
+                      placeholderTextColor="#7D7368"
+                      style={styles.input}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="发送给麦麦"
+                      disabled={!input.trim() || sending}
+                      onPress={() => void handleSendChat()}
+                      style={[
+                        styles.sendButton,
+                        (!input.trim() || sending) && styles.disabledButton,
+                      ]}
+                    >
+                      {sending ? (
+                        <ActivityIndicator size="small" color={colors.amberOn} />
+                      ) : (
+                        <Ionicons name="paper-plane" size={17} color={colors.amberOn} />
+                      )}
+                    </Pressable>
+                  </>
+                )}
               </View>
+              </Reanimated.View>
             </View>
           )}
         </View>
@@ -1037,8 +1161,55 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  mamaiBlock: {
+    alignItems: 'flex-start',
+    gap: 5,
+  },
+  mamaiSenderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 2,
+  },
+  mamaiSenderName: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  voiceToggleButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 14,
+    backgroundColor: colors.glassSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceHoldBar: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: 16,
+    backgroundColor: colors.glassSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.x3,
+  },
+  voiceHoldBarActive: {
+    backgroundColor: 'rgba(221, 161, 94, 0.22)',
+    borderColor: colors.amberBright,
+  },
+  voiceHoldText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '600',
+  },
   bubble: {
-    maxWidth: '73%',
+    maxWidth: '88%',
     paddingHorizontal: spacing.x3,
     paddingVertical: 10,
     borderRadius: 18,

@@ -16,6 +16,7 @@ from app.ai.schemas import (
 class MaMaiSendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
     selected_message_id: str | None = Field(default=None, max_length=36)
+    vocal_emotion: str | None = Field(default=None, max_length=24)
 
     @field_validator("content")
     @classmethod
@@ -64,6 +65,7 @@ class MaMaiMessageResponse(BaseModel):
 
 class BilateralTranslateRequest(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
+    vocal_emotion: str | None = Field(default=None, max_length=24)
 
     @field_validator("content")
     @classmethod
@@ -72,6 +74,14 @@ class BilateralTranslateRequest(BaseModel):
         if not stripped:
             raise ValueError("Content cannot be blank")
         return stripped
+
+
+class MaMaiPreferencesResponse(BaseModel):
+    vocal_emotion_enabled: bool = True
+
+
+class UpdateMaMaiPreferencesRequest(BaseModel):
+    vocal_emotion_enabled: bool
 
 
 class MaMaiHistoryResponse(BaseModel):

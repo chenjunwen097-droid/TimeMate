@@ -42,6 +42,7 @@ export interface ComposerTrayState {
   reservedPanelHeight: number;
   stationaryReveal: boolean;
   keepEmojiUnderKeyboard: boolean;
+  keepAddUnderKeyboard?: boolean;
 }
 
 const COMPOSER_ANIMATION_MS = 240;
@@ -52,8 +53,7 @@ export function computeComposerPanelTargetHeight(
   panelHeight: number,
   reservePanelSpace: boolean | number = false,
 ): number {
-  if (panel === 'emoji') return panelHeight;
-  if (panel === 'add') return Math.round(panelHeight * 0.6);
+  if (panel === 'emoji' || panel === 'add') return panelHeight;
   if (panel === null && reservePanelSpace) {
     return typeof reservePanelSpace === 'number'
       ? Math.max(0, Math.round(reservePanelSpace))
@@ -165,6 +165,7 @@ export const MessageComposer = memo(function MessageComposer({
   const [reservedPanelHeight, setReservedPanelHeight] = useState(0);
   const [stationaryReveal, setStationaryReveal] = useState(false);
   const [keepEmojiUnderKeyboard, setKeepEmojiUnderKeyboard] = useState(false);
+  const [keepAddUnderKeyboard, setKeepAddUnderKeyboard] = useState(false);
   const [voiceMode, setVoiceMode] = useState(false);
   const [trackedDismissSignal, setTrackedDismissSignal] = useState(dismissSignal);
   const [voiceArmed, setVoiceArmed] = useState(false);
@@ -181,6 +182,7 @@ export const MessageComposer = memo(function MessageComposer({
       setReservedPanelHeight(0);
       setStationaryReveal(false);
       setKeepEmojiUnderKeyboard(false);
+      setKeepAddUnderKeyboard(false);
       setVoiceMode(false);
       setEmojiSelection(null);
     }
@@ -312,8 +314,9 @@ export const MessageComposer = memo(function MessageComposer({
       }
       skipNextPanelAnimRef.current = true;
       setKeepEmojiUnderKeyboard(false);
+      setKeepAddUnderKeyboard(false);
       setReservedPanelHeight(0);
-      if (panelRef.current !== null && panelRef.current !== 'emoji') {
+      if (panelRef.current !== null && panelRef.current !== 'emoji' && panelRef.current !== 'add') {
         panelRef.current = null;
         setPanel(null);
       }
@@ -321,6 +324,7 @@ export const MessageComposer = memo(function MessageComposer({
     const hideSub = Keyboard.addListener(hideEvent, () => {
       if (panelRef.current === null) {
         setKeepEmojiUnderKeyboard(false);
+        setKeepAddUnderKeyboard(false);
         setReservedPanelHeight(0);
       }
     });
@@ -367,9 +371,11 @@ export const MessageComposer = memo(function MessageComposer({
       reservedPanelHeight,
       stationaryReveal,
       keepEmojiUnderKeyboard,
+      keepAddUnderKeyboard,
     });
   }, [
     emojiMounted,
+    keepAddUnderKeyboard,
     keepEmojiUnderKeyboard,
     onTrayStateChange,
     panel,
@@ -434,18 +440,21 @@ export const MessageComposer = memo(function MessageComposer({
         );
         skipNextPanelAnimRef.current = true;
         setKeepEmojiUnderKeyboard(previousPanel === 'emoji');
+        setKeepAddUnderKeyboard(previousPanel === 'add');
         setReservedPanelHeight(spacerHeight);
         spaceFallbackTimer.current = setTimeout(() => {
           spaceFallbackTimer.current = null;
           setKeepEmojiUnderKeyboard(false);
+          setKeepAddUnderKeyboard(false);
           setReservedPanelHeight(0);
         }, 650);
       } else {
         setKeepEmojiUnderKeyboard(false);
+        setKeepAddUnderKeyboard(false);
         setReservedPanelHeight(0);
       }
       setPanel(null);
-      requestKeyboardFocus(forceResetFocus || previousPanel === 'emoji');
+      requestKeyboardFocus(forceResetFocus || previousPanel === 'emoji' || previousPanel === 'add');
     },
     [clearAllPendingTimers, panelHeight, requestKeyboardFocus],
   );
@@ -455,19 +464,18 @@ export const MessageComposer = memo(function MessageComposer({
       pendingKeyboardFocusRef.current = false;
       setVoiceMode(false);
       setKeepEmojiUnderKeyboard(false);
+      setKeepAddUnderKeyboard(false);
       setReservedPanelHeight(0);
       clearAllPendingTimers();
       const isClosingCurrent = panelRef.current === next;
       if (isClosingCurrent) {
-        switchPanelToKeyboard(next === 'emoji');
+        switchPanelToKeyboard(true);
         return;
       }
       const unveilBehindKeyboard =
-        next === 'emoji' &&
-        keyboardVisibleRef.current &&
-        currentPanelHeightRef.current === 0;
+        keyboardVisibleRef.current && currentPanelHeightRef.current === 0;
       if (unveilBehindKeyboard) {
-        // Keep emoji panel stationary behind the dropping keyboard to avoid ghosting or jump.
+        // Keep emoji / "+" panel stationary behind the dropping keyboard with zero toolbar drop.
         skipNextPanelAnimRef.current = true;
         assignSharedValue(panelOffset, panelHeight);
         setStationaryReveal(true);
@@ -480,11 +488,9 @@ export const MessageComposer = memo(function MessageComposer({
       panelRef.current = next;
       setPanel(next);
       if (next === 'emoji') {
-        // Let the OS keyboard drop smoothly along its native curve without interrupting focus.
         Keyboard.dismiss();
       } else {
         setEmojiSelection(null);
-        inputRef.current?.blur?.();
         Keyboard.dismiss();
       }
     },
@@ -882,6 +888,7 @@ export const MessageComposer = memo(function MessageComposer({
             reservedPanelHeight={reservedPanelHeight}
             stationaryReveal={stationaryReveal}
             keepEmojiUnderKeyboard={keepEmojiUnderKeyboard}
+            keepAddUnderKeyboard={keepAddUnderKeyboard}
             panelHeight={panelHeight}
             panelOffset={panelOffset}
             onSelectEmoji={insertEmoji}
@@ -904,6 +911,7 @@ export interface ComposerPanelTrayProps {
   reservedPanelHeight: number;
   stationaryReveal: boolean;
   keepEmojiUnderKeyboard?: boolean;
+  keepAddUnderKeyboard?: boolean;
   panelHeight: number;
   panelOffset: SharedValue<number>;
   floating?: boolean;
@@ -922,6 +930,7 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
   reservedPanelHeight,
   stationaryReveal,
   keepEmojiUnderKeyboard = false,
+  keepAddUnderKeyboard = false,
   panelHeight,
   panelOffset,
   floating = false,
@@ -941,14 +950,25 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
 
   const floatingAnimatedStyle = useAnimatedStyle(() => {
     if (!floating) return {};
-    if ((stationaryReveal && panel === 'emoji') || keepEmojiUnderKeyboard) {
+    if (
+      (stationaryReveal && (panel === 'emoji' || panel === 'add')) ||
+      keepEmojiUnderKeyboard ||
+      keepAddUnderKeyboard
+    ) {
       return { transform: [{ translateY: 0 }] };
     }
     const delta = trayHeight - panelOffset.value;
     return {
       transform: [{ translateY: delta > 0 ? delta : 0 }],
     };
-  }, [floating, keepEmojiUnderKeyboard, panel, stationaryReveal, trayHeight]);
+  }, [
+    floating,
+    keepAddUnderKeyboard,
+    keepEmojiUnderKeyboard,
+    panel,
+    stationaryReveal,
+    trayHeight,
+  ]);
 
   if (panel === null && reservedPanelHeight === 0 && !emojiMounted) {
     return null;
@@ -974,7 +994,7 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
         />
       ) : null}
 
-      {panel === 'add' ? (
+      {panel === 'add' || keepAddUnderKeyboard ? (
         <View
           accessibilityLabel="更多操作面板"
           style={[

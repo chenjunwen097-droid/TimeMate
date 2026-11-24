@@ -55,7 +55,13 @@ class SpeechToTextService:
         self.session.commit()
         return attempt, target
 
-    def transcribe(self, *, user_id: str, attempt_id: str) -> str:
+    def transcribe(
+        self,
+        *,
+        user_id: str,
+        attempt_id: str,
+        include_vocal_emotion: bool = True,
+    ) -> TranscriptResult:
         attempt = self.session.scalar(
             select(PrivateVentAudioAttempt).where(
                 PrivateVentAudioAttempt.id == attempt_id,
@@ -65,7 +71,7 @@ class SpeechToTextService:
         if attempt is None:
             raise APIError(404, "speech_audio_not_found", "Audio attempt not found")
         if attempt.state == "succeeded" and attempt.transcript is not None:
-            return attempt.transcript
+            return TranscriptResult(text=attempt.transcript, vocal_emotion=None)
         if not self.storage.object_exists(attempt.object_key):
             raise APIError(409, "audio_not_uploaded", "Audio upload was not found")
 
@@ -97,4 +103,5 @@ class SpeechToTextService:
         attempt.source_deleted_at = datetime.now(UTC)
         attempt.attempt_count += 1
         self.session.commit()
-        return result.text
+        effective_emotion = result.vocal_emotion if include_vocal_emotion else None
+        return TranscriptResult(text=result.text, vocal_emotion=effective_emotion)

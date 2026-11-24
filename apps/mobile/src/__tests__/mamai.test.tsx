@@ -198,7 +198,7 @@ describe('BilateralCommunicationModal valence-aware relay', () => {
     );
 
     await fireEvent.changeText(screen.getByLabelText('双边沟通输入框'), '我想你啦');
-    await fireEvent.press(screen.getByLabelText('请麦麦转达'));
+    await fireEvent.press(screen.getByLabelText('请麦麦整理'));
 
     expect(await screen.findByText('推荐版本一 · 更细腻温暖')).toBeTruthy();
     expect(await screen.findByText('推荐版本二 · 更自然俏皮')).toBeTruthy();
@@ -222,7 +222,7 @@ describe('BilateralCommunicationModal valence-aware relay', () => {
     );
 
     await fireEvent.changeText(screen.getByLabelText('双边沟通输入框'), '我想你啦');
-    await fireEvent.press(screen.getByLabelText('请麦麦转达'));
+    await fireEvent.press(screen.getByLabelText('请麦麦整理'));
 
     expect(await screen.findByText('推荐版本一 · 更细腻温暖')).toBeTruthy();
     expect(
@@ -245,7 +245,7 @@ describe('BilateralCommunicationModal valence-aware relay', () => {
     );
 
     await fireEvent.changeText(screen.getByLabelText('双边沟通输入框'), '你每次都这样烦死了');
-    await fireEvent.press(screen.getByLabelText('请麦麦转达'));
+    await fireEvent.press(screen.getByLabelText('请麦麦整理'));
 
     expect(await screen.findByText('推荐版本一 · 去刺留心意')).toBeTruthy();
     expect(await screen.findByText('推荐版本二 · 共情软着陆')).toBeTruthy();

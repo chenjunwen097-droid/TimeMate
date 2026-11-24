@@ -16,9 +16,11 @@ from app.mamai.schemas import (
     MaMaiHistoryResponse,
     MaMaiNewTopicRequest,
     MaMaiNewTopicResponse,
+    MaMaiPreferencesResponse,
     MaMaiSendMessageRequest,
     MaMaiSendMessageResponse,
     PrivateMemoryListResponse,
+    UpdateMaMaiPreferencesRequest,
 )
 from app.mamai.service import MaMaiService
 
@@ -102,6 +104,7 @@ def send_mamai_message(
         user_id=user.id,
         content=payload.content,
         selected_message_id=payload.selected_message_id,
+        vocal_emotion=payload.vocal_emotion,
     )
 
 
@@ -117,6 +120,7 @@ def stream_mamai_message(
         user_id=user.id,
         content=payload.content,
         selected_message_id=payload.selected_message_id,
+        vocal_emotion=payload.vocal_emotion,
     )
     harness: MaMaiHarness = request.app.state.ai_harness
     settings = request.app.state.settings
@@ -141,6 +145,7 @@ def stream_mamai_message(
             allow_film=prepared.allow_film,
             pre_retrieved_cards=prepared.rag_cards,
             rich_blocks_out=rich_blocks_out,
+            vocal_emotion=prepared.vocal_emotion,
         )
         collected: list[str] = []
         for delta in chunks:
@@ -233,6 +238,28 @@ def clear_private_memories(
     return ClearMemoriesResponse(deleted_count=deleted)
 
 
+@router.get("/preferences", response_model=MaMaiPreferencesResponse)
+def get_mamai_preferences(
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> MaMaiPreferencesResponse:
+    return _service(session, request).get_preferences(user_id=user.id)
+
+
+@router.put("/preferences", response_model=MaMaiPreferencesResponse)
+def update_mamai_preferences(
+    payload: UpdateMaMaiPreferencesRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> MaMaiPreferencesResponse:
+    return _service(session, request).update_preferences(
+        user_id=user.id,
+        vocal_emotion_enabled=payload.vocal_emotion_enabled,
+    )
+
+
 @router.post("/bilateral-translate", response_model=BilateralTranslateResponse)
 def translate_bilateral_message(
     payload: BilateralTranslateRequest,
@@ -243,4 +270,5 @@ def translate_bilateral_message(
     return _service(session, request).translate_bilateral_message(
         user_id=user.id,
         content=payload.content,
+        vocal_emotion=payload.vocal_emotion,
     )

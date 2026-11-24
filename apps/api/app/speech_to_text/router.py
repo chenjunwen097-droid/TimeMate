@@ -37,16 +37,27 @@ def create_upload_target(
     )
 
 
-@router.post("/{attempt_id}/transcribe", response_model=SpeechTranscriptResponse)
+@router.post(
+    "/{attempt_id}/transcribe",
+    response_model=SpeechTranscriptResponse,
+    response_model_exclude_none=True,
+)
 def transcribe_audio(
     attempt_id: str,
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
 ) -> SpeechTranscriptResponse:
-    transcript = SpeechToTextService(
+    result = SpeechToTextService(
         session,
         request.app.state.private_audio_storage,
         request.app.state.speech_to_text_provider,
-    ).transcribe(user_id=user.id, attempt_id=attempt_id)
-    return SpeechTranscriptResponse(transcript=transcript)
+    ).transcribe(
+        user_id=user.id,
+        attempt_id=attempt_id,
+        include_vocal_emotion=bool(getattr(user, "vocal_emotion_enabled", True)),
+    )
+    return SpeechTranscriptResponse(
+        transcript=result.text,
+        vocal_emotion=result.vocal_emotion,
+    )

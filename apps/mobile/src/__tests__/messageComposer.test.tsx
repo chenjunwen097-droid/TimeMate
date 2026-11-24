@@ -408,8 +408,8 @@ describe('MessageComposer', () => {
     jest.useRealTimers();
   });
 
-  it('exposes only the agreed add-menu destinations, lowers panel height to 3/5, and returns to keyboard on close', async () => {
-    expect(computeComposerPanelTargetHeight('add', 300, true)).toBe(180);
+  it('exposes only the agreed add-menu destinations, keeps full panel height to avoid toolbar drop, and returns to keyboard on close', async () => {
+    expect(computeComposerPanelTargetHeight('add', 300, true)).toBe(300);
     expect(computeComposerPanelTargetHeight('emoji', 300, true)).toBe(300);
 
     const onAlbum = jest.fn();

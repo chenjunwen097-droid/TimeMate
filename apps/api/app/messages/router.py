@@ -50,6 +50,8 @@ def _message_response(
     metadata = dict(message.message_metadata)
     object_key = metadata.pop("object_key", None)
     metadata.pop("transcript", None)
+    metadata.pop("vocal_emotion", None)
+    metadata.pop("background_vocal_emotion_checked", None)
     if media_storage is not None and isinstance(object_key, str) and object_key:
         metadata["url"] = media_storage.create_download_url(object_key=object_key)
     return MessageResponse(

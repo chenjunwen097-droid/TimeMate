@@ -121,8 +121,13 @@ export interface MaMaiNewTopicResponse {
   quick_prompts: string[];
 }
 
+export interface MaMaiPreferences {
+  vocal_emotion_enabled: boolean;
+}
+
 export interface MaMaiStreamHandlers {
   selectedMessageId?: string | null;
+  vocalEmotion?: string | null;
   onMeta?: (meta: { episode_id: string; user_message: MaMaiApiMessage }) => void;
   onDelta?: (delta: string) => void;
   onDone?: (response: MaMaiSendResponse) => void;
@@ -133,6 +138,7 @@ export interface MaMaiTransport {
   sendMessage: (
     content: string,
     selectedMessageId?: string | null,
+    vocalEmotion?: string | null,
   ) => Promise<MaMaiSendResponse>;
   startNewTopic: (
     selectedMessageId?: string | null,
@@ -146,10 +152,15 @@ export interface MaMaiTransport {
   clearMemories?: () => Promise<{ deleted_count: number }>;
   getMonitoringConsent?: () => Promise<MonitoringConsentStatus>;
   setMonitoringConsent?: (enabled: boolean) => Promise<MonitoringConsentStatus>;
+  getPreferences?: () => Promise<MaMaiPreferences>;
+  updatePreferences?: (vocalEmotionEnabled: boolean) => Promise<MaMaiPreferences>;
   requestConflictAnalysis?: (
     evaluationId?: string | null,
   ) => Promise<ConflictAnalysisRecord>;
-  translateBilateralMessage?: (content: string) => Promise<BilateralTranslation>;
+  translateBilateralMessage?: (
+    content: string,
+    vocalEmotion?: string | null,
+  ) => Promise<BilateralTranslation>;
 }
 
 function parseSseFrames(
@@ -203,12 +214,14 @@ export function createMaMaiTransport(
   const sendMessage = (
     content: string,
     selectedMessageId?: string | null,
+    vocalEmotion?: string | null,
   ): Promise<MaMaiSendResponse> =>
     request<MaMaiSendResponse>('/api/v1/mamai/messages', {
       method: 'POST',
       body: JSON.stringify({
         content,
         selected_message_id: selectedMessageId ?? null,
+        ...(vocalEmotion ? { vocal_emotion: vocalEmotion } : {}),
       }),
     });
 
@@ -227,7 +240,11 @@ export function createMaMaiTransport(
     handlers: MaMaiStreamHandlers,
   ): Promise<MaMaiSendResponse> => {
     if (!accessToken || typeof XMLHttpRequest === 'undefined') {
-      const result = await sendMessage(content, handlers.selectedMessageId);
+      const result = await sendMessage(
+        content,
+        handlers.selectedMessageId,
+        handlers.vocalEmotion,
+      );
       handlers.onDone?.(result);
       return result;
     }
@@ -263,7 +280,11 @@ export function createMaMaiTransport(
           reject(new Error('Stream interrupted before completion'));
           return;
         }
-        sendMessage(content, handlers.selectedMessageId).then((res) => {
+        sendMessage(
+          content,
+          handlers.selectedMessageId,
+          handlers.vocalEmotion,
+        ).then((res) => {
           handlers.onDone?.(res);
           resolve(res);
         }, reject);
@@ -300,6 +321,9 @@ export function createMaMaiTransport(
         JSON.stringify({
           content,
           selected_message_id: handlers.selectedMessageId ?? null,
+          ...(handlers.vocalEmotion
+            ? { vocal_emotion: handlers.vocalEmotion }
+            : {}),
         }),
       );
     });
@@ -337,12 +361,27 @@ export function createMaMaiTransport(
       body: JSON.stringify({ evaluation_id: evaluationId ?? null }),
     });
 
+  const getPreferences = (): Promise<MaMaiPreferences> =>
+    request<MaMaiPreferences>('/api/v1/mamai/preferences');
+
+  const updatePreferences = (
+    vocalEmotionEnabled: boolean,
+  ): Promise<MaMaiPreferences> =>
+    request<MaMaiPreferences>('/api/v1/mamai/preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ vocal_emotion_enabled: vocalEmotionEnabled }),
+    });
+
   const translateBilateralMessage = (
     content: string,
+    vocalEmotion?: string | null,
   ): Promise<BilateralTranslation> =>
     request<BilateralTranslation>('/api/v1/mamai/bilateral-translate', {
       method: 'POST',
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({
+        content,
+        ...(vocalEmotion ? { vocal_emotion: vocalEmotion } : {}),
+      }),
     });
 
   return {
@@ -355,6 +394,8 @@ export function createMaMaiTransport(
     clearMemories,
     getMonitoringConsent,
     setMonitoringConsent,
+    getPreferences,
+    updatePreferences,
     requestConflictAnalysis,
     translateBilateralMessage,
   };

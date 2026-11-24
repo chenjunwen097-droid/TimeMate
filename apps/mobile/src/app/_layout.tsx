@@ -2,7 +2,7 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -34,7 +34,7 @@ export default function RootLayout() {
     DiaryPen: require('../../assets/fonts/DiaryPen.ttf'),
   });
   const splashHiddenRef = useRef(false);
-  const handleRootLayout = useCallback(() => {
+  const hideNativeSplash = useCallback(() => {
     if (splashHiddenRef.current || Platform.OS === 'web' || process.env.JEST_WORKER_ID) {
       return;
     }
@@ -42,16 +42,22 @@ export default function RootLayout() {
     SplashScreen.hideAsync().catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    if (Platform.OS === 'web' || process.env.JEST_WORKER_ID) return undefined;
+    const fallback = setTimeout(hideNativeSplash, 260);
+    return () => clearTimeout(fallback);
+  }, [hideNativeSplash]);
+
   return (
     <GestureHandlerRootView style={styles.rootStage}>
-      <SafeAreaProvider onLayout={handleRootLayout}>
+      <SafeAreaProvider>
         <AppKeyboardProvider>
           <KeyboardHeightObserver />
           <AuthProvider>
             <CoupleBoundary>
               <PrototypeBoundary>
                 <StatusBar style="light" />
-                <RootNavigator fontsLoaded={fontsLoaded} />
+                <RootNavigator fontsLoaded={fontsLoaded} onSplashPainted={hideNativeSplash} />
               </PrototypeBoundary>
             </CoupleBoundary>
           </AuthProvider>
@@ -136,7 +142,13 @@ function PrototypeBoundary({ children }: { children: React.ReactNode }) {
   );
 }
 
-function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
+function RootNavigator({
+  fontsLoaded,
+  onSplashPainted,
+}: {
+  fontsLoaded: boolean;
+  onSplashPainted?: () => void;
+}) {
   const { status, guestMode } = useAuth();
   const couple = useCouple();
   const loadingState =
@@ -200,7 +212,7 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
           </Stack.Protected>
         </Stack>
       ) : null}
-      <LaunchSplashOverlay appReady={appReady} />
+      <LaunchSplashOverlay appReady={appReady} onFirstPaint={onSplashPainted} />
     </View>
   );
 }

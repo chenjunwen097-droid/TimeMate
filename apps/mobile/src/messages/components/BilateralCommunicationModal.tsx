@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Dimensions,
+  Keyboard,
   Modal,
-  Platform,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,17 +13,24 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { BilateralTranslation } from '@/api/mamai';
 import {
   composerBottomPadding,
-  manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
+import {
+  useRealtimeKeyboardHeight,
+  useSmartKeyboardListShift,
+} from '@/components/keyboardSync';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import type { AvatarKey } from '@/auth/types';
+import { resolveVoiceZone } from '@/messages/components/MessageComposer';
 import type { RealtimeMessage } from '@/messages/transport';
+import type { RecordedAudio, VoiceRecorder } from '@/privateVent/types';
+import type { SpeechToTextTransport } from '@/speechToText/types';
 import { colors, fonts, radius, spacing } from '@/theme';
 
 function classifyLocalValence(
@@ -81,6 +90,7 @@ function localFallbackTranslate(rawText: string): BilateralTranslation {
 
 interface BilateralCommunicationModalProps {
   visible: boolean;
+  mode?: 'solo' | 'invited';
   onClose: () => void;
   currentUserId: string;
   currentUserAvatarKey?: AvatarKey;
@@ -89,12 +99,19 @@ interface BilateralCommunicationModalProps {
   partnerAvatarKey?: AvatarKey;
   partnerAvatarUrl?: string | null;
   messages: RealtimeMessage[];
-  translateBilateral?: (content: string) => Promise<BilateralTranslation>;
+  translateBilateral?: (
+    content: string,
+    vocalEmotion?: string | null,
+  ) => Promise<BilateralTranslation>;
+  voiceRecorder?: VoiceRecorder;
+  speechToTextTransport?: SpeechToTextTransport;
   onSendMessage: (content: string, mode: 'recommended' | 'edited' | 'original') => Promise<void>;
+  onSendVoiceMessage?: (audio: RecordedAudio) => Promise<void>;
 }
 
 export function BilateralCommunicationModal({
   visible,
+  mode = 'invited',
   onClose,
   currentUserId,
   currentUserAvatarKey,
@@ -104,21 +121,37 @@ export function BilateralCommunicationModal({
   partnerAvatarUrl,
   messages,
   translateBilateral,
+  voiceRecorder,
+  speechToTextTransport,
   onSendMessage,
+  onSendVoiceMessage,
 }: BilateralCommunicationModalProps) {
   const insets = useSafeAreaInsets();
   const keyboardMetrics = useKeyboardMetrics();
-  const keyboardPadding = manualKeyboardPadding(
-    Platform.OS,
-    keyboardMetrics.visible,
-    keyboardMetrics.height,
-  );
+  const imeHeight = useRealtimeKeyboardHeight();
+  const {
+    composerShiftStyle,
+    listShiftStyle,
+    onListLayout,
+    onListContentSizeChange,
+  } = useSmartKeyboardListShift(imeHeight);
   const [draftInput, setDraftInput] = useState('');
+  const [draftVocalEmotion, setDraftVocalEmotion] = useState<string | null>(null);
   const [translating, setTranslating] = useState(false);
   const [sending, setSending] = useState(false);
   const [translation, setTranslation] = useState<BilateralTranslation | null>(null);
   const [editingDraft, setEditingDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+  const [voiceZone, setVoiceZone] = useState<'send' | 'cancel' | 'transcribe'>('send');
+  const [pendingVoiceCoaching, setPendingVoiceCoaching] = useState<{
+    audio: RecordedAudio;
+    translation: BilateralTranslation;
+  } | null>(null);
+  const voiceZoneRef = useRef<'send' | 'cancel' | 'transcribe'>('send');
+  const recordingRef = useRef(false);
+  const startedAtRef = useRef<number | null>(null);
   const scrollRef = useRef<{
     scrollToEnd: (options?: { animated?: boolean }) => void;
   } | null>(null);
@@ -145,7 +178,7 @@ export function BilateralCommunicationModal({
     setEditingDraft(null);
     try {
       const result = translateBilateral
-        ? await translateBilateral(trimmed)
+        ? await translateBilateral(trimmed, draftVocalEmotion)
         : localFallbackTranslate(trimmed);
       setTranslation(result);
     } catch {
@@ -157,26 +190,185 @@ export function BilateralCommunicationModal({
 
   const handleConfirmSend = async (
     text: string,
-    mode: 'recommended' | 'edited' | 'original',
+    sendMode: 'recommended' | 'edited' | 'original',
   ) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
     setSending(true);
     setError(null);
     try {
-      await onSendMessage(trimmed, mode);
+      await onSendMessage(trimmed, sendMode);
       setDraftInput('');
+      setDraftVocalEmotion(null);
       setTranslation(null);
       setEditingDraft(null);
+      if (pendingVoiceCoaching) {
+        await voiceRecorder?.discard(pendingVoiceCoaching.audio).catch(() => undefined);
+        setPendingVoiceCoaching(null);
+      }
       requestAnimationFrame(() => {
         scrollRef.current?.scrollToEnd({ animated: true });
       });
     } catch {
-      setError('这条话没有发出去，请稍后再试。');
+      setError('这条话没有发出去，请稍后再试');
     } finally {
       setSending(false);
     }
   };
+
+  const handleSendPendingVoice = async () => {
+    if (!pendingVoiceCoaching || !onSendVoiceMessage || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      await onSendVoiceMessage(pendingVoiceCoaching.audio);
+      await voiceRecorder?.discard(pendingVoiceCoaching.audio).catch(() => undefined);
+      setPendingVoiceCoaching(null);
+      requestAnimationFrame(() => {
+        scrollRef.current?.scrollToEnd({ animated: true });
+      });
+    } catch {
+      setError('语音没有发出去，请稍后再试');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleDiscardPendingVoice = async () => {
+    if (!pendingVoiceCoaching) return;
+    await voiceRecorder?.discard(pendingVoiceCoaching.audio).catch(() => undefined);
+    setPendingVoiceCoaching(null);
+  };
+
+  const startBilateralVoice = useCallback(async () => {
+    if (!voiceRecorder || !speechToTextTransport || translating || sending) return;
+    setError(null);
+    const granted = await voiceRecorder.requestPermission();
+    if (!granted) {
+      setError('需要麦克风权限才能发送语音');
+      return;
+    }
+    try {
+      await voiceRecorder.start();
+      recordingRef.current = true;
+      startedAtRef.current = Date.now();
+      voiceZoneRef.current = 'send';
+      setVoiceZone('send');
+      setRecordingVoice(true);
+    } catch {
+      setError('录音启动失败，请重试');
+    }
+  }, [sending, speechToTextTransport, translating, voiceRecorder]);
+
+  const finishBilateralVoice = useCallback(
+    async (action: 'send' | 'cancel' | 'transcribe') => {
+      if (!recordingRef.current || !voiceRecorder) return;
+      recordingRef.current = false;
+      setRecordingVoice(false);
+      const elapsed = startedAtRef.current ? Date.now() - startedAtRef.current : 0;
+      startedAtRef.current = null;
+      if (action === 'cancel') {
+        await voiceRecorder.cancel().catch(() => undefined);
+        return;
+      }
+      let audio: RecordedAudio;
+      try {
+        audio = await voiceRecorder.stop();
+      } catch {
+        setError('录音没有保存成功，请重试');
+        return;
+      }
+      const effectiveDurationMs = Math.max(audio.duration_ms, elapsed);
+      if (effectiveDurationMs < 600) {
+        await voiceRecorder.discard(audio).catch(() => undefined);
+        setError('说话时间太短');
+        return;
+      }
+      if (!speechToTextTransport) {
+        await voiceRecorder.discard(audio).catch(() => undefined);
+        return;
+      }
+      const normalizedAudio: RecordedAudio = {
+        ...audio,
+        duration_ms: effectiveDurationMs,
+      };
+      setTranslating(true);
+      setError(null);
+      try {
+        const stt = await speechToTextTransport.transcribe(
+          normalizedAudio,
+          () => undefined,
+        );
+        const transcript = stt.transcript.trim();
+        const vocalEmotion = stt.vocal_emotion ?? null;
+        if (action === 'transcribe') {
+          await voiceRecorder.discard(normalizedAudio).catch(() => undefined);
+          if (transcript) {
+            setDraftInput(transcript);
+            setDraftVocalEmotion(vocalEmotion);
+            setVoiceMode(false);
+          }
+          return;
+        }
+        // Direct voice: analyze & provide gentle improvement suggestions before sending
+        if (!transcript) {
+          await voiceRecorder.discard(normalizedAudio).catch(() => undefined);
+          setError('没能听清这段语音，请再试一次');
+          return;
+        }
+        const coaching = translateBilateral
+          ? await translateBilateral(transcript, vocalEmotion).catch(() =>
+              localFallbackTranslate(transcript),
+            )
+          : localFallbackTranslate(transcript);
+        setTranslation(null);
+        setPendingVoiceCoaching({
+          audio: normalizedAudio,
+          translation: coaching,
+        });
+      } catch {
+        await voiceRecorder.discard(normalizedAudio).catch(() => undefined);
+        setError('语音处理暂时失败，请重试');
+      } finally {
+        setTranslating(false);
+      }
+    },
+    [speechToTextTransport, translateBilateral, voiceRecorder],
+  );
+
+  const voicePanResponder = useMemo(
+    () =>
+      // PanResponder callbacks run only on user gestures after mount, never during render.
+      // eslint-disable-next-line react-hooks/refs
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderGrant: () => {
+          void startBilateralVoice();
+        },
+        onPanResponderMove: (event, gestureState) => {
+          if (!recordingRef.current) return;
+          const screenWidth = Dimensions.get('window').width;
+          const nextZone = resolveVoiceZone(
+            gestureState.dx,
+            gestureState.dy,
+            event.nativeEvent.pageX,
+            screenWidth,
+          );
+          if (nextZone !== voiceZoneRef.current) {
+            voiceZoneRef.current = nextZone;
+            setVoiceZone(nextZone);
+          }
+        },
+        onPanResponderRelease: () => {
+          void finishBilateralVoice(voiceZoneRef.current);
+        },
+        onPanResponderTerminate: () => {
+          void finishBilateralVoice('cancel');
+        },
+      }),
+    [finishBilateralVoice, startBilateralVoice],
+  );
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -187,7 +379,7 @@ export function BilateralCommunicationModal({
           {
             paddingTop: Math.max(insets.top + 8, 20),
             paddingBottom: keyboardMetrics.visible
-              ? keyboardPadding + 8
+              ? 8
               : composerBottomPadding(insets.bottom),
           },
         ]}
@@ -196,9 +388,13 @@ export function BilateralCommunicationModal({
           <View style={styles.headerLeft}>
             <MaMaiAvatar size={36} />
             <View style={styles.headerCopy}>
-              <Text style={styles.title}>麦麦双边温和沟通</Text>
+              <Text style={styles.title}>
+                {mode === 'solo' ? '麦麦温和表达' : '麦麦双边温和沟通'}
+              </Text>
               <Text numberOfLines={1} style={styles.subtitle}>
-                麦麦做中立传话筒 · 帮你们把刺去掉、留住心意
+                {mode === 'solo'
+                  ? '自己先用 · 帮把刺去掉、留住真实心意'
+                  : '双方同行 · 帮你们把刺去掉、留住心意'}
               </Text>
             </View>
           </View>
@@ -219,6 +415,7 @@ export function BilateralCommunicationModal({
           </Text>
         </View>
 
+        <Reanimated.View style={[styles.list, listShiftStyle]}>
         <ScrollView
           ref={(node) => {
             scrollRef.current = node as unknown as {
@@ -227,20 +424,23 @@ export function BilateralCommunicationModal({
           }}
           style={styles.list}
           contentContainerStyle={styles.listContent}
+          onLayout={onListLayout}
+          onContentSizeChange={onListContentSizeChange}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {bilateralMessages.length === 0 ? (
             <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>麦麦已就位，双方都在这里</Text>
+              <Text style={styles.emptyTitle}>
+                {mode === 'solo' ? '麦麦已就位，先由你慢慢写或说' : '麦麦已就位，双方都在这里'}
+              </Text>
               <Text style={styles.emptyBody}>
-                有委屈或气话先写进下方输入框，麦麦会先帮你温和整理，再由你决定怎么发给 {partnerName}
+                有委屈或气话先写进或说进下方输入框，麦麦会先帮你温和整理，再由你决定怎么发给 {partnerName}
               </Text>
             </View>
           ) : (
             bilateralMessages.map((item) => {
               const mine = item.sender_id === currentUserId;
-              const isRelayed = item.metadata?.bilateral_kind === 'relay';
               return (
                 <View
                   key={item.id}
@@ -259,11 +459,8 @@ export function BilateralCommunicationModal({
                       mine ? styles.msgBubbleMine : styles.msgBubblePartner,
                     ]}
                   >
-                    {isRelayed ? (
-                      <Text style={styles.relayBadge}>麦麦传话</Text>
-                    ) : null}
                     <Text style={styles.msgText}>
-                      {item.content || '[附件消息]'}
+                      {item.content || (item.message_type === 'voice' ? '[语音消息]' : '[附件消息]')}
                     </Text>
                   </View>
                   {mine ? (
@@ -278,6 +475,73 @@ export function BilateralCommunicationModal({
             })
           )}
         </ScrollView>
+        </Reanimated.View>
+
+        <Reanimated.View style={composerShiftStyle}>
+        {pendingVoiceCoaching ? (
+          <View
+            accessibilityLabel="麦麦语音表达建议卡"
+            style={styles.confirmCard}
+          >
+            <View style={styles.confirmHeader}>
+              <Text style={styles.confirmTitle}>麦麦听完这段语音的小建议</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="关闭语音建议卡"
+                onPress={() => void handleDiscardPendingVoice()}
+              >
+                <Ionicons name="close" size={18} color={colors.inkSoft} />
+              </Pressable>
+            </View>
+            <Text style={styles.emotionSummary}>
+              {pendingVoiceCoaching.translation.emotion_detected}
+            </Text>
+            <View style={styles.draftOptionCard}>
+              <Text style={styles.draftOptionLabel}>
+                {pendingVoiceCoaching.translation.gentle_label ?? '建议换一种更温和的说法'}
+              </Text>
+              <Text style={styles.draftOptionText}>
+                {pendingVoiceCoaching.translation.gentle_draft}
+              </Text>
+            </View>
+            <View style={styles.draftBtnRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重新录制语音"
+                disabled={sending}
+                onPress={() => void handleDiscardPendingVoice()}
+                style={styles.secondaryBtn}
+              >
+                <Text style={styles.secondaryBtnText}>重新录制语音</Text>
+              </Pressable>
+              {onSendVoiceMessage ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="直接发送原语音"
+                  disabled={sending}
+                  onPress={() => void handleSendPendingVoice()}
+                  style={styles.primaryBtn}
+                >
+                  <Text style={styles.primaryBtnText}>直接发送原语音</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="改发麦麦推荐文字"
+              disabled={sending}
+              onPress={() =>
+                void handleConfirmSend(
+                  pendingVoiceCoaching.translation.gentle_draft,
+                  'recommended',
+                )
+              }
+              style={styles.rawBtn}
+            >
+              <Text style={styles.rawBtnText}>改发麦麦推荐文字</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {translation ? (
           <View
@@ -417,33 +681,92 @@ export function BilateralCommunicationModal({
           </Text>
         ) : null}
 
+        {recordingVoice ? (
+          <View style={styles.voiceHintBanner}>
+            <Text style={styles.voiceHintText}>
+              {voiceZone === 'cancel'
+                ? '松手取消录音'
+                : voiceZone === 'transcribe'
+                  ? '松手转成文字填入输入框'
+                  : '松手由麦麦听后给建议 · 上滑左取消 / 右转文字'}
+            </Text>
+          </View>
+        ) : null}
+
         <View style={styles.composerRow}>
-          <TextInput
-            accessibilityLabel="双边沟通输入框"
-            multiline
-            value={draftInput}
-            onChangeText={setDraftInput}
-            placeholder={`把气话或委屈先写在这里，麦麦帮温和转达给 ${partnerName}…`}
-            placeholderTextColor="#7D7368"
-            style={styles.input}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="请麦麦转达"
-            disabled={!draftInput.trim() || translating || sending}
-            onPress={() => void handleRequestRelay()}
-            style={[
-              styles.relayBtn,
-              (!draftInput.trim() || translating || sending) && styles.disabledBtn,
-            ]}
-          >
-            {translating ? (
-              <ActivityIndicator size="small" color={colors.amberOn} />
-            ) : (
-              <Text style={styles.relayBtnText}>请麦麦转达</Text>
-            )}
-          </Pressable>
+          {voiceRecorder && speechToTextTransport ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={voiceMode ? '切回文字输入' : '切换到语音输入'}
+              onPress={() => {
+                Keyboard.dismiss();
+                setVoiceMode((v) => !v);
+              }}
+              style={styles.voiceToggleBtn}
+            >
+              <Ionicons
+                name={voiceMode ? 'keypad-outline' : 'mic-outline'}
+                size={18}
+                color={colors.amberBright}
+              />
+            </Pressable>
+          ) : null}
+          {voiceMode && voiceRecorder && speechToTextTransport ? (
+            <View
+              accessibilityRole="button"
+              accessibilityLabel="按住说话"
+              {...voicePanResponder.panHandlers}
+              style={[
+                styles.voiceHoldBar,
+                recordingVoice && styles.voiceHoldBarActive,
+              ]}
+            >
+              <Text style={styles.voiceHoldText}>
+                {translating
+                  ? '麦麦正在倾听与整理…'
+                  : recordingVoice
+                    ? voiceZone === 'cancel'
+                      ? '松手取消'
+                      : voiceZone === 'transcribe'
+                        ? '松手转文字'
+                        : '松手获取建议'
+                    : '按住说话 · 上滑左取消 / 右转文字'}
+              </Text>
+            </View>
+          ) : (
+            <>
+              <TextInput
+                accessibilityLabel="双边沟通输入框"
+                multiline
+                value={draftInput}
+                onChangeText={(nextText) => {
+                  setDraftInput(nextText);
+                  if (!nextText.trim()) setDraftVocalEmotion(null);
+                }}
+                placeholder={`把气话或委屈先写在这里，麦麦帮温和转达给 ${partnerName}…`}
+                placeholderTextColor="#7D7368"
+                style={styles.input}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="请麦麦整理"
+                disabled={!draftInput.trim() || translating || sending}
+                onPress={() => void handleRequestRelay()}
+                style={[
+                  styles.relayBtn,
+                  (!draftInput.trim() || translating || sending) && styles.disabledBtn,
+                ]}
+              >
+                {translating ? (
+                  <ActivityIndicator size="small" color={colors.amberOn} />
+                ) : (
+                  <Text style={styles.relayBtnText}>请麦麦整理</Text>
+                )}
+              </Pressable>
+            </>
+          )}
         </View>
+        </Reanimated.View>
       </View>
     </Modal>
   );
@@ -550,11 +873,58 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   msgBubble: {
-    maxWidth: '75%',
+    maxWidth: '83%',
     borderRadius: 16,
     paddingHorizontal: spacing.x3,
     paddingVertical: 9,
     gap: 4,
+  },
+  voiceHintBanner: {
+    marginBottom: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(221, 161, 94, 0.16)',
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+    alignSelf: 'center',
+  },
+  voiceHintText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  voiceToggleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: colors.glassSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceHoldBar: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: 18,
+    backgroundColor: colors.glassSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  voiceHoldBarActive: {
+    backgroundColor: 'rgba(221, 161, 94, 0.22)',
+    borderColor: colors.amberBright,
+  },
+  voiceHoldText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '600',
   },
   msgBubblePartner: {
     backgroundColor: colors.glassBubblePartner,

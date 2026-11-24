@@ -19,7 +19,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
+import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -36,8 +36,9 @@ import {
 import {
   scheduleAfterTransition,
   useRealtimeKeyboardHeight,
+  useSmartKeyboardListShift,
 } from '@/components/keyboardSync';
-import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
+import { MaMaiAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
 import { pickDynamicMaMaiPrompts } from '@/mamai/dynamicPrompts';
 import { MaMaiPreferencesPanel } from '@/mamai/MaMaiPreferencesPanel';
@@ -74,10 +75,13 @@ export default function MaMaiChatScreen() {
   const insets = useSafeAreaInsets();
   const keyboardMetrics = useKeyboardMetrics();
   const imeHeight = useRealtimeKeyboardHeight();
-  const rigidBodyStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -imeHeight.value }],
-  }));
-  const { accessToken, request, user } = useAuth();
+  const {
+    composerShiftStyle,
+    listShiftStyle,
+    onListLayout,
+    onListContentSizeChange,
+  } = useSmartKeyboardListShift(imeHeight);
+  const { accessToken, request } = useAuth();
   const {
     mamaiMessages,
     sendMaMaiMessage,
@@ -236,7 +240,7 @@ export default function MaMaiChatScreen() {
   }, []);
 
   const sendTextMessage = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, vocalEmotion?: string | null) => {
       const trimmed = rawText.trim();
       if (!trimmed || transcribing || sendingLive) return;
 
@@ -268,6 +272,7 @@ export default function MaMaiChatScreen() {
       try {
         const result = mamaiTransport.streamMessage
           ? await mamaiTransport.streamMessage(trimmed, {
+              vocalEmotion: vocalEmotion ?? null,
               onMeta: ({ user_message }) => {
                 setLiveMessages((current) =>
                   (current ?? []).map((item) =>
@@ -282,7 +287,7 @@ export default function MaMaiChatScreen() {
                 });
               },
             })
-          : await mamaiTransport.sendMessage(trimmed);
+          : await mamaiTransport.sendMessage(trimmed, null, vocalEmotion ?? null);
 
         setLiveMessages((current) => {
           const base = current ?? [];
@@ -438,7 +443,7 @@ export default function MaMaiChatScreen() {
         );
         const text = result.transcript.trim();
         if (text) {
-          void sendTextMessage(text);
+          void sendTextMessage(text, result.vocal_emotion ?? null);
         }
       } catch {
         setVoiceError('语音没有识别成功，请重试。');
@@ -660,7 +665,8 @@ export default function MaMaiChatScreen() {
             <MaMaiPreferencesPanel transport={mamaiTransport} active />
           </ScrollView>
         ) : (
-          <Reanimated.View style={[styles.flex, styles.rigidBody, rigidBodyStyle]}>
+          <View style={[styles.flex, styles.rigidBody]}>
+            <Reanimated.View style={[styles.flex, listShiftStyle]}>
             <FlatList
               ref={(node) => {
                 scrollRef.current = node as unknown as {
@@ -675,9 +681,11 @@ export default function MaMaiChatScreen() {
               data={mamaiListItems}
               inverted={isMaMaiInverted}
               keyExtractor={(item) => item.key}
-              initialNumToRender={12}
-              maxToRenderPerBatch={8}
+              initialNumToRender={10}
+              maxToRenderPerBatch={6}
               windowSize={5}
+              onLayout={onListLayout}
+              onContentSizeChange={onListContentSizeChange}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={[
                 styles.messages,
@@ -687,9 +695,10 @@ export default function MaMaiChatScreen() {
               ListHeaderComponent={
                 <>
                   {streamingReply !== null ? (
-                    <View style={styles.messageRow}>
-                      <View style={styles.smallAvatar}>
-                        <MaMaiAvatar size={40} />
+                    <View style={styles.mamaiBlock}>
+                      <View style={styles.mamaiSenderRow}>
+                        <MaMaiAvatar size={18} />
+                        <Text style={styles.mamaiSenderName}>麦麦</Text>
                       </View>
                       <View style={[styles.bubble, styles.mamaiBubble]}>
                         {streamingReply ? (
@@ -730,41 +739,25 @@ export default function MaMaiChatScreen() {
                   const mine = message.author === 'me';
                   return (
                     <View>
-                      <View
-                        style={[styles.messageRow, mine && styles.messageRowMine]}
-                      >
-                        {!mine ? (
-                          <View style={styles.smallAvatar}>
-                            <MaMaiAvatar size={40} />
+                      {!mine ? (
+                        <View style={styles.mamaiBlock}>
+                          <View style={styles.mamaiSenderRow}>
+                            <MaMaiAvatar size={18} />
+                            <Text style={styles.mamaiSenderName}>麦麦</Text>
                           </View>
-                        ) : null}
-                        {mine ? <Text style={styles.time}>{message.time}</Text> : null}
-                        <View
-                          style={[
-                            styles.bubble,
-                            mine ? styles.myBubble : styles.mamaiBubble,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.messageText,
-                              mine && styles.myMessageText,
-                            ]}
-                          >
-                            {message.text}
-                          </Text>
+                          <View style={[styles.bubble, styles.mamaiBubble]}>
+                            <Text style={styles.messageText}>{message.text}</Text>
+                          </View>
                         </View>
-                        {!mine ? <Text style={styles.time}>{message.time}</Text> : null}
-                        {mine ? (
-                          <View style={styles.smallAvatar}>
-                            <UserAvatar
-                              avatarKey={user?.avatar_key}
-                              avatarUrl={user?.avatar_url}
-                              size={40}
-                            />
+                      ) : (
+                        <View style={[styles.messageRow, styles.messageRowMine]}>
+                          <View style={[styles.bubble, styles.myBubble]}>
+                            <Text style={[styles.messageText, styles.myMessageText]}>
+                              {message.text}
+                            </Text>
                           </View>
-                        ) : null}
-                      </View>
+                        </View>
+                      )}
                       {item.showDividerAfter ? (
                         <View style={styles.dividerRow}>
                           <View style={styles.dividerLine} />
@@ -878,46 +871,43 @@ export default function MaMaiChatScreen() {
                 }
 
                 const mine = message.role === 'user';
-                const time = new Date(message.created_at).toLocaleTimeString('zh-CN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hour12: false,
-                });
-                return (
-                  <View style={[styles.messageRow, mine && styles.messageRowMine]}>
-                    {!mine ? (
-                      <View style={styles.smallAvatar}>
-                        <MaMaiAvatar size={40} />
+                if (mine) {
+                  return (
+                    <View style={[styles.messageRow, styles.messageRowMine]}>
+                      <View style={[styles.bubble, styles.myBubble]}>
+                        <Text style={[styles.messageText, styles.myMessageText]}>
+                          {message.content}
+                        </Text>
                       </View>
-                    ) : null}
-                    {mine ? <Text style={styles.time}>{time}</Text> : null}
-                    <View
-                      style={[
-                        styles.bubble,
-                        mine ? styles.myBubble : styles.mamaiBubble,
-                      ]}
-                    >
-                      <Text
-                        style={[styles.messageText, mine && styles.myMessageText]}
-                      >
+                    </View>
+                  );
+                }
+                return (
+                  <View style={styles.mamaiBlock}>
+                    <View style={styles.mamaiSenderRow}>
+                      <MaMaiAvatar size={18} />
+                      <Text style={styles.mamaiSenderName}>麦麦</Text>
+                    </View>
+                    <View style={[styles.bubble, styles.mamaiBubble]}>
+                      <Text style={styles.messageText}>
                         {message.content}
                       </Text>
-                      {!mine && message.table ? (
+                      {message.table ? (
                         <MaMaiTableView table={message.table} />
                       ) : null}
-                      {!mine && message.questions && message.questions.length > 0 ? (
+                      {message.questions && message.questions.length > 0 ? (
                         <MaMaiQuestionGroupView
                           questions={message.questions}
                           disabled={sendingLive}
                           onSubmitAnswers={(answerText) => void sendTextMessage(answerText)}
                         />
                       ) : null}
-                      {!mine && message.draft_cards && message.draft_cards.length > 0 ? (
+                      {message.draft_cards && message.draft_cards.length > 0 ? (
                         <MaMaiDraftCardsView
                           draftCards={message.draft_cards}
                           onFill={handleFillInCoupleChat}
                         />
-                      ) : !mine && message.suggested_draft ? (
+                      ) : message.suggested_draft ? (
                         <View style={styles.draftCallout}>
                           <Text style={styles.draftCalloutText}>
                             参考表达：「{message.suggested_draft}」
@@ -943,24 +933,16 @@ export default function MaMaiChatScreen() {
                         </View>
                       ) : null}
                     </View>
-                    {!mine ? <Text style={styles.time}>{time}</Text> : null}
-                    {mine ? (
-                      <View style={styles.smallAvatar}>
-                        <UserAvatar
-                          avatarKey={user?.avatar_key}
-                          avatarUrl={user?.avatar_url}
-                          size={40}
-                        />
-                      </View>
-                    ) : null}
                   </View>
                 );
               }}
             />
+            </Reanimated.View>
 
-            <View
+            <Reanimated.View
               style={[
                 styles.composerDock,
+                composerShiftStyle,
                 {
                   paddingBottom: keyboardMetrics.visible
                     ? 8
@@ -1147,8 +1129,8 @@ export default function MaMaiChatScreen() {
                   </>
                 )}
               </View>
-            </View>
-          </Reanimated.View>
+            </Reanimated.View>
+          </View>
         )}
       </View>
     </Screen>
@@ -1403,8 +1385,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  mamaiBlock: {
+    alignItems: 'flex-start',
+    gap: 5,
+  },
+  mamaiSenderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 2,
+  },
+  mamaiSenderName: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '600',
+  },
   bubble: {
-    maxWidth: '71%',
+    maxWidth: '88%',
     paddingHorizontal: spacing.x3,
     paddingVertical: 10,
     borderRadius: 18,
