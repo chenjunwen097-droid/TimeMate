@@ -1879,26 +1879,7 @@ export function ConversationScreen({
         </View>
 
         <View style={styles.chatStage}>
-          <ComposerPanelTray
-            floating
-            panel={trayState.panel}
-            emojiMounted={trayState.emojiMounted}
-            reservedPanelHeight={trayState.reservedPanelHeight}
-            stationaryReveal={trayState.stationaryReveal}
-            keepEmojiUnderKeyboard={trayState.keepEmojiUnderKeyboard}
-            keepAddUnderKeyboard={trayState.keepAddUnderKeyboard}
-            panelHeight={keyboardMetrics.panelHeight}
-            panelOffset={panelOffset}
-            onSelectEmoji={(emoji) => insertEmojiRef.current(emoji)}
-            onClosePanel={() => closePanelRef.current()}
-            onAlbum={handleAlbum}
-            onCamera={handleCamera}
-            onFile={handleFile}
-            onStatus={handleStatus}
-            onBilateral={handleInitiateBilateral}
-          />
-          <View style={[styles.flex, styles.rigidBody]}>
-            <Reanimated.View style={[styles.listStage, listShiftStyle]}>
+          <Reanimated.View style={[styles.listStage, listShiftStyle]}>
               <GestureDetector gesture={listSimultaneousGesture}>
                 <FlatList
                   testID="conversation-scroll-view"
@@ -2478,7 +2459,26 @@ export function ConversationScreen({
           ) : null}
         </Reanimated.View>
 
-        <Reanimated.View style={composerShiftStyle}>
+        <ComposerPanelTray
+          floating
+          panel={trayState.panel}
+          emojiMounted={trayState.emojiMounted}
+          reservedPanelHeight={trayState.reservedPanelHeight}
+          stationaryReveal={trayState.stationaryReveal}
+          keepEmojiUnderKeyboard={trayState.keepEmojiUnderKeyboard}
+          keepAddUnderKeyboard={trayState.keepAddUnderKeyboard}
+          panelHeight={keyboardMetrics.panelHeight}
+          panelOffset={panelOffset}
+          onSelectEmoji={(emoji) => insertEmojiRef.current(emoji)}
+          onClosePanel={() => closePanelRef.current()}
+          onAlbum={handleAlbum}
+          onCamera={handleCamera}
+          onFile={handleFile}
+          onStatus={handleStatus}
+          onBilateral={handleInitiateBilateral}
+        />
+
+        <Reanimated.View style={[styles.composerLayer, composerShiftStyle]}>
         {copyToast ? (
           <View style={styles.copyToastPill}>
             <Ionicons name="checkmark-circle" size={14} color={colors.amberBright} />
@@ -2584,7 +2584,6 @@ export function ConversationScreen({
           />
         </View>
           </Reanimated.View>
-          </View>
         </View>
       </View>
 
@@ -3314,9 +3313,10 @@ const styles = StyleSheet.create({
   chatStage: {
     flex: 1,
     overflow: 'hidden',
+    backgroundColor: colors.desk,
   },
-  rigidBody: {
-    zIndex: 2,
+  composerLayer: {
+    zIndex: 5,
     backgroundColor: colors.desk,
   },
   header: {
