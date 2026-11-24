@@ -4,6 +4,7 @@ import { Keyboard, Text } from 'react-native';
 
 import {
   composerBottomPadding,
+  estimateDeviceKeyboardHeight,
   manualKeyboardPadding,
   panelHeightFromKeyboard,
   useKeyboardMetrics,
@@ -22,7 +23,7 @@ describe('keyboard overlap', () => {
   it('uses the measured keyboard height only to size switchable panels', () => {
     expect(panelHeightFromKeyboard(240)).toBe(240);
     expect(panelHeightFromKeyboard(330)).toBe(330);
-    expect(panelHeightFromKeyboard(null)).toBe(300);
+    expect(panelHeightFromKeyboard(null)).toBe(estimateDeviceKeyboardHeight());
   });
 
   it('keeps only the bottom safe area under the composer', () => {
@@ -56,7 +57,7 @@ describe('keyboard overlap', () => {
         visible: false,
         height: null,
         lastHeight: null,
-        panelHeight: 300,
+        panelHeight: estimateDeviceKeyboardHeight(),
       });
     } finally {
       Object.defineProperty(Keyboard, 'metrics', {

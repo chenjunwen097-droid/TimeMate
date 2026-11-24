@@ -6,6 +6,13 @@ const MAX_CACHED_MESSAGES = 25;
 const partnerMessageCache = new Map<string, RealtimeMessage[]>();
 let mamaiMessageCache: MaMaiApiMessage[] | null = null;
 
+export function buildPartnerCacheKey(
+  userId: string,
+  partnerName: string,
+): string {
+  return `${userId}:${partnerName}`;
+}
+
 export function getCachedPartnerMessages(
   cacheKey: string,
 ): RealtimeMessage[] | null {

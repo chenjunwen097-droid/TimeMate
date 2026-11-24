@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
-import { ScrollView } from 'react-native';
+import { FlatList } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type {
@@ -225,7 +225,7 @@ describe('Suspended MaMaiSheet in ConversationScreen', () => {
   });
 
   it('automatically scrolls to the latest history message when opening MaMaiSheet from conversation', async () => {
-    const scrollToEndSpy = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+    const scrollToOffsetSpy = jest.spyOn(FlatList.prototype, 'scrollToOffset');
     const convTransport = createConversationTransport([
       message('msg-3', bobId, '今晚一起吃饭吗'),
     ]);
@@ -266,12 +266,16 @@ describe('Suspended MaMaiSheet in ConversationScreen', () => {
       </SafeAreaProvider>,
     );
 
-    scrollToEndSpy.mockClear();
+    scrollToOffsetSpy.mockClear();
     await fireEvent.press(screen.getByLabelText('打开麦麦'));
     expect(await screen.findByText('这是麦麦最新的一条回应消息')).toBeTruthy();
+    expect(screen.getByTestId('mamai-sheet-list').props.inverted).toBe(true);
     await waitFor(() =>
-      expect(scrollToEndSpy).toHaveBeenCalledWith({ animated: false }),
+      expect(scrollToOffsetSpy).toHaveBeenCalledWith({
+        offset: 0,
+        animated: false,
+      }),
     );
-    scrollToEndSpy.mockRestore();
+    scrollToOffsetSpy.mockRestore();
   });
 });

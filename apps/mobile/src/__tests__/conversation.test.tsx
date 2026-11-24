@@ -3,11 +3,11 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import {
   BackHandler,
+  FlatList,
   Linking,
   PanResponder,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
 } from 'react-native';
@@ -427,7 +427,7 @@ describe('Couple Conversation', () => {
   });
 
   it('scrolls to the bottom on entry and after sending messages', async () => {
-    const scrollToEndSpy = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+    const scrollToOffsetSpy = jest.spyOn(FlatList.prototype, 'scrollToOffset');
     let resolveSend!: (value: RealtimeMessage) => void;
     const sendMessage = jest.fn(
       () =>
@@ -446,38 +446,37 @@ describe('Couple Conversation', () => {
     );
 
     expect(await screen.findByText('历史消息一')).toBeTruthy();
-    await waitFor(() => expect(scrollToEndSpy).toHaveBeenCalled());
-
     const scrollView = screen.getByTestId('conversation-scroll-view');
-    scrollToEndSpy.mockClear();
-    await fireEvent(scrollView, 'layout', {
-      nativeEvent: { layout: { width: 390, height: 500 } },
-    });
-    expect(scrollToEndSpy).toHaveBeenCalled();
+    expect(scrollView.props.inverted).toBe(true);
+    await waitFor(() =>
+      expect(scrollToOffsetSpy).toHaveBeenCalledWith({ offset: 0, animated: false }),
+    );
 
     await fireEvent.scroll(scrollView, {
       nativeEvent: {
-        contentOffset: { y: 100 },
+        contentOffset: { y: 400 },
         contentSize: { height: 1200, width: 390 },
         layoutMeasurement: { height: 500, width: 390 },
       },
     });
     expect(await screen.findByLabelText('回到底部')).toBeTruthy();
 
-    scrollToEndSpy.mockClear();
+    scrollToOffsetSpy.mockClear();
     await fireEvent.changeText(screen.getByLabelText('消息输入框'), '新发出一条');
     await fireEvent.press(screen.getByLabelText('发送消息'));
 
     expect(screen.queryByLabelText('回到底部')).toBeNull();
-    await waitFor(() => expect(scrollToEndSpy).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(scrollToOffsetSpy).toHaveBeenCalledWith({ offset: 0, animated: false }),
+    );
 
-    scrollToEndSpy.mockClear();
+    scrollToOffsetSpy.mockClear();
     await act(async () => {
       resolveSend(message('server-new', aliceId, '新发出一条'));
     });
     await waitFor(() => expect(screen.getByText('已发送')).toBeTruthy());
-    expect(scrollToEndSpy).toHaveBeenCalled();
-    scrollToEndSpy.mockRestore();
+    expect(scrollToOffsetSpy).toHaveBeenCalledWith({ offset: 0, animated: false });
+    scrollToOffsetSpy.mockRestore();
   });
 
   it('shows a bottom arrow when scrolled up and replaces it with unread message count on new partner messages', async () => {

@@ -10,6 +10,11 @@ import { Screen } from '@/components/AppChrome';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
 import { createLiveConversationTransport } from '@/messages/liveTransport';
+import {
+  buildPartnerCacheKey,
+  setCachedMaMaiMessages,
+  setCachedPartnerMessages,
+} from '@/messages/messageCache';
 import type { ChatSummary } from '@/messages/transport';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { MaMaiMessage } from '@/prototype/types';
@@ -188,7 +193,7 @@ export function MessagesScreenView({
 }
 
 export default function MessagesScreen() {
-  const { request, accessToken } = useAuth();
+  const { request, accessToken, user } = useAuth();
   const { couple } = useCouple();
   const isPaired = Boolean(couple);
   const { composerDraft, mamaiMessages, mamaiUnread, markMaMaiRead } =
@@ -222,15 +227,25 @@ export default function MessagesScreen() {
       let active = true;
       const load = async () => {
         try {
-          const [summary, mamaiHistory] = await Promise.all([
+          const [summary, mamaiHistory, partnerPage] = await Promise.all([
             isPaired
               ? getChatSummary(request)
               : Promise.resolve<ChatSummary>({ latest: null, unread_count: 0 }),
-            mamaiTransport ? mamaiTransport.loadHistory(10) : Promise.resolve(null),
+            mamaiTransport ? mamaiTransport.loadHistory(25) : Promise.resolve(null),
+            isPaired && liveTransport
+              ? liveTransport.loadPage().catch(() => null)
+              : Promise.resolve(null),
           ]);
           if (!active) return;
           setPartnerSummary(summary);
+          if (partnerPage && user && couple) {
+            setCachedPartnerMessages(
+              buildPartnerCacheKey(user.id, couple.partner.nickname || '你的伴侣'),
+              partnerPage.items,
+            );
+          }
           if (mamaiHistory) {
+            setCachedMaMaiMessages(mamaiHistory.items);
             const latestNonDivider = [...mamaiHistory.items]
               .reverse()
               .find((item) => item.role !== 'divider');
@@ -272,7 +287,7 @@ export default function MessagesScreen() {
         clearInterval(timer);
         unsubscribe?.();
       };
-    }, [isPaired, liveTransport, mamaiTransport, request]),
+    }, [couple, isPaired, liveTransport, mamaiTransport, request, user]),
   );
 
   const effectiveMaMaiLatest = accessToken

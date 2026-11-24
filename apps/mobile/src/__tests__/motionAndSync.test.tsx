@@ -1,7 +1,14 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
+import * as SecureStore from 'expo-secure-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FloatingTabBar } from '@/components/FloatingTabBar';
+import {
+  estimateDeviceKeyboardHeight,
+  hydratePersistedKeyboardHeight,
+  persistMeasuredKeyboardHeight,
+  resetCachedKeyboardHeightForTests,
+} from '@/components/keyboardOverlap';
 import {
   LaunchSplashOverlay,
   MIN_LAUNCH_SPLASH_MS,
@@ -20,6 +27,11 @@ import {
 } from '@/messages/messageCache';
 import type { RealtimeMessage } from '@/messages/transport';
 
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async () => undefined),
+}));
+
 describe('listGesture', () => {
   it('opens keyboard when swiping up at bottom regardless of current input state', () => {
     expect(
@@ -37,8 +49,19 @@ describe('listGesture', () => {
         dx: -4,
         dy: -40,
         hasOpenInput: true,
+        keyboardAlreadyOpen: false,
       }),
     ).toBe('open_keyboard');
+
+    expect(
+      resolveListGestureMove({
+        wasAtBottom: true,
+        dx: 0,
+        dy: -40,
+        hasOpenInput: true,
+        keyboardAlreadyOpen: true,
+      }),
+    ).toBe('none');
   });
 
   it('dismisses keyboard/toolbars on swipe down, non-bottom swipe up, or tap', () => {
@@ -128,8 +151,32 @@ describe('messageCache', () => {
   });
 });
 
+describe('adaptive keyboard height persistence', () => {
+  beforeEach(() => {
+    resetCachedKeyboardHeightForTests();
+    jest.clearAllMocks();
+  });
+
+  it('estimates device keyboard height proportionally and persists measured IME height', async () => {
+    expect(estimateDeviceKeyboardHeight(800)).toBe(288);
+    expect(estimateDeviceKeyboardHeight(1200)).toBe(380);
+    expect(estimateDeviceKeyboardHeight(600)).toBe(260);
+
+    await persistMeasuredKeyboardHeight(334);
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+      'timemate.measured_keyboard_height_v1',
+      '334',
+    );
+
+    resetCachedKeyboardHeightForTests();
+    (SecureStore.getItemAsync as jest.Mock).mockResolvedValueOnce('352');
+    expect(await hydratePersistedKeyboardHeight()).toBe(352);
+  });
+});
+
 describe('LaunchSplashOverlay', () => {
-  it('stays visible until both 1.5s minimum duration and appReady are satisfied', async () => {
+  it('stays visible until both 1.1s minimum JS duration and appReady are satisfied', async () => {
+    expect(MIN_LAUNCH_SPLASH_MS).toBe(1100);
     jest.useFakeTimers();
     const screen = await render(
       <LaunchSplashOverlay appReady={false} forceVisibleForTests />,

@@ -12,9 +12,10 @@ import Reanimated, {
 
 import { colors, fonts, spacing } from '@/theme';
 
-export const MIN_LAUNCH_SPLASH_MS = 1500;
-const EXIT_DURATION_MS = 320;
+export const MIN_LAUNCH_SPLASH_MS = 1100;
+const EXIT_DURATION_MS = 280;
 const APP_ICON = require('../../assets/icon.png');
+const GLOW_ASSET = require('../../assets/images/splash-warm-glow.png');
 
 export function LaunchSplashOverlay({
   appReady,
@@ -27,9 +28,9 @@ export function LaunchSplashOverlay({
   const [minDurationElapsed, setMinDurationElapsed] = useState(skipInTests);
   const [dismissed, setDismissed] = useState(skipInTests);
 
-  const iconScale = useSharedValue(0.88);
+  const iconScale = useSharedValue(0.94);
   const contentOpacity = useSharedValue(0);
-  const glowOpacity = useSharedValue(0.22);
+  const glowOpacity = useSharedValue(0.32);
   const glowScale = useSharedValue(0.92);
   const overlayOpacity = useSharedValue(1);
   const overlayScale = useSharedValue(1);
@@ -37,25 +38,25 @@ export function LaunchSplashOverlay({
   useEffect(() => {
     if (skipInTests) return undefined;
     iconScale.value = withTiming(1, {
-      duration: 520,
+      duration: 420,
       easing: Easing.out(Easing.cubic),
     });
     contentOpacity.value = withTiming(1, {
-      duration: 420,
+      duration: 340,
       easing: Easing.out(Easing.cubic),
     });
     glowOpacity.value = withRepeat(
       withSequence(
-        withTiming(0.68, { duration: 760, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.36, { duration: 760, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.88, { duration: 640, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.45, { duration: 640, easing: Easing.inOut(Easing.ease) }),
       ),
       -1,
       true,
     );
     glowScale.value = withRepeat(
       withSequence(
-        withTiming(1.08, { duration: 760, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.96, { duration: 760, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1.1, { duration: 640, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.95, { duration: 640, easing: Easing.inOut(Easing.ease) }),
       ),
       -1,
       true,
@@ -81,7 +82,7 @@ export function LaunchSplashOverlay({
       const doneTimer = setTimeout(() => setDismissed(true), EXIT_DURATION_MS);
       return () => clearTimeout(doneTimer);
     }
-    overlayScale.value = withTiming(1.04, {
+    overlayScale.value = withTiming(1.03, {
       duration: EXIT_DURATION_MS,
       easing: Easing.out(Easing.cubic),
     });
@@ -127,7 +128,11 @@ export function LaunchSplashOverlay({
       style={[styles.overlay, overlayAnimatedStyle]}
     >
       <View style={styles.centerStage}>
-        <Reanimated.View style={[styles.haloOuter, glowAnimatedStyle]} />
+        <Reanimated.Image
+          source={GLOW_ASSET}
+          resizeMode="contain"
+          style={[styles.diffusedGlow, glowAnimatedStyle]}
+        />
         <Reanimated.View style={[styles.iconFrame, iconAnimatedStyle]}>
           <Image source={APP_ICON} style={styles.iconImage} resizeMode="cover" />
         </Reanimated.View>
@@ -151,16 +156,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  haloOuter: {
+  diffusedGlow: {
     position: 'absolute',
-    width: 224,
-    height: 224,
-    borderRadius: 112,
-    backgroundColor: 'rgba(221, 161, 94, 0.24)',
-    shadowColor: colors.amberBright,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.55,
-    shadowRadius: 42,
+    width: 340,
+    height: 340,
   },
   iconFrame: {
     width: 120,

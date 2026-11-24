@@ -4,12 +4,14 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useMemo, useRef } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createCommonMemoryTransport } from '@/api/commonMemories';
 import { sendSharedMessage } from '@/api/messages';
 import { createStatusCardTransport } from '@/api/statusCards';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
+import { useKeyboardMetrics } from '@/components/keyboardOverlap';
 import { AppKeyboardProvider } from '@/components/keyboardSync';
 import { LaunchSplashOverlay } from '@/components/LaunchSplashOverlay';
 import { CoupleProvider, useCouple } from '@/couples/CoupleContext';
@@ -20,6 +22,11 @@ import { colors, fonts, spacing } from '@/theme';
 
 if (Platform.OS !== 'web' && !process.env.JEST_WORKER_ID) {
   SplashScreen.preventAutoHideAsync().catch(() => undefined);
+}
+
+function KeyboardHeightObserver() {
+  useKeyboardMetrics();
+  return null;
 }
 
 export default function RootLayout() {
@@ -36,18 +43,21 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <SafeAreaProvider onLayout={handleRootLayout}>
-      <AppKeyboardProvider>
-        <AuthProvider>
-          <CoupleBoundary>
-            <PrototypeBoundary>
-              <StatusBar style="light" />
-              <RootNavigator fontsLoaded={fontsLoaded} />
-            </PrototypeBoundary>
-          </CoupleBoundary>
-        </AuthProvider>
-      </AppKeyboardProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.rootStage}>
+      <SafeAreaProvider onLayout={handleRootLayout}>
+        <AppKeyboardProvider>
+          <KeyboardHeightObserver />
+          <AuthProvider>
+            <CoupleBoundary>
+              <PrototypeBoundary>
+                <StatusBar style="light" />
+                <RootNavigator fontsLoaded={fontsLoaded} />
+              </PrototypeBoundary>
+            </CoupleBoundary>
+          </AuthProvider>
+        </AppKeyboardProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 

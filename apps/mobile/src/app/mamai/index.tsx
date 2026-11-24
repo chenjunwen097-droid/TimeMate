@@ -8,6 +8,7 @@ import {
   Animated,
   BackHandler,
   Easing,
+  FlatList,
   type GestureResponderEvent,
   Keyboard,
   Platform,
@@ -51,6 +52,7 @@ import {
   setCachedMaMaiMessages,
 } from '@/messages/messageCache';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
+import type { VoiceRecorder } from '@/privateVent/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
 import { colors, fonts, radius, spacing } from '@/theme';
@@ -113,6 +115,7 @@ export default function MaMaiChatScreen() {
 
   const inputRef = useRef<{ focus: () => void; blur?: () => void } | null>(null);
   const scrollRef = useRef<{
+    scrollToOffset?: (options: { offset: number; animated?: boolean }) => void;
     scrollToEnd: (options?: { animated?: boolean }) => void;
   } | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -127,14 +130,16 @@ export default function MaMaiChatScreen() {
   const startYRef = useRef(0);
   const lastDyRef = useRef(0);
 
-  const audioRecorder = useAudioRecorder({
-    ...RecordingPresets.HIGH_QUALITY,
-    isMeteringEnabled: true,
-  });
-  const voiceRecorder = useMemo(
-    () => createExpoVoiceRecorder(audioRecorder),
-    [audioRecorder],
+  const [recorderReady, setRecorderReady] = useState(() =>
+    Boolean(process.env.JEST_WORKER_ID),
   );
+  const [voiceRecorder, setVoiceRecorder] = useState<VoiceRecorder | null>(null);
+  useEffect(() => {
+    if (process.env.JEST_WORKER_ID) return undefined;
+    return scheduleAfterTransition(() => {
+      setRecorderReady(true);
+    }, 280);
+  }, []);
   const speechToTextTransport = useMemo(
     () => createSpeechToTextTransport(request),
     [request],
@@ -222,6 +227,14 @@ export default function MaMaiChatScreen() {
     [],
   );
 
+  const scrollListToBottom = useCallback((animated = false) => {
+    if (typeof scrollRef.current?.scrollToOffset === 'function') {
+      scrollRef.current.scrollToOffset({ offset: 0, animated });
+    } else {
+      scrollRef.current?.scrollToEnd({ animated });
+    }
+  }, []);
+
   const sendTextMessage = useCallback(
     async (rawText: string) => {
       const trimmed = rawText.trim();
@@ -230,7 +243,7 @@ export default function MaMaiChatScreen() {
       if (!mamaiTransport) {
         sendMaMaiMessage(trimmed);
         requestAnimationFrame(() => {
-          scrollRef.current?.scrollToEnd({ animated: true });
+          scrollListToBottom(true);
         });
         return;
       }
@@ -249,7 +262,7 @@ export default function MaMaiChatScreen() {
       };
       setLiveMessages((current) => [...(current ?? []), optimisticUser]);
       requestAnimationFrame(() => {
-        scrollRef.current?.scrollToEnd({ animated: true });
+        scrollListToBottom(true);
       });
 
       try {
@@ -265,7 +278,7 @@ export default function MaMaiChatScreen() {
               onDelta: (delta) => {
                 setStreamingReply((prev) => `${prev ?? ''}${delta}`);
                 requestAnimationFrame(() => {
-                  scrollRef.current?.scrollToEnd({ animated: true });
+                  scrollListToBottom(true);
                 });
               },
             })
@@ -278,7 +291,9 @@ export default function MaMaiChatScreen() {
           );
           const hasUser = replaced.some((item) => item.id === result.user_message.id);
           const withUser = hasUser ? replaced : [...replaced, result.user_message];
-          return [...withUser, result.assistant_message];
+          const next = [...withUser, result.assistant_message];
+          setCachedMaMaiMessages(next);
+          return next;
         });
         if (result.quick_prompts.length > 0) {
           setServerPrompts(result.quick_prompts);
@@ -292,11 +307,11 @@ export default function MaMaiChatScreen() {
         setStreamingReply(null);
         setSendingLive(false);
         requestAnimationFrame(() => {
-          scrollRef.current?.scrollToEnd({ animated: true });
+          scrollListToBottom(true);
         });
       }
     },
-    [mamaiTransport, sendMaMaiMessage, sendingLive, transcribing],
+    [mamaiTransport, scrollListToBottom, sendMaMaiMessage, sendingLive, transcribing],
   );
 
   const send = useCallback(() => {
@@ -321,12 +336,12 @@ export default function MaMaiChatScreen() {
         setServerPrompts(response.quick_prompts);
       }
       requestAnimationFrame(() => {
-        scrollRef.current?.scrollToEnd({ animated: true });
+        scrollListToBottom(true);
       });
     } catch {
       setLiveError('暂时无法切换新话题，请稍后重试。');
     }
-  }, [mamaiMessages.length, mamaiTransport, sendingLive]);
+  }, [mamaiMessages.length, mamaiTransport, scrollListToBottom, sendingLive]);
 
   const handleRequestConflictAnalysis = async (item: MaMaiApiMessage) => {
     if (!mamaiTransport?.requestConflictAnalysis || analyzingMessageId) return;
@@ -353,6 +368,7 @@ export default function MaMaiChatScreen() {
 
   const startVoice = useCallback(async (): Promise<boolean> => {
     setVoiceError(null);
+    if (!voiceRecorder) return false;
     const granted = await voiceRecorder.requestPermission();
     if (!granted) {
       setVoiceError('需要麦克风权限才能发送语音。');
@@ -392,6 +408,7 @@ export default function MaMaiChatScreen() {
       setRecordingDurationMs(0);
       setRecordingMetering(-45);
 
+      if (!voiceRecorder) return;
       if (shouldCancel) {
         await voiceRecorder.cancel().catch(() => undefined);
         return;
@@ -525,8 +542,40 @@ export default function MaMaiChatScreen() {
       : localDividers[localDividers.length - 1] === mamaiMessages.length ||
         mamaiMessages.length <= 3;
 
+  type MaMaiListItem =
+    | { kind: 'live'; key: string; message: MaMaiApiMessage }
+    | {
+        kind: 'local';
+        key: string;
+        message: (typeof mamaiMessages)[number];
+        showDividerAfter: boolean;
+      };
+
+  const mamaiListItems = useMemo<MaMaiListItem[]>(() => {
+    if (liveMessages !== null) {
+      return [...liveMessages]
+        .reverse()
+        .map((message) => ({ kind: 'live' as const, key: message.id, message }));
+    }
+    return [...mamaiMessages]
+      .reverse()
+      .map((message, revIndex) => {
+        const origIndex = mamaiMessages.length - 1 - revIndex;
+        return {
+          kind: 'local' as const,
+          key: message.id,
+          message,
+          showDividerAfter: localDividers.includes(origIndex + 1),
+        };
+      });
+  }, [liveMessages, localDividers, mamaiMessages]);
+  const isMaMaiInverted = mamaiListItems.length > 0;
+
   return (
     <Screen scroll={false} padded={false} bottomInset={false}>
+      {recorderReady ? (
+        <DeferredMaMaiRecorderMount onRecorder={setVoiceRecorder} />
+      ) : null}
       <View style={styles.flex}>
         <View style={styles.topChrome}>
           <View style={styles.header}>
@@ -612,222 +661,31 @@ export default function MaMaiChatScreen() {
           </ScrollView>
         ) : (
           <Reanimated.View style={[styles.flex, styles.rigidBody, rigidBodyStyle]}>
-            <ScrollView
+            <FlatList
               ref={(node) => {
                 scrollRef.current = node as unknown as {
+                  scrollToOffset?: (options: {
+                    offset: number;
+                    animated?: boolean;
+                  }) => void;
                   scrollToEnd: (options?: { animated?: boolean }) => void;
                 } | null;
               }}
               style={styles.flex}
+              data={mamaiListItems}
+              inverted={isMaMaiInverted}
+              keyExtractor={(item) => item.key}
+              initialNumToRender={12}
+              maxToRenderPerBatch={8}
+              windowSize={5}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.messages}
+              contentContainerStyle={[
+                styles.messages,
+                isMaMaiInverted && styles.invertedMessages,
+              ]}
               showsVerticalScrollIndicator={false}
-              onContentSizeChange={() =>
-                scrollRef.current?.scrollToEnd({ animated: false })
-              }
-              onLayout={() => scrollRef.current?.scrollToEnd({ animated: false })}
-            >
-              <Text style={styles.dayLabel}>今天</Text>
-              {liveMessages !== null ? (
+              ListHeaderComponent={
                 <>
-                  {liveMessages.length === 0 ? (
-                    <View style={styles.openerCard}>
-                      <Text style={styles.openerText}>
-                        {'这里是只属于你的深夜暖灯角落\n无论只是想吐槽，还是想理清楚心事，随时开口'}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  {liveMessages.map((message) => {
-                    if (message.role === 'divider') {
-                      return (
-                        <View key={message.id} style={styles.dividerRow}>
-                          <View style={styles.dividerLine} />
-                          <Text style={styles.dividerText}>
-                            {message.content || '开始新话题'}
-                          </Text>
-                          <View style={styles.dividerLine} />
-                        </View>
-                      );
-                    }
-
-                    if (message.role === 'system_card') {
-                      const isStateCard = message.card_type === 'relationship_state';
-                      const analysisRecord = analysisByMessageId[message.id];
-                      return (
-                        <View key={message.id} style={styles.systemCard}>
-                          <View style={styles.systemCardHead}>
-                            <Ionicons
-                              name={isStateCard ? 'pulse-outline' : 'heart-outline'}
-                              size={15}
-                              color={colors.amberBright}
-                            />
-                            <Text style={styles.systemCardTitle}>
-                              {isStateCard ? '关系沟通状态卡片' : '安全支持提示'}
-                            </Text>
-                          </View>
-                          <Text style={styles.messageText}>{message.content}</Text>
-                          {isStateCard &&
-                          mamaiTransport?.requestConflictAnalysis &&
-                          !analysisRecord ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="请麦麦帮我梳理"
-                              disabled={analyzingMessageId === message.id}
-                              onPress={() => void handleRequestConflictAnalysis(message)}
-                              style={styles.fillComposerButton}
-                            >
-                              {analyzingMessageId === message.id ? (
-                                <ActivityIndicator size="small" color={colors.amberOn} />
-                              ) : (
-                                <Text style={styles.fillComposerText}>请麦麦帮我梳理</Text>
-                              )}
-                            </Pressable>
-                          ) : null}
-                          {analysisError ? (
-                            <Text style={styles.voiceError}>{analysisError}</Text>
-                          ) : null}
-                          {analysisRecord ? (
-                            <View style={styles.analysisBox}>
-                              {!analysisRecord.sufficient_evidence ||
-                              !analysisRecord.analysis ? (
-                                <Text style={styles.draftCalloutText}>
-                                  {analysisRecord.evidence_gap_reason ??
-                                    '当前对话证据尚不足以生成双方视角梳理。'}
-                                </Text>
-                              ) : (
-                                <>
-                                  <Text style={styles.analysisSummary}>
-                                    {analysisRecord.analysis.summary}
-                                  </Text>
-                                  <Text style={styles.analysisDetail}>
-                                    你这边：
-                                    {
-                                      analysisRecord.analysis.requester_perspective
-                                        .underlying_need
-                                    }
-                                  </Text>
-                                  <Text style={styles.analysisDetail}>
-                                    {partnerName}那边：
-                                    {
-                                      analysisRecord.analysis.partner_perspective
-                                        .underlying_need
-                                    }
-                                  </Text>
-                                  {analysisRecord.analysis.recommendations.map((rec) => (
-                                    <View key={rec} style={styles.draftCallout}>
-                                      <Text style={styles.draftCalloutText}>
-                                        参考表达：「{rec}」
-                                      </Text>
-                                      <Pressable
-                                        accessibilityRole="button"
-                                        accessibilityLabel="填入聊天输入框"
-                                        onPress={() => handleFillInCoupleChat(rec)}
-                                        style={styles.fillComposerButton}
-                                      >
-                                        <Text style={styles.fillComposerText}>
-                                          填入聊天输入框
-                                        </Text>
-                                      </Pressable>
-                                    </View>
-                                  ))}
-                                </>
-                              )}
-                            </View>
-                          ) : null}
-                        </View>
-                      );
-                    }
-
-                    const mine = message.role === 'user';
-                    const time = new Date(message.created_at).toLocaleTimeString(
-                      'zh-CN',
-                      {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        hour12: false,
-                      },
-                    );
-                    return (
-                      <View
-                        key={message.id}
-                        style={[styles.messageRow, mine && styles.messageRowMine]}
-                      >
-                        {!mine ? (
-                          <View style={styles.smallAvatar}>
-                            <MaMaiAvatar size={40} />
-                          </View>
-                        ) : null}
-                        {mine ? <Text style={styles.time}>{time}</Text> : null}
-                        <View
-                          style={[
-                            styles.bubble,
-                            mine ? styles.myBubble : styles.mamaiBubble,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.messageText,
-                              mine && styles.myMessageText,
-                            ]}
-                          >
-                            {message.content}
-                          </Text>
-                          {!mine && message.table ? (
-                            <MaMaiTableView table={message.table} />
-                          ) : null}
-                          {!mine && message.questions && message.questions.length > 0 ? (
-                            <MaMaiQuestionGroupView
-                              questions={message.questions}
-                              disabled={sendingLive}
-                              onSubmitAnswers={(answerText) => void sendTextMessage(answerText)}
-                            />
-                          ) : null}
-                          {!mine && message.draft_cards && message.draft_cards.length > 0 ? (
-                            <MaMaiDraftCardsView
-                              draftCards={message.draft_cards}
-                              onFill={handleFillInCoupleChat}
-                            />
-                          ) : !mine && message.suggested_draft ? (
-                            <View style={styles.draftCallout}>
-                              <Text style={styles.draftCalloutText}>
-                                参考表达：「{message.suggested_draft}」
-                              </Text>
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="填入聊天输入框"
-                                onPress={() =>
-                                  message.suggested_draft &&
-                                  handleFillInCoupleChat(message.suggested_draft)
-                                }
-                                style={styles.fillComposerButton}
-                              >
-                                <Ionicons
-                                  name="return-down-back-outline"
-                                  size={14}
-                                  color={colors.amberOn}
-                                />
-                                <Text style={styles.fillComposerText}>
-                                  填入聊天输入框
-                                </Text>
-                              </Pressable>
-                            </View>
-                          ) : null}
-                        </View>
-                        {!mine ? <Text style={styles.time}>{time}</Text> : null}
-                        {mine ? (
-                          <View style={styles.smallAvatar}>
-                            <UserAvatar
-                              avatarKey={user?.avatar_key}
-                              avatarUrl={user?.avatar_url}
-                              size={40}
-                            />
-                          </View>
-                        ) : null}
-                      </View>
-                    );
-                  })}
-
                   {streamingReply !== null ? (
                     <View style={styles.messageRow}>
                       <View style={styles.smallAvatar}>
@@ -842,13 +700,36 @@ export default function MaMaiChatScreen() {
                       </View>
                     </View>
                   ) : null}
+                  {showPromptCards ? (
+                    <MaMaiPromptCards
+                      prompts={dynamicPrompts}
+                      onSelectPrompt={(suggestion) => {
+                        setVoiceMode(false);
+                        void sendTextMessage(suggestion);
+                      }}
+                      onRefreshPrompts={() => setPromptVariant((v) => v + 1)}
+                    />
+                  ) : null}
                 </>
-              ) : (
-                mamaiMessages.map((message, index) => {
+              }
+              ListFooterComponent={
+                <>
+                  {liveMessages !== null && liveMessages.length === 0 ? (
+                    <View style={styles.openerCard}>
+                      <Text style={styles.openerText}>
+                        {'这里是只属于你的深夜暖灯角落\n无论只是想吐槽，还是想理清楚心事，随时开口'}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <Text style={styles.dayLabel}>今天</Text>
+                </>
+              }
+              renderItem={({ item }) => {
+                if (item.kind === 'local') {
+                  const message = item.message;
                   const mine = message.author === 'me';
-                  const showDividerAfter = localDividers.includes(index + 1);
                   return (
-                    <View key={message.id}>
+                    <View>
                       <View
                         style={[styles.messageRow, mine && styles.messageRowMine]}
                       >
@@ -884,7 +765,7 @@ export default function MaMaiChatScreen() {
                           </View>
                         ) : null}
                       </View>
-                      {showDividerAfter ? (
+                      {item.showDividerAfter ? (
                         <View style={styles.dividerRow}>
                           <View style={styles.dividerLine} />
                           <Text style={styles.dividerText}>开始新话题</Text>
@@ -893,20 +774,189 @@ export default function MaMaiChatScreen() {
                       ) : null}
                     </View>
                   );
-                })
-              )}
+                }
 
-              {showPromptCards ? (
-                <MaMaiPromptCards
-                  prompts={dynamicPrompts}
-                  onSelectPrompt={(suggestion) => {
-                    setVoiceMode(false);
-                    void sendTextMessage(suggestion);
-                  }}
-                  onRefreshPrompts={() => setPromptVariant((v) => v + 1)}
-                />
-              ) : null}
-            </ScrollView>
+                const message = item.message;
+                if (message.role === 'divider') {
+                  return (
+                    <View style={styles.dividerRow}>
+                      <View style={styles.dividerLine} />
+                      <Text style={styles.dividerText}>
+                        {message.content || '开始新话题'}
+                      </Text>
+                      <View style={styles.dividerLine} />
+                    </View>
+                  );
+                }
+
+                if (message.role === 'system_card') {
+                  const isStateCard = message.card_type === 'relationship_state';
+                  const analysisRecord = analysisByMessageId[message.id];
+                  return (
+                    <View style={styles.systemCard}>
+                      <View style={styles.systemCardHead}>
+                        <Ionicons
+                          name={isStateCard ? 'pulse-outline' : 'heart-outline'}
+                          size={15}
+                          color={colors.amberBright}
+                        />
+                        <Text style={styles.systemCardTitle}>
+                          {isStateCard ? '关系沟通状态卡片' : '安全支持提示'}
+                        </Text>
+                      </View>
+                      <Text style={styles.messageText}>{message.content}</Text>
+                      {isStateCard &&
+                      mamaiTransport?.requestConflictAnalysis &&
+                      !analysisRecord ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="请麦麦帮我梳理"
+                          disabled={analyzingMessageId === message.id}
+                          onPress={() => void handleRequestConflictAnalysis(message)}
+                          style={styles.fillComposerButton}
+                        >
+                          {analyzingMessageId === message.id ? (
+                            <ActivityIndicator size="small" color={colors.amberOn} />
+                          ) : (
+                            <Text style={styles.fillComposerText}>请麦麦帮我梳理</Text>
+                          )}
+                        </Pressable>
+                      ) : null}
+                      {analysisError ? (
+                        <Text style={styles.voiceError}>{analysisError}</Text>
+                      ) : null}
+                      {analysisRecord ? (
+                        <View style={styles.analysisBox}>
+                          {!analysisRecord.sufficient_evidence ||
+                          !analysisRecord.analysis ? (
+                            <Text style={styles.draftCalloutText}>
+                              {analysisRecord.evidence_gap_reason ??
+                                '当前对话证据尚不足以生成双方视角梳理。'}
+                            </Text>
+                          ) : (
+                            <>
+                              <Text style={styles.analysisSummary}>
+                                {analysisRecord.analysis.summary}
+                              </Text>
+                              <Text style={styles.analysisDetail}>
+                                你这边：
+                                {
+                                  analysisRecord.analysis.requester_perspective
+                                    .underlying_need
+                                }
+                              </Text>
+                              <Text style={styles.analysisDetail}>
+                                {partnerName}那边：
+                                {
+                                  analysisRecord.analysis.partner_perspective
+                                    .underlying_need
+                                }
+                              </Text>
+                              {analysisRecord.analysis.recommendations.map((rec) => (
+                                <View key={rec} style={styles.draftCallout}>
+                                  <Text style={styles.draftCalloutText}>
+                                    参考表达：「{rec}」
+                                  </Text>
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="填入聊天输入框"
+                                    onPress={() => handleFillInCoupleChat(rec)}
+                                    style={styles.fillComposerButton}
+                                  >
+                                    <Text style={styles.fillComposerText}>
+                                      填入聊天输入框
+                                    </Text>
+                                  </Pressable>
+                                </View>
+                              ))}
+                            </>
+                          )}
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                }
+
+                const mine = message.role === 'user';
+                const time = new Date(message.created_at).toLocaleTimeString('zh-CN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: false,
+                });
+                return (
+                  <View style={[styles.messageRow, mine && styles.messageRowMine]}>
+                    {!mine ? (
+                      <View style={styles.smallAvatar}>
+                        <MaMaiAvatar size={40} />
+                      </View>
+                    ) : null}
+                    {mine ? <Text style={styles.time}>{time}</Text> : null}
+                    <View
+                      style={[
+                        styles.bubble,
+                        mine ? styles.myBubble : styles.mamaiBubble,
+                      ]}
+                    >
+                      <Text
+                        style={[styles.messageText, mine && styles.myMessageText]}
+                      >
+                        {message.content}
+                      </Text>
+                      {!mine && message.table ? (
+                        <MaMaiTableView table={message.table} />
+                      ) : null}
+                      {!mine && message.questions && message.questions.length > 0 ? (
+                        <MaMaiQuestionGroupView
+                          questions={message.questions}
+                          disabled={sendingLive}
+                          onSubmitAnswers={(answerText) => void sendTextMessage(answerText)}
+                        />
+                      ) : null}
+                      {!mine && message.draft_cards && message.draft_cards.length > 0 ? (
+                        <MaMaiDraftCardsView
+                          draftCards={message.draft_cards}
+                          onFill={handleFillInCoupleChat}
+                        />
+                      ) : !mine && message.suggested_draft ? (
+                        <View style={styles.draftCallout}>
+                          <Text style={styles.draftCalloutText}>
+                            参考表达：「{message.suggested_draft}」
+                          </Text>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="填入聊天输入框"
+                            onPress={() =>
+                              message.suggested_draft &&
+                              handleFillInCoupleChat(message.suggested_draft)
+                            }
+                            style={styles.fillComposerButton}
+                          >
+                            <Ionicons
+                              name="return-down-back-outline"
+                              size={14}
+                              color={colors.amberOn}
+                            />
+                            <Text style={styles.fillComposerText}>
+                              填入聊天输入框
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : null}
+                    </View>
+                    {!mine ? <Text style={styles.time}>{time}</Text> : null}
+                    {mine ? (
+                      <View style={styles.smallAvatar}>
+                        <UserAvatar
+                          avatarKey={user?.avatar_key}
+                          avatarUrl={user?.avatar_url}
+                          size={40}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              }}
+            />
 
             <View
               style={[
@@ -1105,6 +1155,25 @@ export default function MaMaiChatScreen() {
   );
 }
 
+function DeferredMaMaiRecorderMount({
+  onRecorder,
+}: {
+  onRecorder: (recorder: VoiceRecorder) => void;
+}) {
+  const audioRecorder = useAudioRecorder({
+    ...RecordingPresets.HIGH_QUALITY,
+    isMeteringEnabled: true,
+  });
+  const voiceRecorder = useMemo(
+    () => createExpoVoiceRecorder(audioRecorder),
+    [audioRecorder],
+  );
+  useEffect(() => {
+    onRecorder(voiceRecorder);
+  }, [onRecorder, voiceRecorder]);
+  return null;
+}
+
 function MaMaiVoiceOverlay({
   durationMs,
   metering,
@@ -1294,6 +1363,10 @@ const styles = StyleSheet.create({
     padding: spacing.x4,
     gap: spacing.x4,
     paddingBottom: spacing.x6,
+  },
+  invertedMessages: {
+    flexGrow: 1,
+    justifyContent: 'flex-end',
   },
   openerCard: {
     padding: spacing.x4,

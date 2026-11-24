@@ -5,6 +5,7 @@ export interface ListGestureMoveInput {
   dx: number;
   dy: number;
   hasOpenInput: boolean;
+  keyboardAlreadyOpen?: boolean;
 }
 
 export interface ListGestureEndInput {
@@ -15,7 +16,7 @@ export interface ListGestureEndInput {
 }
 
 const BOTTOM_SWIPE_UP_OPEN_THRESHOLD = -28;
-const DISMISS_SWIPE_THRESHOLD = 12;
+const DISMISS_SWIPE_THRESHOLD = 14;
 
 export function isHorizontalListGesture(dx: number, dy: number): boolean {
   return Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.4;
@@ -26,12 +27,13 @@ export function resolveListGestureMove({
   dx,
   dy,
   hasOpenInput,
+  keyboardAlreadyOpen = false,
 }: ListGestureMoveInput): ListGestureAction {
   if (isHorizontalListGesture(dx, dy)) {
     return 'none';
   }
   if (wasAtBottom && dy <= BOTTOM_SWIPE_UP_OPEN_THRESHOLD) {
-    return 'open_keyboard';
+    return keyboardAlreadyOpen ? 'none' : 'open_keyboard';
   }
   if (!hasOpenInput) {
     return 'none';

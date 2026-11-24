@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { router } from 'expo-router';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
   AppState,
   BackHandler,
+  FlatList,
   type GestureResponderEvent,
   Image,
   Keyboard,
@@ -22,6 +23,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
   useAnimatedStyle,
   useSharedValue,
@@ -60,6 +62,7 @@ import {
   resolveListGestureMove,
 } from '@/messages/listGesture';
 import {
+  buildPartnerCacheKey,
   getCachedPartnerMessages,
   setCachedPartnerMessages,
 } from '@/messages/messageCache';
@@ -90,9 +93,31 @@ import type {
 } from '@/status/types';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 import { copyToClipboard } from '@/utils/clipboard';
-import { useVoicePlayback } from './useVoicePlayback';
+import {
+  useDeferredVoicePlayback,
+  VoicePlaybackBridge,
+} from './useVoicePlayback';
 import { MediaPermissionError } from './attachments';
 import type { LocalMediaAsset, UploadedAttachment } from './attachments';
+
+function createListSimultaneousGesture(handlers: {
+  onBegin: () => void;
+  onUpdate: (translationX: number, translationY: number) => void;
+  onFinalize: () => void;
+}) {
+  const nativeListGesture = Gesture.Native();
+  const verticalPan = Gesture.Pan()
+    .runOnJS(true)
+    .activeOffsetY([-10, 10])
+    .failOffsetX([-16, 16])
+    .simultaneousWithExternalGesture(nativeListGesture)
+    .onBegin(() => handlers.onBegin())
+    .onUpdate((event) =>
+      handlers.onUpdate(event.translationX, event.translationY),
+    )
+    .onFinalize(() => handlers.onFinalize());
+  return Gesture.Simultaneous(nativeListGesture, verticalPan);
+}
 
 const statusOptions: {
   kind: PartnerStatusKind;
@@ -373,7 +398,7 @@ export function ConversationScreen({
     clearPartnerStatus,
     refreshCommonMemories,
   } = usePrototype();
-  const cacheKey = `${currentUserId}:${partnerName}`;
+  const cacheKey = buildPartnerCacheKey(currentUserId, partnerName);
   const [initialCachedMessages] = useState<RealtimeMessage[] | null>(() =>
     process.env.JEST_WORKER_ID ? null : getCachedPartnerMessages(cacheKey),
   );
@@ -422,7 +447,14 @@ export function ConversationScreen({
   const layoutTransitionUntilRef = useRef(0);
   const wasAtBottomBeforeTransitionRef = useRef(true);
   const panelClosingToKeyboardUntilRef = useRef(0);
+  const isInvertedList = messages.length > 0 || pendingMessages.length > 0;
+  const isInvertedRef = useRef(isInvertedList);
+  useEffect(() => {
+    isInvertedRef.current = isInvertedList;
+  }, [isInvertedList]);
+
   const messageListRef = useRef<{
+    scrollToOffset?: (options: { offset: number; animated?: boolean }) => void;
     scrollToEnd: (options?: { animated?: boolean }) => void;
     scrollTo?: (options: { y?: number; animated?: boolean }) => void;
   } | null>(null);
@@ -465,7 +497,20 @@ export function ConversationScreen({
   const [recordingMetering, setRecordingMetering] = useState(-45);
   const [cameraVisible, setCameraVisible] = useState(false);
   const [permissionScope, setPermissionScope] = useState<PermissionScope | null>(null);
-  const { player: voicePlayer, status: voicePlayerStatus } = useVoicePlayback();
+  const [voicePlaybackReady, setVoicePlaybackReady] = useState(() =>
+    Boolean(process.env.JEST_WORKER_ID),
+  );
+  useEffect(() => {
+    if (process.env.JEST_WORKER_ID) return undefined;
+    return scheduleAfterTransition(() => {
+      setVoicePlaybackReady(true);
+    }, 280);
+  }, []);
+  const {
+    player: voicePlayer,
+    status: voicePlayerStatus,
+    onPlaybackChange: handleVoicePlaybackChange,
+  } = useDeferredVoicePlayback(voicePlaybackReady);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
   const effectivePlayingVoiceId = voicePlayerStatus.didJustFinish
     ? null
@@ -870,7 +915,14 @@ export function ConversationScreen({
     pendingScrollToBottomRef.current = true;
     setIsAtBottom(true);
     setUnreadBelowCount(0);
-    messageListRef.current?.scrollToEnd({ animated });
+    if (
+      isInvertedRef.current &&
+      typeof messageListRef.current?.scrollToOffset === 'function'
+    ) {
+      messageListRef.current.scrollToOffset({ offset: 0, animated });
+    } else {
+      messageListRef.current?.scrollToEnd({ animated });
+    }
   }, []);
 
   const submitPendingMessage = async (pending: PendingMessage) => {
@@ -915,13 +967,23 @@ export function ConversationScreen({
       (pendingScrollToBottomRef.current || isAtBottomRef.current)
     ) {
       pendingScrollToBottomRef.current = false;
-      messageListRef.current?.scrollToEnd({ animated: false });
+      const scrollNow = () => {
+        if (
+          isInvertedRef.current &&
+          typeof messageListRef.current?.scrollToOffset === 'function'
+        ) {
+          messageListRef.current.scrollToOffset({ offset: 0, animated: false });
+        } else {
+          messageListRef.current?.scrollToEnd({ animated: false });
+        }
+      };
+      scrollNow();
       const frame = requestAnimationFrame(() => {
         if (
           !isLoadingOlderRef.current &&
           (pendingScrollToBottomRef.current || isAtBottomRef.current)
         ) {
-          messageListRef.current?.scrollToEnd({ animated: false });
+          scrollNow();
         }
       });
       return () => cancelAnimationFrame(frame);
@@ -933,9 +995,9 @@ export function ConversationScreen({
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
       scrollOffsetYRef.current = contentOffset.y;
-      const distanceFromBottom =
-        contentSize.height - (contentOffset.y + layoutMeasurement.height);
-      const atBottom = distanceFromBottom <= 48;
+      const atBottom = isInvertedRef.current
+        ? contentOffset.y <= 48
+        : contentSize.height - (contentOffset.y + layoutMeasurement.height) <= 48;
       if (
         !atBottom &&
         Date.now() < layoutTransitionUntilRef.current &&
@@ -1377,6 +1439,7 @@ export function ConversationScreen({
     emojiMounted: false,
     reservedPanelHeight: 0,
     stationaryReveal: false,
+    keepEmojiUnderKeyboard: false,
   });
   const insertEmojiRef = useRef<(emoji: string) => void>(() => undefined);
   const closePanelRef = useRef<() => void>(() => undefined);
@@ -1415,6 +1478,70 @@ export function ConversationScreen({
 
   const hasOpenInput =
     keyboardMetrics.visible || composerPanel !== null || composerVoiceMode;
+  const panStartRef = useRef<{ wasAtBottom: boolean; triggered: boolean } | null>(
+    null,
+  );
+  const panContextRef = useRef({
+    hasOpenInput: false,
+    keyboardVisible: false,
+    openKeyboard: () => undefined as void,
+    dismissAll: () => undefined as void,
+  });
+
+  useEffect(() => {
+    panContextRef.current = {
+      hasOpenInput,
+      keyboardVisible: keyboardMetrics.visible,
+      openKeyboard: () => setComposerFocusSignal((n) => n + 1),
+      dismissAll: dismissComposerAndKeyboard,
+    };
+  }, [dismissComposerAndKeyboard, hasOpenInput, keyboardMetrics.visible]);
+
+  const handlePanBegin = useCallback(() => {
+    panStartRef.current = {
+      wasAtBottom: isAtBottomRef.current,
+      triggered: false,
+    };
+  }, []);
+
+  const handlePanUpdate = useCallback(
+    (translationX: number, translationY: number) => {
+      const current = panStartRef.current;
+      if (!current || current.triggered) return;
+      const ctx = panContextRef.current;
+      const action = resolveListGestureMove({
+        wasAtBottom: current.wasAtBottom,
+        dx: translationX,
+        dy: translationY,
+        hasOpenInput: ctx.hasOpenInput,
+        keyboardAlreadyOpen: ctx.keyboardVisible,
+      });
+      if (action === 'open_keyboard') {
+        current.triggered = true;
+        ctx.openKeyboard();
+      } else if (action === 'dismiss_all') {
+        current.triggered = true;
+        ctx.dismissAll();
+      }
+    },
+    [],
+  );
+
+  const handlePanFinalize = useCallback(() => {
+    panStartRef.current = null;
+  }, []);
+
+  const listSimultaneousGesture = useMemo(
+    () =>
+      // Gesture callbacks only run after mount, never during render.
+      // eslint-disable-next-line react-hooks/refs
+      createListSimultaneousGesture({
+        onBegin: handlePanBegin,
+        onUpdate: handlePanUpdate,
+        onFinalize: handlePanFinalize,
+      }),
+    [handlePanBegin, handlePanFinalize, handlePanUpdate],
+  );
 
   const handleListTouchStart = useCallback(
     (event: GestureResponderEvent) => {
@@ -1449,6 +1576,7 @@ export function ConversationScreen({
         dx,
         dy,
         hasOpenInput,
+        keyboardAlreadyOpen: keyboardMetrics.visible,
       });
       if (action === 'open_keyboard') {
         current.triggered = true;
@@ -1458,7 +1586,7 @@ export function ConversationScreen({
         dismissComposerAndKeyboard();
       }
     },
-    [dismissComposerAndKeyboard, hasOpenInput],
+    [dismissComposerAndKeyboard, hasOpenInput, keyboardMetrics.visible],
   );
 
   const handleListTouchEnd = useCallback(() => {
@@ -1620,8 +1748,28 @@ export function ConversationScreen({
     [clearRecordingTimers, voiceRecorder],
   );
 
+  type ConversationListItem =
+    | { kind: 'server'; key: string; message: RealtimeMessage }
+    | { kind: 'pending'; key: string; pending: PendingMessage };
+
+  const chatListItems = useMemo<ConversationListItem[]>(() => {
+    const items: ConversationListItem[] = [];
+    for (let i = pendingMessages.length - 1; i >= 0; i -= 1) {
+      const pending = pendingMessages[i];
+      items.push({ kind: 'pending', key: pending.localId, pending });
+    }
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      items.push({ kind: 'server', key: msg.id, message: msg });
+    }
+    return items;
+  }, [messages, pendingMessages]);
+
   return (
     <Screen scroll={false} padded={false} bottomInset={false}>
+      {voicePlaybackReady ? (
+        <VoicePlaybackBridge onChange={handleVoicePlaybackChange} />
+      ) : null}
       <View style={styles.flex}>
         <View style={styles.topChrome}>
           <View style={styles.header}>
@@ -1685,6 +1833,7 @@ export function ConversationScreen({
             emojiMounted={trayState.emojiMounted}
             reservedPanelHeight={trayState.reservedPanelHeight}
             stationaryReveal={trayState.stationaryReveal}
+            keepEmojiUnderKeyboard={trayState.keepEmojiUnderKeyboard}
             panelHeight={keyboardMetrics.panelHeight}
             panelOffset={panelOffset}
             onSelectEmoji={(emoji) => insertEmojiRef.current(emoji)}
@@ -1697,126 +1846,244 @@ export function ConversationScreen({
           />
           <Reanimated.View style={[styles.flex, styles.rigidBody, rigidBodyStyle]}>
             <View style={styles.listStage}>
-              <ScrollView
-                testID="conversation-scroll-view"
-                ref={(node) => {
-                  messageListRef.current = node as unknown as {
-                    scrollToEnd: (options?: { animated?: boolean }) => void;
-                    scrollTo?: (options: { y?: number; animated?: boolean }) => void;
-                  } | null;
-                }}
-                style={styles.flex}
-                keyboardShouldPersistTaps="handled"
-                keyboardDismissMode="none"
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.messages}
-                onScroll={handleListScroll}
-                onTouchStart={handleListTouchStart}
-                onTouchMove={handleListTouchMove}
-                onTouchEnd={handleListTouchEnd}
-                scrollEventThrottle={16}
-            onContentSizeChange={(_, nextContentHeight) => {
-              contentHeightRef.current = nextContentHeight;
-              if (prependingSnapshotRef.current) {
-                const snap = prependingSnapshotRef.current;
-                prependingSnapshotRef.current = null;
-                const delta = nextContentHeight - snap.contentHeight;
-                if (
-                  delta > 0 &&
-                  typeof messageListRef.current?.scrollTo === 'function'
-                ) {
-                  messageListRef.current.scrollTo({
-                    y: snap.offsetY + delta,
-                    animated: false,
-                  });
-                }
-                return;
-              }
-              if (
-                loadState === 'ready' &&
-                !isLoadingOlderRef.current &&
-                (pendingScrollToBottomRef.current || isAtBottomRef.current)
-              ) {
-                pendingScrollToBottomRef.current = false;
-                messageListRef.current?.scrollToEnd({ animated: false });
-              }
-            }}
-            onLayout={() => {
-              if (
-                loadState === 'ready' &&
-                !isLoadingOlderRef.current &&
-                (pendingScrollToBottomRef.current || isAtBottomRef.current)
-              ) {
-                pendingScrollToBottomRef.current = false;
-                messageListRef.current?.scrollToEnd({ animated: false });
-              }
-            }}
-          >
-          <Text style={styles.dayLabel}>今天</Text>
-          {loadState === 'loading' ? (
-            <View accessibilityLabel="正在加载对话" style={styles.loadingState}>
-              <ActivityIndicator color={colors.lavender} />
-              <Text style={styles.loadingText}>正在加载你们的对话…</Text>
-            </View>
-          ) : null}
-          {loadState === 'error' ? (
-            <View accessibilityRole="alert" style={styles.loadError}>
-              <Text style={styles.loadErrorText}>{loadError}</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setLoadState('loading');
-                  setLoadError(null);
-                  void loadMessages();
-                }}
-              >
-                <Text style={styles.retryText}>重新加载</Text>
-              </Pressable>
-            </View>
-          ) : null}
-          {loadState === 'ready' && messages.length === 0 && pendingMessages.length === 0 ? (
-            <View accessibilityLabel="初见破冰提示" style={styles.emptyState}>
-              <Ionicons name="sparkles-outline" size={24} color={colors.amberBright} />
-              <Text style={styles.emptyTitle}>你们已连接彼此</Text>
-              <Text style={styles.emptyBody}>
-                发一句你好，或者在上方设置你此刻的沟通状态吧
-              </Text>
-            </View>
-          ) : null}
-          {loadState === 'ready' && nextCursor ? (
-            <>
-              {loadError ? (
-                <Text accessibilityRole="alert" style={styles.inlineError}>
-                  {loadError}
-                </Text>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="加载更早消息"
-                disabled={isLoadingOlder}
-                hitSlop={4}
-                onPress={() => void loadOlderMessages()}
-                style={styles.loadOlder}
-              >
-                {isLoadingOlder ? (
-                  <ActivityIndicator size="small" color={colors.lavenderDark} />
-                ) : (
-                  <Text style={styles.loadOlderText}>加载更早消息</Text>
-                )}
-              </Pressable>
-            </>
-          ) : null}
-          {messages.map((message) => {
-            const mine = message.sender_id === currentUserId;
-            const capsuleDurationSec = Number(message.metadata?.duration_ms ?? 0) > 0
-              ? Math.max(1, Math.round(Number(message.metadata?.duration_ms ?? 0) / 1000))
-              : null;
-            return (
-              <SwipeableMessageRow
-                key={message.id}
-                disabled={Boolean(message.recalled_at)}
-                onQuote={() => startQuoteReply(message)}
-              >
+              <GestureDetector gesture={listSimultaneousGesture}>
+                <FlatList
+                  testID="conversation-scroll-view"
+                  ref={(node) => {
+                    messageListRef.current = node as unknown as {
+                      scrollToOffset?: (options: {
+                        offset: number;
+                        animated?: boolean;
+                      }) => void;
+                      scrollToEnd: (options?: { animated?: boolean }) => void;
+                      scrollTo?: (options: { y?: number; animated?: boolean }) => void;
+                    } | null;
+                  }}
+                  style={styles.flex}
+                  data={chatListItems}
+                  inverted={isInvertedList}
+                  keyExtractor={(item) => item.key}
+                  initialNumToRender={12}
+                  maxToRenderPerBatch={8}
+                  windowSize={5}
+                  removeClippedSubviews={Platform.OS === 'android'}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode="none"
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={[
+                    styles.messages,
+                    isInvertedList && styles.invertedMessages,
+                  ]}
+                  onScroll={handleListScroll}
+                  onScrollBeginDrag={() => {
+                    if (hasOpenInput && !isAtBottomRef.current) {
+                      dismissComposerAndKeyboard();
+                    }
+                  }}
+                  onTouchStart={handleListTouchStart}
+                  onTouchMove={handleListTouchMove}
+                  onTouchEnd={handleListTouchEnd}
+                  scrollEventThrottle={16}
+                  ListFooterComponent={
+                    isInvertedList ? (
+                      <>
+                        {loadState === 'ready' && nextCursor ? (
+                          <>
+                            {loadError ? (
+                              <Text accessibilityRole="alert" style={styles.inlineError}>
+                                {loadError}
+                              </Text>
+                            ) : null}
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="加载更早消息"
+                              disabled={isLoadingOlder}
+                              hitSlop={4}
+                              onPress={() => void loadOlderMessages()}
+                              style={styles.loadOlder}
+                            >
+                              {isLoadingOlder ? (
+                                <ActivityIndicator
+                                  size="small"
+                                  color={colors.lavenderDark}
+                                />
+                              ) : (
+                                <Text style={styles.loadOlderText}>加载更早消息</Text>
+                              )}
+                            </Pressable>
+                          </>
+                        ) : null}
+                        <Text style={styles.dayLabel}>今天</Text>
+                      </>
+                    ) : undefined
+                  }
+                  ListEmptyComponent={
+                    !isInvertedList ? (
+                      <>
+                        <Text style={styles.dayLabel}>今天</Text>
+                        {loadState === 'loading' ? (
+                          <View
+                            accessibilityLabel="正在加载对话"
+                            style={styles.loadingState}
+                          >
+                            <ActivityIndicator color={colors.lavender} />
+                            <Text style={styles.loadingText}>
+                              正在加载你们的对话…
+                            </Text>
+                          </View>
+                        ) : null}
+                        {loadState === 'error' ? (
+                          <View accessibilityRole="alert" style={styles.loadError}>
+                            <Text style={styles.loadErrorText}>{loadError}</Text>
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => {
+                                setLoadState('loading');
+                                setLoadError(null);
+                                void loadMessages();
+                              }}
+                            >
+                              <Text style={styles.retryText}>重新加载</Text>
+                            </Pressable>
+                          </View>
+                        ) : null}
+                        {loadState === 'ready' ? (
+                          <View
+                            accessibilityLabel="初见破冰提示"
+                            style={styles.emptyState}
+                          >
+                            <Ionicons
+                              name="sparkles-outline"
+                              size={24}
+                              color={colors.amberBright}
+                            />
+                            <Text style={styles.emptyTitle}>你们已连接彼此</Text>
+                            <Text style={styles.emptyBody}>
+                              发一句你好，或者在上方设置你此刻的沟通状态吧
+                            </Text>
+                          </View>
+                        ) : null}
+                      </>
+                    ) : undefined
+                  }
+                  renderItem={({ item }) => {
+                    if (item.kind === 'pending') {
+                      const pending = item.pending;
+                      return (
+                        <View style={[styles.messageRow, styles.messageRowMine]}>
+                          <View style={[styles.messageColumn, styles.messageColumnMine]}>
+                            <View
+                              style={[
+                                styles.bubble,
+                                pending.localMedia ? styles.mediaBubble : styles.myBubble,
+                              ]}
+                            >
+                              {pending.replyPreview ? (
+                                <View style={[styles.replyQuote, styles.myReplyQuote]}>
+                                  <Text
+                                    numberOfLines={2}
+                                    style={[
+                                      styles.replyQuoteText,
+                                      styles.myReplyQuoteText,
+                                    ]}
+                                  >
+                                    {pending.replyPreview}
+                                  </Text>
+                                </View>
+                              ) : null}
+                              {pending.localMedia?.kind === 'image' ? (
+                                <Image
+                                  accessibilityLabel="正在发送的照片"
+                                  source={{ uri: pending.localMedia.uri }}
+                                  resizeMode="cover"
+                                  style={styles.messageImage}
+                                />
+                              ) : pending.localMedia?.kind === 'video' ? (
+                                <VideoThumbnailBubble
+                                  url={pending.localMedia.uri}
+                                  durationMs={pending.localMedia.duration_ms ?? 0}
+                                />
+                              ) : (
+                                <Text style={[styles.messageText, styles.myMessageText]}>
+                                  {pending.content}
+                                </Text>
+                              )}
+                            </View>
+                            {pending.state === 'failed' ? (
+                              <View style={styles.failedActions}>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={
+                                    pending.localMedia ? '重试媒体发送' : '重试发送'
+                                  }
+                                  onPress={() =>
+                                    pending.localMedia
+                                      ? void submitPendingMedia(pending)
+                                      : void submitPendingMessage(pending)
+                                  }
+                                  style={styles.failedDelivery}
+                                >
+                                  <Ionicons
+                                    name="alert-circle-outline"
+                                    size={13}
+                                    color={colors.danger}
+                                  />
+                                  <Text style={styles.failedDeliveryText}>
+                                    未发送，点此重试
+                                  </Text>
+                                </Pressable>
+                                {pending.localMedia ? (
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="移除失败媒体"
+                                    onPress={() =>
+                                      setPendingMessages((current) =>
+                                        current.filter(
+                                          (entry) => entry.localId !== pending.localId,
+                                        ),
+                                      )
+                                    }
+                                    style={styles.removeFailedMedia}
+                                  >
+                                    <Ionicons
+                                      name="close"
+                                      size={14}
+                                      color={colors.inkSoft}
+                                    />
+                                  </Pressable>
+                                ) : null}
+                              </View>
+                            ) : pending.localMedia ||
+                              pendingTickNow - pending.createdAtMs >= 350 ? (
+                              <Text style={styles.deliveryText}>
+                                {pending.localMedia ? '上传中…' : '发送中…'}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <View style={styles.smallAvatar}>
+                            <UserAvatar
+                              avatarKey={currentUserAvatarKey}
+                              avatarUrl={currentUserAvatarUrl}
+                              size={40}
+                            />
+                          </View>
+                        </View>
+                      );
+                    }
+                    const message = item.message;
+                    const mine = message.sender_id === currentUserId;
+                    const capsuleDurationSec =
+                      Number(message.metadata?.duration_ms ?? 0) > 0
+                        ? Math.max(
+                            1,
+                            Math.round(Number(message.metadata?.duration_ms ?? 0) / 1000),
+                          )
+                        : null;
+                    return (
+                      <SwipeableMessageRow
+                        disabled={Boolean(message.recalled_at)}
+                        onQuote={() => startQuoteReply(message)}
+                      >
                 <View style={[styles.messageRow, mine && styles.messageRowMine]}>
                 {!mine ? (
                   <View style={styles.smallAvatar}>
@@ -2129,94 +2396,10 @@ export function ConversationScreen({
                 ) : null}
                 </View>
               </SwipeableMessageRow>
-            );
-          })}
-          {pendingMessages.map((pending) => (
-            <View
-              key={pending.localId}
-              style={[styles.messageRow, styles.messageRowMine]}
-            >
-              <View style={[styles.messageColumn, styles.messageColumnMine]}>
-                <View
-                  style={[
-                    styles.bubble,
-                    pending.localMedia ? styles.mediaBubble : styles.myBubble,
-                  ]}
-                >
-                  {pending.replyPreview ? (
-                    <View style={[styles.replyQuote, styles.myReplyQuote]}>
-                      <Text
-                        numberOfLines={2}
-                        style={[styles.replyQuoteText, styles.myReplyQuoteText]}
-                      >
-                        {pending.replyPreview}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {pending.localMedia?.kind === 'image' ? (
-                    <Image
-                      accessibilityLabel="正在发送的照片"
-                      source={{ uri: pending.localMedia.uri }}
-                      resizeMode="cover"
-                      style={styles.messageImage}
-                    />
-                  ) : pending.localMedia?.kind === 'video' ? (
-                    <VideoThumbnailBubble
-                      url={pending.localMedia.uri}
-                      durationMs={pending.localMedia.duration_ms ?? 0}
-                    />
-                  ) : (
-                    <Text style={[styles.messageText, styles.myMessageText]}>
-                      {pending.content}
-                    </Text>
-                  )}
-                </View>
-                {pending.state === 'failed' ? (
-                  <View style={styles.failedActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={pending.localMedia ? '重试媒体发送' : '重试发送'}
-                      onPress={() =>
-                        pending.localMedia
-                          ? void submitPendingMedia(pending)
-                          : void submitPendingMessage(pending)
-                      }
-                      style={styles.failedDelivery}
-                    >
-                      <Ionicons name="alert-circle-outline" size={13} color={colors.danger} />
-                      <Text style={styles.failedDeliveryText}>未发送，点此重试</Text>
-                    </Pressable>
-                    {pending.localMedia ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="移除失败媒体"
-                        onPress={() =>
-                          setPendingMessages((current) =>
-                            current.filter((item) => item.localId !== pending.localId),
-                          )
-                        }
-                        style={styles.removeFailedMedia}
-                      >
-                        <Ionicons name="close" size={14} color={colors.inkSoft} />
-                      </Pressable>
-                    ) : null}
-                  </View>
-                ) : pending.localMedia || pendingTickNow - pending.createdAtMs >= 350 ? (
-                  <Text style={styles.deliveryText}>
-                    {pending.localMedia ? '上传中…' : '发送中…'}
-                  </Text>
-                ) : null}
-              </View>
-              <View style={styles.smallAvatar}>
-                <UserAvatar
-                  avatarKey={currentUserAvatarKey}
-                  avatarUrl={currentUserAvatarUrl}
-                  size={40}
+                    );
+                  }}
                 />
-              </View>
-            </View>
-          ))}
-        </ScrollView>
+              </GestureDetector>
           {!isAtBottom ? (
             <Pressable
               accessibilityRole="button"
@@ -3167,6 +3350,10 @@ const styles = StyleSheet.create({
     paddingTop: spacing.x4,
     paddingBottom: spacing.x4,
     gap: spacing.x4,
+  },
+  invertedMessages: {
+    flexGrow: 1,
+    justifyContent: 'flex-end',
   },
   loadingState: {
     minHeight: 180,

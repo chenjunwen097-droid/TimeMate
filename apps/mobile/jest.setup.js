@@ -1,3 +1,31 @@
+jest.mock('react-native-gesture-handler', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const makeChainable = () => {
+    const builder = {
+      activeOffsetY: () => builder,
+      failOffsetX: () => builder,
+      simultaneousWithExternalGesture: () => builder,
+      onBegin: () => builder,
+      onUpdate: () => builder,
+      onEnd: () => builder,
+      onFinalize: () => builder,
+      runOnJS: () => builder,
+    };
+    return builder;
+  };
+  return {
+    GestureHandlerRootView: ({ children, ...props }) =>
+      React.createElement(View, props, children),
+    GestureDetector: ({ children }) => children,
+    Gesture: {
+      Pan: () => makeChainable(),
+      Native: () => makeChainable(),
+      Simultaneous: () => ({}),
+    },
+  };
+});
+
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: jest.fn(() => Promise.resolve(true)),
   hideAsync: jest.fn(() => Promise.resolve(true)),

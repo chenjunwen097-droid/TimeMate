@@ -1,17 +1,84 @@
+import * as SecureStore from 'expo-secure-store';
 import { useEffect, useState } from 'react';
-import { Keyboard, Platform } from 'react-native';
+import { Dimensions, Keyboard, Platform } from 'react-native';
 
-const DEFAULT_PANEL_HEIGHT = 300;
+const KEYBOARD_HEIGHT_STORAGE_KEY = 'timemate.measured_keyboard_height_v1';
+const MIN_MEASURED_KEYBOARD_HEIGHT = 120;
+
 let cachedKeyboardHeight: number | null = null;
+let hydratedFromStorage = false;
+let hydratingPromise: Promise<number | null> | null = null;
+const subscribers = new Set<(height: number) => void>();
+
+export function estimateDeviceKeyboardHeight(
+  windowHeight = Dimensions.get('window').height,
+): number {
+  if (!Number.isFinite(windowHeight) || windowHeight <= 0) {
+    return 300;
+  }
+  return Math.round(Math.min(380, Math.max(260, windowHeight * 0.36)));
+}
 
 export function resetCachedKeyboardHeightForTests() {
   cachedKeyboardHeight = null;
+  hydratedFromStorage = false;
+  hydratingPromise = null;
 }
 
-export function panelHeightFromKeyboard(height: number | null): number {
+export async function hydratePersistedKeyboardHeight(): Promise<number | null> {
+  if (cachedKeyboardHeight !== null) return cachedKeyboardHeight;
+  if (hydratedFromStorage) return null;
+  if (hydratingPromise) return hydratingPromise;
+  hydratingPromise = (async () => {
+    try {
+      const raw = await SecureStore.getItemAsync(KEYBOARD_HEIGHT_STORAGE_KEY);
+      hydratedFromStorage = true;
+      const parsed = raw ? Number(raw) : NaN;
+      if (Number.isFinite(parsed) && parsed > MIN_MEASURED_KEYBOARD_HEIGHT) {
+        const rounded = Math.round(parsed);
+        if (cachedKeyboardHeight === null) {
+          cachedKeyboardHeight = rounded;
+          subscribers.forEach((cb) => cb(rounded));
+        }
+        return cachedKeyboardHeight;
+      }
+    } catch {
+      hydratedFromStorage = true;
+    } finally {
+      hydratingPromise = null;
+    }
+    return cachedKeyboardHeight;
+  })();
+  return hydratingPromise;
+}
+
+export async function persistMeasuredKeyboardHeight(
+  height: number,
+): Promise<void> {
+  if (!Number.isFinite(height) || height <= MIN_MEASURED_KEYBOARD_HEIGHT) return;
+  const rounded = Math.round(height);
+  if (
+    cachedKeyboardHeight !== null &&
+    Math.abs(cachedKeyboardHeight - rounded) < 2
+  ) {
+    return;
+  }
+  cachedKeyboardHeight = rounded;
+  subscribers.forEach((cb) => cb(rounded));
+  try {
+    await SecureStore.setItemAsync(KEYBOARD_HEIGHT_STORAGE_KEY, String(rounded));
+  } catch {
+    // Ignore storage write errors on unsupported platforms.
+  }
+}
+
+export function panelHeightFromKeyboard(
+  height: number | null,
+  windowHeight = Dimensions.get('window').height,
+): number {
   return height !== null && Number.isFinite(height) && height > 0
     ? Math.round(height)
-    : DEFAULT_PANEL_HEIGHT;
+    : estimateDeviceKeyboardHeight(windowHeight);
 }
 
 export function composerBottomPadding(safeAreaBottom: number): number {
@@ -56,6 +123,19 @@ export function useKeyboardMetrics(): KeyboardMetricsState {
   );
 
   useEffect(() => {
+    const onHeightUpdate = (nextHeight: number) => {
+      setLastHeight(nextHeight);
+    };
+    subscribers.add(onHeightUpdate);
+
+    if (!process.env.JEST_WORKER_ID && cachedKeyboardHeight === null) {
+      void hydratePersistedKeyboardHeight().then((stored) => {
+        if (stored !== null) {
+          setLastHeight((prev) => prev ?? stored);
+        }
+      });
+    }
+
     const showEvent =
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent =
@@ -67,9 +147,14 @@ export function useKeyboardMetrics(): KeyboardMetricsState {
       }
       setVisible(true);
       setHeight(nextHeight);
-      if (nextHeight > 0) {
-        cachedKeyboardHeight = nextHeight;
-        setLastHeight(nextHeight);
+      if (nextHeight > MIN_MEASURED_KEYBOARD_HEIGHT) {
+        const rounded = Math.round(nextHeight);
+        setLastHeight(rounded);
+        if (process.env.JEST_WORKER_ID) {
+          cachedKeyboardHeight = rounded;
+        } else {
+          void persistMeasuredKeyboardHeight(rounded);
+        }
       }
     });
     const hide = Keyboard.addListener(hideEvent, (event) => {
@@ -80,6 +165,7 @@ export function useKeyboardMetrics(): KeyboardMetricsState {
       setHeight(null);
     });
     return () => {
+      subscribers.delete(onHeightUpdate);
       show.remove();
       hide.remove();
     };

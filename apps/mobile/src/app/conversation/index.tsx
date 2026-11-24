@@ -1,5 +1,5 @@
 import { RecordingPresets, useAudioRecorder } from 'expo-audio';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import type { Couple } from '@/api/couples';
@@ -8,6 +8,7 @@ import { createPartnerStatusTransport } from '@/api/partnerStatus';
 import { createPrivateVentTransport } from '@/api/privateVent';
 import { createResponseGuidanceTransport } from '@/api/responseGuidance';
 import { useAuth } from '@/auth/AuthContext';
+import { scheduleAfterTransition } from '@/components/keyboardSync';
 import { useCouple } from '@/couples/CoupleContext';
 import { ConversationScreen } from '@/messages/ConversationScreen';
 import {
@@ -18,6 +19,7 @@ import {
 } from '@/messages/attachments';
 import { createLiveConversationTransport } from '@/messages/liveTransport';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
+import type { VoiceRecorder } from '@/privateVent/types';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
 import { colors, fonts, spacing } from '@/theme';
 
@@ -88,14 +90,18 @@ function LiveConversation({
     () => createPrivateVentTransport(request),
     [request],
   );
-  const audioRecorder = useAudioRecorder({
-    ...RecordingPresets.HIGH_QUALITY,
-    isMeteringEnabled: true,
-  });
-  const voiceRecorder = useMemo(
-    () => createExpoVoiceRecorder(audioRecorder),
-    [audioRecorder],
+  const [recorderReady, setRecorderReady] = useState(() =>
+    Boolean(process.env.JEST_WORKER_ID),
   );
+  const [voiceRecorder, setVoiceRecorder] = useState<VoiceRecorder | undefined>(
+    undefined,
+  );
+  useEffect(() => {
+    if (process.env.JEST_WORKER_ID) return undefined;
+    return scheduleAfterTransition(() => {
+      setRecorderReady(true);
+    }, 280);
+  }, []);
   const speechToTextTransport = useMemo(
     () => createSpeechToTextTransport(request),
     [request],
@@ -115,26 +121,50 @@ function LiveConversation({
   const partnerName = couple.partner.nickname || '你的伴侣';
 
   return (
-    <ConversationScreen
-      transport={transport}
-      guidanceTransport={guidanceTransport}
-      statusTransport={statusTransport}
-      mamaiTransport={mamaiTransport}
-      privateVentTransport={privateVentTransport}
-      currentUserId={currentUserId}
-      currentUserAvatarKey={currentUserAvatarKey}
-      currentUserAvatarUrl={currentUserAvatarUrl}
-      partnerName={partnerName}
-      partnerAvatarKey={couple.partner.avatar_key}
-      partnerAvatarUrl={couple.partner.avatar_url}
-      filePicker={filePicker}
-      mediaPicker={mediaPicker}
-      mediaUploader={mediaUploader}
-      voiceRecorder={voiceRecorder}
-      voiceUploader={voiceUploader}
-      speechToTextTransport={speechToTextTransport}
-    />
+    <>
+      {recorderReady ? (
+        <DeferredVoiceRecorderMount onRecorder={setVoiceRecorder} />
+      ) : null}
+      <ConversationScreen
+        transport={transport}
+        guidanceTransport={guidanceTransport}
+        statusTransport={statusTransport}
+        mamaiTransport={mamaiTransport}
+        privateVentTransport={privateVentTransport}
+        currentUserId={currentUserId}
+        currentUserAvatarKey={currentUserAvatarKey}
+        currentUserAvatarUrl={currentUserAvatarUrl}
+        partnerName={partnerName}
+        partnerAvatarKey={couple.partner.avatar_key}
+        partnerAvatarUrl={couple.partner.avatar_url}
+        filePicker={filePicker}
+        mediaPicker={mediaPicker}
+        mediaUploader={mediaUploader}
+        voiceRecorder={voiceRecorder}
+        voiceUploader={voiceUploader}
+        speechToTextTransport={speechToTextTransport}
+      />
+    </>
   );
+}
+
+function DeferredVoiceRecorderMount({
+  onRecorder,
+}: {
+  onRecorder: (recorder: VoiceRecorder) => void;
+}) {
+  const audioRecorder = useAudioRecorder({
+    ...RecordingPresets.HIGH_QUALITY,
+    isMeteringEnabled: true,
+  });
+  const voiceRecorder = useMemo(
+    () => createExpoVoiceRecorder(audioRecorder),
+    [audioRecorder],
+  );
+  useEffect(() => {
+    onRecorder(voiceRecorder);
+  }, [onRecorder, voiceRecorder]);
+  return null;
 }
 
 const styles = StyleSheet.create({

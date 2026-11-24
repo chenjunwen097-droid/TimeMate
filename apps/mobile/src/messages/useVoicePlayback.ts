@@ -1,10 +1,12 @@
-type VoicePlayer = {
+import { useEffect, useMemo, useState } from 'react';
+
+export type VoicePlayer = {
   pause: () => void;
   play: () => void;
   replace: (source: string) => void;
 };
 
-type VoiceStatus = {
+export type VoiceStatus = {
   currentTime: number;
   didJustFinish: boolean;
   duration: number;
@@ -44,6 +46,52 @@ export function useVoicePlayback(): {
   status: VoiceStatus;
 } {
   const player = usePlayer() as VoicePlayer;
-  const status = usePlayerStatus(player as never) as VoiceStatus;
-  return { player, status };
+  const rawStatus = usePlayerStatus(player as never) as VoiceStatus;
+  const status = useMemo(
+    () => ({
+      currentTime: rawStatus.currentTime,
+      didJustFinish: rawStatus.didJustFinish,
+      duration: rawStatus.duration,
+      playing: rawStatus.playing,
+    }),
+    [
+      rawStatus.currentTime,
+      rawStatus.didJustFinish,
+      rawStatus.duration,
+      rawStatus.playing,
+    ],
+  );
+  return useMemo(() => ({ player, status }), [player, status]);
+}
+
+export function VoicePlaybackBridge({
+  onChange,
+}: {
+  onChange: (playback: { player: VoicePlayer; status: VoiceStatus }) => void;
+}) {
+  const playback = useVoicePlayback();
+  useEffect(() => {
+    onChange(playback);
+  }, [onChange, playback]);
+  return null;
+}
+
+export function useDeferredVoicePlayback(ready: boolean): {
+  player: VoicePlayer;
+  status: VoiceStatus;
+  onPlaybackChange: (playback: { player: VoicePlayer; status: VoiceStatus }) => void;
+  ready: boolean;
+} {
+  const [state, setState] = useState<{
+    player: VoicePlayer;
+    status: VoiceStatus;
+  }>({
+    player: unavailablePlayer,
+    status: unavailableStatus,
+  });
+  return {
+    ...state,
+    onPlaybackChange: setState,
+    ready,
+  };
 }

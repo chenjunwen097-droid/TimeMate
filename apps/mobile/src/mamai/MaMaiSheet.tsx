@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -34,6 +35,10 @@ import {
   MaMaiQuestionGroupView,
   MaMaiTableView,
 } from '@/mamai/MaMaiRichBlocks';
+import {
+  getCachedMaMaiMessages,
+  setCachedMaMaiMessages,
+} from '@/messages/messageCache';
 import type { RealtimeMessage } from '@/messages/transport';
 import type { PrivateVentTransport } from '@/privateVent/types';
 import { useOptionalPrototype } from '@/prototype/PrototypeContext';
@@ -103,7 +108,9 @@ export function MaMaiSheet({
   const partnerStatus = prototype?.partnerStatus;
 
   const [view, setView] = useState<SheetView>('chat');
-  const [messages, setMessages] = useState<MaMaiApiMessage[]>([]);
+  const [messages, setMessages] = useState<MaMaiApiMessage[]>(() =>
+    process.env.JEST_WORKER_ID ? [] : getCachedMaMaiMessages() ?? [],
+  );
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [serverPrompts, setServerPrompts] = useState<string[] | null>(null);
   const [promptVariant, setPromptVariant] = useState(0);
@@ -123,24 +130,39 @@ export function MaMaiSheet({
   );
 
   const scrollRef = useRef<{
+    scrollToOffset?: (options: { offset: number; animated?: boolean }) => void;
     scrollToEnd: (options?: { animated?: boolean }) => void;
   } | null>(null);
   const shouldPinBottomRef = useRef(true);
   const isAtBottomRef = useRef(true);
   const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reversedMessages = useMemo(() => [...messages].reverse(), [messages]);
+  const isInverted = reversedMessages.length > 0;
+  const isInvertedRef = useRef(isInverted);
+  useEffect(() => {
+    isInvertedRef.current = isInverted;
+  }, [isInverted]);
 
   const scrollToEnd = useCallback((animated = true) => {
     shouldPinBottomRef.current = true;
     isAtBottomRef.current = true;
-    scrollRef.current?.scrollToEnd({ animated });
-    requestAnimationFrame(() => {
-      scrollRef.current?.scrollToEnd({ animated });
-    });
+    const scrollBottom = () => {
+      if (
+        isInvertedRef.current &&
+        typeof scrollRef.current?.scrollToOffset === 'function'
+      ) {
+        scrollRef.current.scrollToOffset({ offset: 0, animated });
+      } else {
+        scrollRef.current?.scrollToEnd({ animated });
+      }
+    };
+    scrollBottom();
+    requestAnimationFrame(scrollBottom);
     if (!process.env.JEST_WORKER_ID && !animated) {
       if (scrollEndTimerRef.current) clearTimeout(scrollEndTimerRef.current);
       scrollEndTimerRef.current = setTimeout(() => {
         scrollEndTimerRef.current = null;
-        scrollRef.current?.scrollToEnd({ animated: false });
+        scrollBottom();
       }, 60);
     }
   }, []);
@@ -194,6 +216,7 @@ export function MaMaiSheet({
         shouldPinBottomRef.current = true;
         isAtBottomRef.current = true;
         setMessages(data.items);
+        setCachedMaMaiMessages(data.items);
         if (data.quick_prompts.length > 0) {
           setServerPrompts(data.quick_prompts);
         }
@@ -216,9 +239,9 @@ export function MaMaiSheet({
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
-      const distanceFromBottom =
-        contentSize.height - (contentOffset.y + layoutMeasurement.height);
-      const atBottom = distanceFromBottom <= 48;
+      const atBottom = isInvertedRef.current
+        ? contentOffset.y <= 48
+        : contentSize.height - (contentOffset.y + layoutMeasurement.height) <= 48;
       isAtBottomRef.current = atBottom;
       if (!atBottom) {
         shouldPinBottomRef.current = false;
@@ -515,48 +538,82 @@ export function MaMaiSheet({
             </ScrollView>
           ) : (
             <View style={styles.body}>
-              <ScrollView
+              <FlatList
+                testID="mamai-sheet-list"
                 ref={(node) => {
                   scrollRef.current = node as unknown as {
+                    scrollToOffset?: (options: {
+                      offset: number;
+                      animated?: boolean;
+                    }) => void;
                     scrollToEnd: (options?: { animated?: boolean }) => void;
                   } | null;
                 }}
                 style={styles.scrollArea}
-                contentContainerStyle={styles.messagesContainer}
+                data={reversedMessages}
+                inverted={isInverted}
+                keyExtractor={(item) => item.id}
+                initialNumToRender={12}
+                maxToRenderPerBatch={8}
+                windowSize={5}
+                contentContainerStyle={[
+                  styles.messagesContainer,
+                  isInverted && styles.invertedMessages,
+                ]}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
-                onContentSizeChange={() => {
-                  if (shouldPinBottomRef.current || isAtBottomRef.current) {
-                    shouldPinBottomRef.current = false;
-                    scrollRef.current?.scrollToEnd({ animated: false });
-                  }
-                }}
-                onLayout={() => {
-                  if (shouldPinBottomRef.current || isAtBottomRef.current) {
-                    scrollRef.current?.scrollToEnd({ animated: false });
-                  }
-                }}
-              >
-                {loadingHistory ? (
-                  <View style={styles.loadingRow}>
-                    <ActivityIndicator size="small" color={colors.amber} />
-                    <Text style={styles.loadingText}>正在点亮私密记录…</Text>
-                  </View>
-                ) : null}
+                ListHeaderComponent={
+                  <>
+                    {streamingText !== null ? (
+                      <View style={styles.messageRow}>
+                        <View style={styles.smallAvatar}>
+                          <MaMaiAvatar size={40} />
+                        </View>
+                        <View style={[styles.bubble, styles.assistantBubble]}>
+                          {streamingText ? (
+                            <Text style={styles.bubbleText}>{streamingText}</Text>
+                          ) : (
+                            <ActivityIndicator
+                              size="small"
+                              color={colors.amberBright}
+                            />
+                          )}
+                        </View>
+                      </View>
+                    ) : null}
 
-                {!loadingHistory && messages.length === 0 ? (
-                  <View style={styles.openerCard}>
-                    <Text style={styles.openerText}>
-                      {selectedMessage
-                        ? '我陪你一起看看这句消息，你可以点下面一个念头或直接说说感受'
-                        : '这里是只属于你的暖灯角落\n想顺一顺情绪或找一句温和表达，我都在'}
-                    </Text>
-                  </View>
-                ) : null}
+                    {showPromptCards ? (
+                      <MaMaiPromptCards
+                        prompts={quickPrompts}
+                        onSelectPrompt={(prompt) => void handleSendChat(prompt)}
+                        onRefreshPrompts={() => setPromptVariant((v) => v + 1)}
+                      />
+                    ) : null}
+                  </>
+                }
+                ListFooterComponent={
+                  <>
+                    {loadingHistory ? (
+                      <View style={styles.loadingRow}>
+                        <ActivityIndicator size="small" color={colors.amber} />
+                        <Text style={styles.loadingText}>正在点亮私密记录…</Text>
+                      </View>
+                    ) : null}
 
-                {messages.map((item) => {
+                    {!loadingHistory && messages.length === 0 ? (
+                      <View style={styles.openerCard}>
+                        <Text style={styles.openerText}>
+                          {selectedMessage
+                            ? '我陪你一起看看这句消息，你可以点下面一个念头或直接说说感受'
+                            : '这里是只属于你的暖灯角落\n想顺一顺情绪或找一句温和表达，我都在'}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </>
+                }
+                renderItem={({ item }) => {
                   if (item.role === 'divider') {
                     return (
                       <View key={item.id} style={styles.dividerRow}>
@@ -736,31 +793,8 @@ export function MaMaiSheet({
                       ) : null}
                     </View>
                   );
-                })}
-
-                {streamingText !== null ? (
-                  <View style={styles.messageRow}>
-                    <View style={styles.smallAvatar}>
-                      <MaMaiAvatar size={40} />
-                    </View>
-                    <View style={[styles.bubble, styles.assistantBubble]}>
-                      {streamingText ? (
-                        <Text style={styles.bubbleText}>{streamingText}</Text>
-                      ) : (
-                        <ActivityIndicator size="small" color={colors.amberBright} />
-                      )}
-                    </View>
-                  </View>
-                ) : null}
-
-                {showPromptCards ? (
-                  <MaMaiPromptCards
-                    prompts={quickPrompts}
-                    onSelectPrompt={(prompt) => void handleSendChat(prompt)}
-                    onRefreshPrompts={() => setPromptVariant((v) => v + 1)}
-                  />
-                ) : null}
-              </ScrollView>
+                }}
+              />
 
               {selectedMessage ? (
                 <View style={styles.anchorBanner}>
@@ -941,6 +975,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.x2,
     gap: spacing.x3,
     paddingBottom: spacing.x4,
+  },
+  invertedMessages: {
+    flexGrow: 1,
+    justifyContent: 'flex-end',
   },
   loadingRow: {
     flexDirection: 'row',
