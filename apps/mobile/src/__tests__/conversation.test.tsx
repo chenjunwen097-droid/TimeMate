@@ -1,9 +1,24 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import {
+  BackHandler,
+  Linking,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+} from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ConversationScreen } from '@/messages/ConversationScreen';
+import {
+  shouldCaptureSwipeQuote,
+  shouldTriggerSwipeQuote,
+  SwipeableMessageRow,
+} from '@/messages/components/SwipeableMessageRow';
 import type { UploadedAttachment } from '@/messages/attachments';
 import {
   ConversationTransport,
@@ -935,7 +950,7 @@ describe('Couple Conversation', () => {
       }),
     );
 
-    expect(await screen.findByText('你们已连接彼此的书房')).toBeTruthy();
+    expect(await screen.findByText('你们已连接彼此')).toBeTruthy();
     expect(
       screen.getByText('发一句你好，或者在上方设置你此刻的沟通状态吧'),
     ).toBeTruthy();
@@ -1016,5 +1031,126 @@ describe('Couple Conversation', () => {
     );
 
     await fireEvent.press(screen.getByLabelText('结束双边沟通'));
+  });
+
+  it('intercepts Android hardwareBackPress to close open toolbar/keyboard before navigating back', async () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    let registeredHandler: (() => boolean) | null = null;
+    const addSpy = jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation((_event, handler) => {
+        registeredHandler = handler as () => boolean;
+        return { remove: jest.fn() };
+      });
+
+    try {
+      const screen = await renderConversation(createTransport());
+      await fireEvent.press(screen.getByLabelText('更多操作'));
+      expect(screen.getByLabelText('更多操作面板')).toBeTruthy();
+      expect(registeredHandler).not.toBeNull();
+
+      let handled = false;
+      await act(async () => {
+        handled = registeredHandler!();
+      });
+      expect(handled).toBe(true);
+      expect(screen.queryByLabelText('更多操作面板')).toBeNull();
+      expect(router.back).not.toHaveBeenCalled();
+
+      let handledWhenIdle = true;
+      await act(async () => {
+        handledWhenIdle = registeredHandler!();
+      });
+      expect(handledWhenIdle).toBe(false);
+    } finally {
+      addSpy.mockRestore();
+      Object.defineProperty(Platform, 'OS', {
+        value: originalOs,
+        configurable: true,
+      });
+    }
+  });
+
+  it('supports QQ-style left swipe thresholds and triggers SwipeableMessageRow quote callback', async () => {
+    expect(shouldCaptureSwipeQuote(-15, 2)).toBe(true);
+    expect(shouldCaptureSwipeQuote(-8, 0)).toBe(false);
+    expect(shouldCaptureSwipeQuote(-18, 25)).toBe(false);
+    expect(shouldCaptureSwipeQuote(20, 0)).toBe(false);
+    expect(shouldTriggerSwipeQuote(-48)).toBe(true);
+    expect(shouldTriggerSwipeQuote(-60)).toBe(true);
+    expect(shouldTriggerSwipeQuote(-30)).toBe(false);
+
+    const onQuote = jest.fn();
+    let capturedCallbacks: Record<string, (...args: unknown[]) => unknown> = {};
+    const panSpy = jest
+      .spyOn(PanResponder, 'create')
+      .mockImplementation((callbacks) => {
+        capturedCallbacks = callbacks as unknown as Record<
+          string,
+          (...args: unknown[]) => unknown
+        >;
+        return { panHandlers: {} } as ReturnType<typeof PanResponder.create>;
+      });
+
+    try {
+      const rowScreen = await render(
+        <SwipeableMessageRow onQuote={onQuote}>
+          <Text>左滑测试消息</Text>
+        </SwipeableMessageRow>,
+      );
+      expect(rowScreen.getByText('左滑测试消息')).toBeTruthy();
+      expect(
+        capturedCallbacks.onMoveShouldSetPanResponder?.({}, { dx: -18, dy: 2 }),
+      ).toBe(true);
+      expect(
+        capturedCallbacks.onMoveShouldSetPanResponder?.({}, { dx: -6, dy: 0 }),
+      ).toBe(false);
+
+      await act(async () => {
+        capturedCallbacks.onPanResponderGrant?.({});
+        capturedCallbacks.onPanResponderMove?.({}, { dx: -64, dy: 2 });
+        capturedCallbacks.onPanResponderRelease?.({}, { dx: -64, dy: 2 });
+      });
+      expect(onQuote).toHaveBeenCalledTimes(1);
+    } finally {
+      panSpy.mockRestore();
+    }
+  });
+
+  it('deduplicates optimistic sending bubble when WebSocket message.new arrives before HTTP response', async () => {
+    let handlersRef: MessageEventHandlers | null = null;
+    let resolveSend!: (value: RealtimeMessage) => void;
+    const sendPromise = new Promise<RealtimeMessage>((resolve) => {
+      resolveSend = resolve;
+    });
+    const screen = await renderConversation(
+      createTransport({
+        loadPage: jest.fn(async () => ({ items: [], next_cursor: null })),
+        sendMessage: jest.fn(() => sendPromise),
+        subscribe: jest.fn((handlers) => {
+          handlersRef = handlers;
+          return jest.fn();
+        }),
+      }),
+    );
+
+    await screen.findByText('你们已连接彼此');
+    await fireEvent.changeText(screen.getByLabelText('消息输入框'), '去重测试消息');
+    await fireEvent.press(screen.getByLabelText('发送消息'));
+
+    expect(screen.getAllByText('去重测试消息')).toHaveLength(1);
+
+    const echoed = message('server-echo-1', aliceId, '去重测试消息');
+    await act(async () => {
+      handlersRef?.onMessage(echoed);
+    });
+    expect(screen.getAllByText('去重测试消息')).toHaveLength(1);
+
+    await act(async () => {
+      resolveSend(echoed);
+      await sendPromise;
+    });
+    expect(screen.getAllByText('去重测试消息')).toHaveLength(1);
   });
 });

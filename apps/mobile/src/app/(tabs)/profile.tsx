@@ -101,7 +101,9 @@ export default function ProfileScreen() {
         <Pressable
           accessibilityLabel={user ? '去配对伴侣' : '去登录配对'}
           accessibilityRole="button"
-          onPress={() => router.push((user ? '/pairing' : '/login') as Href)}
+          onPress={() =>
+            router.push((user ? '/pairing?from=profile' : '/login') as Href)
+          }
           style={({ pressed }) => [styles.relationRow, pressed && styles.pressed]}
         >
           <View style={styles.relationIcon}>
@@ -113,7 +115,7 @@ export default function ProfileScreen() {
             </Text>
             <Text style={styles.settingBody}>
               {user
-                ? '创建或输入六位邀请码，建立你们的双人书房'
+                ? '创建或输入六位邀请码，连接你的伴侣'
                 : '登录后即可邀请伴侣或输入六位邀请码'}
             </Text>
           </View>

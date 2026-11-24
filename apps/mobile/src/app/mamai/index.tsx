@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  BackHandler,
   Easing,
   type GestureResponderEvent,
   Keyboard,
@@ -478,6 +479,20 @@ export default function MaMaiChatScreen() {
       }, 60);
     }
   }, [showVoiceBar]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (voiceMode || keyboardMetrics.visible) {
+        setVoiceMode(false);
+        inputRef.current?.blur?.();
+        Keyboard.dismiss();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [keyboardMetrics.visible, voiceMode]);
 
   const showPromptCards =
     liveMessages !== null

@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react';
 import { Keyboard, Platform } from 'react-native';
 
 const DEFAULT_PANEL_HEIGHT = 300;
+let cachedKeyboardHeight: number | null = null;
+
+export function resetCachedKeyboardHeightForTests() {
+  cachedKeyboardHeight = null;
+}
 
 export function panelHeightFromKeyboard(height: number | null): number {
   return height !== null && Number.isFinite(height) && height > 0
@@ -47,7 +52,7 @@ export function useKeyboardMetrics(): KeyboardMetricsState {
     initialMetrics?.height ?? null,
   );
   const [lastHeight, setLastHeight] = useState<number | null>(
-    initialMetrics?.height ?? null,
+    initialMetrics?.height ?? cachedKeyboardHeight,
   );
 
   useEffect(() => {
@@ -62,7 +67,10 @@ export function useKeyboardMetrics(): KeyboardMetricsState {
       }
       setVisible(true);
       setHeight(nextHeight);
-      if (nextHeight > 0) setLastHeight(nextHeight);
+      if (nextHeight > 0) {
+        cachedKeyboardHeight = nextHeight;
+        setLastHeight(nextHeight);
+      }
     });
     const hide = Keyboard.addListener(hideEvent, (event) => {
       if (typeof Keyboard.scheduleLayoutAnimation === 'function') {

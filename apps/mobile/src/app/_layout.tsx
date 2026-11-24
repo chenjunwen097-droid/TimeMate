@@ -123,7 +123,7 @@ function RootNavigator() {
           <ActivityIndicator color={colors.amber} />
         </View>
         <Text style={styles.loadingTitle}>TimeMate</Text>
-        <Text style={styles.loadingBody}>正在点亮你的书房…</Text>
+        <Text style={styles.loadingBody}>正在进入 TimeMate…</Text>
       </View>
     );
   }

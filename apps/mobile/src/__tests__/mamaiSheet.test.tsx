@@ -1,4 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { ScrollView } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type {
@@ -221,5 +222,56 @@ describe('Suspended MaMaiSheet in ConversationScreen', () => {
     await fireEvent.press(await screen.findByLabelText('偏好设置'));
     expect(await screen.findByText('麦麦沟通守护')).toBeTruthy();
     expect(convTransport.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('automatically scrolls to the latest history message when opening MaMaiSheet from conversation', async () => {
+    const scrollToEndSpy = jest.spyOn(ScrollView.prototype, 'scrollToEnd');
+    const convTransport = createConversationTransport([
+      message('msg-3', bobId, '今晚一起吃饭吗'),
+    ]);
+    const mamaiTransport = createMaMaiMockTransport();
+    (mamaiTransport.loadHistory as jest.Mock).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'hist-1',
+          episode_id: 'ep-1',
+          role: 'user',
+          content: '之前聊过的话题',
+          quick_prompts: [],
+          created_at: '2026-11-22T00:00:00Z',
+        },
+        {
+          id: 'hist-2',
+          episode_id: 'ep-1',
+          role: 'assistant',
+          content: '这是麦麦最新的一条回应消息',
+          quick_prompts: [],
+          created_at: '2026-11-22T00:00:05Z',
+        },
+      ],
+      active_episode: activeEpisode,
+      quick_prompts: [],
+    });
+
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <ConversationScreen
+            transport={convTransport}
+            mamaiTransport={mamaiTransport}
+            currentUserId={aliceId}
+            partnerName="林屿"
+          />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    scrollToEndSpy.mockClear();
+    await fireEvent.press(screen.getByLabelText('打开麦麦'));
+    expect(await screen.findByText('这是麦麦最新的一条回应消息')).toBeTruthy();
+    await waitFor(() =>
+      expect(scrollToEndSpy).toHaveBeenCalledWith({ animated: false }),
+    );
+    scrollToEndSpy.mockRestore();
   });
 });

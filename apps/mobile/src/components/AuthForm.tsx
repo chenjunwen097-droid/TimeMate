@@ -44,13 +44,32 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
 
   async function submit() {
     if (submitting) return;
+    const trimmedEmail = email.trim();
+    const atIndex = trimmedEmail.indexOf('@');
+    const domainPart = atIndex > 0 ? trimmedEmail.slice(atIndex + 1) : '';
+    if (
+      atIndex <= 0 ||
+      atIndex === trimmedEmail.length - 1 ||
+      !domainPart.includes('.')
+    ) {
+      setError('请输入有效的邮箱地址');
+      return;
+    }
+    if (!isLogin && password.length < 8) {
+      setError('密码至少需要 8 个字符');
+      return;
+    }
+    if (!isLogin && password.length > 128) {
+      setError('密码不能超过 128 个字符');
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
       if (isLogin) {
-        await auth.login(email, password);
+        await auth.login(trimmedEmail, password);
       } else {
-        await auth.register(nickname, email, password);
+        await auth.register(nickname, trimmedEmail, password);
       }
     } catch (submissionError) {
       setError(authenticationErrorMessage(submissionError));
@@ -119,7 +138,10 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                   autoCapitalize="none"
                   autoComplete="name"
                   maxLength={20}
-                  onChangeText={setNickname}
+                  onChangeText={(next) => {
+                    setNickname(next);
+                    if (error) setError(null);
+                  }}
                   placeholder="伴侣会看到这个名字"
                   placeholderTextColor="#7D7368"
                   style={sharedStyles.input}
@@ -136,7 +158,10 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                 autoComplete="email"
                 autoCorrect={false}
                 keyboardType="email-address"
-                onChangeText={setEmail}
+                onChangeText={(next) => {
+                  setEmail(next);
+                  if (error) setError(null);
+                }}
                 placeholder="you@example.com"
                 placeholderTextColor="#7D7368"
                 style={sharedStyles.input}
@@ -145,12 +170,17 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             </View>
 
             <View style={styles.field}>
-              <Text style={styles.label}>密码</Text>
+              <Text style={styles.label}>
+                {isLogin ? '密码' : '密码（至少 8 位字符）'}
+              </Text>
               <TextInput
                 accessibilityLabel="密码"
                 autoCapitalize="none"
                 autoComplete={isLogin ? 'current-password' : 'new-password'}
-                onChangeText={setPassword}
+                onChangeText={(next) => {
+                  setPassword(next);
+                  if (error) setError(null);
+                }}
                 placeholder="至少 8 个字符"
                 placeholderTextColor="#7D7368"
                 secureTextEntry

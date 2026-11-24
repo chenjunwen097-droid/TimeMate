@@ -6,8 +6,10 @@ import {
   ActivityIndicator,
   Animated,
   AppState,
+  BackHandler,
   Easing,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -43,6 +45,7 @@ import {
   MessageComposer,
 } from '@/messages/components/MessageComposer';
 import { BilateralCommunicationModal } from '@/messages/components/BilateralCommunicationModal';
+import { SwipeableMessageRow } from '@/messages/components/SwipeableMessageRow';
 import { VoiceMessageBubble } from '@/messages/components/VoiceMessageBubble';
 import { CameraCaptureModal } from '@/messages/components/CameraCaptureModal';
 import { MediaViewerModal } from '@/messages/components/MediaViewerModal';
@@ -144,8 +147,22 @@ interface PendingMessage {
   idempotencyKey: string;
   content: string;
   replyToId: string | null;
+  replyPreview?: string | null;
   state: PendingState;
+  createdAtMs: number;
   localMedia?: LocalMediaAsset;
+}
+
+function formatReplyPreviewText(message: RealtimeMessage): string {
+  if (message.recalled_at) return '引用了一条已撤回的消息';
+  if (message.message_type === 'voice') {
+    const sec =
+      Number(message.metadata?.duration_ms ?? 0) > 0
+        ? Math.max(1, Math.round(Number(message.metadata?.duration_ms ?? 0) / 1000))
+        : 0;
+    return sec > 0 ? `语音 ${sec}″` : '[语音消息]';
+  }
+  return message.content || '一条附件消息';
 }
 
 function formatMessageTime(value: string): string {
@@ -218,10 +235,92 @@ function mergeServerMessages(
 ): RealtimeMessage[] {
   const byId = new Map(current.map((item) => [item.id, item]));
   incoming.forEach((item) => byId.set(item.id, item));
-  return Array.from(byId.values()).sort((first, second) =>
-    first.created_at.localeCompare(second.created_at),
+  return Array.from(byId.values()).sort(
+    (first, second) =>
+      first.created_at.localeCompare(second.created_at) ||
+      first.id.localeCompare(second.id),
   );
 }
+
+const ConversationStatusStrip = memo(function ConversationStatusStrip({
+  hasStatusTransport,
+  remoteStatuses,
+  partnerName,
+  prototypeExpiresAt,
+  now,
+  statusRefreshMs,
+  onOpenSheet,
+}: {
+  hasStatusTransport: boolean;
+  remoteStatuses: PartnerStatusCollection | null;
+  partnerName: string;
+  prototypeExpiresAt: string;
+  now: () => Date;
+  statusRefreshMs: number;
+  onOpenSheet: () => void;
+}) {
+  const [, setStatusClockTick] = useState(0);
+
+  useEffect(() => {
+    if (!hasStatusTransport) return undefined;
+    const timer = setInterval(
+      () => setStatusClockTick((tick) => tick + 1),
+      statusRefreshMs,
+    );
+    return () => clearInterval(timer);
+  }, [hasStatusTransport, statusRefreshMs]);
+
+  const currentTime = now();
+  const activePartnerStatus = activePartnerCommunicationStatus(
+    remoteStatuses?.partner ?? null,
+    currentTime,
+  );
+  const activeOwnStatus = activePartnerCommunicationStatus(
+    remoteStatuses?.mine ?? null,
+    currentTime,
+  );
+  const remotePartnerStatusText =
+    activePartnerStatus === null
+      ? null
+      : `${partnerName}：${partnerStatusLabel(activePartnerStatus.kind)} · ${formatPartnerStatusExpiry(activePartnerStatus.expires_at)} 结束`;
+  const remoteOwnStatusText =
+    activeOwnStatus === null
+      ? null
+      : `你：${partnerStatusLabel(activeOwnStatus.kind)} · ${formatPartnerStatusExpiry(activeOwnStatus.expires_at)} 结束`;
+
+  return (
+    <View style={styles.statusStrip}>
+      <View style={styles.statusCopy}>
+        <Ionicons name="alarm-outline" size={16} color={colors.lavenderDark} />
+        <View style={styles.statusTextBlock}>
+          {hasStatusTransport ? (
+            remotePartnerStatusText || remoteOwnStatusText ? (
+              <>
+                {remotePartnerStatusText ? (
+                  <Text style={styles.statusText}>{remotePartnerStatusText}</Text>
+                ) : null}
+                {remoteOwnStatusText ? (
+                  <Text style={styles.statusText}>{remoteOwnStatusText}</Text>
+                ) : null}
+              </>
+            ) : (
+              <Text style={styles.statusText}>当前没有设置沟通状态</Text>
+            )
+          ) : (
+            <Text style={styles.statusText}>
+              {prototypeExpiresAt === '未设置'
+                ? '当前没有设置沟通状态'
+                : `会在 ${prototypeExpiresAt} 前回复`}
+            </Text>
+          )}
+        </View>
+      </View>
+      <Pressable accessibilityRole="button" onPress={onOpenSheet}>
+        <Text style={styles.statusAction}>调整</Text>
+      </Pressable>
+    </View>
+  );
+});
 
 export function ConversationScreen({
   transport,
@@ -284,8 +383,21 @@ export function ConversationScreen({
   const lastDurationSecRef = useRef(-1);
   const lastMeteringBucketRef = useRef(-999);
   const [composerPanel, setComposerPanel] = useState<ComposerPanel>(null);
+  const [composerVoiceMode, setComposerVoiceMode] = useState(false);
+  const [composerDismissSignal, setComposerDismissSignal] = useState(0);
+  const [pendingTickNow, setPendingTickNow] = useState(() => Date.now());
+  const scrollOffsetYRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const prependingSnapshotRef = useRef<{
+    offsetY: number;
+    contentHeight: number;
+  } | null>(null);
+  const layoutTransitionUntilRef = useRef(0);
+  const wasAtBottomBeforeTransitionRef = useRef(true);
+  const panelClosingToKeyboardUntilRef = useRef(0);
   const messageListRef = useRef<{
     scrollToEnd: (options?: { animated?: boolean }) => void;
+    scrollTo?: (options: { y?: number; animated?: boolean }) => void;
   } | null>(null);
   const [statusSheet, setStatusSheet] = useState(false);
   const [showReplyTimes, setShowReplyTimes] = useState(false);
@@ -370,24 +482,11 @@ export function ConversationScreen({
   };
   const [remoteStatuses, setRemoteStatuses] =
     useState<PartnerStatusCollection | null>(null);
-  const [, setStatusClockTick] = useState(0);
   const currentTime = now();
-  const activePartnerStatus = activePartnerCommunicationStatus(
-    remoteStatuses?.partner ?? null,
-    currentTime,
-  );
   const activeOwnStatus = activePartnerCommunicationStatus(
     remoteStatuses?.mine ?? null,
     currentTime,
   );
-  const remotePartnerStatusText =
-    activePartnerStatus === null
-      ? null
-      : `${partnerName}：${partnerStatusLabel(activePartnerStatus.kind)} · ${formatPartnerStatusExpiry(activePartnerStatus.expires_at)} 结束`;
-  const remoteOwnStatusText =
-    activeOwnStatus === null
-      ? null
-      : `你：${partnerStatusLabel(activeOwnStatus.kind)} · ${formatPartnerStatusExpiry(activeOwnStatus.expires_at)} 结束`;
 
   const loadMessages = useCallback(async () => {
     try {
@@ -427,15 +526,6 @@ export function ConversationScreen({
   }, [statusTransport]);
 
   useEffect(() => {
-    if (!statusTransport) return;
-    const timer = setInterval(
-      () => setStatusClockTick((tick) => tick + 1),
-      statusRefreshMs,
-    );
-    return () => clearInterval(timer);
-  }, [statusRefreshMs, statusTransport]);
-
-  useEffect(() => {
     return transport.subscribe({
       onMessage: (serverMessage) => {
         if (
@@ -443,6 +533,24 @@ export function ConversationScreen({
           serverMessage.metadata?.bilateral_kind === 'accept'
         ) {
           setBilateralVisible(true);
+        }
+        if (serverMessage.sender_id === currentUserId) {
+          setPendingMessages((current) => {
+            let removed = false;
+            return current.filter((item) => {
+              if (
+                !removed &&
+                item.state === 'sending' &&
+                !item.localMedia &&
+                item.content === serverMessage.content &&
+                (item.replyToId ?? null) === (serverMessage.reply_to?.id ?? null)
+              ) {
+                removed = true;
+                return false;
+              }
+              return true;
+            });
+          });
         }
         setMessages((current) => {
           const alreadyExists = current.some(
@@ -501,6 +609,10 @@ export function ConversationScreen({
   const loadOlderMessages = async () => {
     if (!nextCursor || isLoadingOlder) return;
     isLoadingOlderRef.current = true;
+    prependingSnapshotRef.current = {
+      offsetY: scrollOffsetYRef.current,
+      contentHeight: contentHeightRef.current,
+    };
     setIsLoadingOlder(true);
     try {
       const page = await transport.loadPage(nextCursor);
@@ -508,6 +620,7 @@ export function ConversationScreen({
       setNextCursor(page.next_cursor);
       setLoadError(null);
     } catch {
+      prependingSnapshotRef.current = null;
       setLoadError('更早的消息暂时无法加载，请稍后重试');
     } finally {
       isLoadingOlderRef.current = false;
@@ -582,6 +695,14 @@ export function ConversationScreen({
     setEditingMessage(message);
     setComposerDraft(message.content);
     setMessageSheet(null);
+    setComposerFocusSignal((v) => v + 1);
+  };
+
+  const startQuoteReply = (message: RealtimeMessage) => {
+    setEditingMessage(null);
+    setReplyingTo(message);
+    setMessageSheet(null);
+    setMessageActionError(null);
     setComposerFocusSignal((v) => v + 1);
   };
 
@@ -690,9 +811,20 @@ export function ConversationScreen({
   const handleListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+      scrollOffsetYRef.current = contentOffset.y;
       const distanceFromBottom =
         contentSize.height - (contentOffset.y + layoutMeasurement.height);
       const atBottom = distanceFromBottom <= 48;
+      if (
+        !atBottom &&
+        Date.now() < layoutTransitionUntilRef.current &&
+        wasAtBottomBeforeTransitionRef.current
+      ) {
+        return;
+      }
+      if (atBottom) {
+        wasAtBottomBeforeTransitionRef.current = true;
+      }
       if (isAtBottomRef.current !== atBottom) {
         isAtBottomRef.current = atBottom;
         setIsAtBottom(atBottom);
@@ -726,13 +858,17 @@ export function ConversationScreen({
         });
       return;
     }
+    const createdAtMs = getTimestampMs();
     const pending: PendingMessage = {
       localId: newLocalId(),
       idempotencyKey: newIdempotencyKey(),
       content,
       replyToId: replyingTo?.id ?? null,
+      replyPreview: replyingTo ? formatReplyPreviewText(replyingTo) : null,
       state: 'sending',
+      createdAtMs,
     };
+    setPendingTickNow(createdAtMs);
     setComposerDraft('');
     setReplyingTo(null);
     pinScrollToBottom(true);
@@ -798,7 +934,9 @@ export function ConversationScreen({
       idempotencyKey: newIdempotencyKey(),
       content: '',
       replyToId: replyingTo?.id ?? null,
+      replyPreview: replyingTo ? formatReplyPreviewText(replyingTo) : null,
       state: 'sending',
+      createdAtMs: getTimestampMs(),
     };
     pinScrollToBottom(true);
     setPendingMessages((current) => [...current, pending]);
@@ -824,7 +962,7 @@ export function ConversationScreen({
       );
       throw new Error('Attachment message failed');
     }
-  }, [pinScrollToBottom, replyingTo?.id, transport]);
+  }, [pinScrollToBottom, replyingTo, transport]);
 
   const submitPendingMedia = async (pending: PendingMessage): Promise<boolean> => {
     if (!pending.localMedia || !mediaUploader || !transport.sendRichMessage) {
@@ -869,7 +1007,9 @@ export function ConversationScreen({
       idempotencyKey: newIdempotencyKey(),
       content: '',
       replyToId: replyingTo?.id ?? null,
+      replyPreview: replyingTo ? formatReplyPreviewText(replyingTo) : null,
       state: 'sending',
+      createdAtMs: getTimestampMs(),
       localMedia: asset,
     };
     setReplyingTo(null);
@@ -1099,10 +1239,63 @@ export function ConversationScreen({
     setStatusError(null);
     setShowReplyTimes(false);
     setStatusSheet(true);
-  }, []);
+  }, [setShowReplyTimes, setStatusSheet]);
   const handlePanelChange = useCallback((next: ComposerPanel) => {
-    setComposerPanel(next);
+    setComposerPanel((prev) => {
+      if (prev !== null && next === null) {
+        panelClosingToKeyboardUntilRef.current = Date.now() + 450;
+      }
+      return next;
+    });
   }, []);
+
+  const dismissComposerAndKeyboard = useCallback(() => {
+    setComposerDismissSignal((n) => n + 1);
+    Keyboard.dismiss();
+  }, []);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const sub = Keyboard.addListener(showEvent, () => {
+      setMessageSheet(null);
+      setMessageActionError(null);
+    });
+    return () => sub.remove();
+  }, []);
+
+  const hasActiveTextSending = pendingMessages.some(
+    (item) => item.state === 'sending' && !item.localMedia,
+  );
+  useEffect(() => {
+    if (!hasActiveTextSending || process.env.JEST_WORKER_ID) return undefined;
+    const timer = setInterval(() => {
+      setPendingTickNow(Date.now());
+    }, 120);
+    return () => clearInterval(timer);
+  }, [hasActiveTextSending]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (messageSheet !== null) {
+        setMessageSheet(null);
+        setMessageActionError(null);
+        return true;
+      }
+      if (composerPanel !== null || composerVoiceMode || keyboardMetrics.visible) {
+        dismissComposerAndKeyboard();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [
+    composerPanel,
+    composerVoiceMode,
+    dismissComposerAndKeyboard,
+    keyboardMetrics.visible,
+    messageSheet,
+  ]);
 
   const rawKeyboardPadding =
     composerPanel !== null
@@ -1117,13 +1310,46 @@ export function ConversationScreen({
   );
   const prevComposerPanelRef = useRef<ComposerPanel>(composerPanel);
 
+  const prevLayoutMetricsRef = useRef({
+    panel: composerPanel,
+    visible: keyboardMetrics.visible,
+    height: keyboardMetrics.height,
+  });
+
+  useEffect(() => {
+    const prev = prevLayoutMetricsRef.current;
+    const changed =
+      prev.panel !== composerPanel ||
+      prev.visible !== keyboardMetrics.visible ||
+      prev.height !== keyboardMetrics.height;
+    prevLayoutMetricsRef.current = {
+      panel: composerPanel,
+      visible: keyboardMetrics.visible,
+      height: keyboardMetrics.height,
+    };
+    if (!changed) return;
+    if (isAtBottomRef.current) {
+      wasAtBottomBeforeTransitionRef.current = true;
+      layoutTransitionUntilRef.current = Date.now() + 360;
+      pendingScrollToBottomRef.current = true;
+    } else {
+      wasAtBottomBeforeTransitionRef.current = false;
+    }
+  }, [composerPanel, keyboardMetrics.height, keyboardMetrics.visible]);
+
   useEffect(() => {
     const prevPanel = prevComposerPanelRef.current;
     prevComposerPanelRef.current = composerPanel;
+    const closingPanelToKeyboard =
+      rawKeyboardPadding > 0 &&
+      (prevPanel !== null || Date.now() < panelClosingToKeyboardUntilRef.current);
+    if (closingPanelToKeyboard) {
+      panelClosingToKeyboardUntilRef.current = 0;
+    }
     if (
       process.env.JEST_WORKER_ID ||
       composerPanel !== null ||
-      (prevPanel !== null && rawKeyboardPadding > 0)
+      closingPanelToKeyboard
     ) {
       keyboardPaddingAnim.setValue(rawKeyboardPadding);
       return;
@@ -1189,12 +1415,14 @@ export function ConversationScreen({
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active' && recordingVoiceRef.current) {
+      if (state === 'active') {
+        void loadMessages();
+      } else if (recordingVoiceRef.current) {
         finishVoiceRef.current('cancel');
       }
     });
     return () => subscription.remove();
-  }, []);
+  }, [loadMessages]);
 
   useEffect(
     () => () => {
@@ -1251,45 +1479,15 @@ export function ConversationScreen({
           </Pressable>
         </View>
 
-        <View style={styles.statusStrip}>
-          <View style={styles.statusCopy}>
-            <Ionicons name="alarm-outline" size={16} color={colors.lavenderDark} />
-            <View style={styles.statusTextBlock}>
-              {statusTransport ? (
-                remotePartnerStatusText || remoteOwnStatusText ? (
-                  <>
-                    {remotePartnerStatusText ? (
-                      <Text style={styles.statusText}>
-                        {remotePartnerStatusText}
-                      </Text>
-                    ) : null}
-                    {remoteOwnStatusText ? (
-                      <Text style={styles.statusText}>{remoteOwnStatusText}</Text>
-                    ) : null}
-                  </>
-                ) : (
-                  <Text style={styles.statusText}>当前没有设置沟通状态</Text>
-                )
-              ) : (
-                <Text style={styles.statusText}>
-                  {partnerStatus.expiresAt === '未设置'
-                    ? '当前没有设置沟通状态'
-                    : `会在 ${partnerStatus.expiresAt} 前回复`}
-                </Text>
-              )}
-            </View>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setStatusError(null);
-              setShowReplyTimes(false);
-              setStatusSheet(true);
-            }}
-          >
-            <Text style={styles.statusAction}>调整</Text>
-          </Pressable>
-        </View>
+        <ConversationStatusStrip
+          hasStatusTransport={Boolean(statusTransport)}
+          remoteStatuses={remoteStatuses}
+          partnerName={partnerName}
+          prototypeExpiresAt={partnerStatus.expiresAt}
+          now={now}
+          statusRefreshMs={statusRefreshMs}
+          onOpenSheet={handleStatus}
+        />
         {isReconnecting ? (
           <View accessibilityRole="alert" style={styles.reconnectNotice}>
             <Ionicons name="cloud-offline-outline" size={14} color={colors.inkSoft} />
@@ -1303,6 +1501,7 @@ export function ConversationScreen({
             ref={(node) => {
               messageListRef.current = node as unknown as {
                 scrollToEnd: (options?: { animated?: boolean }) => void;
+                scrollTo?: (options: { y?: number; animated?: boolean }) => void;
               } | null;
             }}
             style={styles.flex}
@@ -1311,8 +1510,29 @@ export function ConversationScreen({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.messages}
             onScroll={handleListScroll}
+            onScrollBeginDrag={() => {
+              if (composerPanel !== null) {
+                setComposerDismissSignal((n) => n + 1);
+              }
+            }}
             scrollEventThrottle={16}
-            onContentSizeChange={() => {
+            onContentSizeChange={(_, nextContentHeight) => {
+              contentHeightRef.current = nextContentHeight;
+              if (prependingSnapshotRef.current) {
+                const snap = prependingSnapshotRef.current;
+                prependingSnapshotRef.current = null;
+                const delta = nextContentHeight - snap.contentHeight;
+                if (
+                  delta > 0 &&
+                  typeof messageListRef.current?.scrollTo === 'function'
+                ) {
+                  messageListRef.current.scrollTo({
+                    y: snap.offsetY + delta,
+                    animated: false,
+                  });
+                }
+                return;
+              }
               if (
                 loadState === 'ready' &&
                 !isLoadingOlderRef.current &&
@@ -1358,7 +1578,7 @@ export function ConversationScreen({
           {loadState === 'ready' && messages.length === 0 && pendingMessages.length === 0 ? (
             <View accessibilityLabel="初见破冰提示" style={styles.emptyState}>
               <Ionicons name="sparkles-outline" size={24} color={colors.amberBright} />
-              <Text style={styles.emptyTitle}>你们已连接彼此的书房</Text>
+              <Text style={styles.emptyTitle}>你们已连接彼此</Text>
               <Text style={styles.emptyBody}>
                 发一句你好，或者在上方设置你此刻的沟通状态吧
               </Text>
@@ -1393,7 +1613,12 @@ export function ConversationScreen({
               ? Math.max(1, Math.round(Number(message.metadata?.duration_ms ?? 0) / 1000))
               : null;
             return (
-              <View key={message.id} style={[styles.messageRow, mine && styles.messageRowMine]}>
+              <SwipeableMessageRow
+                key={message.id}
+                disabled={Boolean(message.recalled_at)}
+                onQuote={() => startQuoteReply(message)}
+              >
+                <View style={[styles.messageRow, mine && styles.messageRowMine]}>
                 {!mine ? (
                   <View style={styles.smallAvatar}>
                     <UserAvatar
@@ -1703,7 +1928,8 @@ export function ConversationScreen({
                     />
                   </View>
                 ) : null}
-              </View>
+                </View>
+              </SwipeableMessageRow>
             );
           })}
           {pendingMessages.map((pending) => (
@@ -1718,6 +1944,16 @@ export function ConversationScreen({
                     pending.localMedia ? styles.mediaBubble : styles.myBubble,
                   ]}
                 >
+                  {pending.replyPreview ? (
+                    <View style={[styles.replyQuote, styles.myReplyQuote]}>
+                      <Text
+                        numberOfLines={2}
+                        style={[styles.replyQuoteText, styles.myReplyQuoteText]}
+                      >
+                        {pending.replyPreview}
+                      </Text>
+                    </View>
+                  ) : null}
                   {pending.localMedia?.kind === 'image' ? (
                     <Image
                       accessibilityLabel="正在发送的照片"
@@ -1766,11 +2002,11 @@ export function ConversationScreen({
                       </Pressable>
                     ) : null}
                   </View>
-                ) : (
+                ) : pending.localMedia || pendingTickNow - pending.createdAtMs >= 350 ? (
                   <Text style={styles.deliveryText}>
                     {pending.localMedia ? '上传中…' : '发送中…'}
                   </Text>
-                )}
+                ) : null}
               </View>
               <View style={styles.smallAvatar}>
                 <UserAvatar
@@ -1904,7 +2140,9 @@ export function ConversationScreen({
             panelHeight={keyboardMetrics.panelHeight}
             keyboardVisible={keyboardMetrics.visible}
             onPanelChange={handlePanelChange}
+            onVoiceModeChange={setComposerVoiceMode}
             focusSignal={composerFocusSignal}
+            dismissSignal={composerDismissSignal}
           />
         </View>
         <Animated.View style={{ height: keyboardPaddingAnim }} />
@@ -2113,10 +2351,7 @@ export function ConversationScreen({
                     <View style={styles.popoverRow}>
                       <Pressable
                         accessibilityRole="button"
-                        onPress={() => {
-                          setReplyingTo(messageSheet);
-                          setMessageSheet(null);
-                        }}
+                        onPress={() => startQuoteReply(messageSheet)}
                         style={styles.popoverItem}
                       >
                         <Ionicons name="return-up-back-outline" size={20} color={colors.ink} />
@@ -2195,10 +2430,7 @@ export function ConversationScreen({
                     <View style={styles.popoverRow}>
                       <Pressable
                         accessibilityRole="button"
-                        onPress={() => {
-                          setReplyingTo(messageSheet);
-                          setMessageSheet(null);
-                        }}
+                        onPress={() => startQuoteReply(messageSheet)}
                         style={styles.popoverItem}
                       >
                         <Ionicons name="return-up-back-outline" size={20} color={colors.ink} />

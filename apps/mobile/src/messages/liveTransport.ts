@@ -24,6 +24,7 @@ interface SocketLike {
     type: 'open' | 'message' | 'close' | 'error',
     listener: (event: { data?: string }) => void,
   ) => void;
+  send?: (data: string) => void;
   close: () => void;
 }
 
@@ -40,6 +41,9 @@ interface LiveConversationTransportOptions {
   apiBaseUrl?: string;
   platform?: string;
   reconnectDelayMs?: number;
+  maxReconnectDelayMs?: number;
+  heartbeatIntervalMs?: number;
+  pongTimeoutMs?: number;
   socketFactory?: SocketFactory;
 }
 
@@ -86,6 +90,9 @@ export function createLiveConversationTransport({
   apiBaseUrl: baseUrl = apiBaseUrl,
   platform = Platform.OS,
   reconnectDelayMs = 1200,
+  maxReconnectDelayMs = 15_000,
+  heartbeatIntervalMs = 25_000,
+  pongTimeoutMs = 10_000,
   socketFactory,
 }: LiveConversationTransportOptions): ConversationTransport {
   const effectiveSocketFactory =
@@ -114,12 +121,44 @@ export function createLiveConversationTransport({
 
       let socket: SocketLike | null = null;
       let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+      let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+      let pongTimer: ReturnType<typeof setTimeout> | null = null;
+      let reconnectAttempt = 0;
       let isClosed = false;
+
+      const clearHeartbeat = () => {
+        if (heartbeatTimer) {
+          clearInterval(heartbeatTimer);
+          heartbeatTimer = null;
+        }
+        if (pongTimer) {
+          clearTimeout(pongTimer);
+          pongTimer = null;
+        }
+      };
+
+      const scheduleReconnect = () => {
+        if (isClosed || reconnectTimer) return;
+        const baseDelay = Math.min(
+          reconnectDelayMs * 2 ** reconnectAttempt,
+          maxReconnectDelayMs,
+        );
+        const jitter =
+          reconnectAttempt > 0 && !process.env.JEST_WORKER_ID
+            ? Math.floor(Math.random() * 400)
+            : 0;
+        reconnectAttempt += 1;
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          connect();
+        }, baseDelay + jitter);
+      };
 
       const connect = () => {
         if (isClosed) return;
+        clearHeartbeat();
         const isWeb = platform === 'web';
-        socket = effectiveSocketFactory(
+        const activeSocket = effectiveSocketFactory(
           websocketUrl(baseUrl, coupleId),
           isWeb
             ? ['timemate', `access-token.${accessToken}`]
@@ -128,11 +167,42 @@ export function createLiveConversationTransport({
             ? undefined
             : { headers: { Authorization: `Bearer ${accessToken}` } },
         );
-        socket.addEventListener('open', () => {
+        socket = activeSocket;
+        activeSocket.addEventListener('open', () => {
+          if (isClosed || socket !== activeSocket) return;
+          reconnectAttempt = 0;
           handlers.onConnected?.();
+          if (typeof activeSocket.send === 'function' && heartbeatIntervalMs > 0) {
+            heartbeatTimer = setInterval(() => {
+              if (isClosed || socket !== activeSocket) return;
+              try {
+                activeSocket.send?.('ping');
+              } catch {
+                activeSocket.close();
+                return;
+              }
+              if (pongTimer) clearTimeout(pongTimer);
+              pongTimer = setTimeout(() => {
+                pongTimer = null;
+                if (!isClosed && socket === activeSocket) {
+                  activeSocket.close();
+                }
+              }, pongTimeoutMs);
+            }, heartbeatIntervalMs);
+          }
         });
-        socket.addEventListener('message', (event) => {
+        activeSocket.addEventListener('message', (event) => {
+          if (pongTimer) {
+            clearTimeout(pongTimer);
+            pongTimer = null;
+          }
           if (typeof event.data !== 'string') return;
+          try {
+            const raw = JSON.parse(event.data) as { type?: string };
+            if (raw?.type === 'pong') return;
+          } catch {
+            return;
+          }
           const parsed = parseSocketEvent(event.data);
           if (parsed?.type === 'message.new') handlers.onMessage(parsed.data);
           if (parsed?.type === 'message.read') handlers.onRead(parsed.data);
@@ -140,13 +210,16 @@ export function createLiveConversationTransport({
             handlers.onRelationshipStateCard?.(parsed.data);
           }
         });
-        socket.addEventListener('close', () => {
+        activeSocket.addEventListener('error', () => {
+          if (socket === activeSocket && !isClosed) {
+            activeSocket.close();
+          }
+        });
+        activeSocket.addEventListener('close', () => {
+          if (socket !== activeSocket) return;
+          clearHeartbeat();
           handlers.onDisconnected?.();
-          if (isClosed || reconnectTimer) return;
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = null;
-            connect();
-          }, reconnectDelayMs);
+          scheduleReconnect();
         });
       };
 
@@ -154,7 +227,11 @@ export function createLiveConversationTransport({
 
       return () => {
         isClosed = true;
-        if (reconnectTimer) clearTimeout(reconnectTimer);
+        clearHeartbeat();
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
         socket?.close();
       };
     },

@@ -334,4 +334,21 @@ describe('mobile authentication', () => {
     await fireEvent.press(registerScreen.getByLabelText('返回登录页'));
     expect(router.replace).toHaveBeenCalledWith('/login');
   });
+
+  it('shows explicit minimum 8-character password and email validation messages on register', async () => {
+    mockedSecureStore.getItemAsync.mockResolvedValue(null);
+    const screen = await renderAuth(<RegisterScreen />);
+    expect(screen.getByText('密码（至少 8 位字符）')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('昵称'), '小满');
+    await fireEvent.changeText(screen.getByLabelText('邮箱'), 'invalid-email');
+    await fireEvent.changeText(screen.getByLabelText('密码'), '1234567');
+    await fireEvent.press(screen.getByText('创建账号'));
+    expect(await screen.findByText('请输入有效的邮箱地址')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('邮箱'), 'new@example.com');
+    await fireEvent.press(screen.getByText('创建账号'));
+    expect(await screen.findByText('密码至少需要 8 个字符')).toBeTruthy();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
 });

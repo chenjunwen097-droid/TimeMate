@@ -140,6 +140,63 @@ describe('live conversation transport', () => {
     expect(socketFactory).toHaveBeenCalledTimes(2);
   });
 
+  it('sends heartbeat pings, closes dead sockets on pong timeout, and backs off exponentially', () => {
+    jest.useFakeTimers();
+    const sentFrames: string[] = [];
+    class HeartbeatSocket extends FakeSocket {
+      send(data: string) {
+        sentFrames.push(data);
+      }
+    }
+    const sockets: HeartbeatSocket[] = [];
+    const socketFactory = jest.fn(() => {
+      const socket = new HeartbeatSocket();
+      sockets.push(socket);
+      return socket as unknown as WebSocket;
+    });
+    const transport = createLiveConversationTransport({
+      request: jest.fn(),
+      accessToken: 'access-token',
+      coupleId: 'couple-1',
+      reconnectDelayMs: 500,
+      maxReconnectDelayMs: 4000,
+      heartbeatIntervalMs: 1000,
+      pongTimeoutMs: 300,
+      socketFactory,
+    });
+
+    const unsubscribe = transport.subscribe({
+      onMessage: jest.fn(),
+      onRead: jest.fn(),
+    });
+
+    sockets[0].emit('open');
+    jest.advanceTimersByTime(1000);
+    expect(sentFrames).toEqual(['ping']);
+
+    // Responding with pong keeps socket alive
+    sockets[0].emit('message', { data: JSON.stringify({ type: 'pong' }) });
+    jest.advanceTimersByTime(350);
+    expect(sockets[0].closed).toBe(false);
+
+    // Missing pong closes dead socket and triggers backoff reconnect (500ms, then 1000ms)
+    jest.advanceTimersByTime(650);
+    expect(sentFrames).toEqual(['ping', 'ping']);
+    jest.advanceTimersByTime(300);
+    expect(sockets[0].closed).toBe(true);
+    sockets[0].emit('close');
+    jest.advanceTimersByTime(500);
+    expect(socketFactory).toHaveBeenCalledTimes(2);
+
+    sockets[1].emit('close');
+    jest.advanceTimersByTime(999);
+    expect(socketFactory).toHaveBeenCalledTimes(2);
+    jest.advanceTimersByTime(1);
+    expect(socketFactory).toHaveBeenCalledTimes(3);
+
+    unsubscribe();
+  });
+
   it('connects in a web browser using token subprotocols', () => {
     const socketFactory = jest.fn(() => new FakeSocket() as unknown as WebSocket);
     const transport = createLiveConversationTransport({

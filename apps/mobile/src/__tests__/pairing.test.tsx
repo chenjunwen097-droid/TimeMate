@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -22,9 +22,11 @@ jest.mock('expo-router', () => ({
   },
   router: {
     back: jest.fn(),
+    canGoBack: jest.fn(() => true),
     push: jest.fn(),
     replace: jest.fn(),
   },
+  useLocalSearchParams: jest.fn(() => ({})),
 }));
 
 const mockedSecureStore = jest.mocked(SecureStore);
@@ -82,6 +84,7 @@ async function renderPairing(fetchMock: jest.Mock) {
 describe('mobile Couple pairing', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({});
     mockedSecureStore.getItemAsync.mockResolvedValue(
       JSON.stringify({ accessToken: 'access', refreshToken: 'refresh' }),
     );
@@ -232,5 +235,27 @@ describe('mobile Couple pairing', () => {
 
     await fireEvent.press(screen.getByText('暂不配对，先进入 App'));
     expect(router.replace).toHaveBeenCalledWith('/');
+  });
+
+  it('shows only a back icon returning to Profile and hides onboarding skip actions when opened from Profile', async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ from: 'profile' });
+    const fetchMock = jest.fn(async (input: string) => {
+      if (input.endsWith('/auth/me')) return jsonResponse(user);
+      if (input.endsWith('/couples/me')) return apiError(404, 'couple_not_found');
+      if (input.endsWith('/couples/invitations/active')) {
+        return apiError(404, 'invitation_not_active');
+      }
+      throw new Error(`Unexpected request: ${input}`);
+    });
+    const screen = await renderPairing(fetchMock);
+
+    const backButton = await screen.findByLabelText('返回');
+    expect(screen.queryByLabelText('返回登录页')).toBeNull();
+    expect(screen.queryByText('暂不配对，先进入 App')).toBeNull();
+    expect(screen.queryByText(/书房/)).toBeNull();
+
+    await fireEvent.press(backButton);
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalledWith('/login');
   });
 });

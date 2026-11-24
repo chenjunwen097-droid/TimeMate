@@ -123,7 +123,8 @@ describe('Profile screen', () => {
       </SafeAreaProvider>,
     );
     expect(unpairedScreen.getByText('暂未与伴侣连接')).toBeTruthy();
+    expect(unpairedScreen.queryByText(/双人书房/)).toBeNull();
     await fireEvent.press(unpairedScreen.getByLabelText('去配对伴侣'));
-    expect(router.push).toHaveBeenCalledWith('/pairing');
+    expect(router.push).toHaveBeenCalledWith('/pairing?from=profile');
   });
 });

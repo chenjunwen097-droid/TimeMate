@@ -140,4 +140,24 @@ describe('Chat list', () => {
     await fireEvent.press(screen.getByText('麦麦'));
     expect(openMaMai).toHaveBeenCalledTimes(1);
   });
+
+  it('shows a warm [草稿] prefix when an unsent partner conversation draft exists', async () => {
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <MessagesScreenView
+          isPaired
+          partnerName="阿屿"
+          partnerSummary={{ latest: null, unread_count: 0 }}
+          draftPreview="还没发出去的一句话"
+          mamaiLatest={null}
+          mamaiUnread={false}
+          onOpenMaMai={jest.fn()}
+          onOpenPartner={jest.fn()}
+        />
+      </SafeAreaProvider>,
+    );
+
+    expect(screen.getByText(/\[草稿\]/)).toBeTruthy();
+    expect(screen.getByText(/还没发出去的一句话/)).toBeTruthy();
+  });
 });

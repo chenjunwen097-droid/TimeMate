@@ -20,6 +20,8 @@ function ComposerHarness({
   onVoiceRelease = jest.fn(),
   initialValue = '',
   uploading = false,
+  dismissSignal = 0,
+  onVoiceModeChange,
 }: {
   onSend?: jest.Mock;
   onAlbum?: jest.Mock;
@@ -31,6 +33,8 @@ function ComposerHarness({
   onVoiceRelease?: jest.Mock;
   initialValue?: string;
   uploading?: boolean;
+  dismissSignal?: number;
+  onVoiceModeChange?: jest.Mock;
 }) {
   const [value, setValue] = useState(initialValue);
   return (
@@ -49,6 +53,8 @@ function ComposerHarness({
       onBilateral={onBilateral}
       recording={false}
       uploading={uploading}
+      dismissSignal={dismissSignal}
+      onVoiceModeChange={onVoiceModeChange}
     />
   );
 }
@@ -480,5 +486,44 @@ describe('MessageComposer', () => {
 
     expect(screen.getByTestId('composer-uploading-indicator')).toBeTruthy();
     expect(screen.getByText('正在处理…')).toBeTruthy();
+  });
+
+  it('supports numeric spacer heights and closes panel and voice mode via dismissSignal', async () => {
+    expect(computeComposerPanelTargetHeight(null, 300, 180)).toBe(180);
+    expect(computeComposerPanelTargetHeight(null, 300, 0)).toBe(0);
+
+    const onVoiceModeChange = jest.fn();
+    const screen = await render(
+      <ComposerHarness
+        initialValue=""
+        dismissSignal={0}
+        onVoiceModeChange={onVoiceModeChange}
+      />,
+    );
+
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    expect(screen.getByLabelText('更多操作面板')).toBeTruthy();
+    await screen.rerender(
+      <ComposerHarness
+        initialValue=""
+        dismissSignal={1}
+        onVoiceModeChange={onVoiceModeChange}
+      />,
+    );
+    expect(screen.queryByLabelText('更多操作面板')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
+    expect(screen.getByLabelText('按住说话')).toBeTruthy();
+    expect(onVoiceModeChange).toHaveBeenLastCalledWith(true);
+
+    await screen.rerender(
+      <ComposerHarness
+        initialValue=""
+        dismissSignal={2}
+        onVoiceModeChange={onVoiceModeChange}
+      />,
+    );
+    expect(screen.queryByLabelText('按住说话')).toBeNull();
+    expect(onVoiceModeChange).toHaveBeenLastCalledWith(false);
   });
 });

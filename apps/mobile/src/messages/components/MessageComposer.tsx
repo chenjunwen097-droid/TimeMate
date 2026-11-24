@@ -31,11 +31,15 @@ const COMPOSER_EASING = Easing.out(Easing.cubic);
 export function computeComposerPanelTargetHeight(
   panel: ComposerPanel,
   panelHeight: number,
-  reservePanelSpace = false,
+  reservePanelSpace: boolean | number = false,
 ): number {
   if (panel === 'emoji') return panelHeight;
   if (panel === 'add') return Math.round(panelHeight * 0.6);
-  if (panel === null && reservePanelSpace) return panelHeight;
+  if (panel === null && reservePanelSpace) {
+    return typeof reservePanelSpace === 'number'
+      ? Math.max(0, Math.round(reservePanelSpace))
+      : panelHeight;
+  }
   return 0;
 }
 
@@ -60,7 +64,9 @@ interface MessageComposerProps {
   panelHeight?: number;
   keyboardVisible?: boolean;
   focusSignal?: number;
+  dismissSignal?: number;
   onPanelChange?: (panel: ComposerPanel) => void;
+  onVoiceModeChange?: (active: boolean) => void;
 }
 
 interface TextSelection {
@@ -120,19 +126,32 @@ export const MessageComposer = memo(function MessageComposer({
   panelHeight = 300,
   keyboardVisible = false,
   focusSignal = 0,
+  dismissSignal = 0,
   onPanelChange,
+  onVoiceModeChange,
 }: MessageComposerProps) {
   const hasContent = value.trim().length > 0;
   const [panel, setPanel] = useState<ComposerPanel>(null);
   const [emojiMounted, setEmojiMounted] = useState(false);
-  const [reservePanelSpace, setReservePanelSpace] = useState(false);
+  const [reservedPanelHeight, setReservedPanelHeight] = useState(0);
   const [voiceMode, setVoiceMode] = useState(false);
+  const [trackedDismissSignal, setTrackedDismissSignal] = useState(dismissSignal);
   const [voiceArmed, setVoiceArmed] = useState(false);
   const [voiceZone, setVoiceZone] = useState<VoiceZone>('send');
   const [emojiSelection, setEmojiSelection] = useState<{
     value: string;
     range: TextSelection;
   } | null>(null);
+
+  if (dismissSignal !== trackedDismissSignal) {
+    setTrackedDismissSignal(dismissSignal);
+    if (dismissSignal > 0) {
+      setPanel(null);
+      setReservedPanelHeight(0);
+      setVoiceMode(false);
+      setEmojiSelection(null);
+    }
+  }
   const selection =
     emojiSelection && emojiSelection.value === value
       ? emojiSelection.range
@@ -172,6 +191,26 @@ export const MessageComposer = memo(function MessageComposer({
   const onVoiceCancelRef = useRef(onVoiceCancel);
   const onVoiceTranscribeRef = useRef(onVoiceTranscribe);
   const onPanelChangeRef = useRef(onPanelChange);
+  const onVoiceModeChangeRef = useRef(onVoiceModeChange);
+
+  const clearAllPendingTimers = useCallback(() => {
+    if (focusTimer.current) {
+      clearTimeout(focusTimer.current);
+      focusTimer.current = null;
+    }
+    if (focusBackupTimer.current) {
+      clearTimeout(focusBackupTimer.current);
+      focusBackupTimer.current = null;
+    }
+    if (emojiCursorTimer.current) {
+      clearTimeout(emojiCursorTimer.current);
+      emojiCursorTimer.current = null;
+    }
+    if (spaceFallbackTimer.current) {
+      clearTimeout(spaceFallbackTimer.current);
+      spaceFallbackTimer.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     valueRef.current = value;
@@ -197,6 +236,10 @@ export const MessageComposer = memo(function MessageComposer({
   }, [panel]);
 
   useEffect(() => {
+    onVoiceModeChangeRef.current?.(voiceMode);
+  }, [voiceMode]);
+
+  useEffect(() => {
     keyboardVisibleRef.current = keyboardVisible;
   }, [keyboardVisible]);
 
@@ -207,10 +250,12 @@ export const MessageComposer = memo(function MessageComposer({
     onVoiceCancelRef.current = onVoiceCancel;
     onVoiceTranscribeRef.current = onVoiceTranscribe;
     onPanelChangeRef.current = onPanelChange;
+    onVoiceModeChangeRef.current = onVoiceModeChange;
   }, [
     onChangeText,
     onPanelChange,
     onVoiceCancel,
+    onVoiceModeChange,
     onVoiceRelease,
     onVoiceStart,
     onVoiceTranscribe,
@@ -222,7 +267,8 @@ export const MessageComposer = memo(function MessageComposer({
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const sub = Keyboard.addListener(showEvent, () => {
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => {
       if (spaceFallbackTimer.current) {
         clearTimeout(spaceFallbackTimer.current);
         spaceFallbackTimer.current = null;
@@ -235,30 +281,44 @@ export const MessageComposer = memo(function MessageComposer({
         clearTimeout(focusBackupTimer.current);
         focusBackupTimer.current = null;
       }
-      setReservePanelSpace(false);
+      setReservedPanelHeight(0);
       if (panelRef.current !== null && panelRef.current !== 'emoji') {
         panelRef.current = null;
         setPanel(null);
       }
     });
-    return () => sub.remove();
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      if (panelRef.current === null) {
+        setReservedPanelHeight(0);
+      }
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
   }, []);
+
+  useEffect(() => {
+    if (dismissSignal <= 0) return;
+    clearAllPendingTimers();
+    pendingKeyboardFocusRef.current = false;
+    panelRef.current = null;
+    inputRef.current?.blur?.();
+    Keyboard.dismiss();
+  }, [clearAllPendingTimers, dismissSignal]);
 
   useEffect(
     () => () => {
       if (holdTimer.current) clearTimeout(holdTimer.current);
-      if (focusTimer.current) clearTimeout(focusTimer.current);
-      if (focusBackupTimer.current) clearTimeout(focusBackupTimer.current);
-      if (emojiCursorTimer.current) clearTimeout(emojiCursorTimer.current);
-      if (spaceFallbackTimer.current) clearTimeout(spaceFallbackTimer.current);
+      clearAllPendingTimers();
     },
-    [],
+    [clearAllPendingTimers],
   );
 
   const targetPanelHeight = computeComposerPanelTargetHeight(
     panel,
     panelHeight,
-    reservePanelSpace,
+    reservedPanelHeight,
   );
 
   useEffect(() => {
@@ -289,18 +349,7 @@ export const MessageComposer = memo(function MessageComposer({
   }, [panelAnimHeight, panelSlideY, targetPanelHeight]);
 
   const requestKeyboardFocus = useCallback((resetFocus = true) => {
-    if (emojiCursorTimer.current) {
-      clearTimeout(emojiCursorTimer.current);
-      emojiCursorTimer.current = null;
-    }
-    if (focusTimer.current) {
-      clearTimeout(focusTimer.current);
-      focusTimer.current = null;
-    }
-    if (focusBackupTimer.current) {
-      clearTimeout(focusBackupTimer.current);
-      focusBackupTimer.current = null;
-    }
+    clearAllPendingTimers();
     const triggerFocus = (reset: boolean) => {
       if (reset) {
         inputRef.current?.blur?.();
@@ -320,7 +369,7 @@ export const MessageComposer = memo(function MessageComposer({
         triggerFocus(false);
       }
     }, 180);
-  }, []);
+  }, [clearAllPendingTimers]);
 
   const switchPanelToKeyboard = useCallback(
     (forceResetFocus = false) => {
@@ -329,44 +378,35 @@ export const MessageComposer = memo(function MessageComposer({
         requestKeyboardFocus(forceResetFocus);
         return;
       }
+      clearAllPendingTimers();
       panelRef.current = null;
       setEmojiSelection(null);
       const shouldReserveSpacer = !keyboardVisibleRef.current;
       if (shouldReserveSpacer) {
-        setReservePanelSpace(true);
-        if (spaceFallbackTimer.current) clearTimeout(spaceFallbackTimer.current);
+        const spacerHeight = computeComposerPanelTargetHeight(
+          previousPanel,
+          panelHeight,
+        );
+        setReservedPanelHeight(spacerHeight);
         spaceFallbackTimer.current = setTimeout(() => {
           spaceFallbackTimer.current = null;
-          setReservePanelSpace(false);
+          setReservedPanelHeight(0);
         }, 360);
+      } else {
+        setReservedPanelHeight(0);
       }
       setPanel(null);
       requestKeyboardFocus(forceResetFocus || previousPanel === 'emoji');
     },
-    [requestKeyboardFocus],
+    [clearAllPendingTimers, panelHeight, requestKeyboardFocus],
   );
 
   const openPanel = useCallback(
     (next: Exclude<ComposerPanel, null>) => {
       pendingKeyboardFocusRef.current = false;
       setVoiceMode(false);
-      setReservePanelSpace(false);
-      if (spaceFallbackTimer.current) {
-        clearTimeout(spaceFallbackTimer.current);
-        spaceFallbackTimer.current = null;
-      }
-      if (focusTimer.current) {
-        clearTimeout(focusTimer.current);
-        focusTimer.current = null;
-      }
-      if (focusBackupTimer.current) {
-        clearTimeout(focusBackupTimer.current);
-        focusBackupTimer.current = null;
-      }
-      if (emojiCursorTimer.current) {
-        clearTimeout(emojiCursorTimer.current);
-        emojiCursorTimer.current = null;
-      }
+      setReservedPanelHeight(0);
+      clearAllPendingTimers();
       const isClosingCurrent = panelRef.current === next;
       if (isClosingCurrent) {
         switchPanelToKeyboard(next === 'emoji');
@@ -399,26 +439,21 @@ export const MessageComposer = memo(function MessageComposer({
         Keyboard.dismiss();
       }
     },
-    [panelAnimHeight, panelHeight, panelSlideY, switchPanelToKeyboard],
+    [
+      clearAllPendingTimers,
+      panelAnimHeight,
+      panelHeight,
+      panelSlideY,
+      switchPanelToKeyboard,
+    ],
   );
 
   const enterVoiceMode = useCallback(() => {
     pendingKeyboardFocusRef.current = false;
-    if (focusTimer.current) {
-      clearTimeout(focusTimer.current);
-      focusTimer.current = null;
-    }
-    if (focusBackupTimer.current) {
-      clearTimeout(focusBackupTimer.current);
-      focusBackupTimer.current = null;
-    }
-    if (emojiCursorTimer.current) {
-      clearTimeout(emojiCursorTimer.current);
-      emojiCursorTimer.current = null;
-    }
+    clearAllPendingTimers();
     panelRef.current = null;
     setPanel(null);
-    setReservePanelSpace(false);
+    setReservedPanelHeight(0);
     inputRef.current?.blur?.();
     Keyboard.dismiss();
     setVoiceMode(true);
@@ -433,16 +468,17 @@ export const MessageComposer = memo(function MessageComposer({
         useNativeDriver: true,
       }).start();
     }
-  }, [voiceRevealAnim]);
+  }, [clearAllPendingTimers, voiceRevealAnim]);
 
   const exitVoiceMode = useCallback(() => {
+    clearAllPendingTimers();
     panelRef.current = null;
     setPanel(null);
-    setReservePanelSpace(false);
+    setReservedPanelHeight(0);
     setEmojiSelection(null);
     pendingKeyboardFocusRef.current = true;
     setVoiceMode(false);
-  }, []);
+  }, [clearAllPendingTimers]);
 
   const insertEmoji = useCallback((emoji: string) => {
     const current = valueRef.current;
@@ -561,12 +597,14 @@ export const MessageComposer = memo(function MessageComposer({
   useEffect(() => {
     if (focusSignal <= 0) return undefined;
     const frame = requestAnimationFrame(() => {
+      clearAllPendingTimers();
       setPanel(null);
+      setReservedPanelHeight(0);
       setVoiceMode(false);
       requestKeyboardFocus(false);
     });
     return () => cancelAnimationFrame(frame);
-  }, [focusSignal, requestKeyboardFocus]);
+  }, [clearAllPendingTimers, focusSignal, requestKeyboardFocus]);
 
   return (
     <View style={styles.root}>
@@ -763,12 +801,12 @@ export const MessageComposer = memo(function MessageComposer({
         )}
       </View>
 
-      {panel !== null || reservePanelSpace || emojiMounted ? (
+      {panel !== null || reservedPanelHeight > 0 || emojiMounted ? (
         <Animated.View
           style={[
             styles.animatedPanelShell,
             { height: panelAnimHeight },
-            panel === null && !reservePanelSpace && styles.hiddenPanel,
+            panel === null && reservedPanelHeight === 0 && styles.hiddenPanel,
           ]}
         >
           <Animated.View
@@ -835,8 +873,8 @@ export const MessageComposer = memo(function MessageComposer({
               </View>
             ) : null}
 
-            {panel === null && reservePanelSpace ? (
-              <View style={[styles.panel, { height: panelHeight }]} />
+            {panel === null && reservedPanelHeight > 0 ? (
+              <View style={[styles.panel, { height: reservedPanelHeight }]} />
             ) : null}
           </Animated.View>
         </Animated.View>

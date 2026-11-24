@@ -77,6 +77,7 @@ export function MessagesScreenView({
   partnerAvatarKey,
   partnerAvatarUrl,
   partnerSummary,
+  draftPreview = '',
   mamaiLatest,
   mamaiUnread,
   now = new Date(),
@@ -88,6 +89,7 @@ export function MessagesScreenView({
   partnerAvatarKey?: AvatarKey;
   partnerAvatarUrl?: string | null;
   partnerSummary: ChatSummary;
+  draftPreview?: string;
   mamaiLatest: MaMaiMessage | null;
   mamaiUnread: boolean;
   now?: Date;
@@ -168,7 +170,14 @@ export function MessagesScreenView({
                 <Text style={styles.itemTime}>{partnerTime}</Text>
               </View>
               <Text numberOfLines={1} style={styles.itemBody}>
-                {formatLatestMessagePreview(partnerSummary.latest)}
+                {draftPreview ? (
+                  <>
+                    <Text style={styles.draftPrefix}>[草稿] </Text>
+                    {draftPreview}
+                  </>
+                ) : (
+                  formatLatestMessagePreview(partnerSummary.latest)
+                )}
               </Text>
             </View>
           </Pressable>
@@ -182,7 +191,8 @@ export default function MessagesScreen() {
   const { request, accessToken } = useAuth();
   const { couple } = useCouple();
   const isPaired = Boolean(couple);
-  const { mamaiMessages, mamaiUnread, markMaMaiRead } = usePrototype();
+  const { composerDraft, mamaiMessages, mamaiUnread, markMaMaiRead } =
+    usePrototype();
   const [partnerSummary, setPartnerSummary] = useState<ChatSummary>({
     latest: null,
     unread_count: 0,
@@ -282,6 +292,7 @@ export default function MessagesScreen() {
       partnerAvatarKey={couple?.partner.avatar_key}
       partnerAvatarUrl={couple?.partner.avatar_url}
       partnerSummary={partnerSummary}
+      draftPreview={composerDraft.trim()}
       mamaiLatest={effectiveMaMaiLatest}
       mamaiUnread={effectiveMaMaiUnread}
       onOpenMaMai={() => {
@@ -383,6 +394,10 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 18,
+  },
+  draftPrefix: {
+    color: colors.amberBright,
+    fontWeight: '700',
   },
   pressed: {
     opacity: 0.78,

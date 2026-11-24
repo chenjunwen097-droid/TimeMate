@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -123,6 +125,34 @@ export function MaMaiSheet({
   const scrollRef = useRef<{
     scrollToEnd: (options?: { animated?: boolean }) => void;
   } | null>(null);
+  const shouldPinBottomRef = useRef(true);
+  const isAtBottomRef = useRef(true);
+  const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scrollToEnd = useCallback((animated = true) => {
+    shouldPinBottomRef.current = true;
+    isAtBottomRef.current = true;
+    scrollRef.current?.scrollToEnd({ animated });
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollToEnd({ animated });
+    });
+    if (!process.env.JEST_WORKER_ID && !animated) {
+      if (scrollEndTimerRef.current) clearTimeout(scrollEndTimerRef.current);
+      scrollEndTimerRef.current = setTimeout(() => {
+        scrollEndTimerRef.current = null;
+        scrollRef.current?.scrollToEnd({ animated: false });
+      }, 60);
+    }
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (scrollEndTimerRef.current) {
+        clearTimeout(scrollEndTimerRef.current);
+      }
+    },
+    [],
+  );
 
   const quickPrompts = useMemo(
     () =>
@@ -143,6 +173,15 @@ export function MaMaiSheet({
   }, [onClose]);
 
   useEffect(() => {
+    if (!visible) return;
+    if (view === 'chat') {
+      shouldPinBottomRef.current = true;
+      isAtBottomRef.current = true;
+      scrollToEnd(false);
+    }
+  }, [scrollToEnd, view, visible]);
+
+  useEffect(() => {
     if (!visible || !mamaiTransport) return;
     let cancelled = false;
     void Promise.resolve().then(async () => {
@@ -152,10 +191,13 @@ export function MaMaiSheet({
       try {
         const data = await mamaiTransport.loadHistory();
         if (cancelled) return;
+        shouldPinBottomRef.current = true;
+        isAtBottomRef.current = true;
         setMessages(data.items);
         if (data.quick_prompts.length > 0) {
           setServerPrompts(data.quick_prompts);
         }
+        scrollToEnd(false);
       } catch {
         if (!cancelled) {
           setChatError('暂时没能连上麦麦，请稍后再试。');
@@ -169,13 +211,21 @@ export function MaMaiSheet({
     return () => {
       cancelled = true;
     };
-  }, [mamaiTransport, visible]);
+  }, [mamaiTransport, scrollToEnd, visible]);
 
-  const scrollToEnd = () => {
-    requestAnimationFrame(() => {
-      scrollRef.current?.scrollToEnd({ animated: true });
-    });
-  };
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+      const distanceFromBottom =
+        contentSize.height - (contentOffset.y + layoutMeasurement.height);
+      const atBottom = distanceFromBottom <= 48;
+      isAtBottomRef.current = atBottom;
+      if (!atBottom) {
+        shouldPinBottomRef.current = false;
+      }
+    },
+    [],
+  );
 
   const handleSendChat = async (overrideText?: string) => {
     const trimmed = (overrideText ?? input).trim();
@@ -475,6 +525,19 @@ export function MaMaiSheet({
                 contentContainerStyle={styles.messagesContainer}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
+                onScroll={handleScroll}
+                scrollEventThrottle={16}
+                onContentSizeChange={() => {
+                  if (shouldPinBottomRef.current || isAtBottomRef.current) {
+                    shouldPinBottomRef.current = false;
+                    scrollRef.current?.scrollToEnd({ animated: false });
+                  }
+                }}
+                onLayout={() => {
+                  if (shouldPinBottomRef.current || isAtBottomRef.current) {
+                    scrollRef.current?.scrollToEnd({ animated: false });
+                  }
+                }}
               >
                 {loadingHistory ? (
                   <View style={styles.loadingRow}>
