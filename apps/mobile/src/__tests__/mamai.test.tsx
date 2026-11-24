@@ -3,6 +3,7 @@ import { TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import MaMaiChatScreen, { resolveMaMaiVoiceCancel } from '@/app/mamai/index';
+import { BilateralCommunicationModal } from '@/messages/components/BilateralCommunicationModal';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 
 const mockRecorder = {
@@ -157,5 +158,96 @@ describe('MaMai chat composer', () => {
       touchHistory,
     });
     jest.useRealTimers();
+  });
+});
+
+describe('BilateralCommunicationModal valence-aware relay', () => {
+  const baseProps = {
+    visible: true,
+    onClose: jest.fn(),
+    currentUserId: 'u-1',
+    partnerName: '阿波',
+    messages: [],
+    onSendMessage: jest.fn(async () => undefined),
+  };
+
+  it('renders dynamic warm labels and direct-send hint for warm_or_neutral payload', async () => {
+    const translateBilateral = jest.fn(async () => ({
+      original: '我想你啦',
+      emotion_detected: '这句话本身很温暖真诚，表达着你想靠近对方的心意',
+      gentle_draft: '突然好想你呀，真希望能立刻抱抱你。',
+      empathy_draft: '这会儿满脑子都是你，忙完了多聊会儿呀。',
+      valence: 'warm_or_neutral' as const,
+      gentle_label: '推荐版本一 · 更细腻温暖',
+      empathy_label: '推荐版本二 · 更自然俏皮',
+      can_send_original_directly: true,
+    }));
+
+    const screen = await render(
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 0, left: 0, right: 0, bottom: 0 },
+        }}
+      >
+        <BilateralCommunicationModal
+          {...baseProps}
+          translateBilateral={translateBilateral}
+        />
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.changeText(screen.getByLabelText('双边沟通输入框'), '我想你啦');
+    await fireEvent.press(screen.getByLabelText('请麦麦转达'));
+
+    expect(await screen.findByText('推荐版本一 · 更细腻温暖')).toBeTruthy();
+    expect(await screen.findByText('推荐版本二 · 更自然俏皮')).toBeTruthy();
+    expect(
+      await screen.findByText(
+        '这句话本身已经很温暖，可以直接发送原话，或选一版更细腻的表达',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('uses same-perspective warm fallback for affectionate draft when offline', async () => {
+    const screen = await render(
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 0, left: 0, right: 0, bottom: 0 },
+        }}
+      >
+        <BilateralCommunicationModal {...baseProps} />
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.changeText(screen.getByLabelText('双边沟通输入框'), '我想你啦');
+    await fireEvent.press(screen.getByLabelText('请麦麦转达'));
+
+    expect(await screen.findByText('推荐版本一 · 更细腻温暖')).toBeTruthy();
+    expect(
+      await screen.findByText('突然好想你呀，真希望能立刻到你身边好好抱抱你。'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/心里其实有点着急和委屈/)).toBeNull();
+    expect(screen.queryByText(/听到你这么说/)).toBeNull();
+  });
+
+  it('uses de-escalation labels in offline fallback for harsh draft', async () => {
+    const screen = await render(
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 0, left: 0, right: 0, bottom: 0 },
+        }}
+      >
+        <BilateralCommunicationModal {...baseProps} />
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.changeText(screen.getByLabelText('双边沟通输入框'), '你每次都这样烦死了');
+    await fireEvent.press(screen.getByLabelText('请麦麦转达'));
+
+    expect(await screen.findByText('推荐版本一 · 去刺留心意')).toBeTruthy();
+    expect(await screen.findByText('推荐版本二 · 共情软着陆')).toBeTruthy();
   });
 });

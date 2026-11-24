@@ -24,7 +24,43 @@ import type { AvatarKey } from '@/auth/types';
 import type { RealtimeMessage } from '@/messages/transport';
 import { colors, fonts, radius, spacing } from '@/theme';
 
+function classifyLocalValence(
+  rawText: string,
+): 'warm_or_neutral' | 'tense_or_hurt' | 'harsh_or_blaming' {
+  if (
+    /(?:你总是|你每次都|天天|烦死了|随便你|算了|滚|敷衍|根本不管|受够了)/.test(
+      rawText,
+    )
+  ) {
+    return 'harsh_or_blaming';
+  }
+  if (/(?:委屈|难受|失落|生气|气死|不回|冷落|不在乎|烦|失望|难过|累)/.test(rawText)) {
+    return 'tense_or_hurt';
+  }
+  return 'warm_or_neutral';
+}
+
 function localFallbackTranslate(rawText: string): BilateralTranslation {
+  const valence = classifyLocalValence(rawText);
+  if (valence === 'warm_or_neutral') {
+    const snippet = rawText.trim().slice(0, 48) || '很想你';
+    const isMissing = rawText.includes('想你');
+    return {
+      original: rawText,
+      emotion_detected: '这句话本身很温暖真诚，表达着你想靠近对方的心意',
+      gentle_draft: isMissing
+        ? '突然好想你呀，真希望能立刻到你身边好好抱抱你。'
+        : `跟你说哦，${snippet}，心里一直惦记着你呢。`,
+      empathy_draft: isMissing
+        ? '这会儿满脑子都是你，忙完了我们多说会儿话好不好？'
+        : `${snippet}～等你有空了，我们慢慢聊会儿天吧。`,
+      valence,
+      gentle_label: '推荐版本一 · 更细腻温暖',
+      empathy_label: '推荐版本二 · 更自然俏皮',
+      can_send_original_directly: true,
+    };
+  }
+
   const cleaned = rawText
     .replace(/(?:你总是|你每次都|天天|烦死了|随便你|算了|滚)/g, '')
     .replace(/[!！?？]+/g, '')
@@ -36,6 +72,10 @@ function localFallbackTranslate(rawText: string): BilateralTranslation {
       '这段话里藏着憋住的委屈和期待落空，其实你是想被对方认真听见',
     gentle_draft: `我刚才心里其实有点着急和委屈（关于「${snippet}」），不是想指责你，只是希望我的感受能被认真看到。`,
     empathy_draft: `我知道你那边也许正忙或有压力，不过关于「${snippet}」我确实有点难受，等双方心稳一点时我们心平气和聊聊可以吗？`,
+    valence,
+    gentle_label: '推荐版本一 · 去刺留心意',
+    empathy_label: '推荐版本二 · 共情软着陆',
+    can_send_original_directly: false,
   };
 }
 
@@ -258,6 +298,11 @@ export function BilateralCommunicationModal({
               </Pressable>
             </View>
             <Text style={styles.emotionSummary}>{translation.emotion_detected}</Text>
+            {translation.can_send_original_directly ? (
+              <Text style={styles.warmHint}>
+                这句话本身已经很温暖，可以直接发送原话，或选一版更细腻的表达
+              </Text>
+            ) : null}
 
             {editingDraft !== null ? (
               <View style={styles.editSection}>
@@ -291,7 +336,9 @@ export function BilateralCommunicationModal({
             ) : (
               <>
                 <View style={styles.draftOptionCard}>
-                  <Text style={styles.draftOptionLabel}>推荐版本一 · 去刺留心意</Text>
+                  <Text style={styles.draftOptionLabel}>
+                    {translation.gentle_label ?? '推荐版本一 · 去刺留心意'}
+                  </Text>
                   <Text style={styles.draftOptionText}>
                     {translation.gentle_draft}
                   </Text>
@@ -319,7 +366,9 @@ export function BilateralCommunicationModal({
                 </View>
 
                 <View style={styles.draftOptionCard}>
-                  <Text style={styles.draftOptionLabel}>推荐版本二 · 共情软着陆</Text>
+                  <Text style={styles.draftOptionLabel}>
+                    {translation.empathy_label ?? '推荐版本二 · 共情软着陆'}
+                  </Text>
                   <Text style={styles.draftOptionText}>
                     {translation.empathy_draft}
                   </Text>
@@ -553,6 +602,12 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 17,
+  },
+  warmHint: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    lineHeight: 16,
   },
   draftOptionCard: {
     padding: spacing.x2,

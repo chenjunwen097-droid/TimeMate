@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     glm_thinking_model: str = "glm-4.1v-thinking-flash"
     zhipu_embedding_model: str = "embedding-3"
     glm_max_concurrency: int = 2
+    rag_use_remote_embedding: bool = False
     ai_timeout_seconds: float = 25.0
 
 

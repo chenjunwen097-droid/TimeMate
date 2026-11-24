@@ -92,6 +92,10 @@ _Avoid_: Script, psychological diagnosis, manipulation tactic
 Private empathy, listening, or action suggestions that MaMai offers after a user selects a received partner message for help responding.
 _Avoid_: Automatic reply, partner-visible assistant, shared script
 
+**Bilateral Relay**:
+A shared gentle-communication mode in which either partner drafts a message to the other and asks MaMai to rephrase it from the sender's own perspective; draft translations remain private to the sender until explicitly confirmed and sent as an ordinary message.
+_Avoid_: Automatic relay, AI reply, shared draft, partner response
+
 **Partner Communication Status**:
 A time-bounded statement one partner chooses to share about whether they can talk now, need space, cannot reply temporarily, or expect to reply by a stated time.
 _Avoid_: Presence indicator, read receipt, relationship score

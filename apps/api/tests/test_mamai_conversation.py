@@ -387,3 +387,260 @@ def test_mamai_four_stage_rich_blocks_and_history_restoration(
     stage0_msg = stage0_resp.json()["assistant_message"]
     assert stage0_msg["table"] is not None
     assert stage0_msg["draft_cards"] and len(stage0_msg["draft_cards"]) >= 2
+
+
+def test_bilateral_translate_injects_recent_couple_context_and_isolates_private_data(
+    tmp_path,
+) -> None:
+    db_path = tmp_path / "bilateral_ctx.db"
+    engine = create_engine(
+        f"sqlite+pysqlite:///{db_path}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite+pysqlite:///{db_path}",
+        jwt_secret="test-secret-that-is-long-enough-for-jwt-signing",
+        ai_enabled=True,
+        deepseek_api_key="ds-ctx-key",
+    )
+
+    captured_messages: list[list[dict]] = []
+
+    def fake_transport(request, _timeout: float) -> bytes:
+        body = json.loads((request.data or b"{}").decode("utf-8"))
+        captured_messages.append(body["messages"])
+        return json.dumps(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "valence": "warm_or_neutral",
+                                    "emotion_detected": "表达着想念和想靠近伴侣的心意。",
+                                    "gentle_draft": "突然特别想你，好想现在就能抱抱你。",
+                                    "empathy_draft": "这会儿满脑子都是你，忙完了多聊会儿呀。",
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+        ).encode("utf-8")
+
+    app = create_app(settings=settings, auth_engine=engine)
+    router = AIProviderRouter(settings, transport=fake_transport)
+    app.state.ai_harness = MaMaiHarness(settings, router=router)
+
+    with TestClient(app) as client:
+        alice = _register(client, "bi-a@example.com", "阿梨")
+        bob = _register(client, "bi-b@example.com", "阿波")
+        _pair(client, alice, bob)
+
+        # Couple conversation messages
+        client.post(
+            "/api/v1/messages",
+            headers={**_headers(bob), "Idempotency-Key": "bi-msg-1"},
+            json={"content": "抱抱老公"},
+        )
+        client.post(
+            "/api/v1/messages",
+            headers={**_headers(alice), "Idempotency-Key": "bi-msg-2"},
+            json={"content": "抱抱啦"},
+        )
+        recalled = client.post(
+            "/api/v1/messages",
+            headers={**_headers(bob), "Idempotency-Key": "bi-msg-recalled"},
+            json={"content": "这条撤回的消息不该出现"},
+        ).json()
+        recall_resp = client.delete(
+            f"/api/v1/messages/{recalled['id']}",
+            headers=_headers(bob),
+        )
+        assert recall_resp.status_code == 204
+
+        # Bob's private data must NEVER leak into Alice's bilateral translation prompt
+        client.post(
+            "/api/v1/private-vents",
+            headers=_headers(bob),
+            json={"text": "BOB_PRIVATE_VENT_SECRET_999"},
+        )
+
+        resp = client.post(
+            "/api/v1/mamai/bilateral-translate",
+            headers=_headers(alice),
+            json={"content": "我想你啦"},
+        )
+        assert resp.status_code == 200
+        payload = resp.json()
+        assert payload["valence"] == "warm_or_neutral"
+        assert payload["can_send_original_directly"] is True
+        assert payload["gentle_label"] == "推荐版本一 · 更细腻温暖"
+
+    assert captured_messages
+    joined = "\n".join(str(m["content"]) for m in captured_messages[0])
+    assert "伴侣：抱抱老公" in joined
+    assert "我：抱抱啦" in joined
+    assert '<draft_to_rewrite speaker="我" target="伴侣">' in joined
+    assert "这条撤回的消息不该出现" not in joined
+    assert "BOB_PRIVATE_VENT_SECRET_999" not in joined
+    engine.dispose()
+
+
+def test_mamai_chat_preserves_anchor_sender_role_for_self_and_partner_messages(
+    tmp_path,
+) -> None:
+    db_path = tmp_path / "anchor_speaker.db"
+    engine = create_engine(
+        f"sqlite+pysqlite:///{db_path}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite+pysqlite:///{db_path}",
+        jwt_secret="test-secret-that-is-long-enough-for-jwt-signing",
+        ai_enabled=True,
+        deepseek_api_key="ds-anchor-key",
+    )
+
+    captured_prompts: list[list[dict]] = []
+
+    def fake_transport(request, _timeout: float) -> bytes:
+        body = json.loads((request.data or b"{}").decode("utf-8"))
+        captured_prompts.append(body["messages"])
+        return json.dumps(
+            {
+                "choices": [
+                    {"message": {"content": "我听到你的顾虑了，我们一起看看这句话怎么表达更稳妥。"}}
+                ]
+            }
+        ).encode("utf-8")
+
+    app = create_app(settings=settings, auth_engine=engine)
+    router = AIProviderRouter(settings, transport=fake_transport)
+    app.state.ai_harness = MaMaiHarness(settings, router=router)
+
+    with TestClient(app) as client:
+        alice = _register(client, "sp-a@example.com", "阿梨")
+        bob = _register(client, "sp-b@example.com", "阿波")
+        _pair(client, alice, bob)
+
+        self_msg = client.post(
+            "/api/v1/messages",
+            headers={**_headers(alice), "Idempotency-Key": "sp-self-1"},
+            json={"content": "明天得下功夫去做啦"},
+        ).json()
+        partner_msg = client.post(
+            "/api/v1/messages",
+            headers={**_headers(bob), "Idempotency-Key": "sp-partner-1"},
+            json={"content": "抱抱老公"},
+        ).json()
+
+        # Turn 1 + Turn 2 anchored to Alice's OWN message
+        r1 = client.post(
+            "/api/v1/mamai/messages",
+            headers=_headers(alice),
+            json={"content": "我这样发会不会太生硬", "selected_message_id": self_msg["id"]},
+        )
+        assert r1.status_code == 200
+        r2 = client.post(
+            "/api/v1/mamai/messages",
+            headers=_headers(alice),
+            json={"content": "帮我再润色一下"},
+        )
+        assert r2.status_code == 200
+
+        # Switch anchor to Bob's message (auto-rotates episode)
+        r3 = client.post(
+            "/api/v1/mamai/messages",
+            headers=_headers(alice),
+            json={"content": "怎么回这一句", "selected_message_id": partner_msg["id"]},
+        )
+        assert r3.status_code == 200
+
+    chat_prompts = [
+        msgs for msgs in captured_prompts if any("mamai-chat" in str(m["content"]) for m in msgs)
+    ]
+    assert len(chat_prompts) == 3
+    turn2_sys = "\n".join(m["content"] for m in chat_prompts[1] if m["role"] == "system")
+    assert "我发给伴侣的消息：明天得下功夫去做啦" in turn2_sys
+    assert "伴侣发来的消息" not in turn2_sys
+
+    turn3_sys = "\n".join(m["content"] for m in chat_prompts[2] if m["role"] == "system")
+    assert "伴侣发来的消息：抱抱老公" in turn3_sys
+    engine.dispose()
+
+
+def test_start_new_topic_defers_episode_compaction_to_background(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+    monkeypatch,
+) -> None:
+    from app.mamai.service import MaMaiService
+    from app.models.mamai import AssistantEpisode
+
+    client, session_factory = auth_runtime
+    alice = _register(client, "async-compact@example.com", "阿梨")
+
+    first = client.post(
+        "/api/v1/mamai/messages",
+        headers=_headers(alice),
+        json={"content": "今天工作有点累，想聊两句"},
+    )
+    assert first.status_code == 200
+    old_ep_id = first.json()["active_episode"]["id"]
+
+    compact_calls = {"count": 0}
+    orig_compact = client.app.state.ai_harness.compact_episode  # type: ignore[union-attr]
+
+    def spy_compact(turns, *, previous_summary=None):
+        compact_calls["count"] += 1
+        return orig_compact(turns, previous_summary=previous_summary)
+
+    monkeypatch.setattr(client.app.state.ai_harness, "compact_episode", spy_compact)  # type: ignore[union-attr]
+
+    scheduled: list[str] = []
+    with session_factory() as session:
+        svc = MaMaiService(session, client.app.state.settings, client.app.state.ai_harness)  # type: ignore[union-attr]
+        res = svc.start_new_topic(
+            user_id=alice["user"]["id"],
+            schedule_compaction=scheduled.append,
+        )
+        assert res.active_episode.id != old_ep_id
+        # Synchronous path must NOT block on compact_episode when scheduler is provided.
+        assert compact_calls["count"] == 0
+        assert scheduled == [old_ep_id]
+
+    with session_factory() as bg_session:
+        bg_svc = MaMaiService(
+            bg_session,
+            client.app.state.settings,  # type: ignore[union-attr]
+            client.app.state.ai_harness,  # type: ignore[union-attr]
+        )
+        bg_svc.compact_episode_by_id(episode_id=scheduled[0])
+
+    assert compact_calls["count"] == 1
+    with session_factory() as verify_session:
+        archived = verify_session.get(AssistantEpisode, old_ep_id)
+        assert archived is not None
+        assert archived.status == "archived"
+        assert archived.summary
+
+    # Also verify HTTP /episodes/new schedules and completes background compaction cleanly.
+    second = client.post(
+        "/api/v1/mamai/messages",
+        headers=_headers(alice),
+        json={"content": "继续聊第二段"},
+    )
+    assert second.status_code == 200
+    second_ep_id = second.json()["active_episode"]["id"]
+
+    topic_resp = client.post("/api/v1/mamai/episodes/new", headers=_headers(alice), json={})
+    assert topic_resp.status_code == 200
+    with session_factory() as verify_session:
+        archived2 = verify_session.get(AssistantEpisode, second_ep_id)
+        assert archived2 is not None
+        assert archived2.status == "archived"
+        assert archived2.summary

@@ -26,6 +26,7 @@ class AssistantEpisode(Base):
         nullable=True,
     )
     anchor_preview: Mapped[str | None] = mapped_column(Text, nullable=True)
+    anchor_sender_role: Mapped[str | None] = mapped_column(String(16), nullable=True)
     anchor_image_caption: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")

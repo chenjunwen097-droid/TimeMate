@@ -192,7 +192,12 @@ def test_hybrid_rrf_retriever_fuses_signals_and_degrades_gracefully(tmp_path) ->
         return json.dumps({"data": [{"index": 0, "embedding": _unit_vector(5)}]}).encode("utf-8")
 
     ok_router = AIProviderRouter(
-        Settings(_env_file=None, ai_enabled=True, zhipu_api_key="zp-key"),
+        Settings(
+            _env_file=None,
+            ai_enabled=True,
+            zhipu_api_key="zp-key",
+            rag_use_remote_embedding=True,
+        ),
         transport=ok_embed_transport,
     )
     retriever = KnowledgeRetriever(session_factory=session_factory, router=ok_router)
@@ -212,7 +217,12 @@ def test_hybrid_rrf_retriever_fuses_signals_and_degrades_gracefully(tmp_path) ->
         raise HTTPError(request.full_url, 500, "Server Error", {}, None)  # type: ignore[arg-type]
 
     degraded_router = AIProviderRouter(
-        Settings(_env_file=None, ai_enabled=True, zhipu_api_key="zp-key"),
+        Settings(
+            _env_file=None,
+            ai_enabled=True,
+            zhipu_api_key="zp-key",
+            rag_use_remote_embedding=True,
+        ),
         transport=failing_embed_transport,
     )
     degraded_retriever = KnowledgeRetriever(session_factory=session_factory, router=degraded_router)
@@ -225,6 +235,40 @@ def test_hybrid_rrf_retriever_fuses_signals_and_degrades_gracefully(tmp_path) ->
     assert all(c.category != "film" for c in fallback_cards)
     assert "counselor-03-sarcasm-and-reverse-speech" in [c.id for c in fallback_cards]
 
+    engine.dispose()
+
+
+def test_retriever_uses_local_matching_without_remote_embedding_by_default(tmp_path) -> None:
+    db_path = tmp_path / "rag_local_only.db"
+    engine = create_engine(
+        f"sqlite+pysqlite:///{db_path}",
+        connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+    with session_factory() as session:
+        seed_knowledge_cards(session, cards_dir=CARDS_DIR, skip_embeddings=True)
+
+    remote_calls = {"count": 0}
+
+    def forbid_embed_transport(_request, _timeout: float) -> bytes:
+        remote_calls["count"] += 1
+        raise AssertionError("remote embedding must not be called by default")
+
+    router = AIProviderRouter(
+        Settings(_env_file=None, ai_enabled=True, zhipu_api_key="zp-key"),
+        transport=forbid_embed_transport,
+    )
+    retriever = KnowledgeRetriever(session_factory=session_factory, router=router)
+    cards = retriever.retrieve(
+        skill="mamai-chat",
+        query_text="对方半天不回消息，我好焦急",
+        allow_film=True,
+    )
+
+    assert remote_calls["count"] == 0
+    assert 1 <= len(cards) <= 3
     engine.dispose()
 
 

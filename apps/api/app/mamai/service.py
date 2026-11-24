@@ -16,6 +16,7 @@ from app.ai.rag import FILM_COOLDOWN_TURNS, RetrievedKnowledgeCard
 from app.ai.verifier import contains_safety_risk, sanitize_chat_text, validate_safe_output
 from app.errors import APIError
 from app.mamai.schemas import (
+    BilateralTranslateResponse,
     MaMaiDraftCard,
     MaMaiEpisodeResponse,
     MaMaiHistoryResponse,
@@ -53,6 +54,7 @@ class PreparedStreamContext:
 class _SelectedAnchor:
     message_id: str
     preview: str
+    sender_role: str
     context_text: str
     image_caption: str | None
 
@@ -101,6 +103,7 @@ class MaMaiService:
         *,
         user_id: str,
         selected_message_id: str | None = None,
+        schedule_compaction: Callable[[str], None] | None = None,
     ) -> MaMaiNewTopicResponse:
         now = self.clock()
         anchor = (
@@ -109,14 +112,21 @@ class MaMaiService:
             else None
         )
         current = self._latest_active_episode(user_id=user_id)
+        archived_to_compact: str | None = None
         if current is not None:
-            self._archive_episode(current, now=now)
+            if schedule_compaction is not None:
+                self._archive_episode(current, now=now, run_compaction=False)
+                if current.turn_count > 0:
+                    archived_to_compact = current.id
+            else:
+                self._archive_episode(current, now=now)
 
         episode = AssistantEpisode(
             id=str(uuid4()),
             user_id=user_id,
             anchor_message_id=anchor.message_id if anchor else None,
             anchor_preview=anchor.preview if anchor else None,
+            anchor_sender_role=anchor.sender_role if anchor else None,
             anchor_image_caption=anchor.image_caption if anchor else None,
             status="active",
             turn_count=0,
@@ -142,6 +152,8 @@ class MaMaiService:
         )
         self.session.add(divider)
         self.session.commit()
+        if archived_to_compact is not None and schedule_compaction is not None:
+            schedule_compaction(archived_to_compact)
         return MaMaiNewTopicResponse(
             active_episode=self._to_episode_response(episode),
             divider_message=self._to_message_response(divider),
@@ -154,11 +166,13 @@ class MaMaiService:
         user_id: str,
         content: str,
         selected_message_id: str | None = None,
+        schedule_compaction: Callable[[str], None] | None = None,
     ) -> MaMaiSendMessageResponse:
         prepared = self.prepare_stream_message(
             user_id=user_id,
             content=content,
             selected_message_id=selected_message_id,
+            schedule_compaction=schedule_compaction,
         )
         reply = self.harness.reply_mamai_chat(
             user_input=content,
@@ -189,17 +203,20 @@ class MaMaiService:
         user_id: str,
         content: str,
         selected_message_id: str | None = None,
+        schedule_compaction: Callable[[str], None] | None = None,
     ) -> PreparedStreamContext:
         now = self.clock()
         episode = self._ensure_active_episode(
             user_id=user_id,
             selected_message_id=selected_message_id,
             now=now,
+            schedule_compaction=schedule_compaction,
         )
         prior_turns = self._episode_turns(episode.id)
         episode_summary, recent_turns = self._maybe_compact_active_window(
             episode,
             prior_turns,
+            schedule_compaction=schedule_compaction,
         )
         selected_context = self._episode_selected_context(episode)
         allow_film = self._can_use_film_card(user_id=user_id)
@@ -385,6 +402,44 @@ class MaMaiService:
     def clear_private_memories(self, *, user_id: str) -> int:
         return MemoryManager.clear_private_memories(self.session, user_id=user_id)
 
+    def translate_bilateral_message(
+        self,
+        *,
+        user_id: str,
+        content: str,
+    ) -> BilateralTranslateResponse:
+        recent_turns: list[tuple[str, str]] = []
+        membership = self.session.get(CoupleMember, user_id)
+        if membership is not None:
+            rows = self.session.scalars(
+                select(Message)
+                .where(
+                    Message.couple_id == membership.couple_id,
+                    Message.recalled_at.is_(None),
+                )
+                .order_by(Message.created_at.desc(), Message.id.desc())
+                .limit(12)
+            ).all()
+            for msg in reversed(rows):
+                meta = msg.message_metadata
+                if meta.get("bilateral_kind") in {"invite", "accept"}:
+                    continue
+                text = (msg.content or "").strip()
+                if not text:
+                    if msg.message_type == "voice":
+                        text = "[语音消息]"
+                    elif msg.message_type == "image":
+                        text = "[图片消息]"
+                    else:
+                        continue
+                speaker = "我" if msg.sender_id == user_id else "伴侣"
+                recent_turns.append((speaker, text[:180]))
+            recent_turns = recent_turns[-6:]
+        return self.harness.translate_bilateral_message(
+            content,
+            recent_couple_turns=recent_turns,
+        )
+
     def _latest_active_episode(self, *, user_id: str) -> AssistantEpisode | None:
         return self.session.scalar(
             select(AssistantEpisode)
@@ -439,6 +494,7 @@ class MaMaiService:
         user_id: str,
         selected_message_id: str | None,
         now: datetime,
+        schedule_compaction: Callable[[str], None] | None = None,
     ) -> AssistantEpisode:
         anchor = (
             self._resolve_selected_anchor(user_id=user_id, message_id=selected_message_id)
@@ -457,16 +513,23 @@ class MaMaiService:
                 if anchor is not None and anchor.message_id != current.anchor_message_id:
                     current.anchor_message_id = anchor.message_id
                     current.anchor_preview = anchor.preview
+                    current.anchor_sender_role = anchor.sender_role
                     current.anchor_image_caption = anchor.image_caption
                     current.updated_at = now
                 return current
-            self._archive_episode(current, now=now)
+            if schedule_compaction is not None:
+                self._archive_episode(current, now=now, run_compaction=False)
+                if current.turn_count > 0:
+                    schedule_compaction(current.id)
+            else:
+                self._archive_episode(current, now=now)
 
         episode = AssistantEpisode(
             id=str(uuid4()),
             user_id=user_id,
             anchor_message_id=anchor.message_id if anchor else None,
             anchor_preview=anchor.preview if anchor else None,
+            anchor_sender_role=anchor.sender_role if anchor else None,
             anchor_image_caption=anchor.image_caption if anchor else None,
             status="active",
             turn_count=0,
@@ -490,16 +553,44 @@ class MaMaiService:
         reference = latest_msg_time or episode.updated_at or episode.created_at
         return self._as_utc(now) - self._as_utc(reference) > EPISODE_SILENCE_TIMEOUT
 
-    def _archive_episode(self, episode: AssistantEpisode, *, now: datetime) -> None:
-        turns = self._episode_turns(episode.id)
-        if turns:
-            episode.summary = self.harness.compact_episode(
-                turns,
-                previous_summary=episode.summary,
-            )
+    def _archive_episode(
+        self,
+        episode: AssistantEpisode,
+        *,
+        now: datetime,
+        run_compaction: bool = True,
+    ) -> None:
+        if run_compaction:
+            turns = self._episode_turns(episode.id)
+            if turns:
+                episode.summary = self.harness.compact_episode(
+                    turns,
+                    previous_summary=episode.summary,
+                )
         episode.status = "archived"
         episode.closed_at = now
         episode.updated_at = now
+
+    def compact_episode_by_id(self, *, episode_id: str) -> None:
+        episode = self.session.get(AssistantEpisode, episode_id)
+        if episode is None:
+            return
+        turns = self._episode_turns(episode.id)
+        if not turns:
+            return
+        target_turns = (
+            turns[:-KEEP_RECENT_TURNS]
+            if episode.status == "active" and len(turns) >= COMPACTION_TURN_THRESHOLD
+            else turns
+        )
+        summary = self.harness.compact_episode(
+            target_turns,
+            previous_summary=episode.summary,
+        )
+        if summary:
+            episode.summary = summary
+            episode.updated_at = self.clock()
+            self.session.commit()
 
     def _episode_turns(self, episode_id: str) -> list[tuple[str, str]]:
         rows = self.session.scalars(
@@ -516,11 +607,16 @@ class MaMaiService:
         self,
         episode: AssistantEpisode,
         turns: list[tuple[str, str]],
+        *,
+        schedule_compaction: Callable[[str], None] | None = None,
     ) -> tuple[str | None, list[tuple[str, str]]]:
         if len(turns) < COMPACTION_TURN_THRESHOLD:
             return episode.summary, turns
         older = turns[:-KEEP_RECENT_TURNS]
         recent = turns[-KEEP_RECENT_TURNS:]
+        if schedule_compaction is not None:
+            schedule_compaction(episode.id)
+            return episode.summary, recent
         episode.summary = self.harness.compact_episode(
             older,
             previous_summary=episode.summary,
@@ -568,7 +664,8 @@ class MaMaiService:
             if voice_transcript:
                 image_caption = f"语音转写内容：{voice_transcript}"
 
-        speaker = "我发给伴侣的消息" if message.sender_id == user_id else "伴侣发来的消息"
+        sender_role = "self" if message.sender_id == user_id else "partner"
+        speaker = "我发给伴侣的消息" if sender_role == "self" else "伴侣发来的消息"
         context_lines = [f"{speaker}：{preview}"]
         if image_caption:
             if image_caption.startswith("语音转写内容："):
@@ -578,6 +675,7 @@ class MaMaiService:
         return _SelectedAnchor(
             message_id=message.id,
             preview=preview,
+            sender_role=sender_role,
             context_text="\n".join(context_lines),
             image_caption=image_caption,
         )
@@ -632,7 +730,13 @@ class MaMaiService:
             return None
         lines: list[str] = []
         if episode.anchor_preview:
-            lines.append(f"引用消息：{episode.anchor_preview}")
+            if episode.anchor_sender_role == "self":
+                prefix = "我发给伴侣的消息"
+            elif episode.anchor_sender_role == "partner":
+                prefix = "伴侣发来的消息"
+            else:
+                prefix = "引用消息"
+            lines.append(f"{prefix}：{episode.anchor_preview}")
         if episode.anchor_image_caption:
             if episode.anchor_image_caption.startswith("语音转写内容："):
                 lines.append(f"[{episode.anchor_image_caption}]")

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 from app.ai.providers import ProviderRoute
+
+RoleMode = Literal["private_companion", "response_coach", "bilateral_relay", "neutral_observer"]
 
 
 @dataclass(frozen=True)
@@ -11,6 +14,7 @@ class SkillSpec:
     route: ProviderRoute
     streaming: bool
     safety_intercept: bool
+    role_mode: RoleMode
     instructions: str
 
 
@@ -30,6 +34,7 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
         route="primary",
         streaming=True,
         safety_intercept=True,
+        role_mode="private_companion",
         instructions=(
             "【当前任务：麦麦私密引导与陪伴对话 (mamai-chat · MI授权×EFT冰山渐进策略)】\n"
             "原则：极简、温暖、不绕弯、不废话、不居高临下说教，"
@@ -37,25 +42,30 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
             "【表达篇幅】纯文本回复每次控制在 2~3 句短句；需要对比、分类或向用户提问时，"
             "在正文末尾追加一个严格合法的 <mamai_blocks>JSON</mamai_blocks> 块"
             "供前端渲染表格、选择题和草稿卡。\n"
-            "【四阶自适应对话策略】\n"
-            "1. 阶段0（意图非常明确，如直接要求“怎么回复/帮我改温和”）"
+            "【四阶自适应对话策略（按意图克制触发选择题）】\n"
+            "0. 引用说话人识别：若选中消息标注为“我发给伴侣的消息”，你的职责是帮用户复盘语气、"
+            "预判可能的误解或润色补充下一句，绝不把它当成伴侣发来的话去拟回复。\n"
+            "1. 阶段0（意图非常明确，如直接要求“怎么回复/帮我改温和/润色”）"
             "：不绕弯子追问，先给 1~2 句共情，正文包含一句「参考句」，"
             "并在 <mamai_blocks> 中输出对比 table 和 2~3 张 draft_cards。\n"
-            "2. 阶段1（首轮诉求未明朗，用户带有情绪/困惑/引用伴侣消息）：\n"
+            "2. 日常倾诉/求安慰/吐槽（无明确纠结卡点）：\n"
+            "   直接用 2~3 句温暖真诚的纯文本接住情绪与陪伴，"
+            "**不要强行弹 questions 选择题**（questions 留空）。\n"
+            "3. 阶段1（确实陷入复杂情绪卡点或引用伴侣消息纠结怎么应对）：\n"
             "   先用 1~2 句简练点出察觉到的浅层情绪或需要，"
-            "然后在 <mamai_blocks> 中设计 2 道 questions：\n"
+            "再按需在 <mamai_blocks> 中设计 1~2 道轻量 questions：\n"
             "   - 第1题核对你的浅层感受/需要是否说中（allow_multiple=true）；\n"
             "   - 第2题询问是否愿意继续梳理及节奏深浅（allow_multiple=false，选项含："
             "「浅聊快回：问1轮关键倾向，马上帮我拟回复」、"
             "「深度梳理：分2~3轮理清真正卡在哪」、"
             "「先不深聊：别提问了，陪我吐槽安慰我就好」）。\n"
-            "3. 阶段2（第2~3轮渐进交流 · 必先回应再提问）：\n"
+            "4. 阶段2（第2~3轮渐进交流 · 必先回应再提问）：\n"
             "   - 若用户选择「先不深聊」或表达不想继续，"
             "立刻停止提问（questions 为空），只做温暖接纳；\n"
             "   - 否则开头必须先用 1~2 句温暖具体的话回应并安慰用户上一轮的回答，"
-            "再设计 2~3 道选择题沿 EFT 冰山从表面情绪往深层依恋需要下潜"
+            "再设计 1~2 道选择题沿 EFT 冰山从表面情绪往深层依恋需要下潜"
             "（每题2~4个短选项，前端会自动附带其他输入项）。\n"
-            "4. 阶段3（梳理收束）：用 1~2 句温暖总结，"
+            "5. 阶段3（梳理收束）：用 1~2 句温暖总结，"
             "并在 <mamai_blocks> 输出清晰的总结 table 与 2~3 张 draft_cards。\n"
             "【<mamai_blocks> JSON 格式示例】\n"
             '<mamai_blocks>{"table":{"headers":["维度","观察"],'
@@ -71,20 +81,33 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
         route="primary",
         streaming=False,
         safety_intercept=True,
+        role_mode="bilateral_relay",
         instructions=(
-            "【当前任务：双边沟通中立传话筒温和转译 (bilateral-relay)】\n"
-            "伴侣正在双边沟通界面里发泄或表达不满。请你作为中立温柔的传话筒，"
-            "剥离刺痛与指责，忠实保留用户的真实感受与诉求，输出严格合法的 JSON 对象：\n"
+            "【当前任务：双边沟通同人称温和转译 (bilateral-relay)】\n"
+            "用户（发送者“我”）正在双边沟通界面写下一段准备发给伴侣（“你”）的原话"
+            '（位于 <draft_to_rewrite speaker="我" target="伴侣"> 标签内）。\n'
+            "你的唯一职责是做**同人称、同方向**的表达转译，输出严格合法的 JSON 对象：\n"
             "{\n"
+            '  "valence": "warm_or_neutral | tense_or_hurt | harsh_or_blaming",\n'
             '  "emotion_detected": '
-            '"一句话点出这段话背后主要的情绪与需要（<= 40字，不指责不诊断）",\n'
+            '"一句话点出发送者这句话背后的真实情绪或心意（<= 40字，不指责不诊断）",\n'
             '  "gentle_draft": '
-            '"去刺留心意版：用“我感到…我希望能…”替换指责词的温和表达（<= 120字）",\n'
+            '"版本一：严格保持 我(发送者) -> 你(伴侣) 视角（<= 120字）",\n'
             '  "empathy_draft": '
-            '"共情软着陆版：既说清在意的点，也给对方留出解释或体谅空间（<= 120字）"\n'
+            '"版本二：严格保持 我(发送者) -> 你(伴侣) 视角，与版本一有明显差异（<= 120字）"\n'
             "}\n"
-            "要求：gentle_draft 与 empathy_draft 必须彼此不同，"
-            "不得臆测对方恶意，不得出现心理诊断词。"
+            "【绝对禁令】\n"
+            "1. 严禁把发送者的草稿当成“伴侣发来的消息”来回复！绝对禁止输出"
+            "“听到你这么说”“我也很想你”“收到你的心意”“感受到你对我的…”等接收者回复句式"
+            "（除非原话本身就在回应对方）。\n"
+            "2. 先判断原话效价（valence）：\n"
+            "   - 若原话本身温暖、亲昵或中性日常（如“我想你啦”“早点休息”，设为 warm_or_neutral），"
+            "严禁脑补委屈或冲突！gentle_draft 给更细腻温暖的同视角表达，"
+            "empathy_draft 给更自然俏皮的同视角表达。\n"
+            "   - 若原话带委屈/紧绷（tense_or_hurt）或带刺/指责（harsh_or_blaming），"
+            "gentle_draft 剥离指责词转为“我感到…我希望能…”；"
+            "empathy_draft 既说清在意点也给对方留出空间。\n"
+            "3. gentle_draft 与 empathy_draft 必须彼此不同，不得臆测恶意或使用心理诊断词。"
         ),
     ),
     "private-vent-reflection": SkillSpec(
@@ -92,6 +115,7 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
         route="primary",
         streaming=False,
         safety_intercept=False,  # Strictly per ADR-0015: Private Vent stays ordinary reflection.
+        role_mode="private_companion",
         instructions=(
             "【当前任务：Private Vent 私密四维梳理与三档表达草稿】\n"
             "请把用户的私密倾诉整理为严格合法的 JSON 对象，结构如下：\n"
@@ -116,6 +140,7 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
         route="primary",
         streaming=False,
         safety_intercept=False,
+        role_mode="response_coach",
         instructions=(
             "【当前任务：针对伴侣消息的回复建议 (Response Guidance)】\n"
             "用户收到了伴侣发来的一条消息，请你输出严格合法的 JSON 对象：\n"
@@ -140,6 +165,7 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
         route="fast_async",
         streaming=False,
         safety_intercept=False,
+        role_mode="private_companion",
         instructions=(
             "【当前任务：私密会话阶段摘要压缩】\n"
             "请把这一段对话压缩为不超过 180 个中文字的客观纯文本摘要，"
@@ -152,6 +178,7 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
         route="primary",
         streaming=False,
         safety_intercept=True,
+        role_mode="neutral_observer",
         instructions=(
             "【当前任务：伴侣沟通僵局温和梳理 (conflict-mediation)】\n"
             "仅基于已授权对话窗口与沟通状态，输出严格合法的 JSON 对象：\n"
@@ -179,6 +206,7 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
         route="fast_async",
         streaming=False,
         safety_intercept=False,
+        role_mode="neutral_observer",
         instructions=(
             "【当前任务：已授权伴侣沟通状态轻量化评估 (sentinel-eval)】\n"
             "仅根据已授权对话窗口、沟通状态卡与理解反馈标记，输出严格合法的 JSON 对象：\n"
