@@ -56,6 +56,14 @@
         }
       ],
       "expo-video",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#161412",
+          "image": "./assets/icon.png",
+          "imageWidth": 120
+        }
+      ],
       "./plugins/withCleartextTraffic"
     ],
     "experiments": {

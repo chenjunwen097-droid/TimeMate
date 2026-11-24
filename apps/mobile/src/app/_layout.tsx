@@ -1,35 +1,52 @@
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useMemo } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useMemo, useRef } from 'react';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createCommonMemoryTransport } from '@/api/commonMemories';
 import { sendSharedMessage } from '@/api/messages';
 import { createStatusCardTransport } from '@/api/statusCards';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
+import { AppKeyboardProvider } from '@/components/keyboardSync';
+import { LaunchSplashOverlay } from '@/components/LaunchSplashOverlay';
 import { CoupleProvider, useCouple } from '@/couples/CoupleContext';
 import { uploadLocalMedia } from '@/media/uploadLocalMedia';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 import type { CapsuleVoiceAudio } from '@/prototype/types';
 import { colors, fonts, spacing } from '@/theme';
 
+if (Platform.OS !== 'web' && !process.env.JEST_WORKER_ID) {
+  SplashScreen.preventAutoHideAsync().catch(() => undefined);
+}
+
 export default function RootLayout() {
-  useFonts({
+  const [fontsLoaded] = useFonts({
     DiaryPen: require('../../assets/fonts/DiaryPen.ttf'),
   });
+  const splashHiddenRef = useRef(false);
+  const handleRootLayout = useCallback(() => {
+    if (splashHiddenRef.current || Platform.OS === 'web' || process.env.JEST_WORKER_ID) {
+      return;
+    }
+    splashHiddenRef.current = true;
+    SplashScreen.hideAsync().catch(() => undefined);
+  }, []);
 
   return (
-    <SafeAreaProvider>
-      <AuthProvider>
-        <CoupleBoundary>
-          <PrototypeBoundary>
-            <StatusBar style="light" />
-            <RootNavigator />
-          </PrototypeBoundary>
-        </CoupleBoundary>
-      </AuthProvider>
+    <SafeAreaProvider onLayout={handleRootLayout}>
+      <AppKeyboardProvider>
+        <AuthProvider>
+          <CoupleBoundary>
+            <PrototypeBoundary>
+              <StatusBar style="light" />
+              <RootNavigator fontsLoaded={fontsLoaded} />
+            </PrototypeBoundary>
+          </CoupleBoundary>
+        </AuthProvider>
+      </AppKeyboardProvider>
     </SafeAreaProvider>
   );
 }
@@ -109,14 +126,15 @@ function PrototypeBoundary({ children }: { children: React.ReactNode }) {
   );
 }
 
-function RootNavigator() {
+function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
   const { status, guestMode } = useAuth();
   const couple = useCouple();
-
-  if (
+  const loadingState =
     status === 'loading' ||
-    (status === 'authenticated' && couple.status === 'loading')
-  ) {
+    (status === 'authenticated' && couple.status === 'loading');
+  const appReady = !loadingState && (fontsLoaded || Boolean(process.env.JEST_WORKER_ID));
+
+  if (loadingState && process.env.JEST_WORKER_ID) {
     return (
       <View style={styles.loading}>
         <View style={styles.loadingMark}>
@@ -133,46 +151,55 @@ function RootNavigator() {
   const canEnterApp = paired || (authenticated && couple.skippedPairing) || guestMode;
   const needsPairing = authenticated && !paired;
   return (
-    <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
-      <Stack.Protected
-        guard={canEnterApp}
-        redirectTo={authenticated ? '/pairing' : '/login'}
-      >
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="conversation/index" />
-        <Stack.Screen name="mamai/index" />
-        <Stack.Screen name="memories/index" />
-        <Stack.Screen name="private-vent/index" />
-        <Stack.Screen name="private-vent/voice" />
-        <Stack.Screen name="relationship/story-game" />
-        <Stack.Screen name="relationship/sandbox" />
-        <Stack.Screen name="emotion/card" />
-        <Stack.Screen name="emotion/card-preview" />
-        <Stack.Screen name="emotion/capsule" />
-        <Stack.Screen name="emotion/capsule-result" />
-        <Stack.Screen name="emotion/diary" />
-        <Stack.Screen name="emotion/diary-editor" />
-        <Stack.Screen name="emotion/tags" />
-        <Stack.Screen name="emotion/assets" />
-        <Stack.Screen name="profile/edit" />
-        <Stack.Screen name="profile/mamai-settings" />
-      </Stack.Protected>
+    <View style={styles.rootStage}>
+      {!loadingState ? (
+        <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+          <Stack.Protected
+            guard={canEnterApp}
+            redirectTo={authenticated ? '/pairing' : '/login'}
+          >
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="conversation/index" />
+            <Stack.Screen name="mamai/index" />
+            <Stack.Screen name="memories/index" />
+            <Stack.Screen name="private-vent/index" />
+            <Stack.Screen name="private-vent/voice" />
+            <Stack.Screen name="relationship/story-game" />
+            <Stack.Screen name="relationship/sandbox" />
+            <Stack.Screen name="emotion/card" />
+            <Stack.Screen name="emotion/card-preview" />
+            <Stack.Screen name="emotion/capsule" />
+            <Stack.Screen name="emotion/capsule-result" />
+            <Stack.Screen name="emotion/diary" />
+            <Stack.Screen name="emotion/diary-editor" />
+            <Stack.Screen name="emotion/tags" />
+            <Stack.Screen name="emotion/assets" />
+            <Stack.Screen name="profile/edit" />
+            <Stack.Screen name="profile/mamai-settings" />
+          </Stack.Protected>
 
-      <Stack.Protected
-        guard={needsPairing}
-        redirectTo={canEnterApp ? '/' : '/login'}
-      >
-        <Stack.Screen name="pairing/index" />
-      </Stack.Protected>
+          <Stack.Protected
+            guard={needsPairing}
+            redirectTo={canEnterApp ? '/' : '/login'}
+          >
+            <Stack.Screen name="pairing/index" />
+          </Stack.Protected>
 
-      <Stack.Protected guard={!authenticated && !guestMode} redirectTo="/">
-        <Stack.Screen name="(auth)" />
-      </Stack.Protected>
-    </Stack>
+          <Stack.Protected guard={!authenticated && !guestMode} redirectTo="/">
+            <Stack.Screen name="(auth)" />
+          </Stack.Protected>
+        </Stack>
+      ) : null}
+      <LaunchSplashOverlay appReady={appReady} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  rootStage: {
+    flex: 1,
+    backgroundColor: colors.desk,
+  },
   loading: {
     flex: 1,
     alignItems: 'center',

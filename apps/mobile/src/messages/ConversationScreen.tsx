@@ -7,10 +7,9 @@ import {
   Animated,
   AppState,
   BackHandler,
-  Easing,
+  type GestureResponderEvent,
   Image,
   Keyboard,
-  KeyboardAvoidingView,
   Linking,
   Modal,
   type NativeScrollEvent,
@@ -23,6 +22,11 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Reanimated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -33,17 +37,32 @@ import {
 import { CapsuleArtifact } from '@/components/Illustrations';
 import {
   composerBottomPadding,
-  manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
+import {
+  assignSharedValue,
+  K1_PANEL_TIMING_CONFIG,
+  scheduleAfterTransition,
+  useRealtimeKeyboardHeight,
+} from '@/components/keyboardSync';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import type { AvatarKey } from '@/auth/types';
 import type { MaMaiTransport } from '@/api/mamai';
 import { MaMaiSheet } from '@/mamai/MaMaiSheet';
 import {
   type ComposerPanel,
+  ComposerPanelTray,
+  type ComposerTrayState,
   MessageComposer,
 } from '@/messages/components/MessageComposer';
+import {
+  resolveListGestureEnd,
+  resolveListGestureMove,
+} from '@/messages/listGesture';
+import {
+  getCachedPartnerMessages,
+  setCachedPartnerMessages,
+} from '@/messages/messageCache';
 import { BilateralCommunicationModal } from '@/messages/components/BilateralCommunicationModal';
 import { SwipeableMessageRow } from '@/messages/components/SwipeableMessageRow';
 import { VoiceMessageBubble } from '@/messages/components/VoiceMessageBubble';
@@ -354,9 +373,17 @@ export function ConversationScreen({
     clearPartnerStatus,
     refreshCommonMemories,
   } = usePrototype();
-  const [messages, setMessages] = useState<RealtimeMessage[]>([]);
+  const cacheKey = `${currentUserId}:${partnerName}`;
+  const [initialCachedMessages] = useState<RealtimeMessage[] | null>(() =>
+    process.env.JEST_WORKER_ID ? null : getCachedPartnerMessages(cacheKey),
+  );
+  const [messages, setMessages] = useState<RealtimeMessage[]>(
+    () => initialCachedMessages ?? [],
+  );
   const [pendingMessages, setPendingMessages] = useState<PendingMessage[]>([]);
-  const [loadState, setLoadState] = useState<LoadState>('loading');
+  const [loadState, setLoadState] = useState<LoadState>(() =>
+    initialCachedMessages && initialCachedMessages.length > 0 ? 'ready' : 'loading',
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
@@ -495,7 +522,11 @@ export function ConversationScreen({
         initialScrolledRef.current = true;
         pendingScrollToBottomRef.current = true;
       }
-      setMessages((current) => mergeServerMessages(current, page.items));
+      setMessages((current) => {
+        const merged = mergeServerMessages(current, page.items);
+        setCachedPartnerMessages(cacheKey, merged);
+        return merged;
+      });
       setNextCursor(page.next_cursor);
       setLoadError(null);
       setLoadState('ready');
@@ -503,93 +534,183 @@ export function ConversationScreen({
       setLoadError('暂时无法加载对话，请检查网络后重试。');
       setLoadState('error');
     }
-  }, [transport]);
+  }, [cacheKey, transport]);
 
   useEffect(() => {
-    void Promise.resolve().then(loadMessages);
+    if (process.env.JEST_WORKER_ID) {
+      void Promise.resolve().then(loadMessages);
+      return undefined;
+    }
+    return scheduleAfterTransition(() => {
+      void loadMessages();
+    });
   }, [loadMessages]);
 
   useEffect(() => {
-    if (!statusTransport) return;
+    if (!statusTransport) return undefined;
     let active = true;
-    void statusTransport
-      .load()
-      .then((statuses) => {
-        if (active) setRemoteStatuses(statuses);
-      })
-      .catch(() => {
-        if (active) setRemoteStatuses(null);
-      });
+    const run = () => {
+      void statusTransport
+        .load()
+        .then((statuses) => {
+          if (active) setRemoteStatuses(statuses);
+        })
+        .catch(() => {
+          if (active) setRemoteStatuses(null);
+        });
+    };
+    if (process.env.JEST_WORKER_ID) {
+      run();
+      return () => {
+        active = false;
+      };
+    }
+    const cancelSchedule = scheduleAfterTransition(run);
     return () => {
       active = false;
+      cancelSchedule();
     };
   }, [statusTransport]);
 
   useEffect(() => {
-    return transport.subscribe({
-      onMessage: (serverMessage) => {
-        if (
-          serverMessage.sender_id !== currentUserId &&
-          serverMessage.metadata?.bilateral_kind === 'accept'
-        ) {
-          setBilateralVisible(true);
-        }
-        if (serverMessage.sender_id === currentUserId) {
-          setPendingMessages((current) => {
-            let removed = false;
-            return current.filter((item) => {
-              if (
-                !removed &&
-                item.state === 'sending' &&
-                !item.localMedia &&
-                item.content === serverMessage.content &&
-                (item.replyToId ?? null) === (serverMessage.reply_to?.id ?? null)
-              ) {
-                removed = true;
-                return false;
-              }
-              return true;
-            });
-          });
-        }
-        setMessages((current) => {
-          const alreadyExists = current.some(
-            (item) => item.id === serverMessage.id,
-          );
+    if (process.env.JEST_WORKER_ID) {
+      return transport.subscribe({
+        onMessage: (serverMessage) => {
           if (
-            !alreadyExists &&
             serverMessage.sender_id !== currentUserId &&
-            !isAtBottomRef.current
+            serverMessage.metadata?.bilateral_kind === 'accept'
           ) {
-            setUnreadBelowCount((count) => count + 1);
-          } else if (
-            serverMessage.sender_id === currentUserId ||
-            isAtBottomRef.current
-          ) {
-            pendingScrollToBottomRef.current = true;
+            setBilateralVisible(true);
           }
-          return mergeServerMessages(current, [serverMessage]);
-        });
-      },
-      onRead: (read) => {
-        setReadMessageIds((current) => {
-          const next = new Set(current);
-          next.add(read.message_id);
-          return next;
-        });
-      },
-      onRelationshipStateCard: () => {
-        setHasUnreadStateCard(true);
-      },
-      onConnected: () => {
-        setIsReconnecting(false);
-        void loadMessages();
-      },
-      onDisconnected: () => {
-        setIsReconnecting(true);
-      },
+          if (serverMessage.sender_id === currentUserId) {
+            setPendingMessages((current) => {
+              let removed = false;
+              return current.filter((item) => {
+                if (
+                  !removed &&
+                  item.state === 'sending' &&
+                  !item.localMedia &&
+                  item.content === serverMessage.content &&
+                  (item.replyToId ?? null) === (serverMessage.reply_to?.id ?? null)
+                ) {
+                  removed = true;
+                  return false;
+                }
+                return true;
+              });
+            });
+          }
+          setMessages((current) => {
+            const alreadyExists = current.some(
+              (item) => item.id === serverMessage.id,
+            );
+            if (
+              !alreadyExists &&
+              serverMessage.sender_id !== currentUserId &&
+              !isAtBottomRef.current
+            ) {
+              setUnreadBelowCount((count) => count + 1);
+            } else if (
+              serverMessage.sender_id === currentUserId ||
+              isAtBottomRef.current
+            ) {
+              pendingScrollToBottomRef.current = true;
+            }
+            return mergeServerMessages(current, [serverMessage]);
+          });
+        },
+        onRead: (read) => {
+          setReadMessageIds((current) => {
+            const next = new Set(current);
+            next.add(read.message_id);
+            return next;
+          });
+        },
+        onRelationshipStateCard: () => {
+          setHasUnreadStateCard(true);
+        },
+        onConnected: () => {
+          setIsReconnecting(false);
+          void loadMessages();
+        },
+        onDisconnected: () => {
+          setIsReconnecting(true);
+        },
+      });
+    }
+    let unsubscribe: (() => void) | undefined;
+    const cancelSchedule = scheduleAfterTransition(() => {
+      unsubscribe = transport.subscribe({
+        onMessage: (serverMessage) => {
+          if (
+            serverMessage.sender_id !== currentUserId &&
+            serverMessage.metadata?.bilateral_kind === 'accept'
+          ) {
+            setBilateralVisible(true);
+          }
+          if (serverMessage.sender_id === currentUserId) {
+            setPendingMessages((current) => {
+              let removed = false;
+              return current.filter((item) => {
+                if (
+                  !removed &&
+                  item.state === 'sending' &&
+                  !item.localMedia &&
+                  item.content === serverMessage.content &&
+                  (item.replyToId ?? null) === (serverMessage.reply_to?.id ?? null)
+                ) {
+                  removed = true;
+                  return false;
+                }
+                return true;
+              });
+            });
+          }
+          setMessages((current) => {
+            const alreadyExists = current.some(
+              (item) => item.id === serverMessage.id,
+            );
+            if (
+              !alreadyExists &&
+              serverMessage.sender_id !== currentUserId &&
+              !isAtBottomRef.current
+            ) {
+              setUnreadBelowCount((count) => count + 1);
+            } else if (
+              serverMessage.sender_id === currentUserId ||
+              isAtBottomRef.current
+            ) {
+              pendingScrollToBottomRef.current = true;
+            }
+            const merged = mergeServerMessages(current, [serverMessage]);
+            setCachedPartnerMessages(cacheKey, merged);
+            return merged;
+          });
+        },
+        onRead: (read) => {
+          setReadMessageIds((current) => {
+            const next = new Set(current);
+            next.add(read.message_id);
+            return next;
+          });
+        },
+        onRelationshipStateCard: () => {
+          setHasUnreadStateCard(true);
+        },
+        onConnected: () => {
+          setIsReconnecting(false);
+          void loadMessages();
+        },
+        onDisconnected: () => {
+          setIsReconnecting(true);
+        },
+      });
     });
-  }, [currentUserId, loadMessages, transport]);
+    return () => {
+      cancelSchedule();
+      unsubscribe?.();
+    };
+  }, [cacheKey, currentUserId, loadMessages, transport]);
 
   useEffect(() => {
     messages.forEach((message) => {
@@ -1249,10 +1370,111 @@ export function ConversationScreen({
     });
   }, []);
 
+  const imeHeight = useRealtimeKeyboardHeight();
+  const panelOffset = useSharedValue(0);
+  const [trayState, setTrayState] = useState<ComposerTrayState>({
+    panel: null,
+    emojiMounted: false,
+    reservedPanelHeight: 0,
+    stationaryReveal: false,
+  });
+  const insertEmojiRef = useRef<(emoji: string) => void>(() => undefined);
+  const closePanelRef = useRef<() => void>(() => undefined);
+  const handleEmojiInsertReady = useCallback((fn: (emoji: string) => void) => {
+    insertEmojiRef.current = fn;
+  }, []);
+  const handleClosePanelReady = useCallback((fn: () => void) => {
+    closePanelRef.current = fn;
+  }, []);
+
+  const rigidBodyStyle = useAnimatedStyle(() => {
+    const activeOffset =
+      imeHeight.value > panelOffset.value ? imeHeight.value : panelOffset.value;
+    return {
+      transform: [{ translateY: -activeOffset }],
+    };
+  });
+
   const dismissComposerAndKeyboard = useCallback(() => {
     setComposerDismissSignal((n) => n + 1);
+    assignSharedValue(
+      panelOffset,
+      process.env.JEST_WORKER_ID ? 0 : withTiming(0, K1_PANEL_TIMING_CONFIG),
+    );
     Keyboard.dismiss();
-  }, []);
+  }, [panelOffset]);
+
+  const touchGestureRef = useRef<{
+    x: number;
+    y: number;
+    wasAtBottom: boolean;
+    moved: boolean;
+    isHorizontal: boolean;
+    triggered: boolean;
+  } | null>(null);
+
+  const hasOpenInput =
+    keyboardMetrics.visible || composerPanel !== null || composerVoiceMode;
+
+  const handleListTouchStart = useCallback(
+    (event: GestureResponderEvent) => {
+      const { pageX, pageY } = event.nativeEvent;
+      touchGestureRef.current = {
+        x: pageX,
+        y: pageY,
+        wasAtBottom: isAtBottomRef.current,
+        moved: false,
+        isHorizontal: false,
+        triggered: false,
+      };
+    },
+    [],
+  );
+
+  const handleListTouchMove = useCallback(
+    (event: GestureResponderEvent) => {
+      const current = touchGestureRef.current;
+      if (!current || current.triggered) return;
+      const dx = event.nativeEvent.pageX - current.x;
+      const dy = event.nativeEvent.pageY - current.y;
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        current.isHorizontal = true;
+        return;
+      }
+      if (Math.abs(dy) >= 8) {
+        current.moved = true;
+      }
+      const action = resolveListGestureMove({
+        wasAtBottom: current.wasAtBottom,
+        dx,
+        dy,
+        hasOpenInput,
+      });
+      if (action === 'open_keyboard') {
+        current.triggered = true;
+        setComposerFocusSignal((n) => n + 1);
+      } else if (action === 'dismiss_all') {
+        current.triggered = true;
+        dismissComposerAndKeyboard();
+      }
+    },
+    [dismissComposerAndKeyboard, hasOpenInput],
+  );
+
+  const handleListTouchEnd = useCallback(() => {
+    const current = touchGestureRef.current;
+    touchGestureRef.current = null;
+    if (!current) return;
+    const action = resolveListGestureEnd({
+      moved: current.moved,
+      isHorizontal: current.isHorizontal,
+      alreadyTriggered: current.triggered,
+      hasOpenInput,
+    });
+    if (action === 'dismiss_all') {
+      dismissComposerAndKeyboard();
+    }
+  }, [dismissComposerAndKeyboard, hasOpenInput]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -1297,19 +1519,6 @@ export function ConversationScreen({
     messageSheet,
   ]);
 
-  const rawKeyboardPadding =
-    composerPanel !== null
-      ? 0
-      : manualKeyboardPadding(
-          Platform.OS,
-          keyboardMetrics.visible,
-          keyboardMetrics.height,
-        );
-  const [keyboardPaddingAnim] = useState(
-    () => new Animated.Value(rawKeyboardPadding),
-  );
-  const prevComposerPanelRef = useRef<ComposerPanel>(composerPanel);
-
   const prevLayoutMetricsRef = useRef({
     panel: composerPanel,
     visible: keyboardMetrics.visible,
@@ -1336,31 +1545,6 @@ export function ConversationScreen({
       wasAtBottomBeforeTransitionRef.current = false;
     }
   }, [composerPanel, keyboardMetrics.height, keyboardMetrics.visible]);
-
-  useEffect(() => {
-    const prevPanel = prevComposerPanelRef.current;
-    prevComposerPanelRef.current = composerPanel;
-    const closingPanelToKeyboard =
-      rawKeyboardPadding > 0 &&
-      (prevPanel !== null || Date.now() < panelClosingToKeyboardUntilRef.current);
-    if (closingPanelToKeyboard) {
-      panelClosingToKeyboardUntilRef.current = 0;
-    }
-    if (
-      process.env.JEST_WORKER_ID ||
-      composerPanel !== null ||
-      closingPanelToKeyboard
-    ) {
-      keyboardPaddingAnim.setValue(rawKeyboardPadding);
-      return;
-    }
-    Animated.timing(keyboardPaddingAnim, {
-      toValue: rawKeyboardPadding,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: false,
-    }).start();
-  }, [composerPanel, keyboardPaddingAnim, rawKeyboardPadding]);
 
   const sendBilateralControlMessage = useCallback(
     async (
@@ -1438,84 +1622,99 @@ export function ConversationScreen({
 
   return (
     <Screen scroll={false} padded={false} bottomInset={false}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View style={styles.header}>
-          <Pressable accessibilityLabel="返回" onPress={() => router.back()} style={styles.headerButton}>
-            <Ionicons name="chevron-back" size={22} color={colors.ink} />
-          </Pressable>
-          <View style={styles.partnerIdentity}>
-            <View style={styles.partnerAvatar}>
-              <UserAvatar
-                avatarKey={partnerAvatarKey}
-                avatarUrl={partnerAvatarUrl}
-                size={42}
-              />
-              <View style={styles.onlineDot} />
+      <View style={styles.flex}>
+        <View style={styles.topChrome}>
+          <View style={styles.header}>
+            <Pressable accessibilityLabel="返回" onPress={() => router.back()} style={styles.headerButton}>
+              <Ionicons name="chevron-back" size={22} color={colors.ink} />
+            </Pressable>
+            <View style={styles.partnerIdentity}>
+              <View style={styles.partnerAvatar}>
+                <UserAvatar
+                  avatarKey={partnerAvatarKey}
+                  avatarUrl={partnerAvatarUrl}
+                  size={42}
+                />
+                <View style={styles.onlineDot} />
+              </View>
+              <View>
+                <Text style={styles.partnerName}>{partnerName}</Text>
+                <Text style={styles.partnerMeta}>你的伴侣</Text>
+              </View>
             </View>
-            <View>
-              <Text style={styles.partnerName}>{partnerName}</Text>
-              <Text style={styles.partnerMeta}>你的伴侣</Text>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="打开麦麦"
+              hitSlop={8}
+              onPress={() => {
+                setMaMaiAnchorMessage(null);
+                setHasUnreadStateCard(false);
+                setMaMaiSheetVisible(true);
+              }}
+              style={({ pressed }) => [
+                styles.headerButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <MaMaiAvatar size={32} />
+              {hasUnreadStateCard ? <View style={styles.mamaiUnreadDot} /> : null}
+            </Pressable>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="打开麦麦"
-            hitSlop={8}
-            onPress={() => {
-              setMaMaiAnchorMessage(null);
-              setHasUnreadStateCard(false);
-              setMaMaiSheetVisible(true);
-            }}
-            style={({ pressed }) => [
-              styles.headerButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <MaMaiAvatar size={32} />
-            {hasUnreadStateCard ? <View style={styles.mamaiUnreadDot} /> : null}
-          </Pressable>
+
+          <ConversationStatusStrip
+            hasStatusTransport={Boolean(statusTransport)}
+            remoteStatuses={remoteStatuses}
+            partnerName={partnerName}
+            prototypeExpiresAt={partnerStatus.expiresAt}
+            now={now}
+            statusRefreshMs={statusRefreshMs}
+            onOpenSheet={handleStatus}
+          />
+          {isReconnecting ? (
+            <View accessibilityRole="alert" style={styles.reconnectNotice}>
+              <Ionicons name="cloud-offline-outline" size={14} color={colors.inkSoft} />
+              <Text style={styles.reconnectText}>连接中断，正在恢复消息…</Text>
+            </View>
+          ) : null}
         </View>
 
-        <ConversationStatusStrip
-          hasStatusTransport={Boolean(statusTransport)}
-          remoteStatuses={remoteStatuses}
-          partnerName={partnerName}
-          prototypeExpiresAt={partnerStatus.expiresAt}
-          now={now}
-          statusRefreshMs={statusRefreshMs}
-          onOpenSheet={handleStatus}
-        />
-        {isReconnecting ? (
-          <View accessibilityRole="alert" style={styles.reconnectNotice}>
-            <Ionicons name="cloud-offline-outline" size={14} color={colors.inkSoft} />
-            <Text style={styles.reconnectText}>连接中断，正在恢复消息…</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.listStage}>
-          <ScrollView
-            testID="conversation-scroll-view"
-            ref={(node) => {
-              messageListRef.current = node as unknown as {
-                scrollToEnd: (options?: { animated?: boolean }) => void;
-                scrollTo?: (options: { y?: number; animated?: boolean }) => void;
-              } | null;
-            }}
-            style={styles.flex}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.messages}
-            onScroll={handleListScroll}
-            onScrollBeginDrag={() => {
-              if (composerPanel !== null) {
-                setComposerDismissSignal((n) => n + 1);
-              }
-            }}
-            scrollEventThrottle={16}
+        <View style={styles.chatStage}>
+          <ComposerPanelTray
+            floating
+            panel={trayState.panel}
+            emojiMounted={trayState.emojiMounted}
+            reservedPanelHeight={trayState.reservedPanelHeight}
+            stationaryReveal={trayState.stationaryReveal}
+            panelHeight={keyboardMetrics.panelHeight}
+            panelOffset={panelOffset}
+            onSelectEmoji={(emoji) => insertEmojiRef.current(emoji)}
+            onClosePanel={() => closePanelRef.current()}
+            onAlbum={handleAlbum}
+            onCamera={handleCamera}
+            onFile={handleFile}
+            onStatus={handleStatus}
+            onBilateral={handleInitiateBilateral}
+          />
+          <Reanimated.View style={[styles.flex, styles.rigidBody, rigidBodyStyle]}>
+            <View style={styles.listStage}>
+              <ScrollView
+                testID="conversation-scroll-view"
+                ref={(node) => {
+                  messageListRef.current = node as unknown as {
+                    scrollToEnd: (options?: { animated?: boolean }) => void;
+                    scrollTo?: (options: { y?: number; animated?: boolean }) => void;
+                  } | null;
+                }}
+                style={styles.flex}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="none"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.messages}
+                onScroll={handleListScroll}
+                onTouchStart={handleListTouchStart}
+                onTouchMove={handleListTouchMove}
+                onTouchEnd={handleListTouchEnd}
+                scrollEventThrottle={16}
             onContentSizeChange={(_, nextContentHeight) => {
               contentHeightRef.current = nextContentHeight;
               if (prependingSnapshotRef.current) {
@@ -2143,10 +2342,16 @@ export function ConversationScreen({
             onVoiceModeChange={setComposerVoiceMode}
             focusSignal={composerFocusSignal}
             dismissSignal={composerDismissSignal}
+            hideInlinePanel
+            externalPanelOffset={panelOffset}
+            onTrayStateChange={setTrayState}
+            onEmojiInsertReady={handleEmojiInsertReady}
+            onClosePanelReady={handleClosePanelReady}
           />
         </View>
-        <Animated.View style={{ height: keyboardPaddingAnim }} />
-      </KeyboardAvoidingView>
+          </Reanimated.View>
+        </View>
+      </View>
 
       <CameraCaptureModal
         visible={cameraVisible}
@@ -2792,6 +2997,18 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
+  },
+  topChrome: {
+    zIndex: 10,
+    backgroundColor: colors.desk,
+  },
+  chatStage: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  rigidBody: {
+    zIndex: 2,
+    backgroundColor: colors.desk,
   },
   header: {
     minHeight: 68,

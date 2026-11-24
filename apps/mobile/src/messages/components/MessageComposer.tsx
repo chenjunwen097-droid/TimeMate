@@ -18,12 +18,30 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Reanimated, {
+  type SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 
+import {
+  assignSharedValue,
+  K1_PANEL_TIMING_CONFIG,
+  scheduleAfterTransition,
+} from '@/components/keyboardSync';
 import { emojiCategories } from '@/messages/emojiPalette';
 import { colors, fonts, radius, spacing } from '@/theme';
 
 export type ComposerPanel = 'emoji' | 'add' | null;
 type VoiceZone = 'send' | 'cancel' | 'transcribe';
+
+export interface ComposerTrayState {
+  panel: ComposerPanel;
+  emojiMounted: boolean;
+  reservedPanelHeight: number;
+  stationaryReveal: boolean;
+}
 
 const COMPOSER_ANIMATION_MS = 240;
 const COMPOSER_EASING = Easing.out(Easing.cubic);
@@ -67,6 +85,11 @@ interface MessageComposerProps {
   dismissSignal?: number;
   onPanelChange?: (panel: ComposerPanel) => void;
   onVoiceModeChange?: (active: boolean) => void;
+  hideInlinePanel?: boolean;
+  externalPanelOffset?: SharedValue<number>;
+  onTrayStateChange?: (state: ComposerTrayState) => void;
+  onEmojiInsertReady?: (fn: (emoji: string) => void) => void;
+  onClosePanelReady?: (fn: () => void) => void;
 }
 
 interface TextSelection {
@@ -129,11 +152,17 @@ export const MessageComposer = memo(function MessageComposer({
   dismissSignal = 0,
   onPanelChange,
   onVoiceModeChange,
+  hideInlinePanel = false,
+  externalPanelOffset,
+  onTrayStateChange,
+  onEmojiInsertReady,
+  onClosePanelReady,
 }: MessageComposerProps) {
   const hasContent = value.trim().length > 0;
   const [panel, setPanel] = useState<ComposerPanel>(null);
   const [emojiMounted, setEmojiMounted] = useState(false);
   const [reservedPanelHeight, setReservedPanelHeight] = useState(0);
+  const [stationaryReveal, setStationaryReveal] = useState(false);
   const [voiceMode, setVoiceMode] = useState(false);
   const [trackedDismissSignal, setTrackedDismissSignal] = useState(dismissSignal);
   const [voiceArmed, setVoiceArmed] = useState(false);
@@ -148,6 +177,7 @@ export const MessageComposer = memo(function MessageComposer({
     if (dismissSignal > 0) {
       setPanel(null);
       setReservedPanelHeight(0);
+      setStationaryReveal(false);
       setVoiceMode(false);
       setEmojiSelection(null);
     }
@@ -173,7 +203,6 @@ export const MessageComposer = memo(function MessageComposer({
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusBackupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const emojiCursorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const spaceFallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recordingRef = useRef(false);
   const voiceZoneRef = useRef<VoiceZone>('send');
@@ -182,9 +211,10 @@ export const MessageComposer = memo(function MessageComposer({
     dy: 0,
   });
   const [voiceRevealAnim] = useState(() => new Animated.Value(0));
-  const [panelAnimHeight] = useState(() => new Animated.Value(0));
-  const [panelSlideY] = useState(() => new Animated.Value(24));
+  const internalPanelOffset = useSharedValue(0);
+  const panelOffset = externalPanelOffset ?? internalPanelOffset;
   const currentPanelHeightRef = useRef(0);
+  const skipNextPanelAnimRef = useRef(false);
   const onChangeTextRef = useRef(onChangeText);
   const onVoiceStartRef = useRef(onVoiceStart);
   const onVoiceReleaseRef = useRef(onVoiceRelease);
@@ -201,10 +231,6 @@ export const MessageComposer = memo(function MessageComposer({
     if (focusBackupTimer.current) {
       clearTimeout(focusBackupTimer.current);
       focusBackupTimer.current = null;
-    }
-    if (emojiCursorTimer.current) {
-      clearTimeout(emojiCursorTimer.current);
-      emojiCursorTimer.current = null;
     }
     if (spaceFallbackTimer.current) {
       clearTimeout(spaceFallbackTimer.current);
@@ -322,31 +348,35 @@ export const MessageComposer = memo(function MessageComposer({
   );
 
   useEffect(() => {
-    const previousHeight = currentPanelHeightRef.current;
+    if (process.env.JEST_WORKER_ID) return undefined;
+    return scheduleAfterTransition(() => {
+      setEmojiMounted(true);
+    }, 180);
+  }, []);
+
+  useEffect(() => {
+    onTrayStateChange?.({
+      panel,
+      emojiMounted,
+      reservedPanelHeight,
+      stationaryReveal,
+    });
+  }, [emojiMounted, onTrayStateChange, panel, reservedPanelHeight, stationaryReveal]);
+
+  useEffect(() => {
     currentPanelHeightRef.current = targetPanelHeight;
     if (process.env.JEST_WORKER_ID) {
-      panelAnimHeight.setValue(targetPanelHeight);
-      panelSlideY.setValue(targetPanelHeight > 0 ? 0 : 24);
+      assignSharedValue(panelOffset, targetPanelHeight);
+      skipNextPanelAnimRef.current = false;
       return;
     }
-    if (targetPanelHeight > 0 && previousHeight === 0) {
-      panelSlideY.setValue(24);
+    if (skipNextPanelAnimRef.current) {
+      skipNextPanelAnimRef.current = false;
+      assignSharedValue(panelOffset, targetPanelHeight);
+      return;
     }
-    Animated.parallel([
-      Animated.timing(panelAnimHeight, {
-        toValue: targetPanelHeight,
-        duration: COMPOSER_ANIMATION_MS,
-        easing: COMPOSER_EASING,
-        useNativeDriver: false,
-      }),
-      Animated.timing(panelSlideY, {
-        toValue: targetPanelHeight > 0 ? 0 : 24,
-        duration: COMPOSER_ANIMATION_MS,
-        easing: COMPOSER_EASING,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [panelAnimHeight, panelSlideY, targetPanelHeight]);
+    assignSharedValue(panelOffset, withTiming(targetPanelHeight, K1_PANEL_TIMING_CONFIG));
+  }, [panelOffset, targetPanelHeight]);
 
   const requestKeyboardFocus = useCallback((resetFocus = true) => {
     clearAllPendingTimers();
@@ -380,6 +410,7 @@ export const MessageComposer = memo(function MessageComposer({
       }
       clearAllPendingTimers();
       panelRef.current = null;
+      setStationaryReveal(false);
       setEmojiSelection(null);
       const shouldReserveSpacer = !keyboardVisibleRef.current;
       if (shouldReserveSpacer) {
@@ -387,6 +418,7 @@ export const MessageComposer = memo(function MessageComposer({
           previousPanel,
           panelHeight,
         );
+        skipNextPanelAnimRef.current = true;
         setReservedPanelHeight(spacerHeight);
         spaceFallbackTimer.current = setTimeout(() => {
           spaceFallbackTimer.current = null;
@@ -412,10 +444,17 @@ export const MessageComposer = memo(function MessageComposer({
         switchPanelToKeyboard(next === 'emoji');
         return;
       }
-      if (keyboardVisibleRef.current && currentPanelHeightRef.current === 0) {
-        currentPanelHeightRef.current = panelHeight;
-        panelAnimHeight.setValue(panelHeight);
-        panelSlideY.setValue(0);
+      const unveilBehindKeyboard =
+        next === 'emoji' &&
+        keyboardVisibleRef.current &&
+        currentPanelHeightRef.current === 0;
+      if (unveilBehindKeyboard) {
+        // Keep emoji panel stationary behind the dropping keyboard to avoid ghosting or jump.
+        skipNextPanelAnimRef.current = true;
+        assignSharedValue(panelOffset, panelHeight);
+        setStationaryReveal(true);
+      } else {
+        setStationaryReveal(false);
       }
       if (next === 'emoji') {
         setEmojiMounted(true);
@@ -423,16 +462,8 @@ export const MessageComposer = memo(function MessageComposer({
       panelRef.current = next;
       setPanel(next);
       if (next === 'emoji') {
-        // Hide the OS soft keyboard while preserving TextInput focus and blinking caret.
+        // Let the OS keyboard drop smoothly along its native curve without interrupting focus.
         Keyboard.dismiss();
-        if (!process.env.JEST_WORKER_ID) {
-          emojiCursorTimer.current = setTimeout(() => {
-            emojiCursorTimer.current = null;
-            if (panelRef.current === 'emoji') {
-              inputRef.current?.focus();
-            }
-          }, 45);
-        }
       } else {
         setEmojiSelection(null);
         inputRef.current?.blur?.();
@@ -441,9 +472,8 @@ export const MessageComposer = memo(function MessageComposer({
     },
     [
       clearAllPendingTimers,
-      panelAnimHeight,
       panelHeight,
-      panelSlideY,
+      panelOffset,
       switchPanelToKeyboard,
     ],
   );
@@ -492,6 +522,24 @@ export const MessageComposer = memo(function MessageComposer({
     setEmojiSelection({ value: next, range: nextSelection });
     onChangeTextRef.current(next);
   }, []);
+
+  const closeActivePanel = useCallback(() => {
+    panelRef.current = null;
+    setStationaryReveal(false);
+    setPanel(null);
+  }, []);
+
+  useEffect(() => {
+    onEmojiInsertReady?.(insertEmoji);
+  }, [insertEmoji, onEmojiInsertReady]);
+
+  useEffect(() => {
+    onClosePanelReady?.(closeActivePanel);
+  }, [closeActivePanel, onClosePanelReady]);
+
+  const inlineShellStyle = useAnimatedStyle(() => ({
+    height: panelOffset.value,
+  }));
 
   const finishVoiceGesture = (zone: VoiceZone) => {
     if (!recordingRef.current) return;
@@ -801,85 +849,163 @@ export const MessageComposer = memo(function MessageComposer({
         )}
       </View>
 
-      {panel !== null || reservedPanelHeight > 0 || emojiMounted ? (
-        <Animated.View
+      {!hideInlinePanel &&
+      (panel !== null || reservedPanelHeight > 0 || emojiMounted) ? (
+        <Reanimated.View
           style={[
             styles.animatedPanelShell,
-            { height: panelAnimHeight },
+            inlineShellStyle,
             panel === null && reservedPanelHeight === 0 && styles.hiddenPanel,
           ]}
         >
-          <Animated.View
-            style={[
-              styles.animatedPanelSlide,
-              { transform: [{ translateY: panelSlideY }] },
-            ]}
-          >
-            {emojiMounted ? (
-              <EmojiPanelGrid
-                visible={panel === 'emoji'}
-                panelHeight={panelHeight}
-                onSelect={insertEmoji}
-              />
-            ) : null}
-
-            {panel === 'add' ? (
-              <View
-                accessibilityLabel="更多操作面板"
-                style={[
-                  styles.panel,
-                  styles.addPanel,
-                  { height: computeComposerPanelTargetHeight('add', panelHeight) },
-                ]}
-              >
-                {[
-                  { label: '相册', icon: 'images-outline' as const, action: onAlbum },
-                  { label: '拍照', icon: 'camera-outline' as const, action: onCamera },
-                  {
-                    label: '文件',
-                    icon: 'document-attach-outline' as const,
-                    action: onFile,
-                  },
-                  { label: '沟通状态', icon: 'alarm-outline' as const, action: onStatus },
-                  {
-                    label: '双边沟通',
-                    icon: 'git-compare-outline' as const,
-                    action: () => onBilateral?.(),
-                  },
-                ].map((item) => (
-                  <TouchableOpacity
-                    key={item.label}
-                    accessibilityLabel={item.label}
-                    accessibilityRole="button"
-                    activeOpacity={0.7}
-                    onPress={() => {
-                      panelRef.current = null;
-                      setPanel(null);
-                      item.action();
-                    }}
-                    style={styles.addAction}
-                  >
-                    <View style={styles.addIcon}>
-                      <Ionicons
-                        name={item.icon}
-                        size={22}
-                        color={colors.amberBright}
-                      />
-                    </View>
-                    <Text style={styles.addLabel}>{item.label}</Text>
-                  </TouchableOpacity>
-                ))}
-                <View style={styles.addActionSpacer} />
-              </View>
-            ) : null}
-
-            {panel === null && reservedPanelHeight > 0 ? (
-              <View style={[styles.panel, { height: reservedPanelHeight }]} />
-            ) : null}
-          </Animated.View>
-        </Animated.View>
+          <ComposerPanelTray
+            panel={panel}
+            emojiMounted={emojiMounted}
+            reservedPanelHeight={reservedPanelHeight}
+            stationaryReveal={stationaryReveal}
+            panelHeight={panelHeight}
+            panelOffset={panelOffset}
+            onSelectEmoji={insertEmoji}
+            onClosePanel={closeActivePanel}
+            onAlbum={onAlbum}
+            onCamera={onCamera}
+            onFile={onFile}
+            onStatus={onStatus}
+            onBilateral={onBilateral}
+          />
+        </Reanimated.View>
       ) : null}
     </View>
+  );
+});
+
+export interface ComposerPanelTrayProps {
+  panel: ComposerPanel;
+  emojiMounted: boolean;
+  reservedPanelHeight: number;
+  stationaryReveal: boolean;
+  panelHeight: number;
+  panelOffset: SharedValue<number>;
+  floating?: boolean;
+  onSelectEmoji: (emoji: string) => void;
+  onClosePanel: () => void;
+  onAlbum: () => void;
+  onCamera: () => void;
+  onFile: () => void;
+  onStatus: () => void;
+  onBilateral?: () => void;
+}
+
+export const ComposerPanelTray = memo(function ComposerPanelTray({
+  panel,
+  emojiMounted,
+  reservedPanelHeight,
+  stationaryReveal,
+  panelHeight,
+  panelOffset,
+  floating = false,
+  onSelectEmoji,
+  onClosePanel,
+  onAlbum,
+  onCamera,
+  onFile,
+  onStatus,
+  onBilateral,
+}: ComposerPanelTrayProps) {
+  const trayHeight = computeComposerPanelTargetHeight(
+    panel,
+    panelHeight,
+    reservedPanelHeight,
+  );
+
+  const floatingAnimatedStyle = useAnimatedStyle(() => {
+    if (!floating) return {};
+    if (stationaryReveal && panel === 'emoji') {
+      return { transform: [{ translateY: 0 }] };
+    }
+    const delta = trayHeight - panelOffset.value;
+    return {
+      transform: [{ translateY: delta > 0 ? delta : 0 }],
+    };
+  }, [floating, panel, stationaryReveal, trayHeight]);
+
+  if (panel === null && reservedPanelHeight === 0 && !emojiMounted) {
+    return null;
+  }
+
+  const isVisible = panel !== null || reservedPanelHeight > 0;
+
+  return (
+    <Reanimated.View
+      pointerEvents={isVisible ? 'auto' : 'none'}
+      style={[
+        floating ? styles.floatingTray : styles.animatedPanelSlide,
+        floating && { height: trayHeight > 0 ? trayHeight : panelHeight },
+        floating && floatingAnimatedStyle,
+        !isVisible && styles.hiddenPanel,
+      ]}
+    >
+      {emojiMounted ? (
+        <EmojiPanelGrid
+          visible={panel === 'emoji'}
+          panelHeight={panelHeight}
+          onSelect={onSelectEmoji}
+        />
+      ) : null}
+
+      {panel === 'add' ? (
+        <View
+          accessibilityLabel="更多操作面板"
+          style={[
+            styles.panel,
+            styles.addPanel,
+            { height: computeComposerPanelTargetHeight('add', panelHeight) },
+          ]}
+        >
+          {[
+            { label: '相册', icon: 'images-outline' as const, action: onAlbum },
+            { label: '拍照', icon: 'camera-outline' as const, action: onCamera },
+            {
+              label: '文件',
+              icon: 'document-attach-outline' as const,
+              action: onFile,
+            },
+            { label: '沟通状态', icon: 'alarm-outline' as const, action: onStatus },
+            {
+              label: '双边沟通',
+              icon: 'git-compare-outline' as const,
+              action: () => onBilateral?.(),
+            },
+          ].map((item) => (
+            <TouchableOpacity
+              key={item.label}
+              accessibilityLabel={item.label}
+              accessibilityRole="button"
+              activeOpacity={0.7}
+              onPress={() => {
+                onClosePanel();
+                item.action();
+              }}
+              style={styles.addAction}
+            >
+              <View style={styles.addIcon}>
+                <Ionicons
+                  name={item.icon}
+                  size={22}
+                  color={colors.amberBright}
+                />
+              </View>
+              <Text style={styles.addLabel}>{item.label}</Text>
+            </TouchableOpacity>
+          ))}
+          <View style={styles.addActionSpacer} />
+        </View>
+      ) : null}
+
+      {panel === null && reservedPanelHeight > 0 ? (
+        <View style={[styles.panel, { height: reservedPanelHeight }]} />
+      ) : null}
+    </Reanimated.View>
   );
 });
 
@@ -1226,6 +1352,14 @@ const styles = StyleSheet.create({
   },
   animatedPanelSlide: {
     flex: 1,
+  },
+  floatingTray: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1,
+    backgroundColor: colors.glassSurfaceStrong,
   },
   panel: {
     borderTopWidth: StyleSheet.hairlineWidth,

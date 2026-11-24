@@ -10,7 +10,6 @@ import {
   Easing,
   type GestureResponderEvent,
   Keyboard,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -19,6 +18,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -30,9 +30,12 @@ import { useAuth } from '@/auth/AuthContext';
 import { Screen } from '@/components/AppChrome';
 import {
   composerBottomPadding,
-  manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
+import {
+  scheduleAfterTransition,
+  useRealtimeKeyboardHeight,
+} from '@/components/keyboardSync';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
 import { pickDynamicMaMaiPrompts } from '@/mamai/dynamicPrompts';
@@ -43,6 +46,10 @@ import {
   MaMaiQuestionGroupView,
   MaMaiTableView,
 } from '@/mamai/MaMaiRichBlocks';
+import {
+  getCachedMaMaiMessages,
+  setCachedMaMaiMessages,
+} from '@/messages/messageCache';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
@@ -64,6 +71,10 @@ function gesturePageY(event: GestureResponderEvent): number | null {
 export default function MaMaiChatScreen() {
   const insets = useSafeAreaInsets();
   const keyboardMetrics = useKeyboardMetrics();
+  const imeHeight = useRealtimeKeyboardHeight();
+  const rigidBodyStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -imeHeight.value }],
+  }));
   const { accessToken, request, user } = useAuth();
   const {
     mamaiMessages,
@@ -75,7 +86,9 @@ export default function MaMaiChatScreen() {
   const { couple } = useCouple();
   const [view, setView] = useState<'chat' | 'preferences'>('chat');
   const [input, setInput] = useState('');
-  const [liveMessages, setLiveMessages] = useState<MaMaiApiMessage[] | null>(null);
+  const [liveMessages, setLiveMessages] = useState<MaMaiApiMessage[] | null>(() =>
+    process.env.JEST_WORKER_ID ? null : getCachedMaMaiMessages(),
+  );
   const [serverPrompts, setServerPrompts] = useState<string[] | null>(null);
   const [promptVariant, setPromptVariant] = useState(0);
   const [sendingLive, setSendingLive] = useState(false);
@@ -149,22 +162,33 @@ export default function MaMaiChatScreen() {
   }, [markMaMaiRead]);
 
   useEffect(() => {
-    if (!mamaiTransport) return;
+    if (!mamaiTransport) return undefined;
     let cancelled = false;
-    void (async () => {
+    const load = async () => {
       try {
         const history = await mamaiTransport.loadHistory();
         if (cancelled) return;
         setLiveMessages(history.items);
+        setCachedMaMaiMessages(history.items);
         if (history.quick_prompts.length > 0) {
           setServerPrompts(history.quick_prompts);
         }
       } catch {
         // Keep clean empty state if backend history fails transiently.
       }
-    })();
+    };
+    if (process.env.JEST_WORKER_ID) {
+      void load();
+      return () => {
+        cancelled = true;
+      };
+    }
+    const cancelSchedule = scheduleAfterTransition(() => {
+      void load();
+    });
     return () => {
       cancelled = true;
+      cancelSchedule();
     };
   }, [mamaiTransport]);
 
@@ -503,20 +527,9 @@ export default function MaMaiChatScreen() {
 
   return (
     <Screen scroll={false} padded={false} bottomInset={false}>
-      <KeyboardAvoidingView
-        style={[
-          styles.flex,
-          {
-            paddingBottom: manualKeyboardPadding(
-              Platform.OS,
-              keyboardMetrics.visible,
-              keyboardMetrics.height,
-            ),
-          },
-        ]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View style={styles.header}>
+      <View style={styles.flex}>
+        <View style={styles.topChrome}>
+          <View style={styles.header}>
           <Pressable
             accessibilityLabel="返回"
             onPress={() => router.back()}
@@ -586,6 +599,7 @@ export default function MaMaiChatScreen() {
             这段聊天只对你自己可见，不会自动通知{partnerName}
           </Text>
         </View>
+        </View>
 
         {view === 'preferences' && mamaiTransport ? (
           <ScrollView
@@ -597,7 +611,7 @@ export default function MaMaiChatScreen() {
             <MaMaiPreferencesPanel transport={mamaiTransport} active />
           </ScrollView>
         ) : (
-          <>
+          <Reanimated.View style={[styles.flex, styles.rigidBody, rigidBodyStyle]}>
             <ScrollView
               ref={(node) => {
                 scrollRef.current = node as unknown as {
@@ -1084,9 +1098,9 @@ export default function MaMaiChatScreen() {
                 )}
               </View>
             </View>
-          </>
+          </Reanimated.View>
         )}
-      </KeyboardAvoidingView>
+      </View>
     </Screen>
   );
 }
@@ -1146,6 +1160,14 @@ function MaMaiVoiceOverlay({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  topChrome: {
+    zIndex: 10,
+    backgroundColor: colors.desk,
+  },
+  rigidBody: {
+    zIndex: 2,
+    backgroundColor: colors.desk,
+  },
   header: {
     minHeight: 66,
     paddingHorizontal: spacing.x4,
