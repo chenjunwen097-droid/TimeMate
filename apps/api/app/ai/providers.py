@@ -338,10 +338,10 @@ class AIProviderRouter:
 
         ordered: list[_CandidateSpec | None] = []
         if route == "primary":
+            ordered.append(deepseek)
             if zhipu_key:
                 for model in self.settings.glm_primary_models:
                     ordered.append(self._zhipu_candidate(zhipu_key, model, disable_thinking=True))
-            ordered.append(deepseek)
         elif route == "fast_async":
             if zhipu_key:
                 for model in self.settings.glm_fast_models:

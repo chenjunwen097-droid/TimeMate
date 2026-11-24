@@ -4,7 +4,7 @@ import json
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -24,6 +24,7 @@ from app.ai.verifier import (
     run_verified_json,
     sanitize_chat_text,
     sanitize_stream_sentence,
+    validate_bilateral_relay_output,
     validate_safe_output,
 )
 from app.monitoring.schemas import ConflictAnalysisBody, ConflictPerspective
@@ -51,7 +52,11 @@ class _MaMaiRichBlocksPayload(BaseModel):
     draft_cards: list[MaMaiDraftCard] = Field(default_factory=list)
 
 
+BilateralValence = Literal["warm_or_neutral", "tense_or_hurt", "harsh_or_blaming"]
+
+
 class _BilateralRelayPayload(BaseModel):
+    valence: BilateralValence = "tense_or_hurt"
     emotion_detected: str = Field(min_length=2, max_length=120)
     gentle_draft: str = Field(min_length=4, max_length=300)
     empathy_draft: str = Field(min_length=4, max_length=300)
@@ -512,7 +517,12 @@ class MaMaiHarness:
             ],
         )
 
-    def translate_bilateral_message(self, raw_text: str) -> BilateralTranslateResponse:
+    def translate_bilateral_message(
+        self,
+        raw_text: str,
+        *,
+        recent_couple_turns: Sequence[tuple[str, str]] = (),
+    ) -> BilateralTranslateResponse:
         cleaned_raw = raw_text.strip()
         if contains_safety_risk(cleaned_raw):
             return BilateralTranslateResponse(
@@ -520,30 +530,111 @@ class MaMaiHarness:
                 emotion_detected="检测到强烈压力或人身安全风险，当前最先要紧的是你的安全",
                 gentle_draft="我现在状态有点绷不住，先暂停一会儿对话，让我先确保自己处于安全的环境里。",
                 empathy_draft="我现在情绪很重、需要一点时间先照顾好自己的安全，稍后再谈这件事。",
+                valence="harsh_or_blaming",
+                gentle_label="推荐版本一 · 先稳住安全",
+                empathy_label="推荐版本二 · 暂停缓冲",
+                can_send_original_directly=False,
             )
         if not self.router.has_live_provider:
             return self._fallback_bilateral_translation(cleaned_raw)
 
-        messages = build_messages("bilateral-relay", user_input=cleaned_raw)
+        messages = build_messages(
+            "bilateral-relay",
+            bilateral_context=recent_couple_turns,
+            user_input=cleaned_raw,
+        )
         try:
             payload = run_verified_json(
                 self.router,
                 "primary",
                 messages,
                 _BilateralRelayPayload,
+                extra_validator=lambda p: validate_bilateral_relay_output(
+                    cleaned_raw, p.gentle_draft, p.empathy_draft
+                ),
                 max_repairs=1,
+            )
+            gentle_label, empathy_label, can_direct = self._bilateral_labels_for_valence(
+                payload.valence
             )
             return BilateralTranslateResponse(
                 original=cleaned_raw,
                 emotion_detected=payload.emotion_detected,
                 gentle_draft=payload.gentle_draft,
                 empathy_draft=payload.empathy_draft,
+                valence=payload.valence,
+                gentle_label=gentle_label,
+                empathy_label=empathy_label,
+                can_send_original_directly=can_direct,
             )
         except (AICallError, VerificationFailedError, Exception):
             return self._fallback_bilateral_translation(cleaned_raw)
 
     @staticmethod
-    def _fallback_bilateral_translation(raw_text: str) -> BilateralTranslateResponse:
+    def _classify_bilateral_valence(raw_text: str) -> BilateralValence:
+        harsh_markers = (
+            "你总是",
+            "你每次都",
+            "天天",
+            "烦死了",
+            "随便你",
+            "算了",
+            "滚",
+            "敷衍",
+            "根本不管",
+            "有病",
+            "受够了",
+            "去死",
+        )
+        tense_markers = (
+            "委屈",
+            "难受",
+            "失落",
+            "生气",
+            "气死",
+            "不回",
+            "冷落",
+            "不在乎",
+            "烦",
+            "失望",
+            "难过",
+            "累",
+        )
+        if any(marker in raw_text for marker in harsh_markers):
+            return "harsh_or_blaming"
+        if any(marker in raw_text for marker in tense_markers):
+            return "tense_or_hurt"
+        return "warm_or_neutral"
+
+    @staticmethod
+    def _bilateral_labels_for_valence(valence: BilateralValence) -> tuple[str, str, bool]:
+        if valence == "warm_or_neutral":
+            return ("推荐版本一 · 更细腻温暖", "推荐版本二 · 更自然俏皮", True)
+        return ("推荐版本一 · 去刺留心意", "推荐版本二 · 共情软着陆", False)
+
+    @classmethod
+    def _fallback_bilateral_translation(cls, raw_text: str) -> BilateralTranslateResponse:
+        valence = cls._classify_bilateral_valence(raw_text)
+        gentle_label, empathy_label, can_direct = cls._bilateral_labels_for_valence(valence)
+        if valence == "warm_or_neutral":
+            snippet = raw_text.strip()[:48] or "很想你"
+            if "想你" in raw_text:
+                gentle = "突然好想你呀，真希望能立刻到你身边好好抱抱你。"
+                empathy = "这会儿满脑子都是你，忙完了我们多说会儿话好不好？"
+            else:
+                gentle = f"跟你说哦，{snippet}，心里一直惦记着你呢。"
+                empathy = f"{snippet}～等你有空了，我们慢慢聊会儿天吧。"
+            return BilateralTranslateResponse(
+                original=raw_text,
+                emotion_detected="这句话本身很温暖真诚，表达着你想靠近对方的心意",
+                gentle_draft=gentle,
+                empathy_draft=empathy,
+                valence=valence,
+                gentle_label=gentle_label,
+                empathy_label=empathy_label,
+                can_send_original_directly=can_direct,
+            )
+
         softened = raw_text
         for harsh in ("你总是", "你每次都", "天天", "烦死了", "随便你", "算了", "滚"):
             softened = softened.replace(harsh, "")
@@ -559,6 +650,10 @@ class MaMaiHarness:
                 f"我知道你那边也许正忙或累着，不过关于「{snippet}」我确实有点难受，"
                 "等双方心稳一点时，我们好好对齐一下可以吗？"
             ),
+            valence=valence,
+            gentle_label=gentle_label,
+            empathy_label=empathy_label,
+            can_send_original_directly=can_direct,
         )
 
     @staticmethod
@@ -750,6 +845,36 @@ class MaMaiHarness:
                     MaMaiDraftCard(label="柔和起手", text=draft_emotion),
                     MaMaiDraftCard(label="明确需要", text=draft_need),
                 ],
+            )
+
+        needs_structured_probing = bool(selected_context) or any(
+            cue in user_input
+            for cue in (
+                "委屈",
+                "堵",
+                "吵架",
+                "冷战",
+                "卡",
+                "纠结",
+                "不知道",
+                "难受",
+                "失落",
+                "生气",
+                "烦",
+                "理一理",
+            )
+        )
+        if not needs_structured_probing:
+            return MaMaiReplyResult(
+                content=(
+                    "听到你这么说，辛苦你今天扛了这么多。"
+                    "先不用急着整理什么道理，就在这里歇一会儿，想怎么跟我说都可以。"
+                ),
+                skill="mamai-chat",
+                provider="local-fallback",
+                suggested_draft=None,
+                quick_prompts=prompts,
+                questions=[],
             )
 
         opener = (

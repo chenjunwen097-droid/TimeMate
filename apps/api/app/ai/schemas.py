@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -26,3 +28,7 @@ class BilateralTranslateResponse(BaseModel):
     emotion_detected: str
     gentle_draft: str
     empathy_draft: str
+    valence: Literal["warm_or_neutral", "tense_or_hurt", "harsh_or_blaming"] = "tense_or_hurt"
+    gentle_label: str = "推荐版本一 · 去刺留心意"
+    empathy_label: str = "推荐版本二 · 共情软着陆"
+    can_send_original_directly: bool = False

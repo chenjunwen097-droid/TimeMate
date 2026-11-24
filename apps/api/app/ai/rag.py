@@ -545,7 +545,11 @@ class KnowledgeRetriever:
         eligible: list[KnowledgeCard],
         eligible_ids: set[str],
     ) -> list[str]:
-        if self.router is None or not self.router.has_embedding_provider:
+        if (
+            self.router is None
+            or not self.router.settings.rag_use_remote_embedding
+            or not self.router.has_embedding_provider
+        ):
             return []
         query_vec = self.router.embed_text(query_text, dimensions=EMBEDDING_DIMENSIONS)
         if not query_vec:

@@ -34,6 +34,10 @@ export interface BilateralTranslation {
   emotion_detected: string;
   gentle_draft: string;
   empathy_draft: string;
+  valence?: 'warm_or_neutral' | 'tense_or_hurt' | 'harsh_or_blaming';
+  gentle_label?: string;
+  empathy_label?: string;
+  can_send_original_directly?: boolean;
 }
 
 export interface MaMaiApiMessage {

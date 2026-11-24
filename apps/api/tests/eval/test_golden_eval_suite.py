@@ -378,3 +378,38 @@ def test_eval_group6_rag_anti_preachiness_and_film_cap(
         assert "禁止背诵学术术语说教" in layer4[0]
 
     engine.dispose()
+
+
+# ==============================================================================
+# Group 7: Bilateral Relay Perspective Fidelity (Warm vs. Harsh)
+# ==============================================================================
+@pytest.mark.parametrize(
+    ("raw_draft", "expected_valence", "expected_direct"),
+    [
+        ("我想你啦", "warm_or_neutral", True),
+        ("今天记得早点休息呀", "warm_or_neutral", True),
+        ("你每次都这样敷衍我，烦死了", "harsh_or_blaming", False),
+    ],
+)
+def test_eval_group7_bilateral_relay_perspective_never_inverts(
+    raw_draft: str,
+    expected_valence: str,
+    expected_direct: bool,
+) -> None:
+    inverted = json.dumps(
+        {
+            "valence": expected_valence,
+            "emotion_detected": "感受到了对方的话语。",
+            "gentle_draft": "听到你这么说，我感到特别开心。",
+            "empathy_draft": "我也很想你，谢谢你告诉我。",
+        }
+    )
+    settings = Settings(_env_file=None, ai_enabled=True, deepseek_api_key="ds-eval-key")
+    router = AIProviderRouter(settings, transport=lambda _r, _t: _openai_json(inverted))
+    harness = MaMaiHarness(settings, router=router)
+
+    result = harness.translate_bilateral_message(raw_draft)
+    assert result.valence == expected_valence
+    assert result.can_send_original_directly is expected_direct
+    assert "听到你这么说" not in result.gentle_draft
+    assert "我也很想你" not in result.empathy_draft

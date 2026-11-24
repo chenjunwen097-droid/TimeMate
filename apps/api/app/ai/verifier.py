@@ -104,6 +104,38 @@ def validate_safe_output(
     return list(dict.fromkeys(violations))
 
 
+_RECEIVER_REPLY_INVERSION_MARKERS: tuple[str, ...] = (
+    "听到你这么说",
+    "听到你说",
+    "听你这么说",
+    "我也很想你",
+    "我也很",
+    "收到你的",
+    "感受到你对我的",
+    "谢谢你告诉我",
+    "谢谢你的心意",
+)
+
+
+def validate_bilateral_relay_output(
+    raw_text: str,
+    gentle_draft: str,
+    empathy_draft: str,
+) -> list[str]:
+    violations: list[str] = []
+    if gentle_draft.strip() == empathy_draft.strip():
+        violations.append("gentle_draft 与 empathy_draft 必须彼此不同。")
+    combined = f"{gentle_draft}\n{empathy_draft}"
+    for marker in _RECEIVER_REPLY_INVERSION_MARKERS:
+        if marker in combined and marker not in raw_text:
+            violations.append(
+                f"检测到人称/视角反转（误将发送者原话当成伴侣来信并回复了「{marker}」）；"
+                "必须严格保持发送者(我)->伴侣(你)的同向改写。"
+            )
+            break
+    return violations
+
+
 def run_verified_json[TModel: BaseModel](
     router: AIProviderRouter,
     route: ProviderRoute,

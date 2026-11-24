@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.ai.harness import MaMaiHarness, MaMaiReplyResult
@@ -44,6 +44,27 @@ def _sse_event(event_name: str, payload: dict[str, Any]) -> str:
     return f"event: {event_name}\ndata: {data}\n\n"
 
 
+def _compaction_scheduler(
+    request: Request,
+    background_tasks: BackgroundTasks,
+) -> Callable[[str], None]:
+    session_factory = request.app.state.session_factory
+    settings = request.app.state.settings
+    harness: MaMaiHarness = request.app.state.ai_harness
+    clock = getattr(request.app.state, "mamai_clock", None)
+
+    def _run_compaction(episode_id: str) -> None:
+        with session_factory() as bg_session:
+            MaMaiService(bg_session, settings, harness, clock=clock).compact_episode_by_id(
+                episode_id=episode_id
+            )
+
+    def _schedule(episode_id: str) -> None:
+        background_tasks.add_task(_run_compaction, episode_id)
+
+    return _schedule
+
+
 @router.get("/messages", response_model=MaMaiHistoryResponse)
 def get_mamai_history(
     user: CurrentUser,
@@ -59,12 +80,14 @@ def start_new_mamai_topic(
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
+    background_tasks: BackgroundTasks,
     payload: MaMaiNewTopicRequest | None = None,
 ) -> MaMaiNewTopicResponse:
     selected_id = payload.selected_message_id if payload else None
     return _service(session, request).start_new_topic(
         user_id=user.id,
         selected_message_id=selected_id,
+        schedule_compaction=_compaction_scheduler(request, background_tasks),
     )
 
 
@@ -214,8 +237,10 @@ def clear_private_memories(
 def translate_bilateral_message(
     payload: BilateralTranslateRequest,
     user: CurrentUser,
+    session: SessionDependency,
     request: Request,
 ) -> BilateralTranslateResponse:
-    _ = user
-    harness: MaMaiHarness = request.app.state.ai_harness
-    return harness.translate_bilateral_message(payload.content)
+    return _service(session, request).translate_bilateral_message(
+        user_id=user.id,
+        content=payload.content,
+    )
