@@ -3,10 +3,14 @@ import { useState } from 'react';
 import { Dimensions, Keyboard, StyleSheet, TextInput } from 'react-native';
 
 import {
-  computeComposerPanelTargetHeight,
   MessageComposer,
   resolveVoiceZone,
 } from '@/messages/components/MessageComposer';
+import {
+  computeComposerPanelTargetHeight,
+  type ComposerPanelMode,
+  INITIAL_COMPOSER_STATE,
+} from '@/messages/composerStateMachine';
 import { colors } from '@/theme';
 
 function ComposerHarness({
@@ -21,7 +25,7 @@ function ComposerHarness({
   initialValue = '',
   uploading = false,
   dismissSignal = 0,
-  onVoiceModeChange,
+  onModeChange,
 }: {
   onSend?: jest.Mock;
   onAlbum?: jest.Mock;
@@ -34,7 +38,7 @@ function ComposerHarness({
   initialValue?: string;
   uploading?: boolean;
   dismissSignal?: number;
-  onVoiceModeChange?: jest.Mock;
+  onModeChange?: (mode: ComposerPanelMode) => void;
 }) {
   const [value, setValue] = useState(initialValue);
   return (
@@ -54,7 +58,7 @@ function ComposerHarness({
       recording={false}
       uploading={uploading}
       dismissSignal={dismissSignal}
-      onVoiceModeChange={onVoiceModeChange}
+      onModeChange={onModeChange}
     />
   );
 }
@@ -83,8 +87,8 @@ describe('MessageComposer', () => {
     await fireEvent.press(screen.getByLabelText('切换语音输入'));
     const voiceButton = screen.getByLabelText('按住说话');
     expect(screen.getByLabelText('展开键盘')).toBeTruthy();
-    expect(screen.queryByLabelText('打开表情')).toBeNull();
-    expect(screen.queryByLabelText('更多操作')).toBeNull();
+    expect(screen.getByLabelText('打开表情')).toBeTruthy();
+    expect(screen.getByLabelText('更多操作')).toBeTruthy();
     const touchHistory = {
       touchBank: [
         {
@@ -152,14 +156,9 @@ describe('MessageComposer', () => {
         />
       );
     }
-    const screen = await render(
-      <RecordingHarness />,
-    );
+    const screen = await render(<RecordingHarness />);
     await fireEvent.press(screen.getByLabelText('切换语音输入'));
     const voiceButton = screen.getByLabelText('按住说话');
-    expect(screen.getByLabelText('展开键盘')).toBeTruthy();
-    expect(screen.queryByLabelText('打开表情')).toBeNull();
-    expect(screen.queryByLabelText('更多操作')).toBeNull();
     const initialHistory = {
       touchBank: [
         {
@@ -330,7 +329,7 @@ describe('MessageComposer', () => {
     jest.useRealTimers();
   });
 
-  it('shows voice toggle, emoji, and add actions when the draft is empty', async () => {
+  it('keeps WeChat-style layout in voice mode and allows direct switch to emoji or toolbar', async () => {
     const focusSpy = jest.spyOn(TextInput.prototype, 'focus');
     const blurSpy = jest.spyOn(TextInput.prototype, 'blur');
     const screen = await render(<ComposerHarness />);
@@ -343,17 +342,24 @@ describe('MessageComposer', () => {
     await fireEvent.press(screen.getByLabelText('切换语音输入'));
     expect(screen.getByLabelText('按住说话')).toBeTruthy();
     expect(screen.getByLabelText('展开键盘')).toBeTruthy();
+    expect(screen.getByLabelText('打开表情')).toBeTruthy();
+    expect(screen.getByLabelText('更多操作')).toBeTruthy();
     expect(screen.queryByLabelText('消息输入框')).toBeNull();
-    expect(screen.queryByLabelText('打开表情')).toBeNull();
 
+    await fireEvent.press(screen.getByLabelText('打开表情'));
+    expect(screen.getByLabelText('Unicode 表情面板')).toBeTruthy();
+    expect(screen.getByLabelText('关闭表情')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
+    expect(screen.getByLabelText('按住说话')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('更多操作'));
+    expect(screen.getByLabelText('更多操作面板')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
     focusSpy.mockClear();
     blurSpy.mockClear();
-    jest.useFakeTimers();
     await fireEvent.press(screen.getByLabelText('展开键盘'));
-    await act(async () => {
-      jest.advanceTimersByTime(100);
-    });
-    jest.useRealTimers();
     expect(screen.getByLabelText('消息输入框').props.editable).toBe(true);
     expect(screen.getByLabelText('切换语音输入')).toBeTruthy();
     expect(blurSpy).not.toHaveBeenCalled();
@@ -362,19 +368,18 @@ describe('MessageComposer', () => {
     blurSpy.mockRestore();
   });
 
-  it('shows emoji and send actions when the draft has content', async () => {
+  it('shows voice toggle, emoji, and send button when the draft has content', async () => {
     const screen = await render(<ComposerHarness />);
     await fireEvent.changeText(screen.getByLabelText('消息输入框'), '你好');
 
-    expect(screen.queryByLabelText('切换语音输入')).toBeNull();
+    expect(screen.getByLabelText('切换语音输入')).toBeTruthy();
     expect(screen.queryByLabelText('按住说话')).toBeNull();
     expect(screen.getByLabelText('打开表情')).toBeTruthy();
     expect(screen.getByLabelText('发送消息')).toBeTruthy();
     expect(screen.queryByLabelText('更多操作')).toBeNull();
   });
 
-  it('opens the emoji panel without focusing the input and inserts emoji at selection', async () => {
-    jest.useFakeTimers();
+  it('opens the emoji panel without focusing the input, inserts emoji at selection, and switches back to keyboard on second tap', async () => {
     const dismissSpy = jest.spyOn(Keyboard, 'dismiss');
     const focusSpy = jest.spyOn(TextInput.prototype, 'focus');
     const screen = await render(<ComposerHarness initialValue="你好" />);
@@ -386,31 +391,37 @@ describe('MessageComposer', () => {
     dismissSpy.mockClear();
 
     await fireEvent.press(screen.getByLabelText('打开表情'));
-    await act(async () => {
-      jest.advanceTimersByTime(120);
-    });
     expect(dismissSpy).toHaveBeenCalled();
     expect(focusSpy).not.toHaveBeenCalled();
     expect(screen.getByLabelText('消息输入框').props.showSoftInputOnFocus).toBe(false);
+    expect(screen.getByLabelText('关闭表情')).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('插入表情 😊'));
-    await act(async () => {
-      jest.advanceTimersByTime(120);
-    });
-
     const updatedInput = screen.getByLabelText('消息输入框');
     expect(updatedInput.props.value).toBe('你😊好');
     expect(updatedInput.props.selection).toEqual({ start: 3, end: 3 });
     expect(focusSpy).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Unicode 表情面板')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('关闭表情'));
+    expect(focusSpy).toHaveBeenCalled();
     focusSpy.mockRestore();
     dismissSpy.mockRestore();
-    jest.useRealTimers();
   });
 
-  it('exposes only the agreed add-menu destinations, keeps full panel height to avoid toolbar drop, and returns to keyboard on close', async () => {
-    expect(computeComposerPanelTargetHeight('add', 300, true)).toBe(300);
-    expect(computeComposerPanelTargetHeight('emoji', 300, true)).toBe(300);
+  it('keeps + icon unchanged when toolbar is open and returns to keyboard on second tap', async () => {
+    expect(
+      computeComposerPanelTargetHeight(
+        { mode: 'toolbar', holdSlot: null, instantSwap: false },
+        300,
+      ),
+    ).toBe(300);
+    expect(
+      computeComposerPanelTargetHeight(
+        { mode: 'emoji', holdSlot: null, instantSwap: false },
+        300,
+      ),
+    ).toBe(300);
 
     const onAlbum = jest.fn();
     const onCamera = jest.fn();
@@ -428,23 +439,20 @@ describe('MessageComposer', () => {
       />,
     );
 
-    await fireEvent.press(screen.getByLabelText('更多操作'));
+    const plusBtn = screen.getByLabelText('更多操作');
+    await fireEvent.press(plusBtn);
     expect(screen.getByText('相册')).toBeTruthy();
     expect(screen.getByText('拍照')).toBeTruthy();
     expect(screen.getByText('文件')).toBeTruthy();
     expect(screen.getByText('沟通状态')).toBeTruthy();
     expect(screen.getByText('双边沟通')).toBeTruthy();
     expect(screen.queryByText('情感胶囊')).toBeNull();
-    expect(screen.queryByText('图片')).toBeNull();
-    expect(screen.queryByText('视频')).toBeNull();
+    // Ensure '+' never turns into '×' (close)
+    expect(screen.getByLabelText('更多操作')).toBeTruthy();
+    expect(screen.queryByTestId('composer-close-icon')).toBeNull();
 
     focusSpy.mockClear();
-    jest.useFakeTimers();
     await fireEvent.press(screen.getByLabelText('更多操作'));
-    await act(async () => {
-      jest.advanceTimersByTime(120);
-    });
-    jest.useRealTimers();
     expect(focusSpy).toHaveBeenCalled();
     focusSpy.mockRestore();
 
@@ -488,42 +496,49 @@ describe('MessageComposer', () => {
     expect(screen.getByText('正在处理…')).toBeTruthy();
   });
 
-  it('supports numeric spacer heights and closes panel and voice mode via dismissSignal', async () => {
-    expect(computeComposerPanelTargetHeight(null, 300, 180)).toBe(180);
-    expect(computeComposerPanelTargetHeight(null, 300, 0)).toBe(0);
+  it('supports holdSlot heights and closes panel and voice mode via dismissSignal', async () => {
+    expect(
+      computeComposerPanelTargetHeight(
+        { mode: 'keyboard', holdSlot: 'emoji', instantSwap: true },
+        300,
+      ),
+    ).toBe(300);
+    expect(computeComposerPanelTargetHeight(INITIAL_COMPOSER_STATE, 300)).toBe(0);
 
-    const onVoiceModeChange = jest.fn();
+    const onModeChange = jest.fn();
     const screen = await render(
       <ComposerHarness
         initialValue=""
         dismissSignal={0}
-        onVoiceModeChange={onVoiceModeChange}
+        onModeChange={onModeChange}
       />,
     );
 
     await fireEvent.press(screen.getByLabelText('更多操作'));
     expect(screen.getByLabelText('更多操作面板')).toBeTruthy();
+    expect(onModeChange).toHaveBeenLastCalledWith('toolbar');
     await screen.rerender(
       <ComposerHarness
         initialValue=""
         dismissSignal={1}
-        onVoiceModeChange={onVoiceModeChange}
+        onModeChange={onModeChange}
       />,
     );
     expect(screen.queryByLabelText('更多操作面板')).toBeNull();
+    expect(onModeChange).toHaveBeenLastCalledWith('none');
 
     await fireEvent.press(screen.getByLabelText('切换语音输入'));
     expect(screen.getByLabelText('按住说话')).toBeTruthy();
-    expect(onVoiceModeChange).toHaveBeenLastCalledWith(true);
+    expect(onModeChange).toHaveBeenLastCalledWith('voice');
 
     await screen.rerender(
       <ComposerHarness
         initialValue=""
         dismissSignal={2}
-        onVoiceModeChange={onVoiceModeChange}
+        onModeChange={onModeChange}
       />,
     );
     expect(screen.queryByLabelText('按住说话')).toBeNull();
-    expect(onVoiceModeChange).toHaveBeenLastCalledWith(false);
+    expect(onModeChange).toHaveBeenLastCalledWith('none');
   });
 });

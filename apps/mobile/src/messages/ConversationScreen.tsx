@@ -53,11 +53,15 @@ import type { AvatarKey } from '@/auth/types';
 import type { MaMaiTransport } from '@/api/mamai';
 import { MaMaiSheet } from '@/mamai/MaMaiSheet';
 import {
-  type ComposerPanel,
   ComposerPanelTray,
   type ComposerTrayState,
   MessageComposer,
 } from '@/messages/components/MessageComposer';
+import {
+  type ComposerPanelMode,
+  INITIAL_COMPOSER_STATE,
+  isComposerBottomActive,
+} from '@/messages/composerStateMachine';
 import {
   resolveListGestureEnd,
   resolveListGestureMove,
@@ -455,8 +459,7 @@ export function ConversationScreen({
   const pickFileRef = useRef<() => Promise<void>>(async () => undefined);
   const lastDurationSecRef = useRef(-1);
   const lastMeteringBucketRef = useRef(-999);
-  const [composerPanel, setComposerPanel] = useState<ComposerPanel>(null);
-  const [composerVoiceMode, setComposerVoiceMode] = useState(false);
+  const [composerMode, setComposerMode] = useState<ComposerPanelMode>('none');
   const [composerDismissSignal, setComposerDismissSignal] = useState(0);
   const [pendingTickNow, setPendingTickNow] = useState(() => Date.now());
   const scrollOffsetYRef = useRef(0);
@@ -467,7 +470,6 @@ export function ConversationScreen({
   } | null>(null);
   const layoutTransitionUntilRef = useRef(0);
   const wasAtBottomBeforeTransitionRef = useRef(true);
-  const panelClosingToKeyboardUntilRef = useRef(0);
   const isInvertedList = messages.length > 0 || pendingMessages.length > 0;
   const isInvertedRef = useRef(isInvertedList);
   useEffect(() => {
@@ -1444,15 +1446,6 @@ export function ConversationScreen({
     setShowReplyTimes(false);
     setStatusSheet(true);
   }, [setShowReplyTimes, setStatusSheet]);
-  const handlePanelChange = useCallback((next: ComposerPanel) => {
-    setComposerPanel((prev) => {
-      if (prev !== null && next === null) {
-        panelClosingToKeyboardUntilRef.current = Date.now() + 450;
-      }
-      return next;
-    });
-  }, []);
-
   const imeHeight = useRealtimeKeyboardHeight();
   const panelOffset = useSharedValue(0);
   const {
@@ -1466,12 +1459,8 @@ export function ConversationScreen({
   const [bilateralChoiceVisible, setBilateralChoiceVisible] = useState(false);
   const [bilateralMode, setBilateralMode] = useState<'solo' | 'invited'>('solo');
   const [trayState, setTrayState] = useState<ComposerTrayState>({
-    panel: null,
+    state: INITIAL_COMPOSER_STATE,
     emojiMounted: false,
-    reservedPanelHeight: 0,
-    stationaryReveal: false,
-    keepEmojiUnderKeyboard: false,
-    keepAddUnderKeyboard: false,
   });
   const insertEmojiRef = useRef<(emoji: string) => void>(() => undefined);
   const closePanelRef = useRef<() => void>(() => undefined);
@@ -1501,7 +1490,7 @@ export function ConversationScreen({
   } | null>(null);
 
   const hasOpenInput =
-    keyboardMetrics.visible || composerPanel !== null || composerVoiceMode;
+    keyboardMetrics.visible || composerMode !== 'none';
   const panStartRef = useRef<{ wasAtBottom: boolean; triggered: boolean } | null>(
     null,
   );
@@ -1656,7 +1645,7 @@ export function ConversationScreen({
         setMessageActionError(null);
         return true;
       }
-      if (composerPanel !== null || composerVoiceMode || keyboardMetrics.visible) {
+      if (composerMode !== 'none' || keyboardMetrics.visible) {
         dismissComposerAndKeyboard();
         return true;
       }
@@ -1664,15 +1653,14 @@ export function ConversationScreen({
     });
     return () => sub.remove();
   }, [
-    composerPanel,
-    composerVoiceMode,
+    composerMode,
     dismissComposerAndKeyboard,
     keyboardMetrics.visible,
     messageSheet,
   ]);
 
   const prevLayoutMetricsRef = useRef({
-    panel: composerPanel,
+    mode: composerMode,
     visible: keyboardMetrics.visible,
     height: keyboardMetrics.height,
   });
@@ -1680,11 +1668,11 @@ export function ConversationScreen({
   useEffect(() => {
     const prev = prevLayoutMetricsRef.current;
     const changed =
-      prev.panel !== composerPanel ||
+      prev.mode !== composerMode ||
       prev.visible !== keyboardMetrics.visible ||
       prev.height !== keyboardMetrics.height;
     prevLayoutMetricsRef.current = {
-      panel: composerPanel,
+      mode: composerMode,
       visible: keyboardMetrics.visible,
       height: keyboardMetrics.height,
     };
@@ -1696,7 +1684,7 @@ export function ConversationScreen({
     } else {
       wasAtBottomBeforeTransitionRef.current = false;
     }
-  }, [composerPanel, keyboardMetrics.height, keyboardMetrics.visible]);
+  }, [composerMode, keyboardMetrics.height, keyboardMetrics.visible]);
 
   const sendBilateralControlMessage = useCallback(
     async (
@@ -2504,12 +2492,8 @@ export function ConversationScreen({
 
         <ComposerPanelTray
           floating
-          panel={trayState.panel}
+          composerState={trayState.state}
           emojiMounted={trayState.emojiMounted}
-          reservedPanelHeight={trayState.reservedPanelHeight}
-          stationaryReveal={trayState.stationaryReveal}
-          keepEmojiUnderKeyboard={trayState.keepEmojiUnderKeyboard}
-          keepAddUnderKeyboard={trayState.keepAddUnderKeyboard}
           panelHeight={keyboardMetrics.panelHeight}
           panelOffset={panelOffset}
           onSelectEmoji={(emoji) => insertEmojiRef.current(emoji)}
@@ -2581,9 +2565,7 @@ export function ConversationScreen({
             {
               paddingBottom: resolveComposerDockBottomPadding(
                 insets.bottom,
-                keyboardMetrics.visible ||
-                  composerPanel !== null ||
-                  trayState.reservedPanelHeight > 0,
+                isComposerBottomActive(trayState.state, keyboardMetrics.visible),
               ),
             },
           ]}
@@ -2616,9 +2598,7 @@ export function ConversationScreen({
             recordingMetering={recordingMetering}
             uploading={uploadingAttachment}
             panelHeight={keyboardMetrics.panelHeight}
-            keyboardVisible={keyboardMetrics.visible}
-            onPanelChange={handlePanelChange}
-            onVoiceModeChange={setComposerVoiceMode}
+            onModeChange={setComposerMode}
             focusSignal={composerFocusSignal}
             dismissSignal={composerDismissSignal}
             hideInlinePanel

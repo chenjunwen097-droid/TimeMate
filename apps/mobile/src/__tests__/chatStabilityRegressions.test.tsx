@@ -2,7 +2,11 @@ import {
   computeSmartListOverlap,
   resolveComposerDockBottomPadding,
 } from '@/components/keyboardSync';
-import { computeComposerPanelTargetHeight } from '@/messages/components/MessageComposer';
+import {
+  computeComposerPanelTargetHeight,
+  INITIAL_COMPOSER_STATE,
+  isComposerBottomActive,
+} from '@/messages/composerStateMachine';
 
 describe('chat stability and sparse-chat regressions', () => {
   it('keeps sparse chat stationary (0px shift) when real measured content fits above keyboard', () => {
@@ -16,14 +20,35 @@ describe('chat stability and sparse-chat regressions', () => {
   });
 
   it('keeps composerDock bottom padding constant at 8 during keyboard/panel handoff', () => {
-    // During emoji -> keyboard switch, keyboardVisible is false and panel is null,
-    // but reservedPanelHeight > 0 so activeOrReserved is true => padding stays 8 (no jump to 34).
+    expect(
+      isComposerBottomActive(
+        { mode: 'keyboard', holdSlot: 'emoji', instantSwap: true },
+        false,
+      ),
+    ).toBe(true);
+    expect(isComposerBottomActive(INITIAL_COMPOSER_STATE, false)).toBe(false);
     expect(resolveComposerDockBottomPadding(34, true)).toBe(8);
     expect(resolveComposerDockBottomPadding(34, false)).toBe(34);
   });
 
-  it('keeps add panel height equal to keyboard height to prevent toolbar drop', () => {
-    expect(computeComposerPanelTargetHeight('add', 312, false)).toBe(312);
-    expect(computeComposerPanelTargetHeight('emoji', 312, false)).toBe(312);
+  it('keeps toolbar and emoji panel height equal to keyboard height to prevent toolbar drop', () => {
+    expect(
+      computeComposerPanelTargetHeight(
+        { mode: 'toolbar', holdSlot: null, instantSwap: false },
+        312,
+      ),
+    ).toBe(312);
+    expect(
+      computeComposerPanelTargetHeight(
+        { mode: 'emoji', holdSlot: null, instantSwap: false },
+        312,
+      ),
+    ).toBe(312);
+    expect(
+      computeComposerPanelTargetHeight(
+        { mode: 'keyboard', holdSlot: 'toolbar', instantSwap: true },
+        312,
+      ),
+    ).toBe(312);
   });
 });
