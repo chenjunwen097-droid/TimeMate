@@ -58,7 +58,6 @@ import {
   MessageComposer,
 } from '@/messages/components/MessageComposer';
 import {
-  type ComposerPanelMode,
   INITIAL_COMPOSER_STATE,
   isComposerBottomActive,
 } from '@/messages/composerStateMachine';
@@ -459,7 +458,6 @@ export function ConversationScreen({
   const pickFileRef = useRef<() => Promise<void>>(async () => undefined);
   const lastDurationSecRef = useRef(-1);
   const lastMeteringBucketRef = useRef(-999);
-  const [composerMode, setComposerMode] = useState<ComposerPanelMode>('none');
   const [composerDismissSignal, setComposerDismissSignal] = useState(0);
   const [pendingTickNow, setPendingTickNow] = useState(() => Date.now());
   const scrollOffsetYRef = useRef(0);
@@ -1462,6 +1460,7 @@ export function ConversationScreen({
     state: INITIAL_COMPOSER_STATE,
     emojiMounted: false,
   });
+  const composerMode = trayState.state.mode;
   const insertEmojiRef = useRef<(emoji: string) => void>(() => undefined);
   const closePanelRef = useRef<() => void>(() => undefined);
   const handleEmojiInsertReady = useCallback((fn: (emoji: string) => void) => {
@@ -2598,7 +2597,7 @@ export function ConversationScreen({
             recordingMetering={recordingMetering}
             uploading={uploadingAttachment}
             panelHeight={keyboardMetrics.panelHeight}
-            onModeChange={setComposerMode}
+            externalImeHeight={imeHeight}
             focusSignal={composerFocusSignal}
             dismissSignal={composerDismissSignal}
             hideInlinePanel

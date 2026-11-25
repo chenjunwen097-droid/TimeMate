@@ -19,7 +19,9 @@ import {
   View,
 } from 'react-native';
 import Reanimated, {
+  runOnJS,
   type SharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -71,6 +73,7 @@ interface MessageComposerProps {
   recordingZone?: VoiceZone;
   uploading: boolean;
   panelHeight?: number;
+  externalImeHeight?: SharedValue<number>;
   focusSignal?: number;
   dismissSignal?: number;
   onModeChange?: (mode: ComposerPanelMode) => void;
@@ -136,6 +139,7 @@ export const MessageComposer = memo(function MessageComposer({
   recordingMetering = -45,
   uploading,
   panelHeight = 300,
+  externalImeHeight,
   focusSignal = 0,
   dismissSignal = 0,
   onModeChange,
@@ -150,21 +154,12 @@ export const MessageComposer = memo(function MessageComposer({
     INITIAL_COMPOSER_STATE,
   );
   const [emojiMounted, setEmojiMounted] = useState(false);
-  const [trackedDismissSignal, setTrackedDismissSignal] = useState(dismissSignal);
   const [voiceArmed, setVoiceArmed] = useState(false);
   const [voiceZone, setVoiceZone] = useState<VoiceZone>('send');
   const [emojiSelection, setEmojiSelection] = useState<{
     value: string;
     range: TextSelection;
   } | null>(null);
-
-  if (dismissSignal !== trackedDismissSignal) {
-    setTrackedDismissSignal(dismissSignal);
-    if (dismissSignal > 0) {
-      setComposerState(INITIAL_COMPOSER_STATE);
-      setEmojiSelection(null);
-    }
-  }
 
   const selection =
     emojiSelection && emojiSelection.value === value
@@ -183,8 +178,8 @@ export const MessageComposer = memo(function MessageComposer({
   const lastInternalValueRef = useRef(value);
   const composerStateRef = useRef<ComposerState>(INITIAL_COMPOSER_STATE);
   const panelHeightRef = useRef(panelHeight);
-  const hasContentRef = useRef(hasContent);
-  const pendingFocusAfterVoiceRef = useRef(false);
+  const pendingFocusRef = useRef(false);
+  const prevDismissSignalRef = useRef(dismissSignal);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recordingRef = useRef(false);
   const voiceZoneRef = useRef<VoiceZone>('send');
@@ -195,6 +190,10 @@ export const MessageComposer = memo(function MessageComposer({
   const [voiceRevealAnim] = useState(() => new Animated.Value(0));
   const internalPanelOffset = useSharedValue(0);
   const panelOffset = externalPanelOffset ?? internalPanelOffset;
+  const fallbackImeHeight = useSharedValue(0);
+  const imeHeight = externalImeHeight ?? fallbackImeHeight;
+  const awaitingImeRelease = useSharedValue(0);
+  const releaseTargetHeight = useSharedValue(0);
   const skipNextPanelAnimRef = useRef(false);
   const onChangeTextRef = useRef(onChangeText);
   const onVoiceStartRef = useRef(onVoiceStart);
@@ -206,10 +205,6 @@ export const MessageComposer = memo(function MessageComposer({
   useEffect(() => {
     panelHeightRef.current = panelHeight;
   }, [panelHeight]);
-
-  useEffect(() => {
-    hasContentRef.current = hasContent;
-  }, [hasContent]);
 
   useEffect(() => {
     valueRef.current = value;
@@ -273,6 +268,10 @@ export const MessageComposer = memo(function MessageComposer({
         panelHeightRef.current,
       );
 
+      if (next.mode !== 'keyboard' || event.type === 'DISMISS_ALL') {
+        assignSharedValue(awaitingImeRelease, 0);
+      }
+
       // Lock bottom placeholder height synchronously before dismissing/focusing keyboard.
       if (next.instantSwap) {
         skipNextPanelAnimRef.current = true;
@@ -304,28 +303,58 @@ export const MessageComposer = memo(function MessageComposer({
       }
 
       if (effect === 'dismiss_keyboard') {
-        pendingFocusAfterVoiceRef.current = false;
-        if (next.mode === 'none' || next.mode === 'voice') {
-          inputRef.current?.blur?.();
-        }
+        pendingFocusRef.current = false;
+        inputRef.current?.blur?.();
         Keyboard.dismiss();
       } else if (effect === 'focus_input') {
-        const wasVoiceBar = prev.mode === 'voice' && !hasContentRef.current;
-        if (wasVoiceBar) {
-          pendingFocusAfterVoiceRef.current = true;
-        } else {
+        if (prev.mode === 'keyboard') {
           requestInputFocus();
+        } else {
+          pendingFocusRef.current = true;
         }
       }
     },
-    [panelOffset, requestInputFocus, voiceRevealAnim],
+    [awaitingImeRelease, panelOffset, requestInputFocus, voiceRevealAnim],
   );
+
+  const dispatchComposerRef = useRef(dispatchComposer);
+  useEffect(() => {
+    dispatchComposerRef.current = dispatchComposer;
+  }, [dispatchComposer]);
+
+  const handleDeferredKeyboardShow = useCallback(() => {
+    dispatchComposerRef.current({ type: 'KEYBOARD_SHOW' });
+  }, []);
 
   useEffect(() => {
     const showEvent = 'keyboardDidShow';
     const hideEvent =
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, () => {
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      const current = composerStateRef.current;
+      if (
+        Platform.OS !== 'web' &&
+        !process.env.JEST_WORKER_ID &&
+        externalImeHeight &&
+        current.holdSlot !== null
+      ) {
+        const measured = event?.endCoordinates?.height ?? 0;
+        const target =
+          Math.max(
+            120,
+            Math.min(
+              panelHeightRef.current,
+              measured > 120 ? measured : panelHeightRef.current,
+            ),
+          ) - 8;
+        if (imeHeight.value >= target) {
+          dispatchComposer({ type: 'KEYBOARD_SHOW' });
+        } else {
+          assignSharedValue(releaseTargetHeight, target);
+          assignSharedValue(awaitingImeRelease, 1);
+        }
+        return;
+      }
       dispatchComposer({ type: 'KEYBOARD_SHOW' });
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
@@ -335,15 +364,22 @@ export const MessageComposer = memo(function MessageComposer({
       showSub.remove();
       hideSub.remove();
     };
-  }, [dispatchComposer]);
+  }, [
+    awaitingImeRelease,
+    dispatchComposer,
+    externalImeHeight,
+    imeHeight,
+    releaseTargetHeight,
+  ]);
 
   useEffect(() => {
-    if (dismissSignal <= 0) return;
-    pendingFocusAfterVoiceRef.current = false;
-    composerStateRef.current = INITIAL_COMPOSER_STATE;
-    inputRef.current?.blur?.();
-    Keyboard.dismiss();
-  }, [dismissSignal]);
+    if (dismissSignal !== prevDismissSignalRef.current) {
+      prevDismissSignalRef.current = dismissSignal;
+      if (dismissSignal > 0) {
+        dispatchComposer({ type: 'DISMISS_ALL' });
+      }
+    }
+  }, [dispatchComposer, dismissSignal]);
 
   useEffect(
     () => () => {
@@ -387,7 +423,7 @@ export const MessageComposer = memo(function MessageComposer({
       panelOffset,
       withTiming(targetPanelHeight, K1_PANEL_TIMING_CONFIG),
     );
-  }, [panelOffset, targetPanelHeight]);
+  }, [composerState, panelOffset, targetPanelHeight]);
 
   const insertEmoji = useCallback((emoji: string) => {
     const current = valueRef.current;
@@ -515,11 +551,11 @@ export const MessageComposer = memo(function MessageComposer({
   const visibleSlot = getVisiblePanelSlot(composerState);
 
   useEffect(() => {
-    if (!showVoiceBar && pendingFocusAfterVoiceRef.current) {
-      pendingFocusAfterVoiceRef.current = false;
+    if (composerState.mode === 'keyboard' && !showVoiceBar && pendingFocusRef.current) {
+      pendingFocusRef.current = false;
       requestInputFocus();
     }
-  }, [requestInputFocus, showVoiceBar]);
+  }, [composerState.mode, requestInputFocus, showVoiceBar]);
 
   useEffect(() => {
     if (focusSignal <= 0) return undefined;
@@ -531,6 +567,17 @@ export const MessageComposer = memo(function MessageComposer({
 
   return (
     <View style={styles.root}>
+      {Platform.OS !== 'web' &&
+      !process.env.JEST_WORKER_ID &&
+      externalImeHeight ? (
+        <ImeReleaseWatcher
+          imeHeight={externalImeHeight}
+          panelOffset={panelOffset}
+          awaitingImeRelease={awaitingImeRelease}
+          releaseTargetHeight={releaseTargetHeight}
+          onRelease={handleDeferredKeyboardShow}
+        />
+      ) : null}
       {recording || voiceArmed ? (
         <VoiceRecordingOverlay
           active={recording}
@@ -550,14 +597,17 @@ export const MessageComposer = memo(function MessageComposer({
             <ActivityIndicator color={colors.ink} size="small" />
           </View>
         ) : showVoiceBar ? (
-          <KeyboardCircleButton
+          <CircleIconButton
             label="展开键盘"
+            icon="keypad-outline"
             tint={colors.ink}
             onPress={() => dispatchComposer({ type: 'PRESS_VOICE_TOGGLE' })}
           />
         ) : (
-          <VoiceSpeakerButton
+          <CircleIconButton
             label="切换语音输入"
+            icon="wifi"
+            rotateWaves
             tint={colors.ink}
             onPress={() => dispatchComposer({ type: 'PRESS_VOICE_TOGGLE' })}
           />
@@ -574,7 +624,7 @@ export const MessageComposer = memo(function MessageComposer({
             }}
             accessibilityLabel="消息输入框"
             editable={!showVoiceBar}
-            showSoftInputOnFocus={composerState.mode !== 'emoji'}
+            showSoftInputOnFocus
             caretHidden={false}
             multiline
             value={value}
@@ -591,10 +641,7 @@ export const MessageComposer = memo(function MessageComposer({
               }
             }}
             onFocus={() => {
-              if (
-                composerStateRef.current.mode !== 'keyboard' &&
-                composerStateRef.current.mode !== 'emoji'
-              ) {
+              if (composerStateRef.current.mode !== 'keyboard') {
                 dispatchComposer({ type: 'PRESS_INPUT' });
               }
             }}
@@ -687,8 +734,9 @@ export const MessageComposer = memo(function MessageComposer({
         ) : null}
 
         {composerState.mode === 'emoji' ? (
-          <KeyboardCircleButton
+          <CircleIconButton
             label="关闭表情"
+            icon="keypad-outline"
             tint={colors.ink}
             onPress={() => dispatchComposer({ type: 'PRESS_EMOJI_TOGGLE' })}
           />
@@ -705,7 +753,7 @@ export const MessageComposer = memo(function MessageComposer({
           <Pressable
             accessibilityLabel="发送消息"
             accessibilityRole="button"
-            hitSlop={6}
+            hitSlop={4}
             disabled={uploading || !hasContent}
             onPress={onSend}
             style={({ pressed }) => [
@@ -716,7 +764,7 @@ export const MessageComposer = memo(function MessageComposer({
             {uploading ? (
               <ActivityIndicator color={colors.amberOn} size="small" />
             ) : (
-              <Ionicons name="paper-plane" size={19} color={colors.amberOn} />
+              <Ionicons name="paper-plane" size={20} color={colors.amberOn} />
             )}
           </Pressable>
         ) : (
@@ -992,42 +1040,46 @@ const EmojiPanelGrid = memo(function EmojiPanelGrid({
   );
 });
 
-function VoiceSpeakerButton({
-  label,
-  tint = colors.ink,
-  onPress,
+function ImeReleaseWatcher({
+  imeHeight,
+  panelOffset,
+  awaitingImeRelease,
+  releaseTargetHeight,
+  onRelease,
 }: {
-  label: string;
-  tint?: string;
-  onPress: () => void;
+  imeHeight: SharedValue<number>;
+  panelOffset: SharedValue<number>;
+  awaitingImeRelease: SharedValue<number>;
+  releaseTargetHeight: SharedValue<number>;
+  onRelease: () => void;
 }) {
-  return (
-    <TouchableOpacity
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      activeOpacity={0.65}
-      hitSlop={6}
-      onPress={onPress}
-      style={styles.iconButton}
-    >
-      <View style={[styles.speakerCircle, { borderColor: tint }]}>
-        <Ionicons
-          name="wifi"
-          size={13}
-          color={tint}
-          style={styles.speakerWaves}
-        />
-      </View>
-    </TouchableOpacity>
+  useAnimatedReaction(
+    () => ({
+      ime: Math.round(imeHeight.value),
+      waiting: awaitingImeRelease.value,
+      target: releaseTargetHeight.value,
+    }),
+    (curr) => {
+      if (curr.waiting === 1 && curr.ime >= curr.target) {
+        assignSharedValue(panelOffset, 0);
+        assignSharedValue(awaitingImeRelease, 0);
+        runOnJS(onRelease)();
+      }
+    },
   );
+  return null;
 }
 
-function KeyboardCircleButton({
+function CircleIconButton({
   label,
+  icon,
+  rotateWaves = false,
   tint = colors.ink,
   onPress,
 }: {
   label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  rotateWaves?: boolean;
   tint?: string;
   onPress: () => void;
 }) {
@@ -1036,12 +1088,17 @@ function KeyboardCircleButton({
       accessibilityLabel={label}
       accessibilityRole="button"
       activeOpacity={0.65}
-      hitSlop={6}
+      hitSlop={4}
       onPress={onPress}
       style={styles.iconButton}
     >
-      <View style={[styles.speakerCircle, { borderColor: tint }]}>
-        <Ionicons name="keypad-outline" size={13} color={tint} />
+      <View style={[styles.circleIconFrame, { borderColor: tint }]}>
+        <Ionicons
+          name={icon}
+          size={16}
+          color={tint}
+          style={rotateWaves ? styles.speakerWaves : undefined}
+        />
       </View>
     </TouchableOpacity>
   );
@@ -1063,11 +1120,11 @@ function ComposerIcon({
       accessibilityLabel={label}
       accessibilityRole="button"
       activeOpacity={0.65}
-      hitSlop={6}
+      hitSlop={4}
       onPress={onPress}
       style={styles.iconButton}
     >
-      <Ionicons name={icon} size={25} color={tint} />
+      <Ionicons name={icon} size={30} color={tint} />
     </TouchableOpacity>
   );
 }
@@ -1194,7 +1251,7 @@ const styles = StyleSheet.create({
     borderTopColor: colors.glassHighlight,
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: spacing.x1,
+    gap: 6,
   },
   inputWrap: {
     flex: 1,
@@ -1216,17 +1273,17 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   iconButton: {
-    width: 36,
+    width: 44,
     height: 44,
-    borderRadius: 13,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  speakerCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1.6,
+  circleIconFrame: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1.8,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1271,10 +1328,10 @@ const styles = StyleSheet.create({
     color: colors.amberOn,
   },
   sendButton: {
-    width: 40,
-    height: 40,
-    marginBottom: 2,
-    borderRadius: 14,
+    width: 44,
+    height: 42,
+    marginBottom: 1,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.amber,

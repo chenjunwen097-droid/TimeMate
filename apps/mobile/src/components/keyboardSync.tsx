@@ -26,6 +26,7 @@ export const K1_PANEL_TIMING_CONFIG = {
 };
 
 export function assignSharedValue<T>(shared: SharedValue<T>, next: T): void {
+  'worklet';
   shared.value = next;
 }
 

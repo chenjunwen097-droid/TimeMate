@@ -379,21 +379,23 @@ describe('MessageComposer', () => {
     expect(screen.queryByLabelText('更多操作')).toBeNull();
   });
 
-  it('opens the emoji panel without focusing the input, inserts emoji at selection, and switches back to keyboard on second tap', async () => {
+  it('blurs input when opening emoji panel, inserts emoji without focusing, and focuses input on second tap', async () => {
     const dismissSpy = jest.spyOn(Keyboard, 'dismiss');
     const focusSpy = jest.spyOn(TextInput.prototype, 'focus');
+    const blurSpy = jest.spyOn(TextInput.prototype, 'blur');
     const screen = await render(<ComposerHarness initialValue="你好" />);
     const input = screen.getByLabelText('消息输入框');
     await fireEvent(input, 'selectionChange', {
       nativeEvent: { selection: { start: 1, end: 1 } },
     });
     focusSpy.mockClear();
+    blurSpy.mockClear();
     dismissSpy.mockClear();
 
     await fireEvent.press(screen.getByLabelText('打开表情'));
     expect(dismissSpy).toHaveBeenCalled();
+    expect(blurSpy).toHaveBeenCalled();
     expect(focusSpy).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('消息输入框').props.showSoftInputOnFocus).toBe(false);
     expect(screen.getByLabelText('关闭表情')).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('插入表情 😊'));
@@ -406,6 +408,7 @@ describe('MessageComposer', () => {
     await fireEvent.press(screen.getByLabelText('关闭表情'));
     expect(focusSpy).toHaveBeenCalled();
     focusSpy.mockRestore();
+    blurSpy.mockRestore();
     dismissSpy.mockRestore();
   });
 

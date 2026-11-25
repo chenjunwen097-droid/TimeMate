@@ -86,17 +86,12 @@ export function reduceComposerState(
     case 'PRESS_INPUT':
       return transitionToKeyboard(current);
 
-    case 'REQUEST_FOCUS':
-      if (current.mode === 'emoji' || current.mode === 'toolbar') {
-        return {
-          state: stateOf('keyboard', current.mode, true),
-          effect: 'focus_input',
-        };
-      }
-      return {
-        state: stateOf('keyboard', null, false),
-        effect: 'focus_input',
-      };
+    case 'REQUEST_FOCUS': {
+      const transition = transitionToKeyboard(current);
+      return current.mode === 'keyboard'
+        ? { state: transition.state, effect: 'focus_input' }
+        : transition;
+    }
 
     case 'PRESS_VOICE_TOGGLE':
       if (current.mode === 'voice') {
