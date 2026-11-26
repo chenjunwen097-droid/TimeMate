@@ -9,6 +9,7 @@ import {
   Screen,
 } from '@/components/AppChrome';
 import { EmotionIcon } from '@/components/EmotionIcon';
+import { AdaptiveStatusPhoto } from '@/components/AdaptiveStatusPhoto';
 import {
   CapsuleMiniArtifact,
   ChatFavoriteMiniArtifact,
@@ -83,11 +84,11 @@ function renderMemoryMedia(
 
   if (entry.kind === 'status' && url) {
     return (
-      <Image
-        source={{ uri: url }}
+      <AdaptiveStatusPhoto
+        uri={url}
         accessibilityLabel={`${entry.title}照片`}
-        style={styles.memoryPhoto}
-        resizeMode="contain"
+        maxHeight={220}
+        borderRadius={radius.medium}
       />
     );
   }
@@ -488,11 +489,11 @@ export default function CommonMemoriesScreen() {
                 </Pressable>
                 {selectedStatusMemory.hasPhoto ? (
                   selectedStatusPhotoUrl ? (
-                    <Image
+                    <AdaptiveStatusPhoto
                       accessibilityLabel="状态卡片大图"
-                      source={{ uri: selectedStatusPhotoUrl }}
-                      style={styles.showcasePhoto}
-                      resizeMode="contain"
+                      uri={selectedStatusPhotoUrl}
+                      maxHeight={340}
+                      borderRadius={18}
                     />
                   ) : (
                     <SunsetScene tall />

@@ -21,8 +21,8 @@ import {
 } from '@/components/keyboardOverlap';
 
 export const K1_PANEL_TIMING_CONFIG = {
-  duration: 240,
-  easing: Easing.bezier(0.22, 1, 0.36, 1),
+  duration: 250,
+  easing: Easing.bezier(0.2, 0.9, 0.3, 1),
 };
 
 export function assignSharedValue<T>(shared: SharedValue<T>, next: T): void {
@@ -64,14 +64,18 @@ export function AppKeyboardProvider({ children }: { children: ReactNode }) {
   return <KeyboardProvider>{children}</KeyboardProvider>;
 }
 
-export function useRealtimeKeyboardHeight(): SharedValue<number> {
-  const fallback = useSharedValue(0);
+export function useRealtimeKeyboardState(): {
+  height: SharedValue<number>;
+  progress: SharedValue<number>;
+} {
+  const fallbackHeight = useSharedValue(0);
+  const fallbackProgress = useSharedValue(0);
   if (!useNativeKeyboardHeightSupported) {
-    return fallback;
+    return { height: fallbackHeight, progress: fallbackProgress };
   }
   // Native branch is static per platform/runtime environment.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const { height } = useReanimatedKeyboardAnimation();
+  const { height, progress } = useReanimatedKeyboardAnimation();
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const positiveHeight = useDerivedValue(() => {
     'worklet';
@@ -79,20 +83,43 @@ export function useRealtimeKeyboardHeight(): SharedValue<number> {
     return raw < 0 ? -raw : raw;
   });
 
-  // Sync the real UI-thread IME height into the shared persisted keyboard height cache
+  // Persist the exact settled UI-thread IME height once keyboard animation finishes (progress >= 0.99)
   // so panelOffset and imeHeight share the exact same pixel coordinate system (0px jump).
   // eslint-disable-next-line react-hooks/rules-of-hooks
   useAnimatedReaction(
-    () => Math.round(positiveHeight.value),
+    () => ({
+      h: Math.round(positiveHeight.value),
+      p: progress.value,
+    }),
     (curr, prev) => {
-      if (curr > 160 && curr === prev) return;
-      if (curr > 160 && prev !== null && curr > prev) {
-        runOnJS(persistMeasuredKeyboardHeight)(curr);
+      if (curr.p >= 0.99 && curr.h > 160 && (!prev || prev.p < 0.99 || curr.h !== prev.h)) {
+        runOnJS(persistMeasuredKeyboardHeight)(curr.h);
       }
     },
   );
 
-  return positiveHeight;
+  return { height: positiveHeight, progress };
+}
+
+export function useRealtimeKeyboardHeight(): SharedValue<number> {
+  return useRealtimeKeyboardState().height;
+}
+
+/**
+ * Compute UI-thread translateY for the composer dock while keeping layout paddingBottom constant.
+ * Smoothly absorbs the extra safe-area inset above 8px as activeOffset rises from 0 to 60px.
+ */
+export function computeComposerShiftY(
+  activeOffset: number,
+  safeAreaBottom: number,
+): number {
+  'worklet';
+  if (activeOffset <= 0) return 0;
+  const basePad = safeAreaBottom > 8 ? Math.round(safeAreaBottom) : 8;
+  const extraPad = basePad - 8;
+  const factor = activeOffset >= 60 ? 1 : activeOffset / 60;
+  const shift = activeOffset - extraPad * factor;
+  return shift > 0 ? -shift : 0;
 }
 
 /**
@@ -136,6 +163,7 @@ const LIST_VERTICAL_CHROME_PADDING = 28;
 export function useSmartKeyboardListShift(
   imeHeight: SharedValue<number>,
   panelOffset?: SharedValue<number>,
+  safeAreaBottom = 0,
 ) {
   const zeroOffset = useSharedValue(0);
   const activePanelOffset = panelOffset ?? zeroOffset;
@@ -213,7 +241,7 @@ export function useSmartKeyboardListShift(
         ? imeHeight.value
         : activePanelOffset.value;
     return {
-      transform: [{ translateY: -activeOffset }],
+      transform: [{ translateY: computeComposerShiftY(activeOffset, safeAreaBottom) }],
     };
   });
 

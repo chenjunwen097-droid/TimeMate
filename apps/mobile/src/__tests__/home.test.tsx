@@ -367,7 +367,7 @@ describe('Home', () => {
 
     await fireEvent.press(await screen.findByLabelText('查看晚晚的状态卡片'));
     const fullImage = await screen.findByLabelText('状态卡片大图');
-    expect(fullImage.props.resizeMode).toBe('contain');
+    expect(fullImage.props.resizeMode).toBe('cover');
     expect(fullImage.props.source).toEqual({
       uri: 'http://media.test/download/home-status.jpg',
     });

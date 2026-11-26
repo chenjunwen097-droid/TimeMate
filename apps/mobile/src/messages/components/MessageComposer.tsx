@@ -51,7 +51,7 @@ export interface ComposerTrayState {
   emojiMounted: boolean;
 }
 
-const COMPOSER_ANIMATION_MS = 240;
+const COMPOSER_ANIMATION_MS = 250;
 const COMPOSER_EASING = Easing.out(Easing.cubic);
 
 interface MessageComposerProps {
@@ -74,6 +74,7 @@ interface MessageComposerProps {
   uploading: boolean;
   panelHeight?: number;
   externalImeHeight?: SharedValue<number>;
+  externalImeProgress?: SharedValue<number>;
   focusSignal?: number;
   dismissSignal?: number;
   onModeChange?: (mode: ComposerPanelMode) => void;
@@ -140,6 +141,7 @@ export const MessageComposer = memo(function MessageComposer({
   uploading,
   panelHeight = 300,
   externalImeHeight,
+  externalImeProgress,
   focusSignal = 0,
   dismissSignal = 0,
   onModeChange,
@@ -192,6 +194,8 @@ export const MessageComposer = memo(function MessageComposer({
   const panelOffset = externalPanelOffset ?? internalPanelOffset;
   const fallbackImeHeight = useSharedValue(0);
   const imeHeight = externalImeHeight ?? fallbackImeHeight;
+  const fallbackImeProgress = useSharedValue(0);
+  const imeProgress = externalImeProgress ?? fallbackImeProgress;
   const awaitingImeRelease = useSharedValue(0);
   const releaseTargetHeight = useSharedValue(0);
   const skipNextPanelAnimRef = useRef(false);
@@ -270,6 +274,17 @@ export const MessageComposer = memo(function MessageComposer({
 
       if (next.mode !== 'keyboard' || event.type === 'DISMISS_ALL') {
         assignSharedValue(awaitingImeRelease, 0);
+      } else if (
+        Platform.OS !== 'web' &&
+        !process.env.JEST_WORKER_ID &&
+        externalImeHeight &&
+        next.holdSlot !== null
+      ) {
+        assignSharedValue(
+          releaseTargetHeight,
+          Math.max(120, panelHeightRef.current - 1),
+        );
+        assignSharedValue(awaitingImeRelease, 1);
       }
 
       // Lock bottom placeholder height synchronously before dismissing/focusing keyboard.
@@ -314,7 +329,14 @@ export const MessageComposer = memo(function MessageComposer({
         }
       }
     },
-    [awaitingImeRelease, panelOffset, requestInputFocus, voiceRevealAnim],
+    [
+      awaitingImeRelease,
+      externalImeHeight,
+      panelOffset,
+      releaseTargetHeight,
+      requestInputFocus,
+      voiceRevealAnim,
+    ],
   );
 
   const dispatchComposerRef = useRef(dispatchComposer);
@@ -339,15 +361,15 @@ export const MessageComposer = memo(function MessageComposer({
         current.holdSlot !== null
       ) {
         const measured = event?.endCoordinates?.height ?? 0;
-        const target =
-          Math.max(
-            120,
-            Math.min(
-              panelHeightRef.current,
-              measured > 120 ? measured : panelHeightRef.current,
-            ),
-          ) - 8;
-        if (imeHeight.value >= target) {
+        const target = Math.max(
+          120,
+          Math.min(
+            panelHeightRef.current,
+            measured > 120 ? measured : panelHeightRef.current,
+          ) - 1,
+        );
+        if (imeProgress.value >= 0.99 || imeHeight.value >= target) {
+          assignSharedValue(awaitingImeRelease, 0);
           dispatchComposer({ type: 'KEYBOARD_SHOW' });
         } else {
           assignSharedValue(releaseTargetHeight, target);
@@ -369,6 +391,7 @@ export const MessageComposer = memo(function MessageComposer({
     dispatchComposer,
     externalImeHeight,
     imeHeight,
+    imeProgress,
     releaseTargetHeight,
   ]);
 
@@ -572,6 +595,7 @@ export const MessageComposer = memo(function MessageComposer({
       externalImeHeight ? (
         <ImeReleaseWatcher
           imeHeight={externalImeHeight}
+          imeProgress={imeProgress}
           panelOffset={panelOffset}
           awaitingImeRelease={awaitingImeRelease}
           releaseTargetHeight={releaseTargetHeight}
@@ -850,8 +874,14 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
     ) {
       assignSharedValue(contentOpacity, 0.35);
       assignSharedValue(contentTranslateY, 8);
-      assignSharedValue(contentOpacity, withTiming(1, { duration: 170 }));
-      assignSharedValue(contentTranslateY, withTiming(0, { duration: 170 }));
+      assignSharedValue(
+        contentOpacity,
+        withTiming(1, { duration: 180, easing: K1_PANEL_TIMING_CONFIG.easing }),
+      );
+      assignSharedValue(
+        contentTranslateY,
+        withTiming(0, { duration: 180, easing: K1_PANEL_TIMING_CONFIG.easing }),
+      );
     }
   }, [contentOpacity, contentTranslateY, visibleSlot]);
 
@@ -1042,12 +1072,14 @@ const EmojiPanelGrid = memo(function EmojiPanelGrid({
 
 function ImeReleaseWatcher({
   imeHeight,
+  imeProgress,
   panelOffset,
   awaitingImeRelease,
   releaseTargetHeight,
   onRelease,
 }: {
   imeHeight: SharedValue<number>;
+  imeProgress: SharedValue<number>;
   panelOffset: SharedValue<number>;
   awaitingImeRelease: SharedValue<number>;
   releaseTargetHeight: SharedValue<number>;
@@ -1056,11 +1088,16 @@ function ImeReleaseWatcher({
   useAnimatedReaction(
     () => ({
       ime: Math.round(imeHeight.value),
+      progress: imeProgress.value,
       waiting: awaitingImeRelease.value,
       target: releaseTargetHeight.value,
     }),
     (curr) => {
-      if (curr.waiting === 1 && curr.ime >= curr.target) {
+      if (
+        curr.waiting === 1 &&
+        curr.ime > 120 &&
+        (curr.progress >= 0.99 || curr.ime >= curr.target)
+      ) {
         assignSharedValue(panelOffset, 0);
         assignSharedValue(awaitingImeRelease, 0);
         runOnJS(onRelease)();

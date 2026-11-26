@@ -1,4 +1,5 @@
 import {
+  computeComposerShiftY,
   computeSmartListOverlap,
   resolveComposerDockBottomPadding,
 } from '@/components/keyboardSync';
@@ -9,6 +10,13 @@ import {
 } from '@/messages/composerStateMachine';
 
 describe('chat stability and sparse-chat regressions', () => {
+  it('absorbs safeAreaBottom smoothly on the UI thread without layout jumps', () => {
+    expect(computeComposerShiftY(0, 34)).toBe(0);
+    expect(computeComposerShiftY(30, 34)).toBe(-17);
+    expect(computeComposerShiftY(312, 34)).toBe(-286);
+    expect(computeComposerShiftY(312, 0)).toBe(-312);
+    expect(computeComposerShiftY(10, 34)).toBeLessThan(0);
+  });
   it('keeps sparse chat stationary (0px shift) when real measured content fits above keyboard', () => {
     // 2 messages (~180px total) in a 620px viewport with a 300px keyboard:
     // available space above keyboard = 320px > 180px => 0px shift.

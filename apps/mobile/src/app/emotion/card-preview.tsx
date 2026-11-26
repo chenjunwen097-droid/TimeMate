@@ -3,7 +3,6 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import {
   Animated,
-  Image,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -19,6 +18,7 @@ import {
   SecondaryButton,
 } from '@/components/AppChrome';
 import { EmotionIcon } from '@/components/EmotionIcon';
+import { AdaptiveStatusPhoto } from '@/components/AdaptiveStatusPhoto';
 import { SunsetScene } from '@/components/Illustrations';
 import { UserAvatar } from '@/components/UserAvatar';
 import { emotions, resolveEmotion } from '@/prototype/fixtures';
@@ -147,10 +147,11 @@ export default function CardPreviewScreen() {
         />
         {displayHasPhoto ? (
           displayPhotoUri ? (
-            <Image
-              source={{ uri: displayPhotoUri }}
-              style={[styles.photo, compact && styles.mediaCompact]}
-              resizeMode="cover"
+            <AdaptiveStatusPhoto
+              accessibilityLabel="状态卡片预览照片"
+              uri={displayPhotoUri}
+              maxHeight={compact ? 200 : 280}
+              borderRadius={18}
             />
           ) : (
             <SunsetScene tall={!compact} />

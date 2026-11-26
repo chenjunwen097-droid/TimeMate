@@ -37,14 +37,14 @@ import {
 } from '@/components/AppChrome';
 import { CapsuleArtifact } from '@/components/Illustrations';
 import {
+  composerBottomPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
 import {
   assignSharedValue,
   K1_PANEL_TIMING_CONFIG,
-  resolveComposerDockBottomPadding,
   scheduleAfterTransition,
-  useRealtimeKeyboardHeight,
+  useRealtimeKeyboardState,
   useSmartKeyboardListShift,
 } from '@/components/keyboardSync';
 import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
@@ -59,7 +59,6 @@ import {
 } from '@/messages/components/MessageComposer';
 import {
   INITIAL_COMPOSER_STATE,
-  isComposerBottomActive,
 } from '@/messages/composerStateMachine';
 import {
   resolveListGestureEnd,
@@ -1444,7 +1443,7 @@ export function ConversationScreen({
     setShowReplyTimes(false);
     setStatusSheet(true);
   }, [setShowReplyTimes, setStatusSheet]);
-  const imeHeight = useRealtimeKeyboardHeight();
+  const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const panelOffset = useSharedValue(0);
   const {
     composerShiftStyle,
@@ -1453,7 +1452,7 @@ export function ConversationScreen({
     onListContentSizeChange,
     reportItemHeight,
     pruneMeasuredItems,
-  } = useSmartKeyboardListShift(imeHeight, panelOffset);
+  } = useSmartKeyboardListShift(imeHeight, panelOffset, insets.bottom);
   const [bilateralChoiceVisible, setBilateralChoiceVisible] = useState(false);
   const [bilateralMode, setBilateralMode] = useState<'solo' | 'invited'>('solo');
   const [trayState, setTrayState] = useState<ComposerTrayState>({
@@ -2562,10 +2561,7 @@ export function ConversationScreen({
           style={[
             styles.composerDock,
             {
-              paddingBottom: resolveComposerDockBottomPadding(
-                insets.bottom,
-                isComposerBottomActive(trayState.state, keyboardMetrics.visible),
-              ),
+              paddingBottom: composerBottomPadding(insets.bottom),
             },
           ]}
         >
@@ -2598,6 +2594,7 @@ export function ConversationScreen({
             uploading={uploadingAttachment}
             panelHeight={keyboardMetrics.panelHeight}
             externalImeHeight={imeHeight}
+            externalImeProgress={imeProgress}
             focusSignal={composerFocusSignal}
             dismissSignal={composerDismissSignal}
             hideInlinePanel

@@ -140,14 +140,16 @@ export function useKeyboardMetrics(): KeyboardMetricsState {
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent =
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const useNativeSync =
+      Platform.OS !== 'web' && !process.env.JEST_WORKER_ID;
     const show = Keyboard.addListener(showEvent, (event) => {
       const nextHeight = event.endCoordinates.height;
-      if (typeof Keyboard.scheduleLayoutAnimation === 'function') {
+      if (!useNativeSync && typeof Keyboard.scheduleLayoutAnimation === 'function') {
         Keyboard.scheduleLayoutAnimation(event);
       }
       setVisible(true);
       setHeight(nextHeight);
-      if (nextHeight > MIN_MEASURED_KEYBOARD_HEIGHT) {
+      if (!useNativeSync && nextHeight > MIN_MEASURED_KEYBOARD_HEIGHT) {
         const rounded = Math.round(nextHeight);
         setLastHeight(rounded);
         if (process.env.JEST_WORKER_ID) {
@@ -158,7 +160,7 @@ export function useKeyboardMetrics(): KeyboardMetricsState {
       }
     });
     const hide = Keyboard.addListener(hideEvent, (event) => {
-      if (typeof Keyboard.scheduleLayoutAnimation === 'function') {
+      if (!useNativeSync && typeof Keyboard.scheduleLayoutAnimation === 'function') {
         Keyboard.scheduleLayoutAnimation(event);
       }
       setVisible(false);

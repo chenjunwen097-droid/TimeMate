@@ -19,6 +19,7 @@ import {
   SectionTitle,
 } from '@/components/AppChrome';
 import { EmotionIcon } from '@/components/EmotionIcon';
+import { AdaptiveStatusPhoto } from '@/components/AdaptiveStatusPhoto';
 import {
   CapsuleMiniArtifact,
   DiaryMiniArtifact,
@@ -346,11 +347,11 @@ export default function HomeScreen() {
                 </Pressable>
                 {selectedStatusCard.card.hasPhoto ? (
                   selectedStatusCard.card.photoUrl ? (
-                    <Image
+                    <AdaptiveStatusPhoto
                       accessibilityLabel="状态卡片大图"
-                      source={{ uri: selectedStatusCard.card.photoUrl }}
-                      style={styles.showcasePhoto}
-                      resizeMode="contain"
+                      uri={selectedStatusCard.card.photoUrl}
+                      maxHeight={340}
+                      borderRadius={18}
                     />
                   ) : (
                     <SunsetScene tall />
