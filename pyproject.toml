@@ -8,6 +8,7 @@ dependencies = [
     "boto3>=1.44.3",
     "email-validator>=2.2,<3",
     "fastapi>=0.116,<1",
+    "pillow>=11.0,<13",
     "psycopg[binary]>=3.2.9,<4",
     "pwdlib[argon2]>=0.2.1,<1",
     "pydantic-settings>=2.10,<3",

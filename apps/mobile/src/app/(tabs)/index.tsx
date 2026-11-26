@@ -114,10 +114,15 @@ export default function HomeScreen() {
           </View>
         </View>
         <View style={styles.brandActions}>
-          <View style={styles.immersiveSlot}>
+          <Pressable
+            accessibilityLabel="进入沉浸房间"
+            accessibilityRole="button"
+            onPress={() => router.push('/room' as never)}
+            style={({ pressed }) => [styles.immersiveSlot, pressed && styles.pressed]}
+          >
             <Ionicons name="bed-outline" size={12} color={colors.amberBright} />
             <Text style={styles.immersiveSlotText}>沉浸房间</Text>
-          </View>
+          </Pressable>
           <Pressable
             accessibilityLabel="打开麦麦聊天"
             onPress={() => router.push('/mamai')}

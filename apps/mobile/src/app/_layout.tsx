@@ -181,6 +181,7 @@ function RootNavigator({
             redirectTo={authenticated ? '/pairing' : '/login'}
           >
             <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="room/index" options={{ animation: 'fade' }} />
             <Stack.Screen name="conversation/index" />
             <Stack.Screen name="mamai/index" />
             <Stack.Screen name="memories/index" />

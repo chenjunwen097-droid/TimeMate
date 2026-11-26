@@ -8,6 +8,7 @@ from app.models.partner_status import PartnerCommunicationStatus
 from app.models.private_vent import PrivateVentSession
 from app.models.private_vent_audio import PrivateVentAudioAttempt
 from app.models.refresh_token import RefreshToken
+from app.models.room import CoupleRoomState, RoomDarkroomPrint
 from app.models.status_card import StatusCard
 from app.models.understanding_feedback import UnderstandingFeedback
 from app.models.user import User
@@ -19,6 +20,7 @@ __all__ = [
     "Couple",
     "CoupleInvitation",
     "CoupleMember",
+    "CoupleRoomState",
     "Diary",
     "KnowledgeCard",
     "Message",
@@ -29,6 +31,7 @@ __all__ = [
     "PrivateVentAudioAttempt",
     "RefreshToken",
     "RelationshipEvaluation",
+    "RoomDarkroomPrint",
     "StatusCard",
     "User",
     "UserPrivateMemory",

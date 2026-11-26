@@ -62,3 +62,52 @@ class CoupleEventBroker:
         if queue.full():
             queue.get_nowait()
         queue.put_nowait(event)
+
+
+class RoomPresenceTracker:
+    """Tracks active /room WebSocket connections per couple for non-surveillance co-presence."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._active: dict[str, dict[str, int]] = {}
+
+    def enter(self, couple_id: str, user_id: str) -> bool:
+        with self._lock:
+            members = self._active.setdefault(couple_id, {})
+            members[user_id] = members.get(user_id, 0) + 1
+            return len(members) >= 2
+
+    def leave(self, couple_id: str, user_id: str) -> bool:
+        with self._lock:
+            members = self._active.get(couple_id)
+            if not members:
+                return False
+            count = members.get(user_id, 0) - 1
+            if count <= 0:
+                members.pop(user_id, None)
+            else:
+                members[user_id] = count
+            if not members:
+                self._active.pop(couple_id, None)
+                return False
+            return len(members) >= 2
+
+    def clear_user(self, couple_id: str, user_id: str) -> bool:
+        with self._lock:
+            members = self._active.get(couple_id)
+            if not members:
+                return False
+            members.pop(user_id, None)
+            if not members:
+                self._active.pop(couple_id, None)
+                return False
+            return len(members) >= 2
+
+    def both_present(self, couple_id: str) -> bool:
+        with self._lock:
+            return len(self._active.get(couple_id, {})) >= 2
+
+    def is_partner_present(self, couple_id: str, user_id: str) -> bool:
+        with self._lock:
+            members = self._active.get(couple_id, {})
+            return any(member_id != user_id for member_id in members)

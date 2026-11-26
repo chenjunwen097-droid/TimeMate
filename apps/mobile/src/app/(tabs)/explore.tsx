@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Screen } from '@/components/AppChrome';
 import { SandboxTree } from '@/components/Illustrations';
 import { usePrototype } from '@/prototype/PrototypeContext';
+import { ROOM_BACKDROPS } from '@/room/roomConfig';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
 export default function ExploreScreen() {
@@ -26,52 +27,90 @@ export default function ExploreScreen() {
 
       <Pressable
         accessibilityRole="button"
-        onPress={() => router.push('/relationship/story-game')}
+        accessibilityLabel="进入沉浸房间"
+        onPress={() => router.push('/room' as Href)}
         style={({ pressed }) => [
-          styles.largeEntry,
-          compact && styles.largeEntryCompact,
+          styles.roomEntry,
+          compact && styles.roomEntryCompact,
           pressed && styles.pressed,
         ]}
       >
-        <LinearGradient colors={['#2A231D', '#211B16']} style={StyleSheet.absoluteFill} />
-        <View style={styles.entryCopy}>
-          <View style={[styles.entryIcon, { backgroundColor: colors.amberSoft }]}>
-            <Ionicons name="book-outline" size={24} color={colors.amberBright} />
-          </View>
-          <View>
-            <Text style={styles.entryTitle}>剧情游戏</Text>
-            <Text style={styles.entryBody}>一起走进不同故事，在选择里看见彼此。</Text>
-          </View>
-          <View style={styles.comingSoon}>
-            <Text style={styles.comingSoonText}>即将开放</Text>
-          </View>
+        <Image
+          source={ROOM_BACKDROPS.warm_lamp}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+        />
+        <LinearGradient
+          colors={['rgba(18,14,11,0.16)', 'rgba(18,14,11,0.86)']}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.roomBadge}>
+          <Ionicons name="sparkles" size={12} color={colors.amberBright} />
+          <Text style={styles.roomBadgeText}>暖灯书房 · 暗房胶片</Text>
         </View>
-        <View style={styles.storyArt}>
-          <View style={styles.storyPageLeft} />
-          <View style={styles.storyPageRight} />
-          <Ionicons name="sparkles" size={24} color={colors.amber} />
+        <View style={styles.roomOverlay}>
+          <Text style={styles.entryTitle}>沉浸房间</Text>
+          <Text numberOfLines={2} style={styles.entryBody}>
+            听光影流转晨昏，轻触暖灯传暖，把共同影像冲印挂上墙。
+          </Text>
+          <View style={styles.inlineAction}>
+            <Text style={styles.inlineActionText}>推门进入</Text>
+            <Ionicons name="arrow-forward" size={15} color={colors.amberBright} />
+          </View>
         </View>
       </Pressable>
 
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => router.push('/relationship/sandbox')}
-        style={({ pressed }) => [
-          styles.sandboxEntry,
-          compact && styles.sandboxEntryCompact,
-          pressed && styles.pressed,
-        ]}
-      >
-        <SandboxTree />
-        <View style={styles.sandboxOverlay}>
-          <Text style={styles.entryTitle}>关系沙盘</Text>
-          <Text style={styles.entryBody}>把难以说出口的感受，放进一个共同空间。</Text>
+      <View style={styles.pairRow}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/relationship/story-game')}
+          style={({ pressed }) => [
+            styles.halfEntry,
+            compact && styles.halfEntryCompact,
+            pressed && styles.pressed,
+          ]}
+        >
+          <LinearGradient colors={['#2A231D', '#211B16']} style={StyleSheet.absoluteFill} />
+          <View style={[styles.entryIcon, { backgroundColor: colors.amberSoft }]}>
+            <Ionicons name="book-outline" size={20} color={colors.amberBright} />
+          </View>
+          <View style={styles.halfCopy}>
+            <Text style={styles.halfTitle}>剧情游戏</Text>
+            <Text numberOfLines={2} style={styles.entryBody}>
+              在选择里看见彼此
+            </Text>
+          </View>
+          <View style={styles.comingSoonInline}>
+            <Text style={styles.comingSoonText}>即将开放</Text>
+          </View>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/relationship/sandbox')}
+          style={({ pressed }) => [
+            styles.halfEntry,
+            compact && styles.halfEntryCompact,
+            pressed && styles.pressed,
+          ]}
+        >
+          <SandboxTree />
+          <LinearGradient
+            colors={['rgba(26,22,19,0.25)', 'rgba(26,22,19,0.92)']}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.halfCopy}>
+            <Text style={styles.halfTitle}>关系沙盘</Text>
+            <Text numberOfLines={2} style={styles.entryBody}>
+              放进一个共同空间
+            </Text>
+          </View>
           <View style={styles.inlineAction}>
             <Text style={styles.inlineActionText}>看看入口</Text>
-            <Ionicons name="arrow-forward" size={16} color={colors.lavenderDark} />
+            <Ionicons name="arrow-forward" size={14} color={colors.amberBright} />
           </View>
-        </View>
-      </Pressable>
+        </Pressable>
+      </View>
 
       <Pressable
         accessibilityRole="button"
@@ -125,6 +164,77 @@ const styles = StyleSheet.create({
     color: colors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.body,
+  },
+  roomEntry: {
+    minHeight: 162,
+    borderRadius: 22,
+    overflow: 'hidden',
+    justifyContent: 'space-between',
+    padding: spacing.x4,
+    borderWidth: 1,
+    borderColor: 'rgba(221, 161, 94, 0.42)',
+    backgroundColor: colors.surface,
+  },
+  roomEntryCompact: {
+    minHeight: 146,
+  },
+  roomBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: 'rgba(22, 18, 15, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(221, 161, 94, 0.35)',
+  },
+  roomBadgeText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  roomOverlay: {
+    gap: 2,
+  },
+  pairRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  halfEntry: {
+    flex: 1,
+    minHeight: 144,
+    borderRadius: 20,
+    overflow: 'hidden',
+    padding: spacing.x3,
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: colors.warmBorder,
+    backgroundColor: colors.surface,
+  },
+  halfEntryCompact: {
+    minHeight: 130,
+  },
+  halfCopy: {
+    gap: 2,
+    marginTop: 'auto',
+  },
+  halfTitle: {
+    color: colors.ink,
+    fontFamily: fonts.display,
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '700',
+  },
+  comingSoonInline: {
+    alignSelf: 'flex-start',
+    marginTop: 6,
+    borderRadius: 12,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    backgroundColor: colors.amberSoft,
   },
   largeEntry: {
     minHeight: 136,

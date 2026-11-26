@@ -22,6 +22,12 @@ class User(Base):
         server_default=true(),
         nullable=False,
     )
+    room_copresence_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=true(),
+        nullable=False,
+    )
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

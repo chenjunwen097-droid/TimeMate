@@ -3,7 +3,7 @@ from typing import Protocol
 
 from app.settings import Settings
 from app.storage.private_audio import PresignedUpload
-from app.storage.s3_clients import build_presign_s3_client
+from app.storage.s3_clients import build_internal_s3_client, build_presign_s3_client
 
 DOWNLOAD_URL_EXPIRES_IN = timedelta(hours=2)
 DOWNLOAD_URL_CACHE_TTL = timedelta(minutes=45)
@@ -26,7 +26,45 @@ class S3SharedMediaStorage:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.presign_client = build_presign_s3_client(settings)
+        self._internal_client = None
         self._download_url_cache: dict[str, tuple[str, datetime]] = {}
+
+    def _get_internal_client(self):
+        if self._internal_client is None:
+            self._internal_client = build_internal_s3_client(self.settings)
+        return self._internal_client
+
+    def object_exists(self, *, object_key: str) -> bool:
+        try:
+            self._get_internal_client().head_object(
+                Bucket=self.settings.s3_bucket,
+                Key=object_key,
+            )
+            return True
+        except Exception:
+            return False
+
+    def get_bytes(self, *, object_key: str) -> bytes | None:
+        try:
+            response = self._get_internal_client().get_object(
+                Bucket=self.settings.s3_bucket,
+                Key=object_key,
+            )
+            return response["Body"].read()
+        except Exception:
+            return None
+
+    def put_bytes(self, *, object_key: str, data: bytes, content_type: str) -> bool:
+        try:
+            self._get_internal_client().put_object(
+                Bucket=self.settings.s3_bucket,
+                Key=object_key,
+                Body=data,
+                ContentType=content_type,
+            )
+            return True
+        except Exception:
+            return False
 
     def create_upload_target(
         self,

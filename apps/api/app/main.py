@@ -33,8 +33,9 @@ from app.providers.text_analysis import (
     ResponseGuidanceProvider,
     TextAnalysisProvider,
 )
-from app.realtime.broker import CoupleEventBroker
+from app.realtime.broker import CoupleEventBroker, RoomPresenceTracker
 from app.response_guidance.router import router as response_guidance_router
+from app.room.router import router as room_router
 from app.settings import Settings, get_settings
 from app.speech_to_text.router import router as speech_to_text_router
 from app.status_cards.router import router as status_cards_router
@@ -67,11 +68,13 @@ def create_app(
     app.state.auth_engine = engine
     app.state.session_factory = build_session_factory(engine)
     app.state.realtime_broker = CoupleEventBroker()
+    app.state.room_presence = RoomPresenceTracker()
     app.state.partner_status_clock = lambda: datetime.now(UTC)
     app.state.status_card_clock = lambda: datetime.now(UTC)
     app.state.memory_clock = lambda: datetime.now(UTC)
     app.state.mamai_clock = lambda: datetime.now(UTC)
     app.state.monitoring_clock = lambda: datetime.now(UTC)
+    app.state.room_clock = lambda: datetime.now(UTC)
     ai_router = AIProviderRouter(app_settings)
     rag_retriever = KnowledgeRetriever(
         session_factory=app.state.session_factory,
@@ -125,6 +128,7 @@ def create_app(
     app.include_router(mamai_router, prefix="/api/v1")
     app.include_router(monitoring_router, prefix="/api/v1")
     app.include_router(diaries_router, prefix="/api/v1")
+    app.include_router(room_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:
