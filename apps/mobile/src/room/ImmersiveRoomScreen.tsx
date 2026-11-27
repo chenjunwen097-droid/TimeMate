@@ -3,22 +3,13 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppState,
-  Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -30,29 +21,25 @@ import {
   tapRoomLamp,
   updateRoomAtmosphere,
   updateRoomPreferences,
-  type DarkroomPrint,
   type FilmFrame,
   type ResolvedRoomScene,
   type RoomAtmosphere,
   type RoomState,
 } from '@/api/room';
 import { useAuth } from '@/auth/AuthContext';
-import { assignSharedValue } from '@/components/keyboardSync';
 import { uploadLocalMedia } from '@/media/uploadLocalMedia';
 import { colors, fonts, spacing } from '@/theme';
 import { AtmosphereSheet } from './AtmosphereSheet';
 import { FilmDarkroomModal } from './FilmDarkroomModal';
 import { PhotoWallModal } from './PhotoWallModal';
-import { RoomAtmosphereEffects } from './RoomAtmosphereEffects';
+import { resolveRoomScene, ROOM_SCENE_META } from './roomConfig';
+import RoomScene3DDom, { type WallPrintItem } from './RoomScene3DDom';
 import {
-  CLOTHESLINE_SLOTS,
-  resolveRoomScene,
-  ROOM_ASPECT_RATIO,
-  ROOM_BACKDROPS,
-  ROOM_HOTSPOTS,
-  ROOM_SCENE_META,
-  type RoomHotspotConfig,
-} from './roomConfig';
+  ROOM_STATION_ORDER,
+  ROOM_STATIONS,
+  type RoomPropActionId,
+  type RoomStationId,
+} from './roomStations';
 
 function formatRelativeGlow(isoTimestamp: string | null): string | null {
   if (!isoTimestamp) return null;
@@ -68,7 +55,6 @@ function formatRelativeGlow(isoTimestamp: string | null): string | null {
 
 export function ImmersiveRoomScreen() {
   const insets = useSafeAreaInsets();
-  const { width: screenW, height: screenH } = useWindowDimensions();
   const { status: authStatus, accessToken, request, user } = useAuth();
 
   const [roomState, setRoomState] = useState<RoomState>({
@@ -83,6 +69,7 @@ export function ImmersiveRoomScreen() {
     prints: [],
     film_rolls: [],
   });
+  const [activeStation, setActiveStation] = useState<RoomStationId>('center');
   const [appActive, setAppActive] = useState(true);
   const [lampPulseKey, setLampPulseKey] = useState(0);
   const [toastText, setToastText] = useState<string | null>(null);
@@ -91,60 +78,20 @@ export function ImmersiveRoomScreen() {
   const [photoWallOpen, setPhotoWallOpen] = useState(false);
   const [selectedPrintId, setSelectedPrintId] = useState<string | null>(null);
 
-  // Canvas sized to fill screen height while keeping exact 1920x1072 aspect ratio
-  const canvasHeight = Math.max(screenH, 640);
-  const canvasWidth = Math.max(Math.round(canvasHeight * ROOM_ASPECT_RATIO), Math.round(screenW * 1.42));
-  const maxPan = Math.max(0, canvasWidth - screenW);
-  const initialPan = -maxPan * 0.5;
+  const isJestEnv = Boolean(process.env.JEST_WORKER_ID);
 
-  const panX = useSharedValue(initialPan);
-  const panStartX = useSharedValue(initialPan);
-
-  useEffect(() => {
-    assignSharedValue(panX, -maxPan * 0.5);
-    assignSharedValue(panStartX, -maxPan * 0.5);
-  }, [maxPan, panStartX, panX]);
-
-  // Smooth crossfade between scenes: keep only 1 backdrop mounted at rest (zero extra power)
-  const displayedScene = useMemo(
+  const displayedScene: ResolvedRoomScene = useMemo(
     () => resolveRoomScene(roomState.atmosphere),
     [roomState.atmosphere],
   );
-  const [previousScene, setPreviousScene] = useState<ResolvedRoomScene | null>(null);
-  const crossfadeOpacity = useSharedValue(1);
-  const crossfadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const triggerSceneCrossfade = useCallback(
-    (fromScene: ResolvedRoomScene, toScene: ResolvedRoomScene) => {
-      if (fromScene === toScene) return;
-      setPreviousScene(fromScene);
-      assignSharedValue(crossfadeOpacity, 0);
-      assignSharedValue(
-        crossfadeOpacity,
-        withTiming(1, {
-          duration: 620,
-          easing: Easing.inOut(Easing.quad),
-        }),
-      );
-      if (crossfadeTimerRef.current) clearTimeout(crossfadeTimerRef.current);
-      crossfadeTimerRef.current = setTimeout(() => setPreviousScene(null), 660);
-    },
-    [crossfadeOpacity],
-  );
-
-  useEffect(
-    () => () => {
-      if (crossfadeTimerRef.current) clearTimeout(crossfadeTimerRef.current);
-    },
-    [],
-  );
+  const sceneMeta = ROOM_SCENE_META[displayedScene];
 
   const showToast = useCallback((message: string) => {
     setToastText(message);
   }, []);
 
   useEffect(() => {
-    if (!toastText) return;
+    if (!toastText) return undefined;
     const timer = setTimeout(() => setToastText(null), 2600);
     return () => clearTimeout(timer);
   }, [toastText]);
@@ -157,7 +104,7 @@ export function ImmersiveRoomScreen() {
   }, []);
 
   useEffect(() => {
-    if (authStatus !== 'authenticated') return;
+    if (authStatus !== 'authenticated') return undefined;
     let cancelled = false;
     void getRoomState(request)
       .then((next) => {
@@ -166,7 +113,7 @@ export function ImmersiveRoomScreen() {
         }
       })
       .catch(() => {
-        // Keep solo local scene usable offline
+        // Keep solo local 3D sanctuary usable offline
       });
     return () => {
       cancelled = true;
@@ -189,15 +136,10 @@ export function ImmersiveRoomScreen() {
           partner_in_room: prev.copresence_enabled ? event.data.partner_in_room : false,
         }));
       } else if (event.type === 'room.atmosphere_updated') {
-        setRoomState((prev) => {
-          const from = resolveRoomScene(prev.atmosphere);
-          const to = resolveRoomScene(event.data.atmosphere);
-          triggerSceneCrossfade(from, to);
-          return {
-            ...prev,
-            atmosphere: event.data.atmosphere,
-          };
-        });
+        setRoomState((prev) => ({
+          ...prev,
+          atmosphere: event.data.atmosphere,
+        }));
       } else if (event.type === 'room.lamp_resonance') {
         setLampPulseKey((k) => k + 1);
         setRoomState((prev) => ({
@@ -221,39 +163,7 @@ export function ImmersiveRoomScreen() {
         }));
       }
     });
-  }, [accessToken, roomState.couple_id, roomState.paired, showToast, triggerSceneCrossfade]);
-
-  const panGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .onStart(() => {
-          assignSharedValue(panStartX, panX.value);
-        })
-        .onUpdate((e) => {
-          const raw = panStartX.value + e.translationX;
-          assignSharedValue(panX, Math.max(-maxPan, Math.min(0, raw)));
-        })
-        .onEnd((e) => {
-          const projected = panX.value + e.velocityX * 0.14;
-          const clamped = Math.max(-maxPan, Math.min(0, projected));
-          assignSharedValue(panX, withSpring(clamped, { damping: 24, stiffness: 160 }));
-        }),
-    [maxPan, panStartX, panX],
-  );
-
-  const focusCanvas = useCallback(
-    (ratio: number) => {
-      const target = -maxPan * Math.max(0, Math.min(1, ratio));
-      assignSharedValue(
-        panX,
-        withTiming(target, {
-          duration: 420,
-          easing: Easing.out(Easing.cubic),
-        }),
-      );
-    },
-    [maxPan, panX],
-  );
+  }, [accessToken, roomState.couple_id, roomState.paired, showToast]);
 
   const handleLampTap = useCallback(async () => {
     setLampPulseKey((k) => k + 1);
@@ -280,38 +190,46 @@ export function ImmersiveRoomScreen() {
     }
   }, [request, roomState.paired, showToast]);
 
-  const handleHotspotPress = useCallback(
-    (hotspot: RoomHotspotConfig) => {
-      focusCanvas(hotspot.focusRatio);
-      switch (hotspot.id) {
-        case 'photo_wall':
-          setSelectedPrintId(null);
-          setPhotoWallOpen(true);
-          break;
-        case 'window_atmosphere':
-          setAtmosphereOpen(true);
-          break;
+  const handlePropAction = useCallback(
+    (action: RoomPropActionId, clipSlotIndex?: number) => {
+      switch (action) {
         case 'warm_lamp':
           void handleLampTap();
           break;
         case 'film_canister':
           setDarkroomOpen(true);
           break;
+        case 'photo_wall': {
+          if (typeof clipSlotIndex === 'number' && roomState.prints.length > 0) {
+            const matched =
+              roomState.prints.find((p) => p.wall_slot_index % 11 === clipSlotIndex) ??
+              roomState.prints[clipSlotIndex % roomState.prints.length];
+            setSelectedPrintId(matched?.id ?? null);
+          } else {
+            setSelectedPrintId(null);
+          }
+          setPhotoWallOpen(true);
+          break;
+        }
         case 'diary_notebook':
           router.push('/emotion/diary');
           break;
         case 'mamai_shelf':
           router.push('/mamai');
           break;
+        case 'window_atmosphere':
+          setAtmosphereOpen(true);
+          break;
+        case 'entry_door':
+          router.back();
+          break;
       }
     },
-    [focusCanvas, handleLampTap],
+    [handleLampTap, roomState.prints],
   );
 
   const handleSelectAtmosphere = useCallback(
     async (next: RoomAtmosphere) => {
-      const toScene = resolveRoomScene(next);
-      triggerSceneCrossfade(displayedScene, toScene);
       setRoomState((prev) => ({ ...prev, atmosphere: next }));
       setAtmosphereOpen(false);
       if (roomState.paired && authStatus === 'authenticated') {
@@ -323,7 +241,7 @@ export function ImmersiveRoomScreen() {
         }
       }
     },
-    [authStatus, displayedScene, request, roomState.paired, triggerSceneCrossfade],
+    [authStatus, request, roomState.paired],
   );
 
   const handleToggleCopresence = useCallback(
@@ -406,15 +324,6 @@ export function ImmersiveRoomScreen() {
     [request],
   );
 
-  const canvasStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: panX.value }],
-  }));
-
-  const currentLayerStyle = useAnimatedStyle(() => ({
-    opacity: crossfadeOpacity.value,
-  }));
-
-  const sceneMeta = ROOM_SCENE_META[displayedScene];
   const partnerLampGlow = useMemo(() => {
     if (!roomState.lamp_lit_by_user_id || roomState.lamp_lit_by_user_id === user?.id) {
       return null;
@@ -428,115 +337,75 @@ export function ImmersiveRoomScreen() {
     user?.id,
   ]);
 
-  const wallPrints: DarkroomPrint[] = roomState.prints.slice(0, CLOTHESLINE_SLOTS.length);
+  const wallPrintItems: WallPrintItem[] = useMemo(
+    () =>
+      roomState.prints.slice(0, 11).map((p, idx) => ({
+        id: p.id,
+        photoUrl: p.photo_url,
+        slotIndex: Number.isFinite(p.wall_slot_index) ? p.wall_slot_index : idx,
+      })),
+    [roomState.prints],
+  );
+
+  const stationMeta = ROOM_STATIONS[activeStation];
 
   return (
     <View style={styles.root}>
-      <GestureDetector gesture={panGesture}>
-        <Animated.View
-          style={[
-            styles.canvas,
-            { width: canvasWidth, height: canvasHeight },
-            canvasStyle,
-          ]}
-        >
-          {/* Outgoing backdrop only mounted during 620ms crossfade */}
-          {previousScene ? (
-            <Image
-              source={ROOM_BACKDROPS[previousScene]}
-              style={StyleSheet.absoluteFill}
-              resizeMode="cover"
-            />
-          ) : null}
-
-          {/* Active backdrop */}
-          <Animated.Image
-            source={ROOM_BACKDROPS[displayedScene]}
-            style={[StyleSheet.absoluteFill, currentLayerStyle]}
-            resizeMode="cover"
-          />
-
-          {/* 60fps UI-thread dynamic lighting, clouds, rain, dust, lamp halo & ripples */}
-          <RoomAtmosphereEffects
-            scene={displayedScene}
-            canvasWidth={canvasWidth}
-            canvasHeight={canvasHeight}
+      {/* Full-Screen Baked 3D Immersive Room WebGL2 Canvas */}
+      {!isJestEnv ? (
+        <View style={StyleSheet.absoluteFill}>
+          <RoomScene3DDom
+            sceneMood={displayedScene}
+            activeStation={activeStation}
             active={appActive}
             partnerInRoom={roomState.partner_in_room}
             lampPulseKey={lampPulseKey}
+            prints={wallPrintItems}
+            onStationChange={setActiveStation}
+            onPropAction={handlePropAction}
+            dom={{
+              scrollEnabled: false,
+              bounces: false,
+              overScrollMode: 'never',
+              style: styles.domView,
+            }}
           />
-
-          {/* Hanging developed polaroid prints clipped to the left wall clothesline */}
-          {wallPrints.map((print, idx) => {
-            const slot = CLOTHESLINE_SLOTS[print.wall_slot_index % CLOTHESLINE_SLOTS.length]
-              ?? CLOTHESLINE_SLOTS[idx % CLOTHESLINE_SLOTS.length];
-            return (
-              <Pressable
-                key={print.id}
-                accessibilityRole="button"
-                accessibilityLabel={`查看晾片墙照片 ${print.captured_date}`}
-                onPress={() => {
-                  setSelectedPrintId(print.id);
-                  setPhotoWallOpen(true);
-                }}
-                style={[
-                  styles.hangingPrint,
-                  {
-                    left: slot.x * canvasWidth - 22,
-                    top: slot.y * canvasHeight + 4,
-                    transform: [{ rotate: `${slot.tiltDeg}deg` }],
-                  },
-                ]}
-              >
-                <Image
-                  source={{ uri: print.photo_url }}
-                  style={styles.hangingPrintImg}
-                  resizeMode="cover"
-                />
-              </Pressable>
-            );
-          })}
-
-          {/* Interactive object hotspots */}
-          {ROOM_HOTSPOTS.map((hotspot) => (
-            <Pressable
-              key={hotspot.id}
-              accessibilityRole="button"
-              accessibilityLabel={`${hotspot.label}，${hotspot.hint}`}
-              onPress={() => handleHotspotPress(hotspot)}
-              style={[
-                styles.hotspot,
-                {
-                  left: hotspot.x * canvasWidth,
-                  top: hotspot.y * canvasHeight,
-                  width: hotspot.width * canvasWidth,
-                  height: hotspot.height * canvasHeight,
-                },
-              ]}
-            >
-              <View style={styles.hotspotBeacon} />
-            </Pressable>
-          ))}
-        </Animated.View>
-      </GestureDetector>
+        </View>
+      ) : null}
 
       {/* Top Minimal Floating HUD */}
       <View
         pointerEvents="box-none"
         style={[styles.topHud, { paddingTop: Math.max(insets.top, 12) + 6 }]}
       >
-        <Pressable
-          accessibilityLabel="返回首页"
-          onPress={() => router.back()}
-          style={styles.hudPill}
-        >
-          <Ionicons name="chevron-back" size={18} color={colors.ink} />
-          <Text style={styles.hudPillText}>离开房间</Text>
-        </Pressable>
+        <View style={styles.leftRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="离开房间"
+            onPress={() => router.back()}
+            style={styles.hudPill}
+          >
+            <Ionicons name="chevron-back" size={17} color={colors.ink} />
+            <Text style={styles.hudPillText}>离开房间</Text>
+          </Pressable>
+
+          {activeStation !== 'center' ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="退回全屋环视"
+              onPress={() => setActiveStation('center')}
+              style={styles.backCenterPill}
+            >
+              <Ionicons name="scan-outline" size={14} color={colors.amberBright} />
+              <Text style={styles.backCenterText}>退回全屋环视</Text>
+            </Pressable>
+          ) : null}
+        </View>
 
         <View style={styles.topRightHud}>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="窗景与氛围"
             onPress={() => setAtmosphereOpen(true)}
             style={styles.hudPill}
           >
@@ -552,16 +421,26 @@ export function ImmersiveRoomScreen() {
           </Pressable>
 
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="胶片暗盒"
+            onPress={() => setDarkroomOpen(true)}
+            style={styles.hudIconBtn}
+          >
+            <Ionicons name="film-outline" size={17} color={colors.amberBright} />
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="去聊天"
             onPress={() => router.push('/conversation')}
             style={styles.hudIconBtn}
           >
-            <Ionicons name="chatbubble-ellipses-outline" size={18} color={colors.amberBright} />
+            <Ionicons name="chatbubble-ellipses-outline" size={17} color={colors.amberBright} />
           </Pressable>
         </View>
       </View>
 
-      {/* Optional Lingering Lamp Glow Banner */}
+      {/* Optional Lingering Lamp Glow / Resonance Toast */}
       {toastText || partnerLampGlow ? (
         <View pointerEvents="none" style={styles.toastWrap}>
           <View style={styles.toastPill}>
@@ -571,26 +450,108 @@ export function ImmersiveRoomScreen() {
         </View>
       ) : null}
 
-      {/* Bottom Lightweight Spatial Object Dock */}
+      {/* Contextual Diegetic Action Bar & Spatial Station Switcher */}
       <View
         pointerEvents="box-none"
         style={[styles.bottomDock, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}
       >
+        {activeStation === 'desk' ? (
+          <View style={styles.contextActionsRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void handleLampTap()}
+              style={styles.actionPill}
+            >
+              <Ionicons name="bulb-outline" size={14} color={colors.amberBright} />
+              <Text style={styles.actionPillText}>书桌暖灯共鸣</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setDarkroomOpen(true)}
+              style={styles.actionPill}
+            >
+              <Ionicons name="film-outline" size={14} color={colors.amberBright} />
+              <Text style={styles.actionPillText}>显影冲印胶片</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/emotion/diary')}
+              style={styles.actionPill}
+            >
+              <Ionicons name="book-outline" size={14} color={colors.amberBright} />
+              <Text style={styles.actionPillText}>写私密日记</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {activeStation === 'bookshelf' ? (
+          <View style={styles.contextActionsRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/mamai')}
+              style={styles.actionPill}
+            >
+              <Ionicons name="sparkles-outline" size={14} color={colors.amberBright} />
+              <Text style={styles.actionPillText}>找麦麦聊聊</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/emotion/diary')}
+              style={styles.actionPill}
+            >
+              <Ionicons name="journal-outline" size={14} color={colors.amberBright} />
+              <Text style={styles.actionPillText}>打开私密手账</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {activeStation === 'photowall' ? (
+          <View style={styles.contextActionsRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setSelectedPrintId(null);
+                setPhotoWallOpen(true);
+              }}
+              style={styles.actionPill}
+            >
+              <Ionicons name="images-outline" size={14} color={colors.amberBright} />
+              <Text style={styles.actionPillText}>翻看晾片手记</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setDarkroomOpen(true)}
+              style={styles.actionPill}
+            >
+              <Ionicons name="aperture-outline" size={14} color={colors.amberBright} />
+              <Text style={styles.actionPillText}>冲印新相纸</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <Text style={styles.gestureHint}>{stationMeta.hint}</Text>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.dockScroll}
         >
-          {ROOM_HOTSPOTS.map((hotspot) => (
-            <Pressable
-              key={`dock-${hotspot.id}`}
-              accessibilityRole="button"
-              onPress={() => handleHotspotPress(hotspot)}
-              style={styles.dockChip}
-            >
-              <Text style={styles.dockChipText}>{hotspot.label}</Text>
-            </Pressable>
-          ))}
+          {ROOM_STATION_ORDER.map((stId) => {
+            const st = ROOM_STATIONS[stId];
+            const selected = stId === activeStation;
+            return (
+              <Pressable
+                key={stId}
+                accessibilityRole="button"
+                onPress={() => setActiveStation(stId)}
+                style={[styles.dockChip, selected && styles.dockChipActive]}
+              >
+                <Text style={[styles.dockChipText, selected && styles.dockChipTextActive]}>
+                  {st.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </ScrollView>
       </View>
 
@@ -628,43 +589,12 @@ export function ImmersiveRoomScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#120F0D',
-    overflow: 'hidden',
+    backgroundColor: '#120E0B',
   },
-  canvas: {
-    position: 'relative',
-  },
-  hangingPrint: {
-    position: 'absolute',
-    width: 44,
-    height: 54,
-    backgroundColor: '#F2E9DC',
-    padding: 3,
-    paddingBottom: 9,
-    borderRadius: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.45,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
-  },
-  hangingPrintImg: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 1,
-  },
-  hotspot: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hotspotBeacon: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: 'rgba(255, 224, 174, 0.55)',
-    borderWidth: 2,
-    borderColor: 'rgba(255, 240, 210, 0.85)',
+  domView: {
+    flex: 1,
+    backgroundColor: '#120E0B',
+    ...(Platform.OS === 'web' ? { width: '100%', height: '100%' } : {}),
   },
   topHud: {
     position: 'absolute',
@@ -675,11 +605,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    zIndex: 20,
+  },
+  leftRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   topRightHud: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
   hudPill: {
     flexDirection: 'row',
@@ -688,9 +624,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: 'rgba(20, 16, 13, 0.72)',
+    backgroundColor: 'rgba(18, 14, 11, 0.74)',
     borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.28)',
+    borderColor: 'rgba(221, 161, 94, 0.30)',
   },
   hudPillText: {
     color: colors.ink,
@@ -698,13 +634,30 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  hudIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(20, 16, 13, 0.72)',
+  backCenterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: 'rgba(221, 161, 94, 0.18)',
     borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.28)',
+    borderColor: 'rgba(221, 161, 94, 0.48)',
+  },
+  backCenterText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  hudIconBtn: {
+    width: 35,
+    height: 35,
+    borderRadius: 18,
+    backgroundColor: 'rgba(18, 14, 11, 0.74)',
+    borderWidth: 1,
+    borderColor: 'rgba(221, 161, 94, 0.30)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -723,6 +676,7 @@ const styles = StyleSheet.create({
     right: 0,
     top: 104,
     alignItems: 'center',
+    zIndex: 25,
   },
   toastPill: {
     flexDirection: 'row',
@@ -731,9 +685,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 18,
-    backgroundColor: 'rgba(22, 18, 15, 0.84)',
+    backgroundColor: 'rgba(22, 18, 15, 0.86)',
     borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.4)',
+    borderColor: 'rgba(221, 161, 94, 0.42)',
   },
   toastLabel: {
     color: colors.ink,
@@ -745,23 +699,63 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
+    gap: 8,
+    zIndex: 20,
+  },
+  contextActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: spacing.x4,
+  },
+  actionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: 'rgba(28, 21, 16, 0.84)',
+    borderWidth: 1,
+    borderColor: 'rgba(221, 161, 94, 0.44)',
+  },
+  actionPillText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  gestureHint: {
+    color: 'rgba(242, 235, 225, 0.76)',
+    fontFamily: fonts.body,
+    fontSize: 11,
+    textAlign: 'center',
+    paddingHorizontal: spacing.x4,
   },
   dockScroll: {
     paddingHorizontal: spacing.x4,
-    gap: 8,
+    gap: 7,
   },
   dockChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 18,
-    backgroundColor: 'rgba(20, 16, 13, 0.76)',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: 'rgba(18, 14, 11, 0.74)',
     borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.30)',
+    borderColor: 'rgba(221, 161, 94, 0.25)',
+  },
+  dockChipActive: {
+    backgroundColor: 'rgba(221, 161, 94, 0.26)',
+    borderColor: colors.amberBright,
   },
   dockChipText: {
-    color: colors.ink,
+    color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
+  },
+  dockChipTextActive: {
+    color: colors.amberBright,
   },
 });

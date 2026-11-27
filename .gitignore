@@ -15,3 +15,14 @@ __pycache__/
 .env
 .env.local
 .env.prod
+
+# Heavy local 3D scratch raw assets, intermediate bakes, blend files & renders
+.scratch/immersive-room/assets3d/raw_ai/
+.scratch/immersive-room/assets3d/raw_cc0/
+.scratch/immersive-room/assets3d/textures_cc0/
+.scratch/immersive-room/assets3d/normalized/
+.scratch/immersive-room/assets3d/baked_mobile_ai/
+.scratch/immersive-room/assets3d/renders/
+.scratch/immersive-room/references/
+*.blend
+*.blend1
