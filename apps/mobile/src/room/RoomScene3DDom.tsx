@@ -3,8 +3,13 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import type { ResolvedRoomScene } from '@/api/room';
+import { loadRoomGlbBuffer, type GlbBridgeMeta } from './roomAssetLoader';
 import {
   resolveMeshInteraction,
   ROOM_STATIONS,
@@ -28,6 +33,8 @@ export interface RoomScene3DDomProps {
   prints: WallPrintItem[];
   onStationChange: (station: RoomStationId) => void;
   onPropAction: (action: RoomPropActionId, clipSlotIndex?: number) => void;
+  onInitGlbRead?: (nativeUri: string) => Promise<GlbBridgeMeta>;
+  onReadGlbChunk?: (offset: number, length: number) => Promise<string>;
   dom?: import('expo/dom').DOMProps;
 }
 
@@ -35,6 +42,7 @@ interface MoodRigPreset {
   bgHex: string;
   fogDensity: number;
   lightMapIntensity: number;
+  envIntensity: number;
   hemiSky: string;
   hemiGround: string;
   hemiIntensity: number;
@@ -47,47 +55,51 @@ interface MoodRigPreset {
 const MOOD_PRESETS: Record<ResolvedRoomScene, MoodRigPreset> = {
   warm_lamp: {
     bgHex: '#120E0B',
-    fogDensity: 0.018,
-    lightMapIntensity: 7.8,
-    hemiSky: '#3A281A',
-    hemiGround: '#18110C',
-    hemiIntensity: 0.22,
-    winDirColor: '#4E6FA8',
-    winDirIntensity: 0.12,
-    lampPointIntensity: 1.55,
-    lampBulbEmissive: 1.9,
+    fogDensity: 0.008,
+    lightMapIntensity: 2.15,
+    envIntensity: 0.26,
+    hemiSky: '#FFE6C4',
+    hemiGround: '#3E2D1E',
+    hemiIntensity: 0.08,
+    winDirColor: '#8CA8D8',
+    winDirIntensity: 0.14,
+    lampPointIntensity: 1.25,
+    lampBulbEmissive: 3.2,
   },
   rainy_night: {
     bgHex: '#101318',
-    fogDensity: 0.022,
-    lightMapIntensity: 7.2,
-    hemiSky: '#2C3D55',
-    hemiGround: '#16120F',
-    hemiIntensity: 0.28,
+    fogDensity: 0.010,
+    lightMapIntensity: 1.85,
+    envIntensity: 0.30,
+    hemiSky: '#B8CCE6',
+    hemiGround: '#3D342C',
+    hemiIntensity: 0.14,
     winDirColor: '#6B93C8',
-    winDirIntensity: 0.26,
-    lampPointIntensity: 1.5,
-    lampBulbEmissive: 1.85,
+    winDirIntensity: 0.28,
+    lampPointIntensity: 1.25,
+    lampBulbEmissive: 3.2,
   },
   morning_glow: {
     bgHex: '#241D17',
     fogDensity: 0.012,
-    lightMapIntensity: 3.6,
+    lightMapIntensity: 1.25,
+    envIntensity: 0.65,
     hemiSky: '#FFE5B8',
     hemiGround: '#4A3828',
-    hemiIntensity: 0.95,
+    hemiIntensity: 0.72,
     winDirColor: '#FFD699',
     winDirIntensity: 1.35,
     lampPointIntensity: 0.65,
-    lampBulbEmissive: 0.9,
+    lampBulbEmissive: 1.4,
   },
   sunny_afternoon: {
     bgHex: '#2B251F',
     fogDensity: 0.008,
-    lightMapIntensity: 1.8,
+    lightMapIntensity: 0.65,
+    envIntensity: 0.85,
     hemiSky: '#E6F2FF',
     hemiGround: '#6B5440',
-    hemiIntensity: 1.45,
+    hemiIntensity: 1.20,
     winDirColor: '#FFF8E8',
     winDirIntensity: 1.85,
     lampPointIntensity: 0.0,
@@ -96,14 +108,15 @@ const MOOD_PRESETS: Record<ResolvedRoomScene, MoodRigPreset> = {
   sunset_blush: {
     bgHex: '#221614',
     fogDensity: 0.015,
-    lightMapIntensity: 4.8,
+    lightMapIntensity: 1.65,
+    envIntensity: 0.52,
     hemiSky: '#FF9E7D',
     hemiGround: '#38241C',
-    hemiIntensity: 0.78,
+    hemiIntensity: 0.55,
     winDirColor: '#FF7E5F',
     winDirIntensity: 1.25,
-    lampPointIntensity: 1.15,
-    lampBulbEmissive: 1.5,
+    lampPointIntensity: 1.10,
+    lampBulbEmissive: 3.2,
   },
 };
 
@@ -115,6 +128,54 @@ function resolveGlbUrl(): string {
     return asset.uri;
   }
   return String(asset);
+}
+
+function createWarmRoomEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+
+  const envScene = new THREE.Scene();
+  const roomBoxGeo = new THREE.BoxGeometry(10, 8, 10);
+  const roomBoxMat = new THREE.MeshBasicMaterial({
+    color: '#35281E',
+    side: THREE.BackSide,
+  });
+  const roomBox = new THREE.Mesh(roomBoxGeo, roomBoxMat);
+  envScene.add(roomBox);
+
+  const panels: {
+    pos: [number, number, number];
+    rot: [number, number, number];
+    size: [number, number];
+    color: string;
+  }[] = [
+    { pos: [0.2, 1.3, -3.6], rot: [0, 0, 0], size: [2.2, 1.6], color: '#FFE0B5' }, // Desk lamp bounce
+    { pos: [3.6, 1.8, -0.4], rot: [0, -Math.PI / 2, 0], size: [1.6, 1.4], color: '#FFD8A6' }, // Bedside sconce
+    { pos: [3.6, 2.5, -1.2], rot: [0, -Math.PI / 2, 0], size: [1.4, 0.9], color: '#FFD096' }, // Door transom
+    { pos: [-0.8, 1.8, -4.4], rot: [0, 0, 0], size: [2.6, 2.6], color: '#7090C4' }, // Cool night window
+    { pos: [0.0, 3.6, 0.0], rot: [Math.PI / 2, 0, 0], size: [4.2, 3.8], color: '#9E744C' }, // Warm ceiling bounce
+    { pos: [0.0, -3.6, 0.0], rot: [-Math.PI / 2, 0, 0], size: [4.2, 3.8], color: '#4A3422' }, // Walnut floor bounce
+  ];
+
+  const disposableGeos: THREE.BufferGeometry[] = [roomBoxGeo];
+  const disposableMats: THREE.Material[] = [roomBoxMat];
+
+  for (const p of panels) {
+    const geo = new THREE.PlaneGeometry(p.size[0], p.size[1]);
+    const mat = new THREE.MeshBasicMaterial({ color: p.color, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(...p.pos);
+    mesh.rotation.set(...p.rot);
+    envScene.add(mesh);
+    disposableGeos.push(geo);
+    disposableMats.push(mat);
+  }
+
+  const envRT = pmrem.fromScene(envScene, 0.04);
+  for (const g of disposableGeos) g.dispose();
+  for (const m of disposableMats) m.dispose();
+  pmrem.dispose();
+  return envRT.texture;
 }
 
 function createHaloTexture(): THREE.CanvasTexture {
@@ -136,6 +197,48 @@ function createHaloTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function drawSkylineOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, night: boolean): void {
+  // Distant hills
+  ctx.fillStyle = night ? '#0D1320' : 'rgba(42, 54, 72, 0.48)';
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  for (let x = 0; x <= w; x += 16) {
+    const nx = x / w;
+    const y = h * (0.66 - 0.032 * Math.sin(nx * 6.2 + 0.7) - 0.018 * Math.sin(nx * 13.5 - 0.5));
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(w, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Architectural skyline silhouettes + tiny crisp lit windows at night
+  const bldgs: [number, number, number][] = [
+    [0.0, 0.09, 0.64], [0.08, 0.08, 0.59], [0.16, 0.10, 0.65],
+    [0.25, 0.07, 0.57], [0.32, 0.09, 0.62], [0.41, 0.10, 0.58],
+    [0.50, 0.08, 0.63], [0.58, 0.11, 0.60], [0.68, 0.09, 0.57],
+    [0.77, 0.11, 0.62], [0.87, 0.13, 0.60],
+  ];
+  for (let bi = 0; bi < bldgs.length; bi += 1) {
+    const [bx, bw, topY] = bldgs[bi];
+    const x0 = Math.floor(bx * w);
+    const bwPx = Math.ceil(bw * w);
+    const y0 = Math.floor(topY * h);
+    ctx.fillStyle = night ? (bi % 2 === 0 ? '#090D16' : '#0C1220') : 'rgba(32, 40, 56, 0.62)';
+    ctx.fillRect(x0, y0, bwPx, h - y0);
+    if (night) {
+      for (let wy = y0 + 8; wy < h - 18; wy += 9) {
+        for (let wx = x0 + 5; wx < x0 + bwPx - 5; wx += 7) {
+          const hash = ((wx * 37 + wy * 17 + bi * 13) % 100);
+          if (hash < 28) {
+            ctx.fillStyle = hash < 20 ? 'rgba(255, 204, 126, 0.85)' : 'rgba(220, 234, 252, 0.65)';
+            ctx.fillRect(wx, wy, 3, 4);
+          }
+        }
+      }
+    }
+  }
+}
+
 function paintWeatherSky(
   ctx: CanvasRenderingContext2D,
   mood: ResolvedRoomScene,
@@ -151,26 +254,28 @@ function paintWeatherSky(
     grad.addColorStop(1.0, '#FFE0AE');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
-    const sunGrad = ctx.createRadialGradient(w * 0.62, h * 0.72, 8, w * 0.62, h * 0.72, w * 0.45);
+    const sunGrad = ctx.createRadialGradient(w * 0.62, h * 0.62, 8, w * 0.62, h * 0.62, w * 0.45);
     sunGrad.addColorStop(0, 'rgba(255, 244, 206, 0.85)');
     sunGrad.addColorStop(1, 'rgba(255, 210, 150, 0)');
     ctx.fillStyle = sunGrad;
     ctx.fillRect(0, 0, w, h);
+    drawSkylineOverlay(ctx, w, h, false);
   } else if (mood === 'sunny_afternoon') {
     grad.addColorStop(0.0, '#3D7CC9');
     grad.addColorStop(0.65, '#7BB3EB');
     grad.addColorStop(1.0, '#C7E3FA');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
     for (let i = 0; i < 4; i += 1) {
-      const cx = ((i * 140 + elapsed * 14) % (w + 160)) - 80;
-      const cy = h * (0.24 + (i % 3) * 0.14);
+      const cx = ((i * 140 + elapsed * 12) % (w + 160)) - 80;
+      const cy = h * (0.22 + (i % 3) * 0.12);
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 56, 20, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx + 32, cy - 8, 42, 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, 56, 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 32, cy - 7, 40, 16, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    drawSkylineOverlay(ctx, w, h, false);
   } else if (mood === 'sunset_blush') {
     grad.addColorStop(0.0, '#2B2240');
     grad.addColorStop(0.48, '#8E4356');
@@ -178,39 +283,25 @@ function paintWeatherSky(
     grad.addColorStop(1.0, '#FFB978');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
+    drawSkylineOverlay(ctx, w, h, true);
   } else {
     // rainy_night
-    grad.addColorStop(0.0, '#090F1C');
-    grad.addColorStop(0.65, '#121E33');
-    grad.addColorStop(1.0, '#1B283D');
+    grad.addColorStop(0.0, '#080E1A');
+    grad.addColorStop(0.55, '#111C30');
+    grad.addColorStop(1.0, '#1D283B');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
+    drawSkylineOverlay(ctx, w, h, true);
 
-    // Distant blurred warm city bokeh
-    const bokehPositions = [
-      [0.18, 0.72, 22],
-      [0.34, 0.78, 16],
-      [0.52, 0.70, 26],
-      [0.71, 0.76, 18],
-      [0.84, 0.68, 20],
-    ];
-    for (const [bx, by, br] of bokehPositions) {
-      const bg = ctx.createRadialGradient(w * bx, h * by, 1, w * bx, h * by, br);
-      bg.addColorStop(0, 'rgba(255, 192, 108, 0.55)');
-      bg.addColorStop(1, 'rgba(255, 160, 72, 0)');
-      ctx.fillStyle = bg;
-      ctx.fillRect(w * bx - br, h * by - br, br * 2, br * 2);
-    }
-
-    // Diagonal rain streaks sliding across the night window
-    ctx.strokeStyle = 'rgba(186, 214, 248, 0.36)';
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 38; i += 1) {
-      const rx = ((i * 73 + elapsed * 42) % (w + 40)) - 20;
-      const ry = ((i * 97 + elapsed * (190 + (i % 5) * 28)) % (h + 60)) - 30;
+    // Fine diagonal rain streaks sliding across the night window
+    ctx.strokeStyle = 'rgba(186, 214, 248, 0.30)';
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < 42; i += 1) {
+      const rx = ((i * 73 + elapsed * 38) % (w + 40)) - 20;
+      const ry = ((i * 97 + elapsed * (210 + (i % 5) * 30)) % (h + 60)) - 30;
       ctx.beginPath();
       ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 5, ry + 26);
+      ctx.lineTo(rx - 4, ry + 22);
       ctx.stroke();
     }
   }
@@ -225,12 +316,16 @@ export default function RoomScene3DDom({
   prints,
   onStationChange,
   onPropAction,
+  onInitGlbRead,
+  onReadGlbChunk,
 }: RoomScene3DDomProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webgl2Supported] = useState<boolean>(() => {
     if (typeof document === 'undefined') return true;
     return Boolean(document.createElement('canvas').getContext('webgl2'));
   });
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadSeq, setReloadSeq] = useState(0);
 
   const moodRef = useRef<ResolvedRoomScene>(sceneMood);
   const stationRef = useRef<RoomStationId>(activeStation);
@@ -239,6 +334,8 @@ export default function RoomScene3DDom({
   const printsRef = useRef<WallPrintItem[]>(prints);
   const onStationChangeRef = useRef(onStationChange);
   const onPropActionRef = useRef(onPropAction);
+  const onInitGlbReadRef = useRef(onInitGlbRead);
+  const onReadGlbChunkRef = useRef(onReadGlbChunk);
 
   const runtimeRef = useRef<{
     goToStation: (next: RoomStationId) => void;
@@ -251,7 +348,9 @@ export default function RoomScene3DDom({
   useEffect(() => {
     onStationChangeRef.current = onStationChange;
     onPropActionRef.current = onPropAction;
-  }, [onStationChange, onPropAction]);
+    onInitGlbReadRef.current = onInitGlbRead;
+    onReadGlbChunkRef.current = onReadGlbChunk;
+  }, [onStationChange, onPropAction, onInitGlbRead, onReadGlbChunk]);
 
   useEffect(() => {
     moodRef.current = sceneMood;
@@ -307,8 +406,43 @@ export default function RoomScene3DDom({
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
-    renderer.shadowMap.enabled = false; // 90%+ soft shadows come from our 2048x2048 Cycles Lightmap!
+    renderer.toneMappingExposure = 1.04;
+    renderer.shadowMap.enabled = false; // 90%+ soft shadows come from our dual 2048x2048 Cycles Lightmaps!
+
+    const warmEnvTex = createWarmRoomEnvironment(renderer);
+    scene.environment = warmEnvTex;
+    scene.environmentIntensity = MOOD_PRESETS[moodRef.current]?.envIntensity ?? 0.26;
+
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    let composerRT: THREE.WebGLRenderTarget | null = null;
+    try {
+      const pr = renderer.getPixelRatio();
+      const supportsHalfFloat =
+        renderer.extensions.has('EXT_color_buffer_float') ||
+        renderer.extensions.has('EXT_color_buffer_half_float');
+      composerRT = new THREE.WebGLRenderTarget(
+        Math.max(1, Math.floor(width * pr)),
+        Math.max(1, Math.floor(height * pr)),
+        {
+          type: supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        },
+      );
+      composer = new EffectComposer(renderer, composerRT);
+      composer.setPixelRatio(pr);
+      composer.setSize(width, height);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.24, 0.55, 0.86);
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+    } catch (err) {
+      console.warn('[RoomScene3DDom] Postprocessing disabled, falling back to direct render:', err);
+      composer?.dispose();
+      composerRT?.dispose();
+      composer = null;
+      bloomPass = null;
+      composerRT = null;
+    }
 
     container.innerHTML = '';
     renderer.domElement.style.width = '100%';
@@ -317,21 +451,33 @@ export default function RoomScene3DDom({
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
-    // Lightweight dynamic rig: Hemisphere + Window Directional + 1 Hero Warm Desk Lamp PointLight
-    const hemiLight = new THREE.HemisphereLight('#3A281A', '#18110C', 0.22);
+    // Lightweight dynamic rig: Chiaroscuro Hemisphere + Window Directional + High-Decay 2400K Local PointLights
+    const hemiLight = new THREE.HemisphereLight('#FFE6C4', '#3E2D1E', 0.08);
     scene.add(hemiLight);
 
-    const winDirLight = new THREE.DirectionalLight('#4E6FA8', 0.12);
+    const winDirLight = new THREE.DirectionalLight('#8CA8D8', 0.14);
     winDirLight.position.set(-0.35, 2.35, -3.2);
     scene.add(winDirLight);
 
-    const lampPointLight = new THREE.PointLight('#FFA646', 1.55, 3.8, 1.8);
+    const lampPointLight = new THREE.PointLight('#FFD296', 1.25, 2.6, 2.0);
     lampPointLight.position.set(0.03, 1.01, -1.64);
     scene.add(lampPointLight);
 
-    const candlePointLight = new THREE.PointLight('#FF9838', 0.42, 1.8, 2.0);
-    candlePointLight.position.set(-0.26, 0.56, 0.80);
+    const candlePointLight = new THREE.PointLight('#FFBE76', 0.85, 1.8, 2.0);
+    candlePointLight.position.set(-0.48, 0.72, 0.72);
     scene.add(candlePointLight);
+
+    const sconcePointLight = new THREE.PointLight('#FFC988', 1.15, 2.2, 2.0);
+    sconcePointLight.position.set(1.55, 1.58, 0.72);
+    scene.add(sconcePointLight);
+
+    const bookshelfPointLight = new THREE.PointLight('#FFD098', 0.90, 2.0, 2.0);
+    bookshelfPointLight.position.set(1.18, 1.42, -1.05);
+    scene.add(bookshelfPointLight);
+
+    const nightlightPointLight = new THREE.PointLight('#FFBD7A', 0.75, 1.8, 2.0);
+    nightlightPointLight.position.set(-1.62, 1.48, -0.22);
+    scene.add(nightlightPointLight);
 
     const haloTex = createHaloTexture();
     const lampHaloMat = new THREE.SpriteMaterial({
@@ -339,11 +485,11 @@ export default function RoomScene3DDom({
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      opacity: 0.62,
+      opacity: 0.28,
     });
     const lampHaloSprite = new THREE.Sprite(lampHaloMat);
     lampHaloSprite.position.copy(lampPointLight.position);
-    lampHaloSprite.scale.set(0.58, 0.58, 1);
+    lampHaloSprite.scale.set(0.32, 0.32, 1);
     scene.add(lampHaloSprite);
 
     // Subtle rising warm steam puffs above the coffee-table ceramic mug
@@ -363,6 +509,30 @@ export default function RoomScene3DDom({
       steamPuffs.push(sp);
     }
 
+    // Subtle warm dust motes drifting gently in the desk lamp beam (Three.js Journey atmospheric depth)
+    const dustCount = 38;
+    const dustPos = new Float32Array(dustCount * 3);
+    const dustSeed = new Float32Array(dustCount);
+    for (let i = 0; i < dustCount; i += 1) {
+      dustPos[i * 3] = -0.35 + (Math.sin(i * 12.9898) * 0.5) * 2.2;
+      dustPos[i * 3 + 1] = 0.85 + ((i * 0.618033) % 1) * 1.45;
+      dustPos[i * 3 + 2] = -1.65 + (Math.cos(i * 78.233) * 0.5) * 2.2;
+      dustSeed[i] = i * 1.37;
+    }
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+    const dustMat = new THREE.PointsMaterial({
+      map: haloTex,
+      color: '#FFE0A8',
+      size: 0.022,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const dustPoints = new THREE.Points(dustGeo, dustMat);
+    scene.add(dustPoints);
+
     // Dynamic weather sky canvas for non-warm_lamp diurnal scenes
     const skyCanvas = document.createElement('canvas');
     skyCanvas.width = 512;
@@ -380,9 +550,12 @@ export default function RoomScene3DDom({
     let catNode: THREE.Object3D | null = null;
     let catBaseScaleY = 1;
     let lampBulbMat: THREE.MeshStandardMaterial | null = null;
+    let lampShadeMat: THREE.MeshPhysicalMaterial | null = null;
     let candleFlameNode: THREE.Object3D | null = null;
     let nightSkyMat: THREE.MeshStandardMaterial | null = null;
     let bakedNightSkyTex: THREE.Texture | null = null;
+    let treeCanopyArcNode: THREE.Object3D | null = null;
+    let treeCanopyBaseRotY = 0;
     let resonanceBoost = 0;
 
     const applyMoodToRig = (mood: ResolvedRoomScene) => {
@@ -398,8 +571,13 @@ export default function RoomScene3DDom({
       winDirLight.color.set(p.winDirColor);
       winDirLight.intensity = p.winDirIntensity;
       lampPointLight.intensity = p.lampPointIntensity;
-      candlePointLight.intensity = mood === 'sunny_afternoon' ? 0.05 : 0.42;
-      lampHaloMat.opacity = mood === 'sunny_afternoon' ? 0.0 : 0.58;
+      const isDaytime = mood === 'sunny_afternoon';
+      candlePointLight.intensity = isDaytime ? 0.10 : 0.85;
+      sconcePointLight.intensity = isDaytime ? 0.18 : 1.15;
+      bookshelfPointLight.intensity = isDaytime ? 0.22 : 0.90;
+      nightlightPointLight.intensity = isDaytime ? 0.14 : 0.75;
+      scene.environmentIntensity = p.envIntensity;
+      lampHaloMat.opacity = isDaytime ? 0.0 : 0.24;
 
       for (const mat of lightmappedMats) {
         mat.lightMapIntensity = p.lightMapIntensity;
@@ -407,11 +585,14 @@ export default function RoomScene3DDom({
       if (lampBulbMat) {
         lampBulbMat.emissiveIntensity = p.lampBulbEmissive;
       }
+      if (lampShadeMat) {
+        lampShadeMat.emissiveIntensity = isDaytime ? 0.0 : 0.95;
+      }
       if (nightSkyMat) {
         if (mood === 'warm_lamp' && bakedNightSkyTex) {
           nightSkyMat.map = bakedNightSkyTex;
           nightSkyMat.emissiveMap = bakedNightSkyTex;
-          nightSkyMat.emissiveIntensity = 1.65;
+          nightSkyMat.emissiveIntensity = 1.35;
         } else {
           if (skyCtx) paintWeatherSky(skyCtx, mood, 0);
           dynamicSkyTex.needsUpdate = true;
@@ -536,55 +717,147 @@ export default function RoomScene3DDom({
       targetPitchOffset = 0;
     };
 
-    // Load Baked Mobile GLB
+    // Load Baked Mobile GLB via native chunk bridge on file:// or fetch on HTTP(S)
     const loader = new GLTFLoader();
-    loader.load(
-      resolveGlbUrl(),
-      (gltf) => {
-        if (disposed) return;
-        const root = gltf.scene;
-        const seenMats = new Set<THREE.Material>();
+    const handleGltfLoaded = (gltf: { scene: THREE.Group }) => {
+      if (disposed) return;
+      setLoadError(null);
+      const root = gltf.scene;
+      const seenMats = new Set<THREE.Material>();
 
-        root.traverse((obj) => {
-          if (obj.name === 'Hero_AI01_SleepingCat') {
-            catNode = obj;
-            catBaseScaleY = obj.scale.y;
-          } else if (obj.name === 'Socket_Lamp_Bulb') {
-            const worldPos = new THREE.Vector3();
-            obj.getWorldPosition(worldPos);
-            lampPointLight.position.copy(worldPos);
-            lampHaloSprite.position.copy(worldPos);
-          } else if (obj.name === 'LIB03_InnerCandleFlame') {
-            candleFlameNode = obj;
-          } else if (obj.name.startsWith('Socket_Wall_Clip_')) {
-            polaroidPivots.push(obj);
+      root.traverse((obj) => {
+        if (obj.name === 'Hero_AI01_SleepingCat') {
+          catNode = obj;
+          catBaseScaleY = obj.scale.y;
+        } else if (obj.name === 'Socket_Lamp_Bulb') {
+          const worldPos = new THREE.Vector3();
+          obj.getWorldPosition(worldPos);
+          lampPointLight.position.set(worldPos.x, worldPos.y - 0.05, worldPos.z);
+          lampHaloSprite.position.set(worldPos.x, worldPos.y - 0.07, worldPos.z);
+        } else if (obj.name === 'LIB03_InnerCandleFlame') {
+          candleFlameNode = obj;
+        } else if (obj.name.startsWith('Socket_Wall_Clip_')) {
+          polaroidPivots.push(obj);
+        } else if (obj.name === 'Outside_TreeCanopyArc') {
+          treeCanopyArcNode = obj;
+          treeCanopyBaseRotY = obj.rotation.y;
+        }
+
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          clickableMeshes.push(mesh);
+
+          if (mesh.name.startsWith('PolaroidPhoto_')) {
+            const m = /(\d+)$/.exec(mesh.name);
+            if (m) {
+              const idx = Math.max(0, parseInt(m[1], 10) - 1);
+              mesh.material = (mesh.material as THREE.MeshStandardMaterial).clone();
+              polaroidPhotoMeshes.set(idx, mesh);
+              defaultPolaroidTex.set(idx, (mesh.material as THREE.MeshStandardMaterial).map);
+            }
           }
 
-          if ((obj as THREE.Mesh).isMesh) {
-            const mesh = obj as THREE.Mesh;
-            clickableMeshes.push(mesh);
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          const upgradedMats = mats.map((rawMat) => {
+            if (!rawMat) return rawMat;
+            const std = rawMat as THREE.MeshStandardMaterial;
 
-            if (mesh.name.startsWith('PolaroidPhoto_')) {
-              const m = /(\d+)$/.exec(mesh.name);
-              if (m) {
-                const idx = Math.max(0, parseInt(m[1], 10) - 1);
-                mesh.material = (mesh.material as THREE.MeshStandardMaterial).clone();
-                polaroidPhotoMeshes.set(idx, mesh);
-                defaultPolaroidTex.set(idx, (mesh.material as THREE.MeshStandardMaterial).map);
-              }
+            if (std.name === 'Mat_LampAmberDome') {
+              lampShadeMat = new THREE.MeshPhysicalMaterial({
+                name: std.name,
+                color: new THREE.Color('#D98632'),
+                roughness: 0.18,
+                metalness: 0.0,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.12,
+                envMapIntensity: 1.15,
+                emissive: new THREE.Color('#FF9638'),
+                emissiveIntensity: 0.95,
+                transparent: true,
+                opacity: 0.62,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+              });
+              return lampShadeMat;
             }
 
-            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-            for (const rawMat of mats) {
-              if (!rawMat || seenMats.has(rawMat)) continue;
-              seenMats.add(rawMat);
-              const std = rawMat as THREE.MeshStandardMaterial;
+            if (
+              std.name === 'Mat_AmberJarGlass' ||
+              std.name === 'Mat_DarkroomAmberBottle'
+            ) {
+              const isJar = std.name === 'Mat_AmberJarGlass';
+              return new THREE.MeshPhysicalMaterial({
+                name: std.name,
+                color: isJar
+                  ? new THREE.Color('#DF7E12')
+                  : new THREE.Color('#4E1A04'),
+                roughness: isJar ? 0.08 : 0.06,
+                metalness: 0.0,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.05,
+                envMapIntensity: 1.95,
+                emissive: isJar
+                  ? new THREE.Color('#FF7A10')
+                  : new THREE.Color('#5A1C03'),
+                emissiveIntensity: isJar ? 0.18 : 0.025,
+                transparent: true,
+                opacity: isJar ? 0.44 : 0.84,
+                depthWrite: false,
+              });
+            }
 
+            if (std.name === 'Mat_WindowArchGlass' || std.name === 'alarm_clock_01_Glass') {
+              return new THREE.MeshPhysicalMaterial({
+                name: std.name,
+                color: new THREE.Color('#DCE8FA'),
+                roughness: 0.05,
+                metalness: 0.0,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.04,
+                envMapIntensity: 1.35,
+                transparent: true,
+                opacity: std.name === 'Mat_WindowArchGlass' ? 0.10 : 0.12,
+                depthWrite: false,
+              });
+            }
+
+            if (std.name === 'Mat_CeramicMug') {
+              return new THREE.MeshPhysicalMaterial({
+                name: std.name,
+                color: new THREE.Color('#7A6652'),
+                roughness: 0.28,
+                metalness: 0.0,
+                clearcoat: 0.65,
+                clearcoatRoughness: 0.22,
+                envMapIntensity: 1.35,
+              });
+            }
+
+            if (!seenMats.has(rawMat)) {
+              seenMats.add(rawMat);
+              const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+              for (const t of [std.map, std.normalMap, std.roughnessMap, std.emissiveMap, std.aoMap]) {
+                if (t) {
+                  t.anisotropy = maxAniso;
+                }
+              }
               if (std.name === 'Mat_BulbCore') {
+                std.emissive = new THREE.Color('#FFD08A');
                 lampBulbMat = std;
               } else if (std.name === 'Mat_NightSkyTex') {
                 nightSkyMat = std;
                 bakedNightSkyTex = std.map;
+              } else if (std.name === 'Mat_WindowTreeCanopyArc') {
+                std.transparent = true;
+                std.depthWrite = false;
+                std.side = THREE.DoubleSide;
+                std.needsUpdate = true;
+              } else if (std.name === 'Mat_CatContactDecal') {
+                std.transparent = true;
+                std.depthWrite = false;
+                std.polygonOffset = true;
+                std.polygonOffsetFactor = -1;
+                std.needsUpdate = true;
               }
 
               // Convert Blender's embedded glTF Occlusion slot (TEXCOORD_1) into full RGB Cycles Lightmap!
@@ -599,18 +872,53 @@ export default function RoomScene3DDom({
                 lightmappedMats.push(std);
               }
             }
-          }
-        });
+            return rawMat;
+          });
+          mesh.material = Array.isArray(mesh.material) ? upgradedMats : upgradedMats[0];
+        }
+      });
 
-        scene.add(root);
-        applyMoodToRig(moodRef.current);
-        syncPrintsToMeshes(printsRef.current);
+      scene.add(root);
+      applyMoodToRig(moodRef.current);
+      syncPrintsToMeshes(printsRef.current);
+    };
+
+    void loadRoomGlbBuffer({
+      resolvedUrl: resolveGlbUrl(),
+      pageHref: window.location.href,
+      initNativeGlbRead: (uri) => {
+        if (!onInitGlbReadRef.current) {
+          return Promise.reject(new Error('Native GLB reader unavailable'));
+        }
+        return onInitGlbReadRef.current(uri);
       },
-      undefined,
-      () => {
-        // Keep background room shell gracefully if asset load fails
+      readNativeGlbChunk: (offset, length) => {
+        if (!onReadGlbChunkRef.current) {
+          return Promise.reject(new Error('Native GLB chunk reader unavailable'));
+        }
+        return onReadGlbChunkRef.current(offset, length);
       },
-    );
+    })
+      .then((arrayBuffer) => {
+        if (disposed) return;
+        loader.parse(
+          arrayBuffer,
+          '',
+          handleGltfLoaded,
+          (err) => {
+            if (!disposed) {
+              console.error('[RoomScene3DDom] GLTFLoader.parse failed:', err);
+              setLoadError('房间模型解析失败，请轻触重试');
+            }
+          },
+        );
+      })
+      .catch((err) => {
+        if (!disposed) {
+          console.error('[RoomScene3DDom] loadRoomGlbBuffer failed:', err);
+          setLoadError('房间模型加载失败，请轻触重试');
+        }
+      });
 
     // Touch / Pointer Gesture & Diegetic Raycasting (Zero Floating Dots!)
     const raycaster = new THREE.Raycaster();
@@ -729,6 +1037,8 @@ export default function RoomScene3DDom({
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
+      composer?.setSize(nw, nh);
+      bloomPass?.resolution.set(nw, nh);
     };
     window.addEventListener('resize', onResize);
 
@@ -794,6 +1104,17 @@ export default function RoomScene3DDom({
         candleFlameNode.scale.y = 1.75 * flk;
       }
 
+      // 4b. Exterior tree canopy arc gentle breeze sway & warm floating dust motes
+      if (treeCanopyArcNode) {
+        treeCanopyArcNode.rotation.y = treeCanopyBaseRotY + Math.sin(elapsed * 0.55) * 0.004;
+      }
+      const dAttr = dustGeo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < dustCount; i += 1) {
+        const seed = dustSeed[i];
+        dAttr.setY(i, 0.85 + (((seed * 0.13 + elapsed * 0.018) % 1) * 1.45));
+      }
+      dAttr.needsUpdate = true;
+
       // 5. Warm Lamp Resonance ripple & co-presence twin-glow breath
       if (resonanceBoost > 0.001) {
         resonanceBoost = Math.max(0, resonanceBoost - dt * 1.15);
@@ -802,7 +1123,7 @@ export default function RoomScene3DDom({
       if (preset.lampPointIntensity > 0) {
         const coPresenceBreath = partnerRef.current ? 0.14 + Math.sin(elapsed * 2.6) * 0.08 : 0;
         const pulseScale = 1.0 + Math.sin(elapsed * 2.1) * 0.03 + resonanceBoost * 0.45 + coPresenceBreath;
-        lampHaloSprite.scale.set(0.58 * pulseScale, 0.58 * pulseScale, 1);
+        lampHaloSprite.scale.set(0.32 * pulseScale, 0.32 * pulseScale, 1);
         lampPointLight.intensity = preset.lampPointIntensity * (1.0 + resonanceBoost * 0.65 + coPresenceBreath * 0.5);
       }
 
@@ -816,7 +1137,21 @@ export default function RoomScene3DDom({
         }
       }
 
-      renderer.render(scene, camera);
+      if (composer) {
+        try {
+          composer.render();
+        } catch (err) {
+          console.warn('[RoomScene3DDom] Composer render failed, falling back:', err);
+          composer.dispose();
+          composerRT?.dispose();
+          composer = null;
+          bloomPass = null;
+          composerRT = null;
+          renderer.render(scene, camera);
+        }
+      } else {
+        renderer.render(scene, camera);
+      }
     };
 
     const setLoopActive = (shouldRun: boolean) => {
@@ -861,10 +1196,15 @@ export default function RoomScene3DDom({
       window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       haloTex.dispose();
+      dustGeo.dispose();
+      dustMat.dispose();
       dynamicSkyTex.dispose();
+      warmEnvTex.dispose();
+      composer?.dispose();
+      composerRT?.dispose();
       renderer.dispose();
     };
-  }, [webgl2Supported]);
+  }, [webgl2Supported, reloadSeq]);
 
   return (
     <div
@@ -896,6 +1236,38 @@ export default function RoomScene3DDom({
           }}
         >
           当前设备环境未启用硬件 WebGL2，可在真机或现代浏览器中体验完整 3D 沉浸房间。
+        </div>
+      ) : null}
+      {webgl2Supported && loadError ? (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setLoadError(null);
+              setReloadSeq((n) => n + 1);
+            }}
+            style={{
+              pointerEvents: 'auto',
+              padding: '10px 18px',
+              borderRadius: 20,
+              border: '1px solid rgba(221, 161, 94, 0.5)',
+              backgroundColor: 'rgba(22, 18, 15, 0.88)',
+              color: '#F4D5A6',
+              fontSize: 13,
+              cursor: 'pointer',
+            }}
+          >
+            {loadError}
+          </button>
         </div>
       ) : null}
     </div>

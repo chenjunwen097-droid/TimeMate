@@ -46,8 +46,8 @@ export const ROOM_STATIONS: Record<RoomStationId, RoomStationSpec> = {
     id: 'center',
     label: '全屋环视',
     hint: '单指左右拖动 360° 环视整间屋子 · 轻触器物平滑走近',
-    position: [0.0, 1.44, 0.15],
-    lookAt: [-0.15, 1.26, -1.65],
+    position: [0.0, 1.48, 0.42],
+    lookAt: [-0.15, 1.24, -1.65],
     fov: 52,
     yawLimitDeg: null,
     pitchMinDeg: -20,
@@ -57,8 +57,8 @@ export const ROOM_STATIONS: Record<RoomStationId, RoomStationSpec> = {
     id: 'desk',
     label: '窗前书桌',
     hint: '轻触暖灯传递共鸣 · 轻触胶片暗盒显影冲印 · 轻触日记书写',
-    position: [-0.42, 1.38, -0.42],
-    lookAt: [-0.26, 1.16, -1.68],
+    position: [-0.92, 1.40, -0.48],
+    lookAt: [-0.08, 1.18, -1.72],
     fov: 52,
     yawLimitDeg: 32,
     pitchMinDeg: -22,
@@ -68,8 +68,8 @@ export const ROOM_STATIONS: Record<RoomStationId, RoomStationSpec> = {
     id: 'bookshelf',
     label: '胡桃木书架',
     hint: '轻触麦麦聊聊心事 · 轻触第 2 层皮质手账打开私密日记',
-    position: [1.08, 1.38, -0.52],
-    lookAt: [1.24, 1.28, -1.86],
+    position: [-0.72, 1.40, 0.42],
+    lookAt: [1.24, 1.30, -1.86],
     fov: 52,
     yawLimitDeg: 28,
     pitchMinDeg: -20,
@@ -79,8 +79,8 @@ export const ROOM_STATIONS: Record<RoomStationId, RoomStationSpec> = {
     id: 'photowall',
     label: '晾片照片墙',
     hint: '轻触挂墙拍立得翻转看背面手记 · 轻触暗房台打开胶片冲印',
-    position: [-0.62, 1.42, -0.22],
-    lookAt: [-2.22, 1.34, -0.24],
+    position: [-0.28, 1.44, 0.72],
+    lookAt: [-2.12, 1.22, -0.22],
     fov: 52,
     yawLimitDeg: 32,
     pitchMinDeg: -18,
@@ -89,9 +89,9 @@ export const ROOM_STATIONS: Record<RoomStationId, RoomStationSpec> = {
   sofa: {
     id: 'sofa',
     label: '沙发与小猫',
-    hint: '橘白小猫在针织搭毯上轻轻呼吸 · 茶几琥珀烛光静静守候',
-    position: [0.48, 1.32, 0.92],
-    lookAt: [-1.02, 0.62, 0.54],
+    hint: '橘白小猫在燕麦布艺沙发与针织毯上轻轻呼吸 · 茶几琥珀烛光静静守候',
+    position: [0.96, 1.44, 1.18],
+    lookAt: [-1.02, 0.72, 0.42],
     fov: 52,
     yawLimitDeg: 32,
     pitchMinDeg: -18,
@@ -101,8 +101,8 @@ export const ROOM_STATIONS: Record<RoomStationId, RoomStationSpec> = {
     id: 'bed',
     label: '休憩床铺',
     hint: '温润胡桃木与燕麦炭灰拼色床铺 · 床头暖光壁灯柔和漫射',
-    position: [-0.18, 1.36, 0.52],
-    lookAt: [1.44, 0.72, 0.72],
+    position: [-0.94, 1.44, -0.46],
+    lookAt: [1.42, 1.06, 0.44],
     fov: 52,
     yawLimitDeg: 30,
     pitchMinDeg: -18,
@@ -112,7 +112,7 @@ export const ROOM_STATIONS: Record<RoomStationId, RoomStationSpec> = {
     id: 'door',
     label: '玄关房门',
     hint: '实木雕板门与暖光磨砂气窗 · 再次轻触房门可离开房间',
-    position: [0.46, 1.42, -0.66],
+    position: [-0.12, 1.46, 0.36],
     lookAt: [2.26, 1.28, -0.92],
     fov: 52,
     yawLimitDeg: 28,
@@ -159,6 +159,7 @@ export function resolveMeshInteraction(nodeNames: string[]): {
     if (
       name.startsWith('WinGlass') ||
       name.startsWith('Outside_NightBackdrop') ||
+      name.startsWith('Outside_TreeCanopyArc') ||
       name.startsWith('WinFrame_') ||
       name.startsWith('WinMullion_') ||
       name.startsWith('Hero_AI03_VinylPlayer')
@@ -169,7 +170,7 @@ export function resolveMeshInteraction(nodeNames: string[]): {
       return { station: 'door', propAction: 'entry_door' };
     }
     if (
-      name.startsWith('LIB01_AI_SofaBlanket') ||
+      name.startsWith('LIB01_') ||
       name.startsWith('Hero_AI01_SleepingCat') ||
       name.startsWith('LIB03_')
     ) {

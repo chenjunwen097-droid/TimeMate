@@ -2,6 +2,11 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ImmersiveRoomScreen } from '@/room/ImmersiveRoomScreen';
+import {
+  computeBase64ByteLength,
+  loadRoomGlbBuffer,
+  toNativeReadableGlbUri,
+} from '@/room/roomAssetLoader';
 import { resolveRoomScene, ROOM_SCENE_META } from '@/room/roomConfig';
 import {
   resolveMeshInteraction,
@@ -114,5 +119,79 @@ describe('3D Immersive Room Camera Graph, Diurnal Atmospheres & Sanctuary UI', (
     expect(screen.getByText('窗景氛围与房间偏好')).toBeTruthy();
     expect(screen.getAllByText('晴空午后').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('雨夜窗景').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('converts Android file:///android_asset GLB URLs to asset:/// and preserves iOS file:/// while skipping HTTP(S)', () => {
+    expect(
+      toNativeReadableGlbUri(
+        'assets/assets/room/immersive-room.a965910f5ac2cab8b7d06a39698764e0.glb',
+        'file:///android_asset/www.bundle/7f0e2498bb7d8d2827956e30cd14e1fa.html',
+      ),
+    ).toBe(
+      'asset:///www.bundle/assets/assets/room/immersive-room.a965910f5ac2cab8b7d06a39698764e0.glb',
+    );
+
+    expect(
+      toNativeReadableGlbUri(
+        'assets/assets/room/immersive-room.glb',
+        'file:///var/containers/Bundle/Application/1234/TimeMate.app/www.bundle/index.html',
+      ),
+    ).toBe(
+      'file:///var/containers/Bundle/Application/1234/TimeMate.app/www.bundle/assets/assets/room/immersive-room.glb',
+    );
+
+    expect(
+      toNativeReadableGlbUri(
+        'assets/assets/room/immersive-room.glb',
+        'http://localhost:8081/_expo/@dom/index.html',
+      ),
+    ).toBeNull();
+    expect(
+      toNativeReadableGlbUri(
+        'https://cdn.example.com/room.glb',
+        'https://app.example.com/',
+      ),
+    ).toBeNull();
+
+    expect(() =>
+      toNativeReadableGlbUri(
+        '../../secret.glb',
+        'file:///android_asset/www.bundle/index.html',
+      ),
+    ).toThrow('Invalid room GLB URI');
+  });
+
+  it('reassembles multi-chunk Base64 GLB payloads over file:///android_asset without calling fetch', async () => {
+    // 16-byte synthetic glTF binary header ("glTF" + version 2 + length 16)
+    const raw = new Uint8Array([
+      0x67, 0x6c, 0x54, 0x46,
+      0x02, 0x00, 0x00, 0x00,
+      0x10, 0x00, 0x00, 0x00,
+      0x4a, 0x53, 0x4f, 0x4e,
+    ]);
+    const fullB64 = globalThis.btoa(String.fromCharCode(...raw));
+    const chunkChars = 8; // divisible by 4 -> splits into 3 chunks (8, 8, 8)
+    const fetchMock = jest.fn();
+
+    const buf = await loadRoomGlbBuffer({
+      resolvedUrl: 'assets/assets/room/immersive-room.glb',
+      pageHref: 'file:///android_asset/www.bundle/7f0e2498.html',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      initNativeGlbRead: async (nativeUri) => {
+        expect(nativeUri).toBe(
+          'asset:///www.bundle/assets/assets/room/immersive-room.glb',
+        );
+        return {
+          totalChars: fullB64.length,
+          totalBytes: computeBase64ByteLength(fullB64),
+          chunkChars,
+        };
+      },
+      readNativeGlbChunk: async (offset, length) =>
+        fullB64.slice(offset, offset + length),
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(new Uint8Array(buf)).toEqual(raw);
   });
 });

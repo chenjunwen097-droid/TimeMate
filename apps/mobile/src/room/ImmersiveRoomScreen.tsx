@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { EncodingType, readAsStringAsync } from 'expo-file-system/legacy';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -33,6 +34,11 @@ import { AtmosphereSheet } from './AtmosphereSheet';
 import { FilmDarkroomModal } from './FilmDarkroomModal';
 import { PhotoWallModal } from './PhotoWallModal';
 import { resolveRoomScene, ROOM_SCENE_META } from './roomConfig';
+import {
+  computeBase64ByteLength,
+  GLB_BRIDGE_CHUNK_CHARS,
+  type GlbBridgeMeta,
+} from './roomAssetLoader';
 import RoomScene3DDom, { type WallPrintItem } from './RoomScene3DDom';
 import {
   ROOM_STATION_ORDER,
@@ -124,6 +130,41 @@ export function ImmersiveRoomScreen() {
   useEffect(() => {
     currentUserIdRef.current = user?.id;
   }, [user?.id]);
+
+  const glbTransferCacheRef = useRef<string | null>(null);
+  useEffect(() => {
+    return () => {
+      glbTransferCacheRef.current = null;
+    };
+  }, []);
+
+  const handleInitGlbRead = useCallback(async (nativeUri: string): Promise<GlbBridgeMeta> => {
+    const isAllowed =
+      (nativeUri.startsWith('asset:///www.bundle/') || nativeUri.startsWith('file:///')) &&
+      nativeUri.endsWith('.glb') &&
+      !nativeUri.includes('..');
+    if (!isAllowed) {
+      throw new Error('Unsupported native GLB URI');
+    }
+    const b64 = await readAsStringAsync(nativeUri, {
+      encoding: EncodingType.Base64,
+    });
+    glbTransferCacheRef.current = b64;
+    return {
+      totalChars: b64.length,
+      totalBytes: computeBase64ByteLength(b64),
+      chunkChars: GLB_BRIDGE_CHUNK_CHARS,
+    };
+  }, []);
+
+  const handleReadGlbChunk = useCallback(async (offset: number, length: number): Promise<string> => {
+    const src = glbTransferCacheRef.current ?? '';
+    const chunk = src.slice(offset, offset + length);
+    if (offset + length >= src.length) {
+      glbTransferCacheRef.current = null;
+    }
+    return chunk;
+  }, []);
 
   useEffect(() => {
     if (!roomState.paired || !roomState.couple_id || !accessToken) {
@@ -363,6 +404,8 @@ export function ImmersiveRoomScreen() {
             prints={wallPrintItems}
             onStationChange={setActiveStation}
             onPropAction={handlePropAction}
+            onInitGlbRead={handleInitGlbRead}
+            onReadGlbChunk={handleReadGlbChunk}
             dom={{
               scrollEnabled: false,
               bounces: false,

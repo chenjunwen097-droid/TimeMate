@@ -1,0 +1,407 @@
+{
+  "models": {
+    "sofa": [
+      [
+        "sofa_02",
+        "Sofa 02",
+        87066
+      ],
+      [
+        "sofa_03",
+        "Sofa 03",
+        58820
+      ],
+      [
+        "Sofa_01",
+        "Sofa 01",
+        51327
+      ],
+      [
+        "ArmChair_01",
+        "Arm Chair 01",
+        33257
+      ],
+      [
+        "mid_century_lounge_chair",
+        "Mid Century Lounge Chair",
+        23495
+      ],
+      [
+        "chinese_armchair",
+        "Chinese Armchair",
+        8594
+      ]
+    ],
+    "bed": [
+      [
+        "alarm_clock_01",
+        "Alarm Clock 01",
+        48726
+      ],
+      [
+        "GothicBed_01",
+        "Gothic Bed 01",
+        37238
+      ],
+      [
+        "throw_pillows_01",
+        "Throw Pillows 01",
+        23591
+      ],
+      [
+        "side_table_01",
+        "Side Table 01",
+        21874
+      ],
+      [
+        "painted_wooden_nightstand",
+        "Painted Wooden Nightstand",
+        8747
+      ],
+      [
+        "vintage_day_bed",
+        "Vintage Day Bed",
+        4217
+      ]
+    ],
+    "coffee_table": [
+      [
+        "coffee_table_round_01",
+        "Coffee Table Round 01",
+        28525
+      ],
+      [
+        "side_table_01",
+        "Side Table 01",
+        21874
+      ],
+      [
+        "wooden_stool_02",
+        "Wooden Stool 02",
+        18707
+      ],
+      [
+        "modern_coffee_table_01",
+        "Modern Coffee Table 01",
+        18203
+      ],
+      [
+        "side_table_tall_01",
+        "Side Table Tall 01",
+        15089
+      ],
+      [
+        "painted_wooden_stool",
+        "Painted Wooden Stool",
+        13241
+      ]
+    ],
+    "mug_cup": [
+      [
+        "grass_bermuda_01",
+        "Grass Bermuda 01",
+        107459
+      ],
+      [
+        "fern_02",
+        "Fern 02",
+        85399
+      ],
+      [
+        "ship_pinnace",
+        "Ship Pinnace",
+        58394
+      ],
+      [
+        "tea_set_01",
+        "Tea Set 01",
+        55204
+      ],
+      [
+        "shrub_sorrel_01",
+        "Shrub Sorrel 01",
+        47880
+      ],
+      [
+        "CoffeeCart_01",
+        "Coffee Cart 01",
+        45187
+      ]
+    ],
+    "bottles_jars": [
+      [
+        "potted_plant_02",
+        "Potted Plant 02",
+        111709
+      ],
+      [
+        "potted_plant_01",
+        "Potted Plant 01",
+        64658
+      ],
+      [
+        "wine_bottles_01",
+        "Wine Bottles 01",
+        63131
+      ],
+      [
+        "brass_candleholders",
+        "Brass Candleholders",
+        29981
+      ],
+      [
+        "brass_vase_03",
+        "Brass Vase 03",
+        27907
+      ],
+      [
+        "antique_ceramic_vase_01",
+        "Antique Ceramic Vase 01",
+        25058
+      ]
+    ],
+    "books": [
+      [
+        "decorative_book_set_01",
+        "Decorative Book Set 01",
+        67621
+      ],
+      [
+        "book_encyclopedia_set_01",
+        "Book Encyclopedia Set 01",
+        48835
+      ],
+      [
+        "steel_frame_shelves_01",
+        "Steel Frame Shelves 01",
+        33323
+      ],
+      [
+        "wooden_display_shelves_01",
+        "Wooden Display Shelves 01",
+        23790
+      ],
+      [
+        "Shelf_01",
+        "Shelf 01",
+        20041
+      ],
+      [
+        "steel_frame_shelves_02",
+        "Steel Frame Shelves 02",
+        18192
+      ]
+    ],
+    "plants": [
+      [
+        "grass_medium_01",
+        "Grass Medium 01",
+        255470
+      ],
+      [
+        "tree_small_02",
+        "Tree Small 02",
+        170452
+      ],
+      [
+        "jacaranda_tree",
+        "Jacaranda Tree",
+        153301
+      ],
+      [
+        "potted_plant_02",
+        "Potted Plant 02",
+        111709
+      ],
+      [
+        "grass_bermuda_01",
+        "Grass Bermuda 01",
+        107459
+      ],
+      [
+        "island_tree_02",
+        "Island Tree 02",
+        93010
+      ]
+    ],
+    "lamp_sconce": [
+      [
+        "Lantern_01",
+        "Lantern 01",
+        67102
+      ],
+      [
+        "Chandelier_03",
+        "Chandelier 03",
+        38472
+      ],
+      [
+        "Chandelier_01",
+        "Chandelier 01",
+        35579
+      ],
+      [
+        "street_lamp_01",
+        "Street Lamp 01",
+        33722
+      ],
+      [
+        "modern_ceiling_lamp_01",
+        "Modern Ceiling Lamp 01",
+        30455
+      ],
+      [
+        "brass_candleholders",
+        "Brass Candleholders",
+        29981
+      ]
+    ],
+    "rug": [
+      [
+        "boulder_01",
+        "Boulder 01",
+        49306
+      ],
+      [
+        "coastal_cliff_04",
+        "Coastal Cliff 04",
+        27419
+      ],
+      [
+        "exterior_aircon_unit",
+        "Exterior Aircon Unit",
+        26611
+      ],
+      [
+        "namaqualand_cliff_02",
+        "Namaqualand Cliff 02",
+        24964
+      ],
+      [
+        "coast_rocks_05",
+        "Coast Rocks 05",
+        21573
+      ],
+      [
+        "coastal_cliff_02",
+        "Coastal Cliff 02",
+        18117
+      ]
+    ],
+    "camera_vintage": [
+      [
+        "Camera_01",
+        "Camera 01",
+        114986
+      ],
+      [
+        "Television_01",
+        "Television 01",
+        91906
+      ],
+      [
+        "Lantern_01",
+        "Lantern 01",
+        67102
+      ],
+      [
+        "Barrel_01",
+        "Barrel_01",
+        61239
+      ],
+      [
+        "sofa_03",
+        "Sofa 03",
+        58820
+      ],
+      [
+        "chess_set",
+        "Chess Set",
+        57411
+      ]
+    ]
+  },
+  "textures": {
+    "dark_walnut_wood": [
+      [
+        "oak_veneer_01",
+        "Oak Veneer 01",
+        432764
+      ],
+      [
+        "wood_floor",
+        "Wood Floor",
+        297935
+      ],
+      [
+        "dark_wood",
+        "Dark Wood",
+        223712
+      ],
+      [
+        "kitchen_wood",
+        "Kitchen Wood",
+        216836
+      ],
+      [
+        "wood_planks_dirt",
+        "Wood Planks Dirt",
+        153117
+      ]
+    ],
+    "plaster_wall": [
+      [
+        "painted_plaster_wall",
+        "Painted Plaster Wall",
+        315806
+      ],
+      [
+        "white_plaster_02",
+        "White Plaster 02",
+        229615
+      ],
+      [
+        "concrete_layers_02",
+        "Concrete Layers 02",
+        138868
+      ],
+      [
+        "cracked_concrete_wall",
+        "Cracked Concrete Wall",
+        137926
+      ],
+      [
+        "grey_plaster",
+        "Grey Plaster",
+        126736
+      ]
+    ],
+    "fabric_linen": [
+      [
+        "fabric_pattern_07",
+        "Fabric Pattern 07",
+        339622
+      ],
+      [
+        "denmin_fabric_02",
+        "Denim Fabric 02",
+        195749
+      ],
+      [
+        "fabric_pattern_05",
+        "Fabric Pattern 05",
+        170773
+      ],
+      [
+        "fabric_leather_02",
+        "Fabric Leather 02",
+        121947
+      ],
+      [
+        "denim_fabric",
+        "Denim Fabric",
+        97734
+      ]
+    ]
+  }
+}
