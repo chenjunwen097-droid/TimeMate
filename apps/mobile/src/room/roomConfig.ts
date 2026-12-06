@@ -4,6 +4,8 @@ import type { ResolvedRoomScene, RoomAtmosphere } from '@/api/room';
 
 export const ROOM_ASPECT_RATIO = 1920 / 1072;
 
+export const ROOM_OVERVIEW_COVER: ImageSourcePropType = require('../../assets/room/room-overview-cover.webp');
+
 export const ROOM_BACKDROPS: Record<ResolvedRoomScene, ImageSourcePropType> = {
   morning_glow: require('../../assets/room/study-morning-glow.webp'),
   sunny_afternoon: require('../../assets/room/study-sunny-afternoon.webp'),
