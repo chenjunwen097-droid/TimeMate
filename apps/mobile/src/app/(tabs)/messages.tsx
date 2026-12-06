@@ -260,9 +260,18 @@ export function MessagesScreenView({
             {monitoringConsent?.monitoring_active ? (
               latestStateCard ? (
                 <View style={styles.stateAlertBox}>
-                  <Text numberOfLines={2} style={styles.stateAlertText}>
+                  <Text numberOfLines={3} style={styles.stateAlertText}>
                     {latestStateCard.content}
                   </Text>
+                  {latestStateCard.signals && latestStateCard.signals.length > 0 ? (
+                    <View style={styles.reassuranceRow}>
+                      {latestStateCard.signals.slice(0, 2).map((signal) => (
+                        <View key={signal} style={styles.reassurancePill}>
+                          <Text style={styles.reassuranceText}>{signal}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
                   <View style={styles.stateAlertFooter}>
                     <Text style={styles.stateAlertTime}>
                       {formatChatTime(latestStateCard.created_at, now)}
@@ -279,13 +288,22 @@ export function MessagesScreenView({
                   </View>
                 </View>
               ) : (
-                <Text style={styles.insightBody}>
-                  近期沟通平稳，麦麦正在安静守护你们的授权对话。
-                </Text>
+                <View style={styles.calmStateWrap}>
+                  <Text style={styles.insightBody}>
+                    近期沟通平稳，麦麦正在安静守护你们的授权对话。
+                  </Text>
+                  <View style={styles.reassuranceRow}>
+                    {['每 5 轮轻度感知', '不读私密吐槽', '不回溯历史'].map((tag) => (
+                      <View key={tag} style={styles.reassurancePill}>
+                        <Text style={styles.reassuranceText}>{tag}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
               )
             ) : monitoringConsent?.own_consent ? (
               <Text style={styles.insightBody}>
-                你已开启沟通守护，等待伴侣同意后生效。
+                你已开启沟通守护，等待 {partnerName} 同意后生效。
               </Text>
             ) : (
               <View style={styles.insightPromptRow}>
@@ -304,6 +322,10 @@ export function MessagesScreenView({
                 ) : null}
               </View>
             )}
+            <Text style={styles.dualConsentLine}>
+              你：{monitoringConsent?.own_consent ? '已开启' : '未开启'} ·{' '}
+              {partnerName}：{monitoringConsent?.partner_consent ? '已开启' : '未开启'}
+            </Text>
           </View>
         ) : null}
 
@@ -312,6 +334,11 @@ export function MessagesScreenView({
             <View style={styles.insightCardTitleRow}>
               <Ionicons name="sparkles-outline" size={16} color={colors.amberBright} />
               <Text style={styles.insightCardTitle}>麦麦记住的偏好</Text>
+              {privateMemories.length > 0 ? (
+                <View style={styles.countPill}>
+                  <Text style={styles.countPillText}>{privateMemories.length} 条</Text>
+                </View>
+              ) : null}
             </View>
             {onOpenMaMaiSettings ? (
               <Pressable
@@ -327,27 +354,62 @@ export function MessagesScreenView({
           {visibleMemories.length > 0 ? (
             <View style={styles.memoryList}>
               {visibleMemories.map((item) => (
-                <View key={item.id} style={styles.memoryChipRow}>
+                <View key={item.id} style={styles.memoryItemCard}>
                   <View style={styles.memoryCategoryPill}>
                     <Text style={styles.memoryCategoryText}>
                       {MEMORY_CATEGORY_LABELS[item.category] ?? '沟通偏好'}
                     </Text>
                   </View>
-                  <Text numberOfLines={1} style={styles.memorySummaryText}>
+                  <Text numberOfLines={3} style={styles.memorySummaryText}>
                     {item.summary}
                   </Text>
                 </View>
               ))}
-              {remainingMemoryCount > 0 ? (
+              <View style={styles.memoryFooterRow}>
                 <Text style={styles.memoryMoreText}>
-                  还有 {remainingMemoryCount} 条，点右上角管理查看
+                  {remainingMemoryCount > 0
+                    ? `共记住 ${privateMemories.length} 条（还有 ${remainingMemoryCount} 条）· 伴侣不可见`
+                    : `共记住 ${privateMemories.length} 条 · 伴侣不可见`}
                 </Text>
-              ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="补充偏好"
+                  onPress={onOpenMaMai}
+                  style={({ pressed }) => [styles.subtleCta, pressed && styles.pressed]}
+                >
+                  <Text style={styles.subtleCtaText}>补充偏好</Text>
+                </Pressable>
+              </View>
             </View>
           ) : (
-            <Text style={styles.insightBody}>
-              还没有记住个人偏好，和麦麦聊聊你的沟通习惯后会展示在这里。
-            </Text>
+            <View style={styles.memoryEmptyWrap}>
+              <Text style={styles.insightBody}>
+                和麦麦聊天时，它会帮你私密记下这 3 类习惯，让每次表达更合拍：
+              </Text>
+              <View style={styles.memoryList}>
+                {[
+                  ['沟通偏好', '例：忙碌前先简单说一声，不用长篇回复'],
+                  ['情绪触发点', '例：很久没回且没说明时容易胡思乱想'],
+                  ['安抚方式', '例：委屈时先被听见和抱抱，不急着听道理'],
+                ].map(([label, sample]) => (
+                  <View key={label} style={styles.memoryItemCard}>
+                    <View style={styles.memoryCategoryPill}>
+                      <Text style={styles.memoryCategoryText}>{label}</Text>
+                    </View>
+                    <Text style={styles.memorySampleText}>{sample}</Text>
+                  </View>
+                ))}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="告诉麦麦我的习惯"
+                onPress={onOpenMaMai}
+                style={({ pressed }) => [styles.fullCta, pressed && styles.pressed]}
+              >
+                <Ionicons name="chatbubble-ellipses-outline" size={14} color={colors.amberOn} />
+                <Text style={styles.fullCtaText}>告诉麦麦我的习惯</Text>
+              </Pressable>
+            </View>
           )}
         </View>
       </View>
@@ -738,12 +800,55 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   memoryList: {
+    gap: 8,
+  },
+  calmStateWrap: {
+    gap: 8,
+  },
+  reassuranceRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
   },
-  memoryChipRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x2,
+  reassurancePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+  },
+  reassuranceText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+  },
+  dualConsentLine: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    paddingTop: 2,
+  },
+  countPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: colors.amberSoft,
+  },
+  countPillText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  memoryItemCard: {
+    padding: spacing.x2,
+    borderRadius: 12,
+    backgroundColor: 'rgba(24, 20, 17, 0.56)',
+    borderWidth: 1,
+    borderColor: colors.line,
+    gap: 4,
+    alignItems: 'flex-start',
   },
   memoryCategoryPill: {
     paddingHorizontal: 7,
@@ -758,16 +863,60 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   memorySummaryText: {
-    flex: 1,
     color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
+    lineHeight: 18,
   },
-  memoryMoreText: {
+  memorySampleText: {
     color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
+    lineHeight: 16,
+  },
+  memoryFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.x2,
     paddingTop: 2,
+  },
+  memoryMoreText: {
+    flex: 1,
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+  },
+  subtleCta: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 9,
+    backgroundColor: colors.amberSoft,
+  },
+  subtleCtaText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  memoryEmptyWrap: {
+    gap: spacing.x2,
+  },
+  fullCta: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: colors.amber,
+  },
+  fullCtaText: {
+    color: colors.amberOn,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '700',
   },
   pressed: {
     opacity: 0.78,

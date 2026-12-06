@@ -216,9 +216,13 @@ describe('Chat list', () => {
     await fireEvent.press(pairedScreen.getByLabelText('去麦麦聊聊'));
     expect(onOpenMaMai).toHaveBeenCalledTimes(1);
 
+    await fireEvent.press(pairedScreen.getByLabelText('补充偏好'));
+    expect(onOpenMaMai).toHaveBeenCalledTimes(2);
+
     await fireEvent.press(pairedScreen.getByLabelText('管理麦麦记住的偏好'));
     expect(onOpenMaMaiSettings).toHaveBeenCalledTimes(1);
 
+    const onOpenUnpairedMaMai = jest.fn();
     const unpairedScreen = await render(
       <SafeAreaProvider initialMetrics={metrics}>
         <MessagesScreenView
@@ -228,7 +232,7 @@ describe('Chat list', () => {
           mamaiLatest={null}
           mamaiUnread={false}
           privateMemories={[]}
-          onOpenMaMai={jest.fn()}
+          onOpenMaMai={onOpenUnpairedMaMai}
           onOpenPartner={jest.fn()}
           onOpenMaMaiSettings={onOpenMaMaiSettings}
         />
@@ -237,5 +241,10 @@ describe('Chat list', () => {
 
     expect(unpairedScreen.queryByText('麦麦沟通守护')).toBeNull();
     expect(unpairedScreen.getByText('麦麦记住的偏好')).toBeTruthy();
+    expect(unpairedScreen.getByText('沟通偏好')).toBeTruthy();
+    expect(unpairedScreen.getByText('情绪触发点')).toBeTruthy();
+    expect(unpairedScreen.getByText('安抚方式')).toBeTruthy();
+    await fireEvent.press(unpairedScreen.getByLabelText('告诉麦麦我的习惯'));
+    expect(onOpenUnpairedMaMai).toHaveBeenCalledTimes(1);
   });
 });
