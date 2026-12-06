@@ -197,45 +197,65 @@ function createHaloTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function drawSkylineOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, night: boolean): void {
-  // Distant hills
-  ctx.fillStyle = night ? '#0D1320' : 'rgba(42, 54, 72, 0.48)';
-  ctx.beginPath();
-  ctx.moveTo(0, h);
-  for (let x = 0; x <= w; x += 16) {
-    const nx = x / w;
-    const y = h * (0.66 - 0.032 * Math.sin(nx * 6.2 + 0.7) - 0.018 * Math.sin(nx * 13.5 - 0.5));
-    ctx.lineTo(x, y);
+function drawSoftCloudCluster(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scaleX: number,
+  scaleY: number,
+  seed: number,
+  topRgba: [number, number, number, number],
+  shadowRgba: [number, number, number, number],
+): void {
+  const puffs = 14;
+  // Pass 1: Soft shaded cloud base / underside
+  for (let i = 0; i < puffs; i += 1) {
+    const t = i / (puffs - 1) - 0.5;
+    const hash = Math.sin(seed * 19.31 + i * 7.13) * 0.5;
+    const px = cx + t * scaleX * 1.65 + hash * scaleX * 0.22;
+    const py = cy + scaleY * (0.18 + Math.abs(t) * 0.18) + Math.cos(seed + i * 3.7) * scaleY * 0.1;
+    const rx = scaleX * (0.28 + (1 - Math.abs(t) * 1.35) * 0.22);
+    const ry = scaleY * (0.42 + (1 - Math.abs(t) * 1.2) * 0.24);
+    const r = Math.max(8, (rx + ry) * 0.55);
+    const [sr, sg, sb, sa] = shadowRgba;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(rx / r, ry / r);
+    const g = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r);
+    g.addColorStop(0, `rgba(${sr}, ${sg}, ${sb}, ${sa})`);
+    g.addColorStop(0.6, `rgba(${sr}, ${sg}, ${sb}, ${(sa * 0.45).toFixed(3)})`);
+    g.addColorStop(1, `rgba(${sr}, ${sg}, ${sb}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
-  ctx.lineTo(w, h);
-  ctx.closePath();
-  ctx.fill();
 
-  // Architectural skyline silhouettes + tiny crisp lit windows at night
-  const bldgs: [number, number, number][] = [
-    [0.0, 0.09, 0.64], [0.08, 0.08, 0.59], [0.16, 0.10, 0.65],
-    [0.25, 0.07, 0.57], [0.32, 0.09, 0.62], [0.41, 0.10, 0.58],
-    [0.50, 0.08, 0.63], [0.58, 0.11, 0.60], [0.68, 0.09, 0.57],
-    [0.77, 0.11, 0.62], [0.87, 0.13, 0.60],
-  ];
-  for (let bi = 0; bi < bldgs.length; bi += 1) {
-    const [bx, bw, topY] = bldgs[bi];
-    const x0 = Math.floor(bx * w);
-    const bwPx = Math.ceil(bw * w);
-    const y0 = Math.floor(topY * h);
-    ctx.fillStyle = night ? (bi % 2 === 0 ? '#090D16' : '#0C1220') : 'rgba(32, 40, 56, 0.62)';
-    ctx.fillRect(x0, y0, bwPx, h - y0);
-    if (night) {
-      for (let wy = y0 + 8; wy < h - 18; wy += 9) {
-        for (let wx = x0 + 5; wx < x0 + bwPx - 5; wx += 7) {
-          const hash = ((wx * 37 + wy * 17 + bi * 13) % 100);
-          if (hash < 28) {
-            ctx.fillStyle = hash < 20 ? 'rgba(255, 204, 126, 0.85)' : 'rgba(220, 234, 252, 0.65)';
-            ctx.fillRect(wx, wy, 3, 4);
-          }
-        }
-      }
-    }
+  // Pass 2: Sunlit volumetric upper billows
+  for (let i = 0; i < puffs; i += 1) {
+    const t = i / (puffs - 1) - 0.5;
+    const dome = Math.cos(t * Math.PI * 0.92);
+    const jitterX = Math.sin(seed * 11.7 + i * 5.9) * scaleX * 0.16;
+    const jitterY = Math.cos(seed * 13.1 + i * 4.3) * scaleY * 0.14;
+    const px = cx + t * scaleX * 1.55 + jitterX;
+    const py = cy - dome * scaleY * 0.34 + jitterY;
+    const rx = scaleX * (0.24 + dome * 0.24);
+    const ry = scaleY * (0.36 + dome * 0.30);
+    const r = Math.max(8, (rx + ry) * 0.55);
+    const [tr, tg, tb, ta] = topRgba;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(rx / r, ry / r);
+    const g = ctx.createRadialGradient(-r * 0.12, -r * 0.18, r * 0.05, 0, 0, r);
+    g.addColorStop(0, `rgba(${tr}, ${tg}, ${tb}, ${ta})`);
+    g.addColorStop(0.55, `rgba(${tr}, ${tg}, ${tb}, ${(ta * 0.52).toFixed(3)})`);
+    g.addColorStop(1, `rgba(${tr}, ${tg}, ${tb}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 }
 
@@ -249,60 +269,196 @@ function paintWeatherSky(
   const grad = ctx.createLinearGradient(0, 0, 0, h);
 
   if (mood === 'morning_glow') {
-    grad.addColorStop(0.0, '#4E6C96');
-    grad.addColorStop(0.55, '#C89B7B');
-    grad.addColorStop(1.0, '#FFE0AE');
+    grad.addColorStop(0.0, '#5678A4');
+    grad.addColorStop(0.38, '#9598B2');
+    grad.addColorStop(0.66, '#E2B494');
+    grad.addColorStop(0.86, '#F7D4A8');
+    grad.addColorStop(1.0, '#FDE5BF');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
-    const sunGrad = ctx.createRadialGradient(w * 0.62, h * 0.62, 8, w * 0.62, h * 0.62, w * 0.45);
-    sunGrad.addColorStop(0, 'rgba(255, 244, 206, 0.85)');
-    sunGrad.addColorStop(1, 'rgba(255, 210, 150, 0)');
-    ctx.fillStyle = sunGrad;
+
+    // Subtle high dawn cirrus wisps
+    drawSoftCloudCluster(ctx, w * 0.34, h * 0.30, 120, 22, 1.4, [255, 240, 222, 0.32], [202, 166, 152, 0.18]);
+    drawSoftCloudCluster(ctx, w * 0.68, h * 0.26, 135, 24, 3.1, [255, 238, 214, 0.28], [194, 158, 148, 0.16]);
+
+    // Realistically small rising morning sun with layered atmospheric scatter
+    const sunX = w * 0.44;
+    const sunY = h * 0.42;
+    const outerGlow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 110);
+    outerGlow.addColorStop(0.0, 'rgba(255, 228, 178, 0.28)');
+    outerGlow.addColorStop(0.45, 'rgba(255, 210, 150, 0.14)');
+    outerGlow.addColorStop(1.0, 'rgba(255, 200, 138, 0.0)');
+    ctx.fillStyle = outerGlow;
     ctx.fillRect(0, 0, w, h);
-    drawSkylineOverlay(ctx, w, h, false);
+
+    const corona = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 46);
+    corona.addColorStop(0.0, 'rgba(255, 250, 232, 0.78)');
+    corona.addColorStop(0.45, 'rgba(255, 234, 188, 0.36)');
+    corona.addColorStop(1.0, 'rgba(255, 216, 158, 0.0)');
+    ctx.fillStyle = corona;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 46, 0, Math.PI * 2);
+    ctx.fill();
+
+    const sunDisc = ctx.createRadialGradient(sunX, sunY, 2, sunX, sunY, 15);
+    sunDisc.addColorStop(0.0, 'rgba(255, 253, 245, 0.98)');
+    sunDisc.addColorStop(0.75, 'rgba(255, 245, 216, 0.90)');
+    sunDisc.addColorStop(1.0, 'rgba(255, 232, 186, 0.0)');
+    ctx.fillStyle = sunDisc;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft warm horizon mist (no buildings)
+    const mist = ctx.createLinearGradient(0, h * 0.74, 0, h);
+    mist.addColorStop(0.0, 'rgba(253, 226, 188, 0.0)');
+    mist.addColorStop(1.0, 'rgba(255, 236, 206, 0.42)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, h * 0.74, w, h * 0.26);
   } else if (mood === 'sunny_afternoon') {
-    grad.addColorStop(0.0, '#3D7CC9');
-    grad.addColorStop(0.65, '#7BB3EB');
-    grad.addColorStop(1.0, '#C7E3FA');
+    grad.addColorStop(0.0, '#2B6BB5');
+    grad.addColorStop(0.42, '#5696DC');
+    grad.addColorStop(0.76, '#A9D4F5');
+    grad.addColorStop(1.0, '#DFF0FC');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+
+    // High translucent cirrus wisps
+    const highClouds: [number, number, number, number, number, number][] = [
+      [0.20, 0.20, 145, 22, 2.2, 1.1],
+      [0.62, 0.17, 165, 24, 3.0, 2.7],
+      [0.92, 0.24, 130, 20, 2.5, 4.3],
+    ];
+    for (const [bx, by, sx, sy, spd, seed] of highClouds) {
+      const cx = ((bx * w + elapsed * spd) % (w + sx * 2.4)) - sx * 1.2;
+      drawSoftCloudCluster(ctx, cx, by * h, sx, sy, seed, [255, 255, 255, 0.34], [190, 216, 242, 0.16]);
+    }
+
+    // Mid-altitude sculpted volumetric cumulus clouds
+    const cumulusSpecs: [number, number, number, number, number, number][] = [
+      [0.18, 0.44, 128, 46, 5.2, 5.1],
+      [0.46, 0.36, 152, 54, 4.4, 8.4],
+      [0.74, 0.48, 138, 48, 5.8, 11.9],
+      [0.95, 0.40, 118, 42, 4.8, 14.2],
+    ];
+    for (const [bx, by, sx, sy, spd, seed] of cumulusSpecs) {
+      const cx = ((bx * w + elapsed * spd) % (w + sx * 2.6)) - sx * 1.3;
+      drawSoftCloudCluster(ctx, cx, by * h, sx, sy, seed, [248, 250, 255, 0.72], [142, 176, 212, 0.44]);
+    }
+
+    // Soft sunlit airy horizon haze
+    const haze = ctx.createLinearGradient(0, h * 0.78, 0, h);
+    haze.addColorStop(0.0, 'rgba(232, 245, 255, 0.0)');
+    haze.addColorStop(1.0, 'rgba(244, 250, 255, 0.50)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, h * 0.78, w, h * 0.22);
+  } else if (mood === 'sunset_blush') {
+    grad.addColorStop(0.0, '#211B38');
+    grad.addColorStop(0.36, '#643652');
+    grad.addColorStop(0.66, '#C8634E');
+    grad.addColorStop(0.88, '#EC9764');
+    grad.addColorStop(1.0, '#F9C082');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Backlit sunset stratocumulus bands (plum tops, glowing amber-coral undersides)
+    const sunsetClouds: [number, number, number, number, number, number][] = [
+      [0.24, 0.34, 150, 34, 2.4, 6.2],
+      [0.54, 0.44, 175, 38, 2.8, 9.7],
+      [0.82, 0.38, 145, 32, 2.2, 13.5],
+    ];
+    for (const [bx, by, sx, sy, spd, seed] of sunsetClouds) {
+      const cx = ((bx * w + elapsed * spd) % (w + sx * 2.4)) - sx * 1.2;
+      drawSoftCloudCluster(ctx, cx, by * h, sx, sy, seed, [92, 54, 78, 0.56], [248, 154, 96, 0.48]);
+    }
+
+    // Soft glowing horizon mist
+    const glow = ctx.createLinearGradient(0, h * 0.72, 0, h);
+    glow.addColorStop(0.0, 'rgba(249, 178, 114, 0.0)');
+    glow.addColorStop(1.0, 'rgba(255, 204, 138, 0.36)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, h * 0.72, w, h * 0.28);
+  } else {
+    // rainy_night: moody overcast sky + multi-layer tapered rain streaks + subtle glass beads
+    grad.addColorStop(0.0, '#070C15');
+    grad.addColorStop(0.45, '#0F1A2C');
+    grad.addColorStop(0.82, '#172538');
+    grad.addColorStop(1.0, '#1F2F42');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Drifting dark overcast storm clouds
     for (let i = 0; i < 4; i += 1) {
-      const cx = ((i * 140 + elapsed * 12) % (w + 160)) - 80;
-      const cy = h * (0.22 + (i % 3) * 0.12);
+      const cx = ((i * 290 + elapsed * (4.5 + i)) % (w + 320)) - 160;
+      const cy = h * (0.22 + (i % 2) * 0.18);
+      drawSoftCloudCluster(ctx, cx, cy, 170, 48, 20 + i * 3.7, [26, 40, 62, 0.42], [8, 14, 24, 0.48]);
+    }
+
+    // Subtle out-of-focus warm/cool distant rain-mist bokeh near lower horizon (no buildings)
+    const bokehSpots: [number, number, number, string][] = [
+      [0.24, 0.84, 24, 'rgba(255, 198, 128, 0.10)'],
+      [0.42, 0.88, 30, 'rgba(176, 206, 244, 0.08)'],
+      [0.58, 0.82, 22, 'rgba(255, 204, 136, 0.11)'],
+      [0.74, 0.87, 28, 'rgba(180, 212, 248, 0.08)'],
+    ];
+    for (const [bx, by, br, col] of bokehSpots) {
+      const bg = ctx.createRadialGradient(bx * w, by * h, 1, bx * w, by * h, br);
+      bg.addColorStop(0.0, col);
+      bg.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = bg;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 56, 18, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx + 32, cy - 7, 40, 16, 0, 0, Math.PI * 2);
+      ctx.arc(bx * w, by * h, br, 0, Math.PI * 2);
       ctx.fill();
     }
-    drawSkylineOverlay(ctx, w, h, false);
-  } else if (mood === 'sunset_blush') {
-    grad.addColorStop(0.0, '#2B2240');
-    grad.addColorStop(0.48, '#8E4356');
-    grad.addColorStop(0.82, '#E27A58');
-    grad.addColorStop(1.0, '#FFB978');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-    drawSkylineOverlay(ctx, w, h, true);
-  } else {
-    // rainy_night
-    grad.addColorStop(0.0, '#080E1A');
-    grad.addColorStop(0.55, '#111C30');
-    grad.addColorStop(1.0, '#1D283B');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-    drawSkylineOverlay(ctx, w, h, true);
 
-    // Fine diagonal rain streaks sliding across the night window
-    ctx.strokeStyle = 'rgba(186, 214, 248, 0.30)';
-    ctx.lineWidth = 1.1;
-    for (let i = 0; i < 42; i += 1) {
-      const rx = ((i * 73 + elapsed * 38) % (w + 40)) - 20;
-      const ry = ((i * 97 + elapsed * (210 + (i % 5) * 30)) % (h + 60)) - 30;
+    // Layer 1: Far delicate mist rain (falling downward with gentle wind angle)
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 68; i += 1) {
+      const speedY = 260 + (i % 7) * 28;
+      const lenY = 26 + (i % 5) * 6;
+      const dx = -lenY * 0.15;
+      const rx = ((i * 89.3 + elapsed * -38) % (w + 80) + (w + 80)) % (w + 80) - 40;
+      const ry = ((i * 113.7 + elapsed * speedY) % (h + 90)) - 45;
+      const rg = ctx.createLinearGradient(rx, ry, rx + dx, ry + lenY);
+      rg.addColorStop(0.0, 'rgba(182, 208, 240, 0.0)');
+      rg.addColorStop(0.55, 'rgba(188, 214, 246, 0.22)');
+      rg.addColorStop(1.0, 'rgba(205, 226, 252, 0.04)');
+      ctx.strokeStyle = rg;
+      ctx.lineWidth = 0.85;
       ctx.beginPath();
       ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 4, ry + 22);
+      ctx.lineTo(rx + dx, ry + lenY);
       ctx.stroke();
+    }
+
+    // Layer 2: Nearer wind-blown tapered rain streaks
+    for (let i = 0; i < 46; i += 1) {
+      const speedY = 440 + (i % 6) * 45;
+      const lenY = 42 + (i % 5) * 10;
+      const dx = -lenY * 0.16;
+      const rx = ((i * 131.1 + elapsed * -64) % (w + 100) + (w + 100)) % (w + 100) - 50;
+      const ry = ((i * 157.3 + elapsed * speedY) % (h + 120)) - 60;
+      const rg = ctx.createLinearGradient(rx, ry, rx + dx, ry + lenY);
+      rg.addColorStop(0.0, 'rgba(200, 224, 252, 0.0)');
+      rg.addColorStop(0.75, 'rgba(212, 232, 255, 0.44)');
+      rg.addColorStop(1.0, 'rgba(232, 244, 255, 0.10)');
+      ctx.strokeStyle = rg;
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx + dx, ry + lenY);
+      ctx.stroke();
+    }
+
+    // Layer 3: Slow sliding translucent raindrop beads
+    for (let i = 0; i < 22; i += 1) {
+      const dx = ((i * 173.9) % (w - 80)) + 40;
+      const dy = ((i * 97.1 + elapsed * (18 + (i % 4) * 7)) % (h + 30)) - 15;
+      const r = 1.8 + (i % 3) * 0.7;
+      ctx.fillStyle = 'rgba(214, 232, 252, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(dx, dy, r * 0.75, r * 1.4, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 }
@@ -534,12 +690,13 @@ export default function RoomScene3DDom({
     const dustPoints = new THREE.Points(dustGeo, dustMat);
     scene.add(dustPoints);
 
-    // Dynamic weather sky canvas for non-warm_lamp diurnal scenes
+    // Dynamic weather sky canvas for non-warm_lamp diurnal scenes (1024x512, flipY=false to match glTF arc UVs)
     const skyCanvas = document.createElement('canvas');
-    skyCanvas.width = 512;
+    skyCanvas.width = 1024;
     skyCanvas.height = 512;
     const skyCtx = skyCanvas.getContext('2d');
     const dynamicSkyTex = new THREE.CanvasTexture(skyCanvas);
+    dynamicSkyTex.flipY = false;
     dynamicSkyTex.colorSpace = THREE.SRGBColorSpace;
 
     // Scene references populated after GLB load
@@ -599,7 +756,8 @@ export default function RoomScene3DDom({
           dynamicSkyTex.needsUpdate = true;
           nightSkyMat.map = dynamicSkyTex;
           nightSkyMat.emissiveMap = dynamicSkyTex;
-          nightSkyMat.emissiveIntensity = mood === 'sunny_afternoon' ? 1.15 : 1.35;
+          nightSkyMat.emissiveIntensity =
+            mood === 'sunny_afternoon' ? 0.78 : mood === 'morning_glow' ? 0.92 : 1.25;
         }
         nightSkyMat.needsUpdate = true;
       }
@@ -1128,10 +1286,14 @@ export default function RoomScene3DDom({
         lampPointLight.intensity = preset.lampPointIntensity * (1.0 + resonanceBoost * 0.65 + coPresenceBreath * 0.5);
       }
 
-      // 6. Animate weather sky canvas at ~20fps when in cloudy / rainy scenes
-      if (moodRef.current === 'rainy_night' || moodRef.current === 'sunny_afternoon') {
+      // 6. Animate weather sky canvas at ~25fps when in rainy / cloudy / sunset scenes
+      if (
+        moodRef.current === 'rainy_night' ||
+        moodRef.current === 'sunny_afternoon' ||
+        moodRef.current === 'sunset_blush'
+      ) {
         skyTimer += dt;
-        if (skyTimer >= 0.05 && skyCtx) {
+        if (skyTimer >= 0.04 && skyCtx) {
           skyTimer = 0;
           paintWeatherSky(skyCtx, moodRef.current, elapsed);
           dynamicSkyTex.needsUpdate = true;
