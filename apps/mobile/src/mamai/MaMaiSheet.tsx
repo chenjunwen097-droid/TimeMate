@@ -624,6 +624,12 @@ function MaMaiSheetContent({
     [composerMode, setComposerDismissSignal],
   );
 
+  const handleListScrollBeginDrag = useCallback(() => {
+    if (composerMode === 'keyboard') {
+      setComposerDismissSignal((n) => n + 1);
+    }
+  }, [composerMode, setComposerDismissSignal]);
+
   return (
     <View style={styles.modalRoot}>
       <Pressable
@@ -743,6 +749,8 @@ function MaMaiSheetContent({
                 onContentSizeChange={onListContentSizeChange}
                 onTouchStart={handleListTouchStart}
                 onTouchEnd={handleListTouchEnd}
+                onScrollBeginDrag={handleListScrollBeginDrag}
+                keyboardDismissMode="on-drag"
                 contentContainerStyle={[
                   styles.messagesContainer,
                   isInverted && styles.invertedMessages,

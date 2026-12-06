@@ -89,6 +89,9 @@ describe('Profile screen', () => {
     expect(screen.getByText('已和 阿屿 完成连接')).toBeTruthy();
     expect(screen.queryByText('晚晚')).toBeNull();
     expect(screen.getByText('麦麦守护与偏好')).toBeTruthy();
+    expect(screen.queryByText('隐私与数据')).toBeNull();
+    expect(screen.queryByText('通知偏好')).toBeNull();
+    expect(screen.queryByText('语言')).toBeNull();
 
     await fireEvent.press(screen.getByLabelText('麦麦守护与偏好'));
     expect(router.push).toHaveBeenCalledWith('/profile/mamai-settings');

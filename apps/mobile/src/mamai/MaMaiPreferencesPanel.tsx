@@ -225,16 +225,10 @@ export function MaMaiPreferencesPanel({
                 默认不开启时，麦麦能做什么
               </Text>
               <Text style={styles.boundaryBullet}>
-                • 仅响应你主动发起的 1 对 1 倾诉，绝不自动读取双人聊天
+                • 仅响应你主动发起的 1 对 1 对话或点选的某一句，绝不自动读取双人聊天
               </Text>
               <Text style={styles.boundaryBullet}>
-                • 长按单条消息点「跟麦麦聊这句 / 帮我回应」时，仅读取你点选的那一句
-              </Text>
-              <Text style={styles.boundaryBullet}>
-                • 与麦麦对话或双边沟通发语音时，默认隐式感知语气以提供更贴合的回应（不直出情绪标签）
-              </Text>
-              <Text style={styles.boundaryBullet}>
-                • 仅记住你在麦麦对话中透露的个人偏好，伴侣不可见且可随时删清
+                • 个人偏好仅对你自己可见，支持在上方「消息」页速览，并在此随时删清
               </Text>
             </View>
 
@@ -245,13 +239,10 @@ export function MaMaiPreferencesPanel({
                 双方开启沟通守护后，新增什么
               </Text>
               <Text style={styles.boundaryBullet}>
-                • 每 5 轮授权对话轻度感知情绪升温或摩擦，仅向你私密亮起红点提醒
+                • 每 5 轮授权对话轻度感知情绪升温或摩擦，结果仅私密推送给你及「消息」页观察卡
               </Text>
               <Text style={styles.boundaryBullet}>
-                • 检测到极端高风险表达时，第一时间私密推送安全支持卡
-              </Text>
-              <Text style={styles.boundaryBullet}>
-                • 后台错峰整理授权对话中的语音语气与关系记忆，不回溯历史，永不读取私人日记与私密吐槽
+                • 极端高风险表达即时推送安全支持卡；绝不回溯历史，永不读取私人日记
               </Text>
             </View>
           </View>

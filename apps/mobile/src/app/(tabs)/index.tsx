@@ -23,9 +23,9 @@ import { AdaptiveStatusPhoto } from '@/components/AdaptiveStatusPhoto';
 import {
   CapsuleMiniArtifact,
   DiaryMiniArtifact,
+  ImmersiveRoomMiniArtifact,
   PolaroidMiniArtifact,
   RelationshipOrbs,
-  SandboxMiniArtifact,
   SunsetScene,
 } from '@/components/Illustrations';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
@@ -58,11 +58,11 @@ const quickEntries = [
     renderArtifact: () => <DiaryMiniArtifact />,
   },
   {
-    title: '关系沙盘',
-    subtitle: '看清彼此内心需求',
-    glow: 'rgba(133, 158, 192, 0.24)',
-    route: '/relationship/sandbox' as const,
-    renderArtifact: () => <SandboxMiniArtifact />,
+    title: '沉浸房间',
+    subtitle: '暖灯书房与暗房胶片',
+    glow: 'rgba(221, 161, 94, 0.28)',
+    route: '/room' as const,
+    renderArtifact: () => <ImmersiveRoomMiniArtifact />,
   },
 ];
 
@@ -114,15 +114,6 @@ export default function HomeScreen() {
           </View>
         </View>
         <View style={styles.brandActions}>
-          <Pressable
-            accessibilityLabel="进入沉浸房间"
-            accessibilityRole="button"
-            onPress={() => router.push('/room' as never)}
-            style={({ pressed }) => [styles.immersiveSlot, pressed && styles.pressed]}
-          >
-            <Ionicons name="bed-outline" size={12} color={colors.amberBright} />
-            <Text style={styles.immersiveSlotText}>沉浸房间</Text>
-          </Pressable>
           <Pressable
             accessibilityLabel="打开麦麦聊天"
             onPress={() => router.push('/mamai')}
@@ -842,6 +833,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.lavenderPale,
   },
   section: {
+    marginTop: 'auto',
     gap: spacing.x2,
   },
   quickGrid: {

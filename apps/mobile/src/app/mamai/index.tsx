@@ -441,6 +441,12 @@ export default function MaMaiChatScreen() {
     [composerMode],
   );
 
+  const handleListScrollBeginDrag = useCallback(() => {
+    if (composerMode === 'keyboard') {
+      setComposerDismissSignal((n) => n + 1);
+    }
+  }, [composerMode]);
+
   const showPromptCards =
     liveMessages !== null
       ? liveMessages.length === 0 ||
@@ -590,6 +596,8 @@ export default function MaMaiChatScreen() {
               onContentSizeChange={onListContentSizeChange}
               onTouchStart={handleListTouchStart}
               onTouchEnd={handleListTouchEnd}
+              onScrollBeginDrag={handleListScrollBeginDrag}
+              keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={[
                 styles.messages,

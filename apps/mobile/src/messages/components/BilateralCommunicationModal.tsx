@@ -434,6 +434,12 @@ function BilateralCommunicationContent({
     [composerMode, setComposerDismissSignal],
   );
 
+  const handleListScrollBeginDrag = useCallback(() => {
+    if (composerMode === 'keyboard') {
+      setComposerDismissSignal((n) => n + 1);
+    }
+  }, [composerMode, setComposerDismissSignal]);
+
   return (
     <View
       testID="bilateral-modal-container"
@@ -479,6 +485,7 @@ function BilateralCommunicationContent({
 
         <Reanimated.View style={[styles.list, listShiftStyle]}>
         <ScrollView
+          testID="bilateral-chat-list"
           ref={(node) => {
             scrollRef.current = node as unknown as {
               scrollToEnd: (options?: { animated?: boolean }) => void;
@@ -490,6 +497,8 @@ function BilateralCommunicationContent({
           onContentSizeChange={onListContentSizeChange}
           onTouchStart={handleListTouchStart}
           onTouchEnd={handleListTouchEnd}
+          onScrollBeginDrag={handleListScrollBeginDrag}
+          keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

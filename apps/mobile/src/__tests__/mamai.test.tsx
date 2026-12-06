@@ -1,5 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { DeviceEventEmitter, Dimensions, StyleSheet, TextInput } from 'react-native';
+import { DeviceEventEmitter, Dimensions, Keyboard, StyleSheet, TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import MaMaiChatScreen, { resolveMaMaiVoiceCancel } from '@/app/mamai/index';
@@ -112,9 +112,25 @@ describe('MaMai chat composer', () => {
     await fireEvent.press(screen.getByLabelText('切换语音输入'));
     expect(screen.getByLabelText('按住说话')).toBeTruthy();
     const list = screen.getByTestId('mamai-chat-list');
+    // Scrolling in voice mode keeps voice bar active
+    await fireEvent(list, 'scrollBeginDrag');
+    expect(screen.getByLabelText('按住说话')).toBeTruthy();
+
     await fireEvent(list, 'touchStart', { nativeEvent: { pageX: 120, pageY: 200 } });
     await fireEvent(list, 'touchEnd', { nativeEvent: { pageX: 120, pageY: 200 } });
     expect(screen.queryByLabelText('按住说话')).toBeNull();
+
+    // Focusing input enters keyboard mode; scrollBeginDrag dismisses keyboard to none
+    const dismissSpy = jest.spyOn(Keyboard, 'dismiss');
+    const blurSpy = jest.spyOn(TextInput.prototype, 'blur');
+    await fireEvent(screen.getByLabelText('麦麦聊天输入'), 'focus');
+    dismissSpy.mockClear();
+    blurSpy.mockClear();
+    await fireEvent(list, 'scrollBeginDrag');
+    expect(dismissSpy).toHaveBeenCalled();
+    expect(blurSpy).toHaveBeenCalled();
+    dismissSpy.mockRestore();
+    blurSpy.mockRestore();
   });
 
   it('shows hold-to-send and swipe-up-to-cancel states in voice mode', async () => {
@@ -412,6 +428,16 @@ describe('BilateralCommunicationModal valence-aware relay', () => {
     expect(screen.getByLabelText('重新录制语音')).toBeTruthy();
     expect(screen.getByLabelText('直接发送原语音')).toBeTruthy();
     expect(screen.getByLabelText('改发麦麦推荐文字')).toBeTruthy();
+
+    // Switch back to keyboard mode; scrollBeginDrag dismisses keyboard
+    const dismissSpy = jest.spyOn(Keyboard, 'dismiss');
+    await fireEvent.press(screen.getByLabelText('展开键盘'));
+    dismissSpy.mockClear();
+    blurSpy.mockClear();
+    await fireEvent(screen.getByTestId('bilateral-chat-list'), 'scrollBeginDrag');
+    expect(dismissSpy).toHaveBeenCalled();
+    expect(blurSpy).toHaveBeenCalled();
+    dismissSpy.mockRestore();
 
     blurSpy.mockRestore();
     focusSpy.mockRestore();

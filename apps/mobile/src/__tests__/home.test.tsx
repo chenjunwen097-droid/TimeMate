@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import ExploreScreen from '@/app/(tabs)/explore';
 import HomeScreen from '@/app/(tabs)/index';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 import { colors } from '@/theme';
@@ -371,5 +372,34 @@ describe('Home', () => {
     expect(fullImage.props.source).toEqual({
       uri: 'http://media.test/download/home-status.jpg',
     });
+  });
+
+  it('replaces Relationship Sandbox with Immersive Room in Home quick entries without duplicate top-right pill', async () => {
+    const screen = await renderHome();
+
+    expect(screen.queryByText('关系沙盘')).toBeNull();
+    expect(screen.queryByLabelText('进入沉浸房间')).toBeNull();
+    expect(screen.getByText('沉浸房间')).toBeTruthy();
+
+    await fireEvent.press(screen.getByText('沉浸房间'));
+    expect(router.push).toHaveBeenCalledWith('/room');
+  });
+
+  it('shows only Immersive Room and Common Memories on Explore screen', async () => {
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <ExploreScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    expect(screen.getByText('沉浸房间')).toBeTruthy();
+    expect(screen.getByText('共同回忆')).toBeTruthy();
+    expect(screen.queryByText('剧情游戏')).toBeNull();
+    expect(screen.queryByText('关系沙盘')).toBeNull();
+
+    await fireEvent.press(screen.getByText('共同回忆'));
+    expect(router.push).toHaveBeenCalledWith('/memories');
   });
 });
