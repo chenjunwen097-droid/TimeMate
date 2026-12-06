@@ -1,85 +1,177 @@
-# TimeMate
+# TimeMate 产品说明计划书与使用说明
 
-TimeMate is a private emotional companion for two partners in a long-distance relationship. The mobile product prototype and the first backend foundation are now in place.
+![TimeMate Cover](docs/hackathon/assets/timemate-cover-16x9.png)
 
-## Run The Prototype
+* **项目名称**：TimeMate（异地恋软硬一体情感陪伴系统）
+* **参赛赛道**：知乎黑客松 S3 · 赛道 02：AI × 陪伴与交互（社区 × 数字伙伴）
+* **GitHub 仓库（含 APK 安装包）**：<https://github.com/chenjunwen097-droid/TimeMate>（Releases 页面直接下载 Android 安装包：<https://github.com/chenjunwen097-droid/TimeMate/releases/latest>）
+* **硬件演示视频链接**：<https://www.zhihu.com/pin/2113140105279955444?native=1&page=video_pin&scene=share&share_code=a2EMTxmiT3xq&utm_psn=2113141491988161650>
 
-```powershell
-Copy-Item apps/mobile/.env.example apps/mobile/.env.local
-cd apps/mobile
-npm install
-npm run web
+---
+
+## 1. App 运行与硬件演示使用说明
+
+### 1.1 运行环境与安装体验
+
+1. **运行环境**：Android 9.0 及以上设备（`arm64-v8a`，Release 安装包约 54.2 MB，已指向公网生产服务，评委无需本地部署任何后端或数据库）。
+2. **安装方式**：前往 GitHub Releases 页面下载 `TimeMate-preview.apk`，直接在 Android 设备安装打开。
+3. **免登录直达体验**：打开 App **无需注册或登录即可直接体验全部核心交互流程**；如需使用两台手机体验双端实时同步，亦可在 App 内自由注册两个账号，通过 **6 位一次性邀请码**快速完成伴侣配对。
+
+### 1.2 评委 5 分钟快速体验路线
+
+1. **沉浸房间与状态卡片**：在首页发布带情绪（12 种预设情绪）、文字与图片的状态卡片；再从底部进入「探索 → 沉浸房间」，体验切换清晨/午后/晚霞/深夜/雨夜 5 种窗景、轻触书桌暖灯为 TA 留灯、胶片暗盒举灯显影以及照片墙翻转看故事。
+2. **双人聊天与“麦麦沟通守护”**：体验文字/语音消息收发、语音气泡长按按需转文字，并在设置或麦麦页面查看透明的守护边界开关——**默认不监听日常对话，双方开启守护后，麦麦才会在争执或冷战苗头时温和介入降温**。
+3. **双边沟通（语音情绪辅助 + 发前润色）**：通过麦麦入口或长按伴侣语音触发「跟麦麦聊这句 / 请麦麦帮我回应」，麦麦会结合语音情绪与静默上下文给出更柔和的表达建议；**改不改、发不发完全由用户决定**。
+4. **共同回忆与私密日记**：查看以暖光微缩徽章沉淀的状态卡片、情感胶囊与聊天收藏（支持行内播放原声），并进入仅自己可见的 `2×6` 情绪网格**私密日记**。
+5. **智能玩偶实机演示**：观看配套硬件演示视频（[点击观看知乎演示视频](https://www.zhihu.com/pin/2113140105279955444?native=1&page=video_pin&scene=share&share_code=a2EMTxmiT3xq&utm_psn=2113141491988161650)），完整展示了双端玩偶三维灯语切换、睡眠守夜全黑与轻触窥视、思念双脉光效与回执、情感胶囊跨板录放全流程。
+
+---
+
+## 2. 核心创作思路
+
+市面上大多数 AI 陪伴产品都在做“虚拟恋人”，试图用 AI 替代真实的人类关系。TimeMate 希望探索 AI 陪伴的另一种可能：**AI 不取代伴侣，而是成为横跨物理距离的“沟通守护者”与“情绪桥梁”**。
+
+异地恋最大的消耗往往不是不爱了，而是纯文字沟通带来的**信息损耗**——看不到对方的疲惫、听不出话里的委屈、怕发消息打扰对方、情绪上头时缺乏缓冲带。因此，我们采用 **App + 双端智能玩偶** 的软硬一体方案，以 **Calm Technology（平静技术）** 为核心设计理念：线上由 AI 助手“麦麦”提供克制的沟通缓冲与长期关系记忆，线下用一对独立联网的毛绒玩偶将对方的作息与声音化作床头安静的微光，让隔着屏幕的两个人稳稳接住彼此。
+
+---
+
+## 3. 核心产品功能
+
+### 3.1 App 端核心体验：围绕四大关系价值设计
+
+不同于传统社交软件的“功能堆叠”，TimeMate App 围绕异地恋最核心的四个情绪痛点组织体验链路：
+
+#### ① 低压力的日常在场感（沉浸房间 + 状态卡片）
+* **解决痛点**：异地恋怕发消息打扰对方，又缺乏“生活在同一空间”的陪伴感。
+* **沉浸房间（暖灯书房 · 暗房胶片）**：为异地伴侣打造一座可共同进入的线上书房。支持 **清晨微光 / 晴空午后 / 红晕晚霞 / 深夜暖灯 / 雨夜窗景** 5 种动态光影与天色（自动跟随本地时间或手动切换），内置 6 大可交互热点——**书桌暖灯**（轻触为 TA 留一盏灯）、**胶片暗盒**（拉片举灯显影冲印）、**7 挂位晾片照片墙**（点击翻转看背面故事）、**窗景氛围**、**私密日记信纸**与**麦麦书架**。
+* **状态卡片**：首页提供轻量态表达（12 种情绪 + 图文），像床头便签一样自然同步当下状态，无需反复试探追问。
+
+| 沉浸房间（暖灯书房 · 暗房胶片） | 首页状态卡片与日程陪伴 |
+| :---: | :---: |
+| <img src="apps/mobile/assets/room/room-overview-cover.webp" width="380" alt="沉浸房间全景" /> | <img src="docs/prototype/screenshots/home.png" width="220" alt="首页状态卡片" /> |
+
+#### ② 高共情的冲突缓冲带（双人聊天 + 麦麦沟通守护 + 双边沟通）
+* **解决痛点**：纯文字与语音情绪容易误解、情绪上头时脱口而出伤人，同时用户担心 AI 监听隐私。
+* **透明边界的沟通守护**：麦麦在个人中心与守护页明确公示边界——**未开启守护时仅为纯私人顾问，绝不监听日常对话**；双方共同开启后，麦麦才会在聊天出现激烈争吵或冷战苗头时温和介入降温。
+* **语音情绪辅助与发前润色**：支持语音按需转文字与静默上下文注入（长按伴侣语音即可「跟麦麦聊这句 / 请麦麦帮我回应」）；在双边沟通视图中，麦麦结合语音情绪给出更柔和的表达建议，**改不改、发不发决定权 100% 归用户**。
+
+| 双人聊天与麦麦沟通守护 | 语音情绪识别与发前润色 |
+| :---: | :---: |
+| <img src="docs/prototype/screenshots/conversation.png" width="220" alt="双人聊天界面" /> | <img src="docs/prototype/screenshots/private-vent-voice.png" width="220" alt="双边沟通语音情绪辅助" /> |
+
+#### ③ 有边界的情感沉淀（共同回忆 + 私密日记）
+* **解决痛点**：珍贵瞬间容易被日复一日的聊天流淹没，而亲密关系中同样需要安全的个人独处空间。
+* **共同回忆**：自动或手动沉淀状态卡片、情感胶囊与聊天收藏，以暖光微缩徽章时间轴呈现，支持拍立得详情、暖木画廊与原声行内播放。
+* **私密日记**：基于 `2×6` 纯文字情绪网格的“台灯下的秘密信纸”空间，仅自己可见，守住亲密关系中的自我边界。
+
+| 共同回忆微缩徽章时间轴 | 私密日记（仅自己可见） |
+| :---: | :---: |
+| <img src="docs/prototype/screenshots/common-memories.png" width="220" alt="共同回忆" /> | <img src="docs/prototype/screenshots/emotion-diary.png" width="220" alt="私密日记" /> |
+
+#### ④ 越用越懂你们的长期记忆（异步关系记忆）
+* **解决痛点**：普通 AI 每次对话都像陌生人，无法理解伴侣间长期的相处模式与隐晦情绪。
+* **异步关系记忆**：后台不定时错峰整理双人聊天与语音转写语义，基于 `pgvector` 向量检索沉淀结构化“关系记忆”，让麦麦持续理解你们的沟通习惯与雷区。
+
+---
+
+### 3.2 智能玩偶核心功能（Calm Technology 实体伙伴）
+
+每端各持一只无机械按键、毛绒透光结构的独立联网玩偶（家用 Wi-Fi 直连公网，不依赖手机常驻在线），核心包含**灯语系统**与**情感胶囊**两大体验：
+
+1. **克制的三维灯语系统**
+   * **三维编码**：自己手里的玩偶**永远只映射对方此刻的状态**，通过「色相（在哪/在做什么）× 呼吸节奏（清醒程度）× 点亮范围（在场感）」三维编码，并按 `L1 作息日程 → L2 自述状态 → L3 瞬时事件 → O 本地覆盖` 四层优先级合成，本地覆盖层具有最终否决权。
+   * **睡眠守夜与轻触窥视**：当本机状态为 `sleep`、手机下发临时静音、或进入本地宵禁窗口（默认 `23:30–07:30`）时，玩偶在固件底层强制进入**守夜全黑**模式（断网、手机关机均不失效），屏蔽一切外部亮灯（含思念）以确保零打扰；夜间醒来轻触玩偶顶额独立电极，可微亮**窥视 4 秒**后自动淡出回黑。未入睡的 `23:00–07:00` 时段自动启用夜间调光（亮度 `×0.35`，呼吸周期 `×1.4`）。
+
+| 对方（B端）状态 / 事件 | 我方（A端）醒着时的玩偶光效 | 我方（A端）处于守夜/睡眠期 |
+| :--- | :--- | :--- |
+| 在家（home） | 暖琥珀色，柔和呼吸（全板 25 颗，5.5 s 周期） | 全黑免打扰 |
+| 出门（out） | 薄荷绿色，轻快呼吸（全板 25 颗，4.2 s 周期） | 全黑免打扰 |
+| 准备睡（presleep） | 雾蓝色，慢呼吸并逐周期渐暗（全板 25 颗，8.5 s） | 全黑免打扰 |
+| 睡了（sleep） | 暖琥珀色，仅心口 5 颗微光余烬呼吸（12 s 周期） | 全黑免打扰 |
+| 想你（miss，瞬时事件） | 藕粉色双脉 + 8 秒常亮渐退，并回传 `live` 回执 | 不亮灯，本地缓存；醒后仅陈述事实摘要 |
+| 失联（lost） | 中性灰，四角散点 7 颗微暗灰烬 | 全黑免打扰 |
+
+2. **情感胶囊（语音漂流瓶）**
+   * **单键防误触录音**：长按心口满 3 秒（「叮」声 + 灯转珊瑚红）起录，内置 **3.2 秒预录环缓冲**（防抱起误触且不吞开头字词），说完点按一次结束并上传；支持离线 Flash 草稿队列（≤3 条）断网补传。
+   * **拆开与播放分离**：App 端以「海面（未拆）/ 浅滩（已拆未听）/ 海底（归档）」呈现时间深度，总容量 **52 枚**（对应一年 52 周，满额自动装订进年轮册）。收到胶囊后先在手机端“拆开”查看发送者、时长与情绪贴纸，点击“在玩偶上听”下发 5 分钟播放授权后，再点按玩偶播放，彻底避免公共场合意外外放。
+   * **反焦虑弱回执**：仅展示“已抵达 / 已拆开 / 被听见”等柔和反馈，不暴露精确收听时间戳、收听遍数与快进状态；所有唤醒与推送文案只陈述事实，不制造情感负债。
+
+---
+
+## 4. 技术实现概览
+
+```mermaid
+flowchart LR
+  App["Mobile App (React Native + Expo)"] -->|"HTTPS / REST"| API["FastAPI Backend (Aliyun ECS)"]
+  API -->|"RAG & LLM"| AI["DeepSeek / Zhipu GLM + SenseVoice STT"]
+  API -->|"Vector & Media"| Store["PostgreSQL (pgvector) + Redis + MinIO"]
+  DollA["ESP32-S3 玩偶 A (5x5 LED + I2S)"] <-->|"MQTT over TLS (状态/事件/守夜)"| Broker["Mosquitto Broker (ACL 三层锁死)"]
+  DollB["ESP32-S3 玩偶 B (5x5 LED + I2S)"] <-->|"MQTT over TLS (状态/事件/守夜)"| Broker
+  DollA -->|"HTTPS 预签名 (480KB ADPCM)"| Store
+  DollB -->|"HTTPS 预签名 (480KB ADPCM)"| Store
 ```
 
-The Home screen checks the backend and shows `API 正常`, `连接中`, or `服务不可用`. Web and the iOS simulator use `http://127.0.0.1:8000`; the Android emulator uses `http://10.0.2.2:8000`. For a physical device, set `EXPO_PUBLIC_API_BASE_URL` in `apps/mobile/.env.local` to the computer's LAN address.
+### 4.1 软件与云端架构
 
-No database, provider key, or backend service is required to review the fixture-backed prototype flows.
+* **移动端**：基于 **React Native + Expo**（TypeScript / Expo Router）开发，构建为独立 Android Release APK（`arm64-v8a`）。
+* **服务端与存储**：基于 **FastAPI**（Python 3.12）+ **PostgreSQL（pgvector 向量检索）** + **Redis** + **MinIO 对象存储**，全量容器化部署于阿里云 ECS。
+* **AI 与语音能力**：由 **DeepSeek（`deepseek-chat`）** 与 **智谱 GLM（`glm-4.7-flash` / `glm-4.5-flash` / `glm-4.6v-flash` / `embedding-3`）** 协同驱动麦麦沟通守护、发前润色与长期关系记忆；集成自托管 **FunASR / SenseVoice（GGUF）** 提供低延迟中文语音转写与情绪感知。
 
-Email/password authentication is available from the mobile app. Native sessions are persisted with `expo-secure-store`; web sessions remain in memory only and are intentionally cleared by a full page reload. Profile contains the current account email and logout control.
+### 4.2 硬件与通信架构
 
-## Verify
+* **硬件选型**：以 **ESP32-S3-N16R8**（16 MB Flash / 8 MB PSRAM）为主控，集成 `5×5` WS2812 透光灯板、**INMP441**（I2S 数字麦克风）、**MAX98357**（I2S 功放 + 薄型喇叭）与电容触摸电极；5V/2A 供电，固件逐帧限流 ≤1.1 A，待机电流 <80 mA，夜间心口余烬仅 11 mA。
+* **双通道通信**：状态与控制指令走 **MQTT over TLS**（retained + 60 s 心跳 + 遗嘱消息分级否决）；60 s IMA ADPCM 语音胶囊（480 KB / 235 片）走 **HTTPS + 预签名对象存储**，支持静默预取与缺片续传。
+
+### 4.3 隐私安全与真机验证
+
+* **隐私与控制权锁死**：在家/外出判定在手机本地完成，GPS 坐标不离开设备，云端仅流转状态枚举；控制权经「构建期角色账号隔离 + 运行时目标校验 + Mosquitto 精确 ACL」三层锁死，防止跨设备越权控灯。语音胶囊采用服务端加密（云端 7 天自动清理），协议层已预留端到端加密切换位。
+* **硬件全链路验证数据**：控制权锁死 `8/8`、逻辑闭环 `18/18`、前端 WebSocket 联动 `14/14`、A/B 真机固件（约 1.07 MB，RAM 15.3%、Flash 30.8%）策略输出 `16/16`、跨板情感胶囊录放 `15/15` 全部通过。
+
+---
+
+## 5. 与知乎社区生态的契合度
+
+* **契合社区原生土壤**：知乎的核心在于“人与人的深度交流与彼此理解”。TimeMate 用 AI 增强两个真实人类之间的共情与沟通质量，而非让人沉溺于封闭的单机虚拟对话，与知乎社区气质高度一致。
+* **社区知识赋能 AI 守护**：知乎沉淀了海量优质的亲密关系讨论、心理学科普与非暴力沟通实践。后续可将知乎精选的沟通方法论融入麦麦的守护知识库，在用户遇到相处困惑时，自然衔接知乎站内的专业解答与同类经验。
+* **官方 IP 联动潜力**：实体毛绒玩偶与麦麦助手天然适配知乎官方 IP **刘看山**——既可延展为“刘看山联名款智能玩偶”，也可在 App 内提供温和、克制、带一点北极狐幽默感的刘看山版沟通守护人设。
+
+---
+
+## 6. 场景价值
+
+* **日间零打扰微连接**：通过沉浸房间、首页状态卡片与玩偶微光，无需反复发消息问“你在干嘛”，扫一眼桌边就能知道对方在忙还是在家，降低异地恋的试探焦虑。
+* **错峰情绪承接**：通过情感胶囊，把想说的话留在当下、播在对方最放松的时刻，让跨时区或不同作息的陪伴依然有温度与仪式感。
+* **事前缓冲，减少无谓内耗**：通过“麦麦沟通守护 + 双边沟通”，在情绪化的话脱口而出前多给彼此半拍缓冲，帮年轻情侣在磨合中学会好好说话。
+
+---
+
+## 7. 后续落地设想
+
+* **短期（打通软硬件合流）**：将目前已独立验证通过的 ESP32-S3 固件 MQTT/胶囊协议正式并入主交付 App，实现一套软件同时驱动日常陪伴与实体玩偶。
+* **中期（静默生理感知与生物反馈）**：通过 Apple HealthKit / Android Health Connect 读取现有手表或手环的 HRV 与睡眠基线，由麦麦模糊翻译为柔和关怀提示（绝不直接暴露原始数据变成查岗工具）；同时在玩偶端加入冲突降温时的双端同步呼吸引导光效。
+* **长期（轻量化硬件矩阵与商业化）**：采用“基础 App 免费 + 麦麦高阶关系记忆订阅 + 智能玩偶/刘看山联名硬件销售”模式，并拓展轻量化**随身玩偶挂件**，补齐日间外出场景的微连接体验。
+
+---
+
+## 8. 目前的限制与不足
+
+由于团队报名参加本次知乎黑客松的时间较晚，从正式报名到截止提交仅相隔 **3 天**，开发与联调时间十分紧张，当前版本仍存在以下局限，特此向评委如实说明：
+
+1. **软硬件软件端尚未完成最终合流**：为了在 3 天内同时保证 App 交互完整度与硬件稳定性，本次提交的**硬件演示视频使用的是硬件组单独搭建的测试控制端软件**，暂未来得及将硬件控制与通信模块完整合并进本次交付的 APK 中。但在独立真机联调测试中，**玩偶的全部核心功能（三维灯语、睡眠守夜、思念回执、情感胶囊双板录放与弱网降级）均已正常运行并通过验证**。
+2. **部分工程细节仍待后续完善**：当前阶段仅打包交付了 Android Release APK（iOS 端尚未打包）；智能玩偶外观仍处于工程样机阶段；语音胶囊当前采用服务端加密，后续将按协议层已预留的切换位升级为端到端加密。
+
+赛后我们将第一时间完成测试端与主 App 的代码合流，并将完整工程同步更新至 GitHub 仓库。
+
+---
+
+## 9. 项目结构与本地验证（开发参考）
+
+* `apps/mobile`：React Native + Expo 移动端源码
+* `apps/api`：FastAPI 后端服务、RAG 关系记忆与测试用例
+* `docs/adr`：核心架构决策记录（隐私边界、状态卡片、共同回忆等）
+* `scripts/verify.ps1`：全量校验脚本（pytest、Ruff、Jest、TypeScript、Expo lint & Web 导出）
 
 ```powershell
+# 运行全量静态检查与自动化测试
 .\scripts\verify.ps1
 ```
-
-The verification script runs the backend and mobile suites, TypeScript, Expo lint, Ruff, formatting checks, and an Expo web production export.
-
-See [the Private Vent boundary verification](docs/verification/private-vent.md) for the two-user journey, privacy evidence, database checks, ADR coverage, and current limitations. See [the prototype review](docs/prototype/mobile-prototype.md) for screen coverage, interaction checks, and screenshots.
-
-## Run The API
-
-The repository path contains Chinese characters, so this Windows workspace keeps the uv cache and virtual environment outside `.venv`.
-
-```powershell
-$env:UV_CACHE_DIR = (Join-Path $PWD '.uv-cache')
-$env:UV_PROJECT_ENVIRONMENT = 'C:\Users\junwen\AppData\Local\Temp\timemate-api-venv'
-uv sync
-uv run uvicorn app.main:app --app-dir apps/api --host 0.0.0.0 --port 8000
-```
-
-Open `http://127.0.0.1:8000/api/v1/health` or `http://127.0.0.1:8000/docs`.
-In development, the API accepts CORS requests only from loopback Expo origins.
-
-```powershell
-uv run pytest apps/api/tests -q
-uv run ruff check apps/api
-uv run ruff format --check apps/api
-```
-
-## Local Backend Services
-
-The local stack provides PostgreSQL, Redis, and MinIO through `compose.yaml`.
-
-```powershell
-.\scripts\dev.ps1 config
-.\scripts\dev.ps1 up
-.\scripts\dev.ps1 logs
-.\scripts\dev.ps1 down
-```
-
-`.\scripts\dev.ps1 reset` additionally removes the three local data volumes. Use it only when local data can be discarded.
-
-For direct API runs, create a local environment file from the committed example:
-
-```powershell
-Copy-Item apps/api/.env.example .env
-```
-
-The API then reports dependency health at `/api/v1/health/dependencies`.
-
-## Account Authentication
-
-Apply the auth schema before using account endpoints:
-
-```powershell
-uv run alembic -c apps/api/alembic.ini upgrade head
-```
-
-The OpenAPI docs expose registration, login, refresh, logout, and current-user endpoints under `/api/v1/auth`. Passwords are stored as Argon2id hashes, and refresh tokens rotate on every use.
-
-Couple pairing endpoints live under `/api/v1/couples`. Invitations use a single-use six-digit code, expire after 24 hours, and store only an HMAC digest of the code. The database allows each user to belong to at most one active Couple.
-
-After login, the mobile app checks the current Couple before opening the main shell. Unpaired users see invitation creation and redemption controls; active codes are restored when the pairing screen reopens. The creator's screen polls the pairing state and enters the main app automatically after the other user redeems the code.
-
-Couple Conversation messages are available under `/api/v1/messages`. Sending requires a unique `Idempotency-Key` header, list endpoints use cursor pagination in chronological order, and message detail/read operations are restricted to the current Couple. Read events are stored separately from Partner Communication Status.
