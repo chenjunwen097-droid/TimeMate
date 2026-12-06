@@ -287,4 +287,50 @@ describe('composerStateMachine', () => {
       effect: 'focus_input',
     });
   });
+
+  it('no-ops disabled capabilities for emoji, toolbar, and voice', () => {
+    const minimalCaps = { voice: true, emoji: false, toolbar: false };
+    expect(
+      reduceComposerState(INITIAL_COMPOSER_STATE, { type: 'PRESS_EMOJI_TOGGLE' }, minimalCaps),
+    ).toEqual({ state: INITIAL_COMPOSER_STATE, effect: 'none' });
+    expect(
+      reduceComposerState(INITIAL_COMPOSER_STATE, { type: 'PRESS_TOOLBAR_TOGGLE' }, minimalCaps),
+    ).toEqual({ state: INITIAL_COMPOSER_STATE, effect: 'none' });
+
+    const keyboardState: ComposerState = {
+      mode: 'keyboard',
+      holdSlot: null,
+      instantSwap: false,
+    };
+    expect(
+      reduceComposerState(keyboardState, { type: 'PRESS_EMOJI_TOGGLE' }, minimalCaps),
+    ).toEqual({ state: keyboardState, effect: 'none' });
+    expect(
+      reduceComposerState(keyboardState, { type: 'PRESS_TOOLBAR_TOGGLE' }, minimalCaps),
+    ).toEqual({ state: keyboardState, effect: 'none' });
+
+    const toVoice = reduceComposerState(
+      keyboardState,
+      { type: 'PRESS_VOICE_TOGGLE' },
+      minimalCaps,
+    );
+    expect(toVoice).toEqual({
+      state: { mode: 'voice', holdSlot: null, instantSwap: false },
+      effect: 'dismiss_keyboard',
+    });
+    expect(
+      reduceComposerState(toVoice.state, { type: 'PRESS_EMOJI_TOGGLE' }, minimalCaps),
+    ).toEqual({ state: toVoice.state, effect: 'none' });
+    expect(
+      reduceComposerState(toVoice.state, { type: 'PRESS_VOICE_TOGGLE' }, minimalCaps),
+    ).toEqual({
+      state: { mode: 'keyboard', holdSlot: null, instantSwap: false },
+      effect: 'focus_input',
+    });
+
+    const noVoiceCaps = { voice: false, emoji: false, toolbar: false };
+    expect(
+      reduceComposerState(INITIAL_COMPOSER_STATE, { type: 'PRESS_VOICE_TOGGLE' }, noVoiceCaps),
+    ).toEqual({ state: INITIAL_COMPOSER_STATE, effect: 'none' });
+  });
 });

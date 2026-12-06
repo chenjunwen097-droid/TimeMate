@@ -1,11 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
-  Dimensions,
-  Keyboard,
+  type GestureResponderEvent,
   Modal,
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,17 +23,16 @@ import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { BilateralTranslation } from '@/api/mamai';
+import type { AvatarKey } from '@/auth/types';
+import { composerBottomPadding } from '@/components/keyboardOverlap';
 import {
-  composerBottomPadding,
-  useKeyboardMetrics,
-} from '@/components/keyboardOverlap';
-import {
-  useRealtimeKeyboardHeight,
+  AppKeyboardProvider,
+  useRealtimeKeyboardState,
   useSmartKeyboardListShift,
 } from '@/components/keyboardSync';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
-import type { AvatarKey } from '@/auth/types';
-import { resolveVoiceZone } from '@/messages/components/MessageComposer';
+import { MessageComposer } from '@/messages/components/MessageComposer';
+import type { ComposerPanelMode } from '@/messages/composerStateMachine';
 import type { RealtimeMessage } from '@/messages/transport';
 import type { RecordedAudio, VoiceRecorder } from '@/privateVent/types';
 import type { SpeechToTextTransport } from '@/speechToText/types';
@@ -109,7 +114,46 @@ interface BilateralCommunicationModalProps {
   onSendVoiceMessage?: (audio: RecordedAudio) => Promise<void>;
 }
 
-export function BilateralCommunicationModal({
+export function BilateralCommunicationModal(
+  props: BilateralCommunicationModalProps,
+) {
+  const [composerDismissSignal, setComposerDismissSignal] = useState(0);
+  const composerModeRef = useRef<ComposerPanelMode>('none');
+
+  const handleRequestClose = useCallback(() => {
+    if (composerModeRef.current !== 'none') {
+      setComposerDismissSignal((n) => n + 1);
+      return;
+    }
+    props.onClose();
+  }, [props]);
+
+  return (
+    <Modal
+      visible={props.visible}
+      animationType="slide"
+      onRequestClose={handleRequestClose}
+    >
+      <AppKeyboardProvider>
+        <BilateralCommunicationContent
+          {...props}
+          composerDismissSignal={composerDismissSignal}
+          setComposerDismissSignal={setComposerDismissSignal}
+          composerModeRef={composerModeRef}
+        />
+      </AppKeyboardProvider>
+    </Modal>
+  );
+}
+
+interface BilateralCommunicationContentProps
+  extends BilateralCommunicationModalProps {
+  composerDismissSignal: number;
+  setComposerDismissSignal: Dispatch<SetStateAction<number>>;
+  composerModeRef: MutableRefObject<ComposerPanelMode>;
+}
+
+function BilateralCommunicationContent({
   visible,
   mode = 'invited',
   onClose,
@@ -125,16 +169,19 @@ export function BilateralCommunicationModal({
   speechToTextTransport,
   onSendMessage,
   onSendVoiceMessage,
-}: BilateralCommunicationModalProps) {
+  composerDismissSignal,
+  setComposerDismissSignal,
+  composerModeRef,
+}: BilateralCommunicationContentProps) {
   const insets = useSafeAreaInsets();
-  const keyboardMetrics = useKeyboardMetrics();
-  const imeHeight = useRealtimeKeyboardHeight();
+  const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const {
     composerShiftStyle,
     listShiftStyle,
     onListLayout,
     onListContentSizeChange,
-  } = useSmartKeyboardListShift(imeHeight);
+    reportItemHeight,
+  } = useSmartKeyboardListShift(imeHeight, undefined, insets.bottom);
   const [draftInput, setDraftInput] = useState('');
   const [draftVocalEmotion, setDraftVocalEmotion] = useState<string | null>(null);
   const [translating, setTranslating] = useState(false);
@@ -142,19 +189,34 @@ export function BilateralCommunicationModal({
   const [translation, setTranslation] = useState<BilateralTranslation | null>(null);
   const [editingDraft, setEditingDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [voiceMode, setVoiceMode] = useState(false);
+  const [composerMode, setComposerMode] = useState<ComposerPanelMode>('none');
   const [recordingVoice, setRecordingVoice] = useState(false);
-  const [voiceZone, setVoiceZone] = useState<'send' | 'cancel' | 'transcribe'>('send');
+  const [recordingDurationMs, setRecordingDurationMs] = useState(0);
+  const [recordingMetering, setRecordingMetering] = useState(-45);
   const [pendingVoiceCoaching, setPendingVoiceCoaching] = useState<{
     audio: RecordedAudio;
     translation: BilateralTranslation;
   } | null>(null);
-  const voiceZoneRef = useRef<'send' | 'cancel' | 'transcribe'>('send');
   const recordingRef = useRef(false);
   const startedAtRef = useRef<number | null>(null);
+  const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const listTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const scrollRef = useRef<{
     scrollToEnd: (options?: { animated?: boolean }) => void;
   } | null>(null);
+
+  useEffect(() => {
+    composerModeRef.current = composerMode;
+  }, [composerMode, composerModeRef]);
+
+  useEffect(
+    () => () => {
+      if (durationIntervalRef.current) {
+        clearInterval(durationIntervalRef.current);
+      }
+    },
+    [],
+  );
 
   const bilateralMessages = messages.filter(
     (item) =>
@@ -240,23 +302,36 @@ export function BilateralCommunicationModal({
     setPendingVoiceCoaching(null);
   };
 
-  const startBilateralVoice = useCallback(async () => {
-    if (!voiceRecorder || !speechToTextTransport || translating || sending) return;
+  const startBilateralVoice = useCallback(async (): Promise<boolean> => {
+    if (!voiceRecorder || !speechToTextTransport || translating || sending) {
+      return false;
+    }
     setError(null);
     const granted = await voiceRecorder.requestPermission();
     if (!granted) {
       setError('需要麦克风权限才能发送语音');
-      return;
+      return false;
     }
     try {
       await voiceRecorder.start();
       recordingRef.current = true;
       startedAtRef.current = Date.now();
-      voiceZoneRef.current = 'send';
-      setVoiceZone('send');
       setRecordingVoice(true);
+      setRecordingDurationMs(0);
+      setRecordingMetering(-45);
+      if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
+      durationIntervalRef.current = setInterval(() => {
+        if (!recordingRef.current || !startedAtRef.current) return;
+        const status = voiceRecorder.getStatus?.();
+        setRecordingDurationMs(status?.duration_ms ?? Date.now() - startedAtRef.current);
+        if (typeof status?.metering === 'number') {
+          setRecordingMetering(status.metering);
+        }
+      }, 100);
+      return true;
     } catch {
       setError('录音启动失败，请重试');
+      return false;
     }
   }, [sending, speechToTextTransport, translating, voiceRecorder]);
 
@@ -264,9 +339,15 @@ export function BilateralCommunicationModal({
     async (action: 'send' | 'cancel' | 'transcribe') => {
       if (!recordingRef.current || !voiceRecorder) return;
       recordingRef.current = false;
+      if (durationIntervalRef.current) {
+        clearInterval(durationIntervalRef.current);
+        durationIntervalRef.current = null;
+      }
       setRecordingVoice(false);
       const elapsed = startedAtRef.current ? Date.now() - startedAtRef.current : 0;
       startedAtRef.current = null;
+      setRecordingDurationMs(0);
+      setRecordingMetering(-45);
       if (action === 'cancel') {
         await voiceRecorder.cancel().catch(() => undefined);
         return;
@@ -306,7 +387,6 @@ export function BilateralCommunicationModal({
           if (transcript) {
             setDraftInput(transcript);
             setDraftVocalEmotion(vocalEmotion);
-            setVoiceMode(false);
           }
           return;
         }
@@ -336,54 +416,42 @@ export function BilateralCommunicationModal({
     [speechToTextTransport, translateBilateral, voiceRecorder],
   );
 
-  const voicePanResponder = useMemo(
-    () =>
-      // PanResponder callbacks run only on user gestures after mount, never during render.
-      // eslint-disable-next-line react-hooks/refs
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: () => {
-          void startBilateralVoice();
-        },
-        onPanResponderMove: (event, gestureState) => {
-          if (!recordingRef.current) return;
-          const screenWidth = Dimensions.get('window').width;
-          const nextZone = resolveVoiceZone(
-            gestureState.dx,
-            gestureState.dy,
-            event.nativeEvent.pageX,
-            screenWidth,
-          );
-          if (nextZone !== voiceZoneRef.current) {
-            voiceZoneRef.current = nextZone;
-            setVoiceZone(nextZone);
-          }
-        },
-        onPanResponderRelease: () => {
-          void finishBilateralVoice(voiceZoneRef.current);
-        },
-        onPanResponderTerminate: () => {
-          void finishBilateralVoice('cancel');
-        },
-      }),
-    [finishBilateralVoice, startBilateralVoice],
+  const handleListTouchStart = useCallback((event: GestureResponderEvent) => {
+    const { pageX, pageY } = event.nativeEvent;
+    listTouchStartRef.current = { x: pageX, y: pageY };
+  }, []);
+
+  const handleListTouchEnd = useCallback(
+    (event: GestureResponderEvent) => {
+      const start = listTouchStartRef.current;
+      listTouchStartRef.current = null;
+      if (!start || composerMode === 'none') return;
+      const { pageX, pageY } = event.nativeEvent;
+      if (Math.hypot(pageX - start.x, pageY - start.y) < 10) {
+        setComposerDismissSignal((n) => n + 1);
+      }
+    },
+    [composerMode, setComposerDismissSignal],
   );
 
+  const handleListScrollBeginDrag = useCallback(() => {
+    if (composerMode === 'keyboard') {
+      setComposerDismissSignal((n) => n + 1);
+    }
+  }, [composerMode, setComposerDismissSignal]);
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View
-        accessibilityLabel="双边沟通界面"
-        style={[
-          styles.container,
-          {
-            paddingTop: Math.max(insets.top + 8, 20),
-            paddingBottom: keyboardMetrics.visible
-              ? 8
-              : composerBottomPadding(insets.bottom),
-          },
-        ]}
-      >
+    <View
+      testID="bilateral-modal-container"
+      accessibilityLabel="双边沟通界面"
+      style={[
+        styles.container,
+        {
+          paddingTop: Math.max(insets.top + 8, 20),
+          paddingBottom: composerBottomPadding(insets.bottom),
+        },
+      ]}
+    >
         <View style={styles.header}>
           <View style={styles.headerLeft}>
             <MaMaiAvatar size={36} />
@@ -417,6 +485,7 @@ export function BilateralCommunicationModal({
 
         <Reanimated.View style={[styles.list, listShiftStyle]}>
         <ScrollView
+          testID="bilateral-chat-list"
           ref={(node) => {
             scrollRef.current = node as unknown as {
               scrollToEnd: (options?: { animated?: boolean }) => void;
@@ -426,6 +495,10 @@ export function BilateralCommunicationModal({
           contentContainerStyle={styles.listContent}
           onLayout={onListLayout}
           onContentSizeChange={onListContentSizeChange}
+          onTouchStart={handleListTouchStart}
+          onTouchEnd={handleListTouchEnd}
+          onScrollBeginDrag={handleListScrollBeginDrag}
+          keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -444,6 +517,9 @@ export function BilateralCommunicationModal({
               return (
                 <View
                   key={item.id}
+                  onLayout={(e) =>
+                    reportItemHeight(item.id, e.nativeEvent.layout.height)
+                  }
                   style={[styles.msgRow, mine && styles.msgRowMine]}
                 >
                   {!mine ? (
@@ -681,94 +757,52 @@ export function BilateralCommunicationModal({
           </Text>
         ) : null}
 
-        {recordingVoice ? (
-          <View style={styles.voiceHintBanner}>
-            <Text style={styles.voiceHintText}>
-              {voiceZone === 'cancel'
-                ? '松手取消录音'
-                : voiceZone === 'transcribe'
-                  ? '松手转成文字填入输入框'
-                  : '松手由麦麦听后给建议 · 上滑左取消 / 右转文字'}
-            </Text>
-          </View>
-        ) : null}
-
-        <View style={styles.composerRow}>
-          {voiceRecorder && speechToTextTransport ? (
+        <MessageComposer
+          value={draftInput}
+          onChangeText={(nextText) => {
+            setDraftInput(nextText);
+            if (!nextText.trim()) setDraftVocalEmotion(null);
+          }}
+          onSend={() => void handleRequestRelay()}
+          onVoiceStart={startBilateralVoice}
+          onVoiceRelease={() => void finishBilateralVoice('send')}
+          onVoiceCancel={() => void finishBilateralVoice('cancel')}
+          onVoiceTranscribe={() => void finishBilateralVoice('transcribe')}
+          recording={recordingVoice}
+          recordingDurationMs={recordingDurationMs}
+          recordingMetering={recordingMetering}
+          uploading={translating || sending}
+          capabilities={{
+            voice: Boolean(voiceRecorder && speechToTextTransport),
+            emoji: false,
+            toolbar: false,
+          }}
+          voiceGestureMode="three_zone"
+          placeholder=""
+          inputAccessibilityLabel="双边沟通输入框"
+          voiceReleaseHint="松手获取建议"
+          renderPrimaryAction={({ disabled, onSend }) => (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={voiceMode ? '切回文字输入' : '切换到语音输入'}
-              onPress={() => {
-                Keyboard.dismiss();
-                setVoiceMode((v) => !v);
-              }}
-              style={styles.voiceToggleBtn}
+              accessibilityLabel="请麦麦整理"
+              disabled={disabled}
+              onPress={onSend}
+              style={[styles.relayBtn, disabled && styles.disabledBtn]}
             >
-              <Ionicons
-                name={voiceMode ? 'keypad-outline' : 'mic-outline'}
-                size={18}
-                color={colors.amberBright}
-              />
+              {translating ? (
+                <ActivityIndicator size="small" color={colors.amberOn} />
+              ) : (
+                <Text style={styles.relayBtnText}>请麦麦整理</Text>
+              )}
             </Pressable>
-          ) : null}
-          {voiceMode && voiceRecorder && speechToTextTransport ? (
-            <View
-              accessibilityRole="button"
-              accessibilityLabel="按住说话"
-              {...voicePanResponder.panHandlers}
-              style={[
-                styles.voiceHoldBar,
-                recordingVoice && styles.voiceHoldBarActive,
-              ]}
-            >
-              <Text style={styles.voiceHoldText}>
-                {translating
-                  ? '麦麦正在倾听与整理…'
-                  : recordingVoice
-                    ? voiceZone === 'cancel'
-                      ? '松手取消'
-                      : voiceZone === 'transcribe'
-                        ? '松手转文字'
-                        : '松手获取建议'
-                    : '按住说话 · 上滑左取消 / 右转文字'}
-              </Text>
-            </View>
-          ) : (
-            <>
-              <TextInput
-                accessibilityLabel="双边沟通输入框"
-                multiline
-                value={draftInput}
-                onChangeText={(nextText) => {
-                  setDraftInput(nextText);
-                  if (!nextText.trim()) setDraftVocalEmotion(null);
-                }}
-                placeholder={`把气话或委屈先写在这里，麦麦帮温和转达给 ${partnerName}…`}
-                placeholderTextColor="#7D7368"
-                style={styles.input}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="请麦麦整理"
-                disabled={!draftInput.trim() || translating || sending}
-                onPress={() => void handleRequestRelay()}
-                style={[
-                  styles.relayBtn,
-                  (!draftInput.trim() || translating || sending) && styles.disabledBtn,
-                ]}
-              >
-                {translating ? (
-                  <ActivityIndicator size="small" color={colors.amberOn} />
-                ) : (
-                  <Text style={styles.relayBtnText}>请麦麦整理</Text>
-                )}
-              </Pressable>
-            </>
           )}
-        </View>
+          externalImeHeight={imeHeight}
+          externalImeProgress={imeProgress}
+          dismissSignal={composerDismissSignal}
+          onModeChange={setComposerMode}
+        />
         </Reanimated.View>
       </View>
-    </Modal>
   );
 }
 
@@ -878,53 +912,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
     paddingVertical: 9,
     gap: 4,
-  },
-  voiceHintBanner: {
-    marginBottom: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(221, 161, 94, 0.16)',
-    borderWidth: 1,
-    borderColor: colors.warmBorder,
-    alignSelf: 'center',
-  },
-  voiceHintText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  voiceToggleBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  voiceHoldBar: {
-    flex: 1,
-    minHeight: 42,
-    borderRadius: 18,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-  },
-  voiceHoldBarActive: {
-    backgroundColor: 'rgba(221, 161, 94, 0.22)',
-    borderColor: colors.amberBright,
-  },
-  voiceHoldText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    fontWeight: '600',
   },
   msgBubblePartner: {
     backgroundColor: colors.glassBubblePartner,
@@ -1071,28 +1058,9 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: 'center',
   },
-  composerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing.x2,
-  },
-  input: {
-    flex: 1,
-    minHeight: 44,
-    maxHeight: 96,
-    borderRadius: 16,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    paddingHorizontal: spacing.x3,
-    paddingVertical: 10,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 14,
-  },
   relayBtn: {
-    minHeight: 44,
-    borderRadius: 16,
+    height: 44,
+    borderRadius: 15,
     backgroundColor: colors.amber,
     paddingHorizontal: spacing.x3,
     alignItems: 'center',

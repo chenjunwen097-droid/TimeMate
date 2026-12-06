@@ -14,12 +14,6 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
 import { colors, fonts, spacing, typeScale } from '@/theme';
 
-const settings = [
-  ['shield-checkmark-outline', '隐私与数据', '私人记录默认仅自己可见'],
-  ['notifications-outline', '通知偏好', '不发送催促或逾期提醒'],
-  ['language-outline', '语言', '简体中文'],
-];
-
 export default function ProfileScreen() {
   const { user, logout, guestMode = false } = useAuth();
   const { couple, unlinkCouple } = useCouple();
@@ -140,7 +134,7 @@ export default function ProfileScreen() {
           accessibilityLabel="麦麦守护与偏好"
           accessibilityRole="button"
           onPress={() => router.push('/profile/mamai-settings' as Href)}
-          style={({ pressed }) => [styles.settingRow, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.settingCard, pressed && styles.pressed]}
         >
           <View style={styles.settingIcon}>
             <Ionicons
@@ -157,24 +151,15 @@ export default function ProfileScreen() {
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.inkSoft} />
         </Pressable>
-        {settings.map(([icon, title, body]) => (
-          <View key={title} style={styles.settingRow}>
-            <View style={styles.settingIcon}>
-              <Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={18} color={colors.lavenderDark} />
-            </View>
-            <View style={styles.settingCopy}>
-              <Text style={styles.settingTitle}>{title}</Text>
-              <Text style={styles.settingBody}>{body}</Text>
-            </View>
-          </View>
-        ))}
       </View>
 
-      <SecondaryButton
-        label={user ? '退出登录' : '返回登录页'}
-        icon="log-out-outline"
-        onPress={() => setConfirmLogout(true)}
-      />
+      <View style={styles.logoutWrap}>
+        <SecondaryButton
+          label={user ? '退出登录' : '返回登录页'}
+          icon="log-out-outline"
+          onPress={() => setConfirmLogout(true)}
+        />
+      </View>
 
       <ConfirmDialog
         visible={confirmUnlink}
@@ -209,8 +194,9 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   screen: {
-    gap: spacing.x2,
-    paddingBottom: 88,
+    flex: 1,
+    gap: spacing.x3,
+    paddingBottom: 96,
   },
   header: {
     paddingTop: spacing.x1,
@@ -293,23 +279,31 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   section: {
-    gap: 4,
+    gap: spacing.x2,
   },
-  settingRow: {
-    minHeight: 48,
+  settingCard: {
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: spacing.x2,
+    borderRadius: 16,
+    backgroundColor: colors.glassSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
   },
   settingIcon: {
     width: 36,
     height: 36,
     borderRadius: 12,
-    backgroundColor: colors.lavenderPale,
+    backgroundColor: colors.amberSoft,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  logoutWrap: {
+    marginTop: 'auto',
   },
   settingCopy: {
     flex: 1,

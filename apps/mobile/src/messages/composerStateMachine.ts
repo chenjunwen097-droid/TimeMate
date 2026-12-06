@@ -2,6 +2,12 @@ export type ComposerPanelMode = 'none' | 'keyboard' | 'emoji' | 'toolbar' | 'voi
 export type ComposerPanelSlot = 'emoji' | 'toolbar';
 export type ComposerEffect = 'none' | 'focus_input' | 'dismiss_keyboard';
 
+export interface ComposerCapabilities {
+  voice?: boolean;
+  emoji?: boolean;
+  toolbar?: boolean;
+}
+
 export interface ComposerState {
   mode: ComposerPanelMode;
   holdSlot: ComposerPanelSlot | null;
@@ -81,7 +87,12 @@ function transitionToPanel(
 export function reduceComposerState(
   current: ComposerState,
   event: ComposerEvent,
+  capabilities?: ComposerCapabilities,
 ): ComposerTransition {
+  const voiceEnabled = capabilities?.voice ?? true;
+  const emojiEnabled = capabilities?.emoji ?? true;
+  const toolbarEnabled = capabilities?.toolbar ?? true;
+
   switch (event.type) {
     case 'PRESS_INPUT':
       return transitionToKeyboard(current);
@@ -94,6 +105,9 @@ export function reduceComposerState(
     }
 
     case 'PRESS_VOICE_TOGGLE':
+      if (!voiceEnabled) {
+        return { state: current, effect: 'none' };
+      }
       if (current.mode === 'voice') {
         return {
           state: stateOf('keyboard', null, false),
@@ -106,9 +120,15 @@ export function reduceComposerState(
       };
 
     case 'PRESS_EMOJI_TOGGLE':
+      if (!emojiEnabled) {
+        return { state: current, effect: 'none' };
+      }
       return transitionToPanel(current, 'emoji');
 
     case 'PRESS_TOOLBAR_TOGGLE':
+      if (!toolbarEnabled) {
+        return { state: current, effect: 'none' };
+      }
       return transitionToPanel(current, 'toolbar');
 
     case 'DISMISS_ALL':

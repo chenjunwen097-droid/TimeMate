@@ -149,12 +149,12 @@ _Avoid_: Shared diary, private Vent archive, private media library
 ## Scope
 
 **Explore**:
-The top-level catalogue of shared experiences for a Couple; the current release contains Immersive Room, Story Game, Relationship Sandbox, and Common Memories only.
+The top-level catalogue of shared experiences for a Couple; the current release contains Immersive Room and Common Memories only.
 _Avoid_: Social feed, public discovery, recommendation feed
 
 **Immersive Room**:
-A shared spatial sanctuary for a Couple that presents shared emotional artifacts, private personal entry points, ambient atmosphere, and lightweight co-presence, separate from `Relationship Sandbox`.
-_Avoid_: Virtual home, 3D metaverse, decoration game, Relationship Sandbox
+A shared spatial sanctuary for a Couple that presents shared emotional artifacts, private personal entry points, ambient atmosphere, and lightweight co-presence.
+_Avoid_: Virtual home, 3D metaverse, decoration game
 
 **Film Roll**:
 A curated strip of shared photo moments sourced from `Common Memories`, `Status Cards`, or partner-added photos that can be pulled out frame-by-frame, held to warm light to reveal positives, and developed inside the `Immersive Room`.
@@ -167,7 +167,3 @@ _Avoid_: Status feed, social wall, Common Memories list
 **Warm Lamp Resonance**:
 A wordless co-presence gesture in the `Immersive Room` where tapping the desk lamp ripples warm light to a co-present partner or leaves a lingering glow for their next visit.
 _Avoid_: Poke, read receipt, online status ping
-
-**Relationship Sandbox**:
-An entry-only area reachable from Home and Explore that previews a future shared interaction space without supporting sandbox scenes, prop placement, synchronization, or saved works.
-_Avoid_: Completed sandbox, 3D sandbox

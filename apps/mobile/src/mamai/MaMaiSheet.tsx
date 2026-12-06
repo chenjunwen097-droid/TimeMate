@@ -1,9 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type MutableRefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Keyboard,
+  type GestureResponderEvent,
   Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -11,7 +18,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import Reanimated from 'react-native-reanimated';
@@ -22,12 +28,10 @@ import type {
   MaMaiApiMessage,
   MaMaiTransport,
 } from '@/api/mamai';
+import { composerBottomPadding } from '@/components/keyboardOverlap';
 import {
-  composerBottomPadding,
-  useKeyboardMetrics,
-} from '@/components/keyboardOverlap';
-import {
-  useRealtimeKeyboardHeight,
+  AppKeyboardProvider,
+  useRealtimeKeyboardState,
   useSmartKeyboardListShift,
 } from '@/components/keyboardSync';
 import { MaMaiAvatar } from '@/components/UserAvatar';
@@ -39,6 +43,8 @@ import {
   MaMaiQuestionGroupView,
   MaMaiTableView,
 } from '@/mamai/MaMaiRichBlocks';
+import { MessageComposer } from '@/messages/components/MessageComposer';
+import type { ComposerPanelMode } from '@/messages/composerStateMachine';
 import {
   getCachedMaMaiMessages,
   setCachedMaMaiMessages,
@@ -94,7 +100,44 @@ interface MaMaiSheetProps {
   onPutInComposer: (text: string) => void;
 }
 
-export function MaMaiSheet({
+export function MaMaiSheet(props: MaMaiSheetProps) {
+  const [composerDismissSignal, setComposerDismissSignal] = useState(0);
+  const composerModeRef = useRef<ComposerPanelMode>('none');
+
+  const handleRequestClose = useCallback(() => {
+    if (composerModeRef.current !== 'none') {
+      setComposerDismissSignal((n) => n + 1);
+      return;
+    }
+    props.onClose();
+  }, [props]);
+
+  return (
+    <Modal
+      visible={props.visible}
+      transparent
+      animationType="slide"
+      onRequestClose={handleRequestClose}
+    >
+      <AppKeyboardProvider>
+        <MaMaiSheetContent
+          {...props}
+          composerDismissSignal={composerDismissSignal}
+          setComposerDismissSignal={setComposerDismissSignal}
+          composerModeRef={composerModeRef}
+        />
+      </AppKeyboardProvider>
+    </Modal>
+  );
+}
+
+interface MaMaiSheetContentProps extends MaMaiSheetProps {
+  composerDismissSignal: number;
+  setComposerDismissSignal: React.Dispatch<React.SetStateAction<number>>;
+  composerModeRef: MutableRefObject<ComposerPanelMode>;
+}
+
+function MaMaiSheetContent({
   visible,
   onClose,
   selectedMessage = null,
@@ -104,17 +147,19 @@ export function MaMaiSheet({
   voiceRecorder,
   speechToTextTransport,
   onPutInComposer,
-}: MaMaiSheetProps) {
+  composerDismissSignal,
+  setComposerDismissSignal,
+  composerModeRef,
+}: MaMaiSheetContentProps) {
   const insets = useSafeAreaInsets();
-  const keyboardMetrics = useKeyboardMetrics();
-  const imeHeight = useRealtimeKeyboardHeight();
+  const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const {
     composerShiftStyle,
     listShiftStyle,
     onListLayout,
     onListContentSizeChange,
     reportItemHeight,
-  } = useSmartKeyboardListShift(imeHeight);
+  } = useSmartKeyboardListShift(imeHeight, undefined, insets.bottom);
   const prototype = useOptionalPrototype();
   const partnerStatus = prototype?.partnerStatus;
 
@@ -129,10 +174,15 @@ export function MaMaiSheet({
   const [sending, setSending] = useState(false);
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
-  const [voiceMode, setVoiceMode] = useState(false);
+  const [composerMode, setComposerMode] = useState<ComposerPanelMode>('none');
   const [recordingVoice, setRecordingVoice] = useState(false);
+  const [recordingDurationMs, setRecordingDurationMs] = useState(0);
+  const [recordingMetering, setRecordingMetering] = useState(-45);
   const [transcribingVoice, setTranscribingVoice] = useState(false);
+  const recordingVoiceRef = useRef(false);
   const voiceStartedAtRef = useRef<number | null>(null);
+  const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const listTouchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const [analysisByMessageId, setAnalysisByMessageId] = useState<
     Record<string, ConflictAnalysisRecord>
@@ -182,10 +232,17 @@ export function MaMaiSheet({
     }
   }, []);
 
+  useEffect(() => {
+    composerModeRef.current = composerMode;
+  }, [composerMode, composerModeRef]);
+
   useEffect(
     () => () => {
       if (scrollEndTimerRef.current) {
         clearTimeout(scrollEndTimerRef.current);
+      }
+      if (durationIntervalRef.current) {
+        clearInterval(durationIntervalRef.current);
       }
     },
     [],
@@ -460,92 +517,135 @@ export function MaMaiSheet({
       (Boolean(selectedMessage) &&
         messages[messages.length - 1]?.anchor_message_id !== selectedMessage?.id));
 
-  const handleStartSheetVoice = async () => {
-    if (!voiceRecorder || !speechToTextTransport || sending || transcribingVoice) return;
+  const handleStartSheetVoice = useCallback(async (): Promise<boolean> => {
+    if (!voiceRecorder || !speechToTextTransport || sending || transcribingVoice) {
+      return false;
+    }
     setChatError(null);
     const granted = await voiceRecorder.requestPermission();
     if (!granted) {
       setChatError('需要麦克风权限才能发送语音');
-      return;
+      return false;
     }
     try {
       await voiceRecorder.start();
+      recordingVoiceRef.current = true;
       voiceStartedAtRef.current = Date.now();
       setRecordingVoice(true);
+      setRecordingDurationMs(0);
+      setRecordingMetering(-45);
+      if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
+      durationIntervalRef.current = setInterval(() => {
+        if (!recordingVoiceRef.current || !voiceStartedAtRef.current) return;
+        const status = voiceRecorder.getStatus?.();
+        setRecordingDurationMs(status?.duration_ms ?? Date.now() - voiceStartedAtRef.current);
+        if (typeof status?.metering === 'number') {
+          setRecordingMetering(status.metering);
+        }
+      }, 100);
+      return true;
     } catch {
       setChatError('录音启动失败，请再试一次');
+      return false;
     }
-  };
+  }, [sending, speechToTextTransport, transcribingVoice, voiceRecorder]);
 
-  const handleFinishSheetVoice = async (cancel = false) => {
-    if (!recordingVoice || !voiceRecorder) return;
-    setRecordingVoice(false);
-    const elapsed = voiceStartedAtRef.current
-      ? Date.now() - voiceStartedAtRef.current
-      : 0;
-    voiceStartedAtRef.current = null;
-    if (cancel) {
-      await voiceRecorder.cancel().catch(() => undefined);
-      return;
-    }
-    let audio;
-    try {
-      audio = await voiceRecorder.stop();
-    } catch {
-      setChatError('录音没有保存成功，请重试');
-      return;
-    }
-    const effectiveDurationMs = Math.max(audio.duration_ms, elapsed);
-    if (effectiveDurationMs < 600) {
-      await voiceRecorder.discard(audio).catch(() => undefined);
-      setChatError('说话时间太短');
-      return;
-    }
-    if (!speechToTextTransport) {
-      await voiceRecorder.discard(audio).catch(() => undefined);
-      return;
-    }
-    setTranscribingVoice(true);
-    try {
-      const result = await speechToTextTransport.transcribe(
-        { ...audio, duration_ms: effectiveDurationMs },
-        () => undefined,
-      );
-      const text = result.transcript.trim();
-      if (text) {
-        await handleSendChat(text, result.vocal_emotion ?? null);
+  const handleFinishSheetVoice = useCallback(
+    async (cancel = false) => {
+      if (!recordingVoiceRef.current || !voiceRecorder) return;
+      recordingVoiceRef.current = false;
+      if (durationIntervalRef.current) {
+        clearInterval(durationIntervalRef.current);
+        durationIntervalRef.current = null;
       }
-    } catch {
-      setChatError('语音识别暂时失败，请重试');
-    } finally {
-      await voiceRecorder.discard(audio).catch(() => undefined);
-      setTranscribingVoice(false);
+      setRecordingVoice(false);
+      const elapsed = voiceStartedAtRef.current
+        ? Date.now() - voiceStartedAtRef.current
+        : 0;
+      voiceStartedAtRef.current = null;
+      setRecordingDurationMs(0);
+      setRecordingMetering(-45);
+      if (cancel) {
+        await voiceRecorder.cancel().catch(() => undefined);
+        return;
+      }
+      let audio;
+      try {
+        audio = await voiceRecorder.stop();
+      } catch {
+        setChatError('录音没有保存成功，请重试');
+        return;
+      }
+      const effectiveDurationMs = Math.max(audio.duration_ms, elapsed);
+      if (effectiveDurationMs < 600) {
+        await voiceRecorder.discard(audio).catch(() => undefined);
+        setChatError('说话时间太短');
+        return;
+      }
+      if (!speechToTextTransport) {
+        await voiceRecorder.discard(audio).catch(() => undefined);
+        return;
+      }
+      setTranscribingVoice(true);
+      try {
+        const result = await speechToTextTransport.transcribe(
+          { ...audio, duration_ms: effectiveDurationMs },
+          () => undefined,
+        );
+        const text = result.transcript.trim();
+        if (text) {
+          await handleSendChat(text, result.vocal_emotion ?? null);
+        }
+      } catch {
+        setChatError('语音识别暂时失败，请重试');
+      } finally {
+        await voiceRecorder.discard(audio).catch(() => undefined);
+        setTranscribingVoice(false);
+      }
+    },
+    [handleSendChat, speechToTextTransport, voiceRecorder],
+  );
+
+  const handleListTouchStart = useCallback((event: GestureResponderEvent) => {
+    const { pageX, pageY } = event.nativeEvent;
+    listTouchStartRef.current = { x: pageX, y: pageY };
+  }, []);
+
+  const handleListTouchEnd = useCallback(
+    (event: GestureResponderEvent) => {
+      const start = listTouchStartRef.current;
+      listTouchStartRef.current = null;
+      if (!start || composerMode === 'none') return;
+      const { pageX, pageY } = event.nativeEvent;
+      if (Math.hypot(pageX - start.x, pageY - start.y) < 10) {
+        setComposerDismissSignal((n) => n + 1);
+      }
+    },
+    [composerMode, setComposerDismissSignal],
+  );
+
+  const handleListScrollBeginDrag = useCallback(() => {
+    if (composerMode === 'keyboard') {
+      setComposerDismissSignal((n) => n + 1);
     }
-  };
+  }, [composerMode, setComposerDismissSignal]);
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={handleClose}
-    >
-      <View style={styles.modalRoot}>
-        <Pressable
-          accessibilityLabel="关闭麦麦弹层"
-          onPress={handleClose}
-          style={styles.backdrop}
-        />
-        <View
-          style={[
-            styles.sheet,
-            {
-              paddingBottom: keyboardMetrics.visible
-                ? 8
-                : composerBottomPadding(insets.bottom),
-            },
-          ]}
-        >
+    <View style={styles.modalRoot}>
+      <Pressable
+        accessibilityLabel="关闭麦麦弹层"
+        onPress={handleClose}
+        style={styles.backdrop}
+      />
+      <View
+        testID="mamai-sheet-container"
+        style={[
+          styles.sheet,
+          {
+            paddingBottom: composerBottomPadding(insets.bottom),
+          },
+        ]}
+      >
           <View style={styles.handle} />
 
           <View style={styles.header}>
@@ -647,6 +747,10 @@ export function MaMaiSheet({
                 windowSize={5}
                 onLayout={onListLayout}
                 onContentSizeChange={onListContentSizeChange}
+                onTouchStart={handleListTouchStart}
+                onTouchEnd={handleListTouchEnd}
+                onScrollBeginDrag={handleListScrollBeginDrag}
+                keyboardDismissMode="on-drag"
                 contentContainerStyle={[
                   styles.messagesContainer,
                   isInverted && styles.invertedMessages,
@@ -916,80 +1020,36 @@ export function MaMaiSheet({
                 </Text>
               ) : null}
 
-              <View style={styles.composerRow}>
-                {voiceRecorder && speechToTextTransport ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={voiceMode ? '切回文字输入' : '切换到语音输入'}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setVoiceMode((v) => !v);
-                    }}
-                    style={styles.voiceToggleButton}
-                  >
-                    <Ionicons
-                      name={voiceMode ? 'keypad-outline' : 'mic-outline'}
-                      size={18}
-                      color={colors.amberBright}
-                    />
-                  </Pressable>
-                ) : null}
-                {voiceMode && voiceRecorder && speechToTextTransport ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="按住跟麦麦说话"
-                    disabled={sending || transcribingVoice}
-                    onPressIn={() => void handleStartSheetVoice()}
-                    onPressOut={() => void handleFinishSheetVoice(false)}
-                    style={({ pressed }) => [
-                      styles.voiceHoldBar,
-                      (pressed || recordingVoice) && styles.voiceHoldBarActive,
-                    ]}
-                  >
-                    <Text style={styles.voiceHoldText}>
-                      {transcribingVoice
-                        ? '正在转写并轻声梳理…'
-                        : recordingVoice
-                          ? '松开发送给麦麦'
-                          : '按住跟麦麦说话'}
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <>
-                    <TextInput
-                      accessibilityLabel="跟麦麦说说"
-                      multiline
-                      value={input}
-                      onChangeText={setInput}
-                      placeholder="和麦麦说说，这里只对你可见…"
-                      placeholderTextColor="#7D7368"
-                      style={styles.input}
-                    />
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="发送给麦麦"
-                      disabled={!input.trim() || sending}
-                      onPress={() => void handleSendChat()}
-                      style={[
-                        styles.sendButton,
-                        (!input.trim() || sending) && styles.disabledButton,
-                      ]}
-                    >
-                      {sending ? (
-                        <ActivityIndicator size="small" color={colors.amberOn} />
-                      ) : (
-                        <Ionicons name="paper-plane" size={17} color={colors.amberOn} />
-                      )}
-                    </Pressable>
-                  </>
-                )}
-              </View>
+              <MessageComposer
+                value={input}
+                onChangeText={setInput}
+                onSend={() => void handleSendChat()}
+                onVoiceStart={handleStartSheetVoice}
+                onVoiceRelease={() => void handleFinishSheetVoice(false)}
+                onVoiceCancel={() => void handleFinishSheetVoice(true)}
+                recording={recordingVoice}
+                recordingDurationMs={recordingDurationMs}
+                recordingMetering={recordingMetering}
+                uploading={transcribingVoice || sending}
+                capabilities={{
+                  voice: Boolean(voiceRecorder && speechToTextTransport),
+                  emoji: false,
+                  toolbar: false,
+                }}
+                voiceGestureMode="two_zone"
+                placeholder="和麦麦说说，这里只对你可见…"
+                inputAccessibilityLabel="跟麦麦说说"
+                sendAccessibilityLabel="发送给麦麦"
+                externalImeHeight={imeHeight}
+                externalImeProgress={imeProgress}
+                dismissSignal={composerDismissSignal}
+                onModeChange={setComposerMode}
+              />
               </Reanimated.View>
             </View>
           )}
         </View>
       </View>
-    </Modal>
   );
 }
 
@@ -1187,37 +1247,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  voiceToggleButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 14,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  voiceHoldBar: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: 16,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.x3,
-  },
-  voiceHoldBarActive: {
-    backgroundColor: 'rgba(221, 161, 94, 0.22)',
-    borderColor: colors.amberBright,
-  },
-  voiceHoldText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    fontWeight: '600',
-  },
   bubble: {
     maxWidth: '88%',
     paddingHorizontal: spacing.x3,
@@ -1307,38 +1336,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 11,
     marginBottom: spacing.x1,
-  },
-  composerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing.x2,
-    paddingTop: spacing.x1,
-  },
-  input: {
-    flex: 1,
-    minHeight: 44,
-    maxHeight: 104,
-    borderRadius: radius.medium,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-    paddingHorizontal: spacing.x3,
-    paddingVertical: 10,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 14,
-  },
-  sendButton: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.medium,
-    backgroundColor: colors.amber,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  disabledButton: {
-    opacity: 0.42,
   },
   systemCard: {
     padding: spacing.x3,

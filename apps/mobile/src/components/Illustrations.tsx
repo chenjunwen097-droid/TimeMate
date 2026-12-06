@@ -163,6 +163,37 @@ export function SandboxMiniArtifact() {
   );
 }
 
+export function ImmersiveRoomMiniArtifact() {
+  return (
+    <View style={styles.miniRoomArch}>
+      <View style={styles.miniRoomGlow} />
+      <View style={styles.miniLampShade} />
+      <View style={styles.miniLampStem} />
+      <View style={styles.miniLampBase} />
+    </View>
+  );
+}
+
+export function CommonMemoriesArt() {
+  return (
+    <View style={styles.memoriesArtWrap}>
+      <View style={styles.memoriesArtGlow} />
+      <View style={[styles.memoriesArtCard, styles.memoriesArtCardBack]} />
+      <View style={[styles.memoriesArtCard, styles.memoriesArtCardMiddle]} />
+      <LinearGradient
+        colors={['#3A2D23', '#231C17']}
+        style={[styles.memoriesArtCard, styles.memoriesArtCardFront]}
+      >
+        <View style={styles.memoriesArtFrame}>
+          <View style={styles.memoriesArtSun} />
+        </View>
+        <View style={styles.memoriesArtLine} />
+        <View style={[styles.memoriesArtLine, styles.memoriesArtLineShort]} />
+      </LinearGradient>
+    </View>
+  );
+}
+
 export function SandboxTree() {
   return (
     <View style={styles.treeScene}>
@@ -687,5 +718,104 @@ const styles = StyleSheet.create({
   miniPersonRight: {
     right: '40%',
     backgroundColor: '#D99478',
+  },
+  miniRoomArch: {
+    width: 34,
+    height: 38,
+    borderTopLeftRadius: 17,
+    borderTopRightRadius: 17,
+    borderBottomLeftRadius: 8,
+    borderBottomRightRadius: 8,
+    backgroundColor: '#2A211A',
+    borderWidth: 1.5,
+    borderColor: '#E9B97F',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 6,
+    overflow: 'hidden',
+  },
+  miniRoomGlow: {
+    position: 'absolute',
+    top: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(233, 185, 127, 0.28)',
+  },
+  miniLampShade: {
+    width: 14,
+    height: 8,
+    borderTopLeftRadius: 7,
+    borderTopRightRadius: 7,
+    borderBottomLeftRadius: 2,
+    borderBottomRightRadius: 2,
+    backgroundColor: '#F3C88B',
+  },
+  miniLampStem: {
+    width: 2,
+    height: 7,
+    backgroundColor: '#C8A57E',
+  },
+  miniLampBase: {
+    width: 10,
+    height: 2.5,
+    borderRadius: 1.5,
+    backgroundColor: '#E9B97F',
+  },
+  memoriesArtWrap: {
+    width: 116,
+    height: 108,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memoriesArtGlow: {
+    position: 'absolute',
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    backgroundColor: 'rgba(221, 161, 94, 0.18)',
+  },
+  memoriesArtCard: {
+    position: 'absolute',
+    width: 68,
+    height: 82,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(233, 185, 127, 0.32)',
+  },
+  memoriesArtCardBack: {
+    backgroundColor: '#352721',
+    transform: [{ rotate: '-14deg' }, { translateX: -12 }],
+  },
+  memoriesArtCardMiddle: {
+    backgroundColor: '#28303B',
+    transform: [{ rotate: '12deg' }, { translateX: 12 }],
+  },
+  memoriesArtCardFront: {
+    padding: 8,
+    gap: 5,
+    justifyContent: 'space-between',
+    borderColor: 'rgba(233, 185, 127, 0.55)',
+  },
+  memoriesArtFrame: {
+    flex: 1,
+    borderRadius: 8,
+    backgroundColor: 'rgba(221, 161, 94, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memoriesArtSun: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#E9B97F',
+  },
+  memoriesArtLine: {
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(242, 235, 225, 0.55)',
+  },
+  memoriesArtLineShort: {
+    width: '65%',
   },
 });

@@ -160,4 +160,82 @@ describe('Chat list', () => {
     expect(screen.getByText(/\[草稿\]/)).toBeTruthy();
     expect(screen.getByText(/还没发出去的一句话/)).toBeTruthy();
   });
+
+  it('shows MaMai monitoring state card and private memories when paired, and hides monitoring when unpaired', async () => {
+    const onOpenMaMai = jest.fn();
+    const onOpenMaMaiSettings = jest.fn();
+
+    const pairedScreen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <MessagesScreenView
+          isPaired
+          partnerName="阿屿"
+          partnerSummary={{ latest: null, unread_count: 0 }}
+          mamaiLatest={null}
+          mamaiUnread={false}
+          monitoringConsent={{
+            own_consent: true,
+            partner_consent: true,
+            monitoring_active: true,
+            active_since: '2026-11-22T00:00:00Z',
+            status_message: '已生效',
+          }}
+          latestStateCard={{
+            id: 'card-1',
+            episode_id: 'ep-1',
+            role: 'system_card',
+            card_type: 'relationship_state',
+            state: 'warning',
+            content: '最近两轮对话有些急促，麦麦可以陪你先理一理。',
+            quick_prompts: [],
+            created_at: '2026-11-22T09:30:00Z',
+          }}
+          privateMemories={[
+            {
+              id: 'mem-1',
+              category: 'communication_preference',
+              summary: '希望忙碌前提前打招呼',
+              confidence: 0.9,
+              last_confirmed_at: '2026-11-22T00:00:00Z',
+              expires_at: '2027-01-21T00:00:00Z',
+            },
+          ]}
+          onOpenMaMai={onOpenMaMai}
+          onOpenPartner={jest.fn()}
+          onOpenMaMaiSettings={onOpenMaMaiSettings}
+        />
+      </SafeAreaProvider>,
+    );
+
+    expect(pairedScreen.getByText('麦麦私密观察')).toBeTruthy();
+    expect(pairedScreen.getByText('麦麦沟通守护')).toBeTruthy();
+    expect(pairedScreen.getByText('最近两轮对话有些急促，麦麦可以陪你先理一理。')).toBeTruthy();
+    expect(pairedScreen.getByText('麦麦记住的偏好')).toBeTruthy();
+    expect(pairedScreen.getByText('希望忙碌前提前打招呼')).toBeTruthy();
+
+    await fireEvent.press(pairedScreen.getByLabelText('去麦麦聊聊'));
+    expect(onOpenMaMai).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(pairedScreen.getByLabelText('管理麦麦记住的偏好'));
+    expect(onOpenMaMaiSettings).toHaveBeenCalledTimes(1);
+
+    const unpairedScreen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <MessagesScreenView
+          isPaired={false}
+          partnerName="伴侣"
+          partnerSummary={{ latest: null, unread_count: 0 }}
+          mamaiLatest={null}
+          mamaiUnread={false}
+          privateMemories={[]}
+          onOpenMaMai={jest.fn()}
+          onOpenPartner={jest.fn()}
+          onOpenMaMaiSettings={onOpenMaMaiSettings}
+        />
+      </SafeAreaProvider>,
+    );
+
+    expect(unpairedScreen.queryByText('麦麦沟通守护')).toBeNull();
+    expect(unpairedScreen.getByText('麦麦记住的偏好')).toBeTruthy();
+  });
 });

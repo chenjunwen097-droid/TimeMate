@@ -1,8 +1,14 @@
-import { router, useFocusEffect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { type Href, router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { createMaMaiTransport } from '@/api/mamai';
+import {
+  createMaMaiTransport,
+  type MaMaiApiMessage,
+  type MonitoringConsentStatus,
+  type PrivateMemoryItem,
+} from '@/api/mamai';
 import { getChatSummary } from '@/api/messages';
 import { useAuth } from '@/auth/AuthContext';
 import type { AvatarKey } from '@/auth/types';
@@ -76,6 +82,12 @@ export function formatChatTime(value: string, now = new Date()): string {
   return `${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
+const MEMORY_CATEGORY_LABELS: Record<string, string> = {
+  communication_preference: '沟通偏好',
+  emotional_trigger: '情绪触发点',
+  soothing_style: '安抚方式',
+};
+
 export function MessagesScreenView({
   isPaired = true,
   partnerName,
@@ -85,9 +97,13 @@ export function MessagesScreenView({
   draftPreview = '',
   mamaiLatest,
   mamaiUnread,
+  monitoringConsent = null,
+  latestStateCard = null,
+  privateMemories = [],
   now = new Date(),
   onOpenMaMai,
   onOpenPartner,
+  onOpenMaMaiSettings,
 }: {
   isPaired?: boolean;
   partnerName: string;
@@ -97,9 +113,13 @@ export function MessagesScreenView({
   draftPreview?: string;
   mamaiLatest: MaMaiMessage | null;
   mamaiUnread: boolean;
+  monitoringConsent?: MonitoringConsentStatus | null;
+  latestStateCard?: MaMaiApiMessage | null;
+  privateMemories?: PrivateMemoryItem[];
   now?: Date;
   onOpenMaMai: () => void;
   onOpenPartner: () => void;
+  onOpenMaMaiSettings?: () => void;
 }) {
   const partnerTime = partnerSummary.latest
     ? formatChatTime(partnerSummary.latest.created_at, now)
@@ -107,9 +127,11 @@ export function MessagesScreenView({
   const mamaiTime = mamaiLatest
     ? formatChatTime(mamaiLatest.createdAt, now)
     : '';
+  const visibleMemories = privateMemories.slice(0, 4);
+  const remainingMemoryCount = Math.max(0, privateMemories.length - visibleMemories.length);
 
   return (
-    <Screen scroll={false} bottomInset={false} style={styles.screen}>
+    <Screen scroll bottomInset={false} style={styles.screen}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>消息</Text>
@@ -188,6 +210,147 @@ export function MessagesScreenView({
           </Pressable>
         ) : null}
       </View>
+
+      <View style={styles.insightsSection}>
+        <View style={styles.insightsHeader}>
+          <View style={styles.insightsTitleRow}>
+            <Ionicons name="lock-closed-outline" size={13} color={colors.amberBright} />
+            <Text style={styles.insightsTitle}>麦麦私密观察</Text>
+          </View>
+          <Text style={styles.insightsHint}>仅对你自己可见</Text>
+        </View>
+
+        {isPaired ? (
+          <View style={styles.insightCard}>
+            <View style={styles.insightCardHeader}>
+              <View style={styles.insightCardTitleRow}>
+                <Ionicons name="pulse-outline" size={16} color={colors.amberBright} />
+                <Text style={styles.insightCardTitle}>麦麦沟通守护</Text>
+                <View
+                  style={[
+                    styles.statusPill,
+                    monitoringConsent?.monitoring_active && styles.statusPillActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusPillText,
+                      monitoringConsent?.monitoring_active && styles.statusPillTextActive,
+                    ]}
+                  >
+                    {monitoringConsent?.monitoring_active
+                      ? '已生效'
+                      : monitoringConsent?.own_consent
+                        ? '等待伴侣'
+                        : '未开启'}
+                  </Text>
+                </View>
+              </View>
+              {onOpenMaMaiSettings ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="设置麦麦沟通守护"
+                  onPress={onOpenMaMaiSettings}
+                >
+                  <Text style={styles.insightActionText}>设置</Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {monitoringConsent?.monitoring_active ? (
+              latestStateCard ? (
+                <View style={styles.stateAlertBox}>
+                  <Text numberOfLines={2} style={styles.stateAlertText}>
+                    {latestStateCard.content}
+                  </Text>
+                  <View style={styles.stateAlertFooter}>
+                    <Text style={styles.stateAlertTime}>
+                      {formatChatTime(latestStateCard.created_at, now)}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="去麦麦聊聊"
+                      onPress={onOpenMaMai}
+                      style={({ pressed }) => [styles.inlineCta, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.inlineCtaText}>去麦麦聊聊</Text>
+                      <Ionicons name="arrow-forward" size={12} color={colors.amberOn} />
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <Text style={styles.insightBody}>
+                  近期沟通平稳，麦麦正在安静守护你们的授权对话。
+                </Text>
+              )
+            ) : monitoringConsent?.own_consent ? (
+              <Text style={styles.insightBody}>
+                你已开启沟通守护，等待伴侣同意后生效。
+              </Text>
+            ) : (
+              <View style={styles.insightPromptRow}>
+                <Text style={[styles.insightBody, styles.insightPromptCopy]}>
+                  双方开启后，麦麦会在每 5 轮授权对话中轻度感知情绪升温或摩擦，仅私密提醒你。
+                </Text>
+                {onOpenMaMaiSettings ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="去开启沟通守护"
+                    onPress={onOpenMaMaiSettings}
+                    style={({ pressed }) => [styles.inlineCta, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.inlineCtaText}>去开启</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            )}
+          </View>
+        ) : null}
+
+        <View style={styles.insightCard}>
+          <View style={styles.insightCardHeader}>
+            <View style={styles.insightCardTitleRow}>
+              <Ionicons name="sparkles-outline" size={16} color={colors.amberBright} />
+              <Text style={styles.insightCardTitle}>麦麦记住的偏好</Text>
+            </View>
+            {onOpenMaMaiSettings ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="管理麦麦记住的偏好"
+                onPress={onOpenMaMaiSettings}
+              >
+                <Text style={styles.insightActionText}>管理</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {visibleMemories.length > 0 ? (
+            <View style={styles.memoryList}>
+              {visibleMemories.map((item) => (
+                <View key={item.id} style={styles.memoryChipRow}>
+                  <View style={styles.memoryCategoryPill}>
+                    <Text style={styles.memoryCategoryText}>
+                      {MEMORY_CATEGORY_LABELS[item.category] ?? '沟通偏好'}
+                    </Text>
+                  </View>
+                  <Text numberOfLines={1} style={styles.memorySummaryText}>
+                    {item.summary}
+                  </Text>
+                </View>
+              ))}
+              {remainingMemoryCount > 0 ? (
+                <Text style={styles.memoryMoreText}>
+                  还有 {remainingMemoryCount} 条，点右上角管理查看
+                </Text>
+              ) : null}
+            </View>
+          ) : (
+            <Text style={styles.insightBody}>
+              还没有记住个人偏好，和麦麦聊聊你的沟通习惯后会展示在这里。
+            </Text>
+          )}
+        </View>
+      </View>
     </Screen>
   );
 }
@@ -204,6 +367,12 @@ export default function MessagesScreen() {
   });
   const [liveMaMaiLatest, setLiveMaMaiLatest] = useState<MaMaiMessage | null>(null);
   const [hasLoadedLiveMaMai, setHasLoadedLiveMaMai] = useState(false);
+  const [monitoringConsent, setMonitoringConsent] =
+    useState<MonitoringConsentStatus | null>(null);
+  const [latestStateCard, setLatestStateCard] = useState<MaMaiApiMessage | null>(
+    null,
+  );
+  const [privateMemories, setPrivateMemories] = useState<PrivateMemoryItem[]>([]);
 
   const liveTransport = useMemo(
     () =>
@@ -227,17 +396,26 @@ export default function MessagesScreen() {
       let active = true;
       const load = async () => {
         try {
-          const [summary, mamaiHistory, partnerPage] = await Promise.all([
-            isPaired
-              ? getChatSummary(request)
-              : Promise.resolve<ChatSummary>({ latest: null, unread_count: 0 }),
-            mamaiTransport ? mamaiTransport.loadHistory(25) : Promise.resolve(null),
-            isPaired && liveTransport
-              ? liveTransport.loadPage().catch(() => null)
-              : Promise.resolve(null),
-          ]);
+          const [summary, mamaiHistory, partnerPage, memoriesRes, consentRes] =
+            await Promise.all([
+              isPaired
+                ? getChatSummary(request)
+                : Promise.resolve<ChatSummary>({ latest: null, unread_count: 0 }),
+              mamaiTransport ? mamaiTransport.loadHistory(25) : Promise.resolve(null),
+              isPaired && liveTransport
+                ? liveTransport.loadPage().catch(() => null)
+                : Promise.resolve(null),
+              mamaiTransport?.listMemories
+                ? mamaiTransport.listMemories().catch(() => ({ items: [] }))
+                : Promise.resolve({ items: [] }),
+              isPaired && mamaiTransport?.getMonitoringConsent
+                ? mamaiTransport.getMonitoringConsent().catch(() => null)
+                : Promise.resolve(null),
+            ]);
           if (!active) return;
           setPartnerSummary(summary);
+          setPrivateMemories(memoriesRes.items);
+          setMonitoringConsent(consentRes);
           if (partnerPage && user && couple) {
             setCachedPartnerMessages(
               buildPartnerCacheKey(user.id, couple.partner.nickname || '你的伴侣'),
@@ -264,6 +442,14 @@ export default function MessagesScreen() {
                   }
                 : null,
             );
+            const latestState = [...mamaiHistory.items]
+              .reverse()
+              .find(
+                (item) =>
+                  item.role === 'system_card' &&
+                  item.card_type === 'relationship_state',
+              );
+            setLatestStateCard(latestState ?? null);
             setHasLoadedLiveMaMai(true);
           }
         } catch {
@@ -310,11 +496,15 @@ export default function MessagesScreen() {
       draftPreview={composerDraft.trim()}
       mamaiLatest={effectiveMaMaiLatest}
       mamaiUnread={effectiveMaMaiUnread}
+      monitoringConsent={monitoringConsent}
+      latestStateCard={latestStateCard}
+      privateMemories={privateMemories}
       onOpenMaMai={() => {
         markMaMaiRead();
         router.push('/mamai');
       }}
       onOpenPartner={() => router.push('/conversation')}
+      onOpenMaMaiSettings={() => router.push('/profile/mamai-settings' as Href)}
     />
   );
 }
@@ -413,6 +603,171 @@ const styles = StyleSheet.create({
   draftPrefix: {
     color: colors.amberBright,
     fontWeight: '700',
+  },
+  insightsSection: {
+    gap: spacing.x3,
+    marginTop: spacing.x2,
+  },
+  insightsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.x1,
+  },
+  insightsTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  insightsTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  insightsHint: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+  },
+  insightCard: {
+    padding: spacing.x3,
+    borderRadius: 18,
+    backgroundColor: colors.glassSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    borderTopColor: colors.glassHighlight,
+    gap: spacing.x2,
+  },
+  insightCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.x2,
+  },
+  insightCardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  insightCardTitle: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  insightActionText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(25, 21, 18, 0.7)',
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+  },
+  statusPillActive: {
+    backgroundColor: 'rgba(134, 190, 169, 0.18)',
+    borderColor: 'rgba(134, 190, 169, 0.45)',
+  },
+  statusPillText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  statusPillTextActive: {
+    color: colors.mintDark,
+  },
+  insightBody: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  insightPromptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+  },
+  insightPromptCopy: {
+    flex: 1,
+  },
+  stateAlertBox: {
+    padding: spacing.x2,
+    borderRadius: 12,
+    backgroundColor: 'rgba(221, 161, 94, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(221, 161, 94, 0.3)',
+    gap: spacing.x2,
+  },
+  stateAlertText: {
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  stateAlertFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  stateAlertTime: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 10,
+  },
+  inlineCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: colors.amber,
+  },
+  inlineCtaText: {
+    color: colors.amberOn,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  memoryList: {
+    gap: 6,
+  },
+  memoryChipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.x2,
+  },
+  memoryCategoryPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: colors.amberSoft,
+  },
+  memoryCategoryText: {
+    color: colors.amberBright,
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  memorySummaryText: {
+    flex: 1,
+    color: colors.ink,
+    fontFamily: fonts.body,
+    fontSize: 12,
+  },
+  memoryMoreText: {
+    color: colors.inkSoft,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    paddingTop: 2,
   },
   pressed: {
     opacity: 0.78,
