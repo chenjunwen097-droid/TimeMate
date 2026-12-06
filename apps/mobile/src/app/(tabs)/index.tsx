@@ -513,12 +513,13 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   homeLayout: {
     flex: 1,
-    gap: 12,
-    paddingBottom: 100,
+    justifyContent: 'space-between',
+    gap: 14,
+    paddingBottom: 112,
   },
   homeLayoutCompact: {
     gap: 8,
-    paddingBottom: 92,
+    paddingBottom: 96,
   },
   brandRow: {
     flexDirection: 'row',
@@ -637,6 +638,7 @@ const styles = StyleSheet.create({
     bottom: -1,
   },
   statusSection: {
+    marginTop: 4,
     gap: spacing.x2,
   },
   statusHeader: {
@@ -833,7 +835,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.lavenderPale,
   },
   section: {
-    marginTop: 'auto',
     gap: spacing.x2,
   },
   quickGrid: {

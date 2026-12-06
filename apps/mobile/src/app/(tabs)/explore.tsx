@@ -31,25 +31,26 @@ export default function ExploreScreen() {
           accessibilityLabel="进入沉浸房间"
           onPress={() => router.push('/room' as Href)}
           style={({ pressed }) => [
-            styles.featureCard,
-            styles.roomCard,
+            styles.roomCardWrap,
             pressed && styles.pressed,
           ]}
         >
-          <Image
-            source={ROOM_BACKDROPS.warm_lamp}
-            style={StyleSheet.absoluteFill}
-            resizeMode="cover"
-          />
-          <LinearGradient
-            colors={['rgba(18,14,11,0.16)', 'rgba(18,14,11,0.88)']}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.badge}>
-            <Ionicons name="sparkles" size={12} color={colors.amberBright} />
-            <Text style={styles.badgeText}>暖灯书房 · 暗房胶片</Text>
+          <View style={styles.roomCoverWrap}>
+            <Image
+              source={ROOM_BACKDROPS.warm_lamp}
+              style={styles.roomCoverImage}
+              resizeMode="cover"
+            />
+            <LinearGradient
+              colors={['rgba(18,14,11,0.08)', 'rgba(18,14,11,0.58)']}
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={[styles.badge, styles.roomCoverBadge]}>
+              <Ionicons name="sparkles" size={12} color={colors.amberBright} />
+              <Text style={styles.badgeText}>暖灯书房 · 暗房胶片</Text>
+            </View>
           </View>
-          <View style={styles.cardOverlay}>
+          <View style={styles.roomBody}>
             <Text style={styles.entryTitle}>沉浸房间</Text>
             <Text numberOfLines={2} style={styles.entryBody}>
               听光影流转晨昏，轻触暖灯传暖，把共同影像冲印挂上墙。
@@ -124,20 +125,45 @@ const styles = StyleSheet.create({
   },
   cardsColumn: {
     flex: 1,
-    gap: spacing.x4,
+    gap: spacing.x3,
+  },
+  roomCardWrap: {
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(221, 161, 94, 0.42)',
+    backgroundColor: colors.surface,
+  },
+  roomCoverWrap: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    overflow: 'hidden',
+    backgroundColor: '#191410',
+  },
+  roomCoverImage: {
+    width: '100%',
+    height: '100%',
+  },
+  roomCoverBadge: {
+    position: 'absolute',
+    left: spacing.x3,
+    top: spacing.x3,
+  },
+  roomBody: {
+    paddingHorizontal: spacing.x4,
+    paddingVertical: spacing.x3,
+    gap: 2,
+    backgroundColor: 'rgba(24, 20, 17, 0.96)',
   },
   featureCard: {
     flex: 1,
-    minHeight: 180,
+    minHeight: 168,
     borderRadius: 24,
     overflow: 'hidden',
     justifyContent: 'space-between',
     padding: spacing.x4,
     borderWidth: 1,
     backgroundColor: colors.surface,
-  },
-  roomCard: {
-    borderColor: 'rgba(221, 161, 94, 0.42)',
   },
   memoryCard: {
     borderColor: colors.glassBorder,
