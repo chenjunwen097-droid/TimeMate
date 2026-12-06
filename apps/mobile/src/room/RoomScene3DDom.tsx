@@ -56,27 +56,27 @@ const MOOD_PRESETS: Record<ResolvedRoomScene, MoodRigPreset> = {
   warm_lamp: {
     bgHex: '#120E0B',
     fogDensity: 0.008,
-    lightMapIntensity: 2.15,
-    envIntensity: 0.26,
-    hemiSky: '#FFE6C4',
-    hemiGround: '#3E2D1E',
-    hemiIntensity: 0.08,
+    lightMapIntensity: 2.30,
+    envIntensity: 0.38,
+    hemiSky: '#FFD298',
+    hemiGround: '#5A3B22',
+    hemiIntensity: 0.15,
     winDirColor: '#8CA8D8',
     winDirIntensity: 0.14,
-    lampPointIntensity: 1.25,
+    lampPointIntensity: 1.38,
     lampBulbEmissive: 3.2,
   },
   rainy_night: {
     bgHex: '#101318',
     fogDensity: 0.010,
-    lightMapIntensity: 1.85,
-    envIntensity: 0.30,
+    lightMapIntensity: 2.05,
+    envIntensity: 0.36,
     hemiSky: '#B8CCE6',
-    hemiGround: '#3D342C',
-    hemiIntensity: 0.14,
+    hemiGround: '#4A3828',
+    hemiIntensity: 0.16,
     winDirColor: '#6B93C8',
     winDirIntensity: 0.28,
-    lampPointIntensity: 1.25,
+    lampPointIntensity: 1.38,
     lampBulbEmissive: 3.2,
   },
   morning_glow: {
@@ -411,7 +411,7 @@ export default function RoomScene3DDom({
 
     const warmEnvTex = createWarmRoomEnvironment(renderer);
     scene.environment = warmEnvTex;
-    scene.environmentIntensity = MOOD_PRESETS[moodRef.current]?.envIntensity ?? 0.26;
+    scene.environmentIntensity = MOOD_PRESETS[moodRef.current]?.envIntensity ?? 0.38;
 
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
@@ -432,7 +432,7 @@ export default function RoomScene3DDom({
       composer.setPixelRatio(pr);
       composer.setSize(width, height);
       composer.addPass(new RenderPass(scene, camera));
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.24, 0.55, 0.86);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.22, 0.50, 0.88);
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
     } catch (err) {
@@ -449,33 +449,34 @@ export default function RoomScene3DDom({
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.touchAction = 'none';
+    renderer.domElement.style.filter = 'saturate(1.16) contrast(1.06)';
     container.appendChild(renderer.domElement);
 
-    // Lightweight dynamic rig: Chiaroscuro Hemisphere + Window Directional + High-Decay 2400K Local PointLights
-    const hemiLight = new THREE.HemisphereLight('#FFE6C4', '#3E2D1E', 0.08);
+    // Lightweight dynamic rig: Sculpted Chiaroscuro Hemisphere + Window Directional + Rich Warm Amber PointLights
+    const hemiLight = new THREE.HemisphereLight('#FFD298', '#5A3B22', 0.15);
     scene.add(hemiLight);
 
     const winDirLight = new THREE.DirectionalLight('#8CA8D8', 0.14);
     winDirLight.position.set(-0.35, 2.35, -3.2);
     scene.add(winDirLight);
 
-    const lampPointLight = new THREE.PointLight('#FFD296', 1.25, 2.6, 2.0);
+    const lampPointLight = new THREE.PointLight('#FFB866', 1.38, 3.8, 1.75);
     lampPointLight.position.set(0.03, 1.01, -1.64);
     scene.add(lampPointLight);
 
-    const candlePointLight = new THREE.PointLight('#FFBE76', 0.85, 1.8, 2.0);
+    const candlePointLight = new THREE.PointLight('#FFA64A', 1.08, 3.0, 1.75);
     candlePointLight.position.set(-0.48, 0.72, 0.72);
     scene.add(candlePointLight);
 
-    const sconcePointLight = new THREE.PointLight('#FFC988', 1.15, 2.2, 2.0);
-    sconcePointLight.position.set(1.55, 1.58, 0.72);
+    const sconcePointLight = new THREE.PointLight('#FFAE54', 1.65, 3.8, 1.75);
+    sconcePointLight.position.set(1.52, 1.48, 0.72);
     scene.add(sconcePointLight);
 
-    const bookshelfPointLight = new THREE.PointLight('#FFD098', 0.90, 2.0, 2.0);
+    const bookshelfPointLight = new THREE.PointLight('#FFB45E', 1.22, 3.2, 1.75);
     bookshelfPointLight.position.set(1.18, 1.42, -1.05);
     scene.add(bookshelfPointLight);
 
-    const nightlightPointLight = new THREE.PointLight('#FFBD7A', 0.75, 1.8, 2.0);
+    const nightlightPointLight = new THREE.PointLight('#FFA248', 1.02, 3.0, 1.75);
     nightlightPointLight.position.set(-1.62, 1.48, -0.22);
     scene.add(nightlightPointLight);
 
@@ -572,10 +573,10 @@ export default function RoomScene3DDom({
       winDirLight.intensity = p.winDirIntensity;
       lampPointLight.intensity = p.lampPointIntensity;
       const isDaytime = mood === 'sunny_afternoon';
-      candlePointLight.intensity = isDaytime ? 0.10 : 0.85;
-      sconcePointLight.intensity = isDaytime ? 0.18 : 1.15;
-      bookshelfPointLight.intensity = isDaytime ? 0.22 : 0.90;
-      nightlightPointLight.intensity = isDaytime ? 0.14 : 0.75;
+      candlePointLight.intensity = isDaytime ? 0.12 : 1.08;
+      sconcePointLight.intensity = isDaytime ? 0.22 : 1.65;
+      bookshelfPointLight.intensity = isDaytime ? 0.26 : 1.22;
+      nightlightPointLight.intensity = isDaytime ? 0.16 : 1.02;
       scene.environmentIntensity = p.envIntensity;
       lampHaloMat.opacity = isDaytime ? 0.0 : 0.24;
 
