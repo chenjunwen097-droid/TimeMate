@@ -1,5 +1,5 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
-import { FlatList } from 'react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { DeviceEventEmitter, FlatList, StyleSheet, TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import type {
@@ -8,6 +8,7 @@ import type {
   MaMaiSendResponse,
   MaMaiTransport,
 } from '@/api/mamai';
+import { MaMaiSheet } from '@/mamai/MaMaiSheet';
 import { ConversationScreen } from '@/messages/ConversationScreen';
 import type { ConversationTransport, MessageEventHandlers, RealtimeMessage } from '@/messages/transport';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
@@ -277,5 +278,143 @@ describe('Suspended MaMaiSheet in ConversationScreen', () => {
       }),
     );
     scrollToOffsetSpy.mockRestore();
+  });
+
+  it('unifies voice toggle, 2-zone swipe cancel, STT vocal_emotion, and constant paddingBottom inside MaMaiSheet', async () => {
+    jest.useFakeTimers();
+    const blurSpy = jest.spyOn(TextInput.prototype, 'blur');
+    const focusSpy = jest.spyOn(TextInput.prototype, 'focus');
+    const mamaiTransport = createMaMaiMockTransport();
+    const voiceRecorder = {
+      requestPermission: jest.fn(async () => true),
+      start: jest.fn(async () => undefined),
+      stop: jest.fn(async () => ({
+        uri: 'file:///sheet.m4a',
+        duration_ms: 1500,
+        content_type: 'audio/mp4' as const,
+        size_bytes: 2048,
+      })),
+      cancel: jest.fn(async () => undefined),
+      discard: jest.fn(async () => undefined),
+      getStatus: jest.fn(() => ({ duration_ms: 1500, metering: -12 })),
+    };
+    const speechToTextTransport = {
+      transcribe: jest.fn(async () => ({
+        transcript: '我刚刚有点难过',
+        vocal_emotion: 'sad',
+      })),
+    };
+
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <MaMaiSheet
+            visible
+            onClose={jest.fn()}
+            partnerName="林屿"
+            mamaiTransport={mamaiTransport}
+            voiceRecorder={voiceRecorder}
+            speechToTextTransport={speechToTextTransport}
+            onPutInComposer={jest.fn()}
+          />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    const sheetContainer = screen.getByTestId('mamai-sheet-container');
+    expect(StyleSheet.flatten(sheetContainer.props.style).paddingBottom).toBe(34);
+    await act(async () => {
+      DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300 } });
+    });
+    expect(StyleSheet.flatten(screen.getByTestId('mamai-sheet-container').props.style).paddingBottom).toBe(34);
+
+    expect(screen.queryByLabelText('打开表情')).toBeNull();
+    expect(screen.queryByLabelText('更多操作')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
+    expect(blurSpy).toHaveBeenCalled();
+    const holdBar = screen.getByLabelText('按住说话');
+
+    // Return to keyboard focuses input
+    focusSpy.mockClear();
+    await fireEvent.press(screen.getByLabelText('展开键盘'));
+    expect(focusSpy).toHaveBeenCalled();
+
+    // Switch back to voice and test swipe-up cancel + release-to-transcribe
+    await fireEvent.press(screen.getByLabelText('切换语音输入'));
+    const touchHistory = {
+      touchBank: [
+        {
+          touchActive: true,
+          currentTimeStamp: 1,
+          currentPageX: 200,
+          currentPageY: 700,
+          previousPageX: 200,
+          previousPageY: 700,
+        },
+      ],
+      numberActiveTouches: 1,
+      indexOfSingleActiveTouch: 0,
+      mostRecentTimeStamp: 1,
+    };
+    await fireEvent(screen.getByLabelText('按住说话'), 'responderGrant', {
+      nativeEvent: { touches: [{ pageX: 200, pageY: 700 }] },
+      touchHistory,
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    expect(screen.getByText('松手发送，上移取消')).toBeTruthy();
+
+    await fireEvent(screen.getByLabelText('按住说话'), 'responderMove', {
+      nativeEvent: { touches: [{ pageX: 200, pageY: 620 }] },
+      touchHistory: {
+        ...touchHistory,
+        touchBank: [
+          { ...touchHistory.touchBank[0], currentTimeStamp: 2, currentPageY: 620 },
+        ],
+        mostRecentTimeStamp: 2,
+      },
+    });
+    expect(screen.getByText('松开取消')).toBeTruthy();
+    await fireEvent(screen.getByLabelText('按住说话'), 'responderRelease', {
+      nativeEvent: { touches: [] },
+      touchHistory,
+    });
+    expect(voiceRecorder.cancel).toHaveBeenCalledTimes(1);
+
+    // Record and release to transcribe + send vocal_emotion
+    await fireEvent(screen.getByLabelText('按住说话'), 'responderGrant', {
+      nativeEvent: { touches: [{ pageX: 200, pageY: 700 }] },
+      touchHistory,
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    await fireEvent(screen.getByLabelText('按住说话'), 'responderRelease', {
+      nativeEvent: { touches: [] },
+      touchHistory,
+    });
+    jest.useRealTimers();
+
+    await waitFor(() =>
+      expect(speechToTextTransport.transcribe).toHaveBeenCalled(),
+    );
+    await waitFor(() =>
+      expect(mamaiTransport.sendMessage).toHaveBeenCalledWith(
+        '我刚刚有点难过',
+        null,
+        'sad',
+      ),
+    );
+
+    // Tapping list blank dismisses active voice mode
+    const list = screen.getByTestId('mamai-sheet-list');
+    await fireEvent(list, 'touchStart', { nativeEvent: { pageX: 120, pageY: 200 } });
+    await fireEvent(list, 'touchEnd', { nativeEvent: { pageX: 120, pageY: 200 } });
+    expect(screen.queryByLabelText('按住说话')).toBeNull();
+
+    blurSpy.mockRestore();
+    focusSpy.mockRestore();
   });
 });

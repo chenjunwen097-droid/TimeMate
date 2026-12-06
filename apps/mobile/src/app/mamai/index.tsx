@@ -1,22 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
 import { RecordingPresets, useAudioRecorder } from 'expo-audio';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   BackHandler,
-  Easing,
   FlatList,
   type GestureResponderEvent,
-  Keyboard,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import Reanimated from 'react-native-reanimated';
@@ -29,13 +24,10 @@ import {
 } from '@/api/mamai';
 import { useAuth } from '@/auth/AuthContext';
 import { Screen } from '@/components/AppChrome';
-import {
-  composerBottomPadding,
-  useKeyboardMetrics,
-} from '@/components/keyboardOverlap';
+import { composerBottomPadding } from '@/components/keyboardOverlap';
 import {
   scheduleAfterTransition,
-  useRealtimeKeyboardHeight,
+  useRealtimeKeyboardState,
   useSmartKeyboardListShift,
 } from '@/components/keyboardSync';
 import { MaMaiAvatar } from '@/components/UserAvatar';
@@ -48,6 +40,8 @@ import {
   MaMaiQuestionGroupView,
   MaMaiTableView,
 } from '@/mamai/MaMaiRichBlocks';
+import { MessageComposer } from '@/messages/components/MessageComposer';
+import type { ComposerPanelMode } from '@/messages/composerStateMachine';
 import {
   getCachedMaMaiMessages,
   setCachedMaMaiMessages,
@@ -56,32 +50,22 @@ import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import type { VoiceRecorder } from '@/privateVent/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
-import { colors, fonts, radius, spacing } from '@/theme';
-
-const RECORD_HOLD_MS = 60;
+import { colors, fonts, spacing } from '@/theme';
 
 export function resolveMaMaiVoiceCancel(dy: number): boolean {
   return dy <= -60;
 }
 
-function gesturePageY(event: GestureResponderEvent): number | null {
-  const { pageY, touches } = event.nativeEvent;
-  if (typeof pageY === 'number') return pageY;
-  const touchY = touches?.[0]?.pageY;
-  return typeof touchY === 'number' ? touchY : null;
-}
-
 export default function MaMaiChatScreen() {
   const insets = useSafeAreaInsets();
-  const keyboardMetrics = useKeyboardMetrics();
-  const imeHeight = useRealtimeKeyboardHeight();
+  const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const {
     composerShiftStyle,
     listShiftStyle,
     onListLayout,
     onListContentSizeChange,
     reportItemHeight,
-  } = useSmartKeyboardListShift(imeHeight);
+  } = useSmartKeyboardListShift(imeHeight, undefined, insets.bottom);
   const { accessToken, request } = useAuth();
   const {
     mamaiMessages,
@@ -108,32 +92,23 @@ export default function MaMaiChatScreen() {
   const [analyzingMessageId, setAnalyzingMessageId] = useState<string | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
-  const [voiceMode, setVoiceMode] = useState(false);
-  const [voiceArmed, setVoiceArmed] = useState(false);
+  const [composerMode, setComposerMode] = useState<ComposerPanelMode>('none');
+  const [composerDismissSignal, setComposerDismissSignal] = useState(0);
   const [recording, setRecording] = useState(false);
-  const [cancelZone, setCancelZone] = useState(false);
   const [recordingDurationMs, setRecordingDurationMs] = useState(0);
   const [recordingMetering, setRecordingMetering] = useState(-45);
   const [transcribing, setTranscribing] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const partnerName = couple?.partner.nickname ?? '伴侣';
 
-  const inputRef = useRef<{ focus: () => void; blur?: () => void } | null>(null);
   const scrollRef = useRef<{
     scrollToOffset?: (options: { offset: number; animated?: boolean }) => void;
     scrollToEnd: (options?: { animated?: boolean }) => void;
   } | null>(null);
-  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingKeyboardFocusRef = useRef(false);
-  const keyboardVisibleRef = useRef(keyboardMetrics.visible);
-  const [voiceRevealAnim] = useState(() => new Animated.Value(0));
+  const listTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const recordingRef = useRef(false);
-  const cancelZoneRef = useRef(false);
   const startedAtRef = useRef<number | null>(null);
   const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const startYRef = useRef(0);
-  const lastDyRef = useRef(0);
 
   const [recorderReady, setRecorderReady] = useState(() =>
     Boolean(process.env.JEST_WORKER_ID),
@@ -203,34 +178,11 @@ export default function MaMaiChatScreen() {
   }, [mamaiTransport]);
 
   const clearTimers = useCallback(() => {
-    if (holdTimer.current) clearTimeout(holdTimer.current);
     if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
-    holdTimer.current = null;
     durationIntervalRef.current = null;
   }, []);
 
-  useEffect(() => {
-    keyboardVisibleRef.current = keyboardMetrics.visible;
-  }, [keyboardMetrics.visible]);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const sub = Keyboard.addListener(showEvent, () => {
-      if (focusTimerRef.current) {
-        clearTimeout(focusTimerRef.current);
-        focusTimerRef.current = null;
-      }
-    });
-    return () => sub.remove();
-  }, []);
-
   useEffect(() => clearTimers, [clearTimers]);
-  useEffect(
-    () => () => {
-      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
-    },
-    [],
-  );
 
   const scrollListToBottom = useCallback((animated = false) => {
     if (typeof scrollRef.current?.scrollToOffset === 'function') {
@@ -408,9 +360,6 @@ export default function MaMaiChatScreen() {
         : recordingDurationMs;
       startedAtRef.current = null;
       setRecording(false);
-      setVoiceArmed(false);
-      setCancelZone(false);
-      cancelZoneRef.current = false;
       setRecordingDurationMs(0);
       setRecordingMetering(-45);
 
@@ -462,84 +411,35 @@ export default function MaMaiChatScreen() {
     ],
   );
 
-  const handleVoiceGrant = (event: GestureResponderEvent) => {
-    startYRef.current = gesturePageY(event) ?? 0;
-    setVoiceArmed(true);
-    setCancelZone(false);
-    cancelZoneRef.current = false;
-    lastDyRef.current = 0;
-    holdTimer.current = setTimeout(async () => {
-      holdTimer.current = null;
-      const started = await startVoice();
-      if (started) {
-        const nextCancel = resolveMaMaiVoiceCancel(lastDyRef.current);
-        cancelZoneRef.current = nextCancel;
-        setCancelZone(nextCancel);
-      } else {
-        setVoiceArmed(false);
-      }
-    }, RECORD_HOLD_MS);
-  };
-
-  const handleVoiceMove = (event: GestureResponderEvent) => {
-    const pageY = gesturePageY(event);
-    if (pageY === null) return;
-    const dy = pageY - startYRef.current;
-    lastDyRef.current = dy;
-    if (!recordingRef.current) return;
-    const nextCancel = resolveMaMaiVoiceCancel(dy);
-    cancelZoneRef.current = nextCancel;
-    setCancelZone(nextCancel);
-  };
-
-  const handleVoiceRelease = () => {
-    if (holdTimer.current) clearTimeout(holdTimer.current);
-    holdTimer.current = null;
-    setVoiceArmed(false);
-    void finishVoice(cancelZoneRef.current);
-  };
-
-  const handleVoiceTerminate = () => {
-    if (holdTimer.current) clearTimeout(holdTimer.current);
-    holdTimer.current = null;
-    setVoiceArmed(false);
-    void finishVoice(true);
-  };
-
-  const hasContent = input.trim().length > 0;
-  const showVoiceBar = voiceMode && !hasContent;
-
-  useEffect(() => {
-    if (!showVoiceBar && pendingKeyboardFocusRef.current) {
-      pendingKeyboardFocusRef.current = false;
-      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
-      requestAnimationFrame(() => {
-        inputRef.current?.blur?.();
-        inputRef.current?.focus();
-      });
-      focusTimerRef.current = setTimeout(() => {
-        focusTimerRef.current = null;
-        if (!keyboardVisibleRef.current) {
-          inputRef.current?.blur?.();
-          inputRef.current?.focus();
-        }
-      }, 60);
-    }
-  }, [showVoiceBar]);
-
   useEffect(() => {
     if (Platform.OS !== 'android') return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (voiceMode || keyboardMetrics.visible) {
-        setVoiceMode(false);
-        inputRef.current?.blur?.();
-        Keyboard.dismiss();
+      if (composerMode !== 'none') {
+        setComposerDismissSignal((n) => n + 1);
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [keyboardMetrics.visible, voiceMode]);
+  }, [composerMode]);
+
+  const handleListTouchStart = useCallback((event: GestureResponderEvent) => {
+    const { pageX, pageY } = event.nativeEvent;
+    listTouchStartRef.current = { x: pageX, y: pageY };
+  }, []);
+
+  const handleListTouchEnd = useCallback(
+    (event: GestureResponderEvent) => {
+      const start = listTouchStartRef.current;
+      listTouchStartRef.current = null;
+      if (!start || composerMode === 'none') return;
+      const { pageX, pageY } = event.nativeEvent;
+      if (Math.hypot(pageX - start.x, pageY - start.y) < 10) {
+        setComposerDismissSignal((n) => n + 1);
+      }
+    },
+    [composerMode],
+  );
 
   const showPromptCards =
     liveMessages !== null
@@ -669,6 +569,7 @@ export default function MaMaiChatScreen() {
           <View style={[styles.flex, styles.rigidBody]}>
             <Reanimated.View style={[styles.flex, listShiftStyle]}>
             <FlatList
+              testID="mamai-chat-list"
               ref={(node) => {
                 scrollRef.current = node as unknown as {
                   scrollToOffset?: (options: {
@@ -687,6 +588,8 @@ export default function MaMaiChatScreen() {
               windowSize={5}
               onLayout={onListLayout}
               onContentSizeChange={onListContentSizeChange}
+              onTouchStart={handleListTouchStart}
+              onTouchEnd={handleListTouchEnd}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={[
                 styles.messages,
@@ -714,7 +617,7 @@ export default function MaMaiChatScreen() {
                     <MaMaiPromptCards
                       prompts={dynamicPrompts}
                       onSelectPrompt={(suggestion) => {
-                        setVoiceMode(false);
+                        setComposerDismissSignal((n) => n + 1);
                         void sendTextMessage(suggestion);
                       }}
                       onRefreshPrompts={() => setPromptVariant((v) => v + 1)}
@@ -955,13 +858,12 @@ export default function MaMaiChatScreen() {
             </Reanimated.View>
 
             <Reanimated.View
+              testID="mamai-composer-dock"
               style={[
                 styles.composerDock,
                 composerShiftStyle,
                 {
-                  paddingBottom: keyboardMetrics.visible
-                    ? 8
-                    : composerBottomPadding(insets.bottom),
+                  paddingBottom: composerBottomPadding(insets.bottom),
                 },
               ]}
             >
@@ -971,179 +873,27 @@ export default function MaMaiChatScreen() {
                 </Text>
               ) : null}
 
-              {recording || voiceArmed ? (
-                <MaMaiVoiceOverlay
-                  durationMs={recordingDurationMs}
-                  metering={recordingMetering}
-                  cancelling={cancelZone}
-                />
-              ) : null}
-
-              <View style={styles.composerShell}>
-                <View style={[styles.inputWrap, showVoiceBar && styles.hiddenInputWrap]}>
-                  <TextInput
-                    ref={(node) => {
-                      inputRef.current = node as unknown as {
-                        focus: () => void;
-                        blur?: () => void;
-                      } | null;
-                    }}
-                    accessibilityLabel="麦麦聊天输入"
-                    editable={!showVoiceBar}
-                    multiline
-                    value={input}
-                    onChangeText={setInput}
-                    placeholder="和麦麦说说..."
-                    placeholderTextColor="#7D7368"
-                    style={styles.input}
-                  />
-                </View>
-                {showVoiceBar ? (
-                  <>
-                    <Animated.View
-                      style={[
-                        styles.voiceHoldAnimatedWrap,
-                        {
-                          opacity: voiceRevealAnim.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0.4, 1],
-                          }),
-                          transform: [
-                            {
-                              translateX: voiceRevealAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [-40, 0],
-                              }),
-                            },
-                            {
-                              scaleX: voiceRevealAnim.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [0.9, 1],
-                              }),
-                            },
-                          ],
-                        },
-                      ]}
-                    >
-                      <View
-                        accessibilityLabel="按住说话"
-                        accessibilityRole="button"
-                        onStartShouldSetResponder={() => true}
-                        onMoveShouldSetResponder={() => true}
-                        onResponderTerminationRequest={() => false}
-                        onResponderGrant={handleVoiceGrant}
-                        onResponderMove={handleVoiceMove}
-                        onResponderRelease={handleVoiceRelease}
-                        onResponderTerminate={handleVoiceTerminate}
-                        style={[
-                          styles.voiceHoldBar,
-                          (voiceArmed || recording) && styles.voiceHoldBarActive,
-                        ]}
-                      >
-                        <Ionicons
-                          name="mic"
-                          size={18}
-                          color={
-                            voiceArmed || recording ? colors.amberOn : colors.amberBright
-                          }
-                        />
-                        <Text
-                          style={[
-                            styles.voiceHoldText,
-                            (voiceArmed || recording) && styles.voiceHoldTextActive,
-                          ]}
-                        >
-                          {transcribing
-                            ? '正在识别…'
-                            : recording
-                              ? '松开 结束'
-                              : voiceArmed
-                                ? '准备录音…'
-                                : '按住 说话'}
-                        </Text>
-                      </View>
-                    </Animated.View>
-                    <Pressable
-                      accessibilityLabel="展开键盘"
-                      accessibilityRole="button"
-                      hitSlop={6}
-                      onPress={() => {
-                        pendingKeyboardFocusRef.current = true;
-                        setVoiceMode(false);
-                      }}
-                      style={({ pressed }) => [
-                        styles.iconButton,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Ionicons name="keypad-outline" size={22} color={colors.ink} />
-                    </Pressable>
-                  </>
-                ) : (
-                  <>
-                    {hasContent || transcribing ? (
-                      <Pressable
-                        accessibilityLabel="发送给麦麦"
-                        accessibilityRole="button"
-                        hitSlop={6}
-                        disabled={!hasContent || transcribing}
-                        onPress={send}
-                        style={({ pressed }) => [
-                          styles.sendButton,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        {transcribing ? (
-                          <ActivityIndicator color={colors.amberOn} size="small" />
-                        ) : (
-                          <Ionicons name="paper-plane" size={18} color={colors.amberOn} />
-                        )}
-                      </Pressable>
-                    ) : (
-                      <Pressable
-                        accessibilityLabel="切换语音输入"
-                        accessibilityRole="button"
-                        hitSlop={6}
-                        onPress={() => {
-                          pendingKeyboardFocusRef.current = false;
-                          if (focusTimerRef.current) {
-                            clearTimeout(focusTimerRef.current);
-                            focusTimerRef.current = null;
-                          }
-                          setVoiceError(null);
-                          inputRef.current?.blur?.();
-                          Keyboard.dismiss();
-                          setVoiceMode(true);
-                          if (process.env.JEST_WORKER_ID) {
-                            voiceRevealAnim.setValue(1);
-                          } else {
-                            voiceRevealAnim.setValue(0);
-                            Animated.timing(voiceRevealAnim, {
-                              toValue: 1,
-                              duration: 240,
-                              easing: Easing.out(Easing.cubic),
-                              useNativeDriver: true,
-                            }).start();
-                          }
-                        }}
-                        style={({ pressed }) => [
-                          styles.iconButton,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <View style={styles.speakerCircle}>
-                          <Ionicons
-                            name="wifi"
-                            size={13}
-                            color={colors.ink}
-                            style={styles.speakerWaves}
-                          />
-                        </View>
-                      </Pressable>
-                    )}
-                  </>
-                )}
-              </View>
+              <MessageComposer
+                value={input}
+                onChangeText={setInput}
+                onSend={send}
+                onVoiceStart={startVoice}
+                onVoiceRelease={() => void finishVoice(false)}
+                onVoiceCancel={() => void finishVoice(true)}
+                recording={recording}
+                recordingDurationMs={recordingDurationMs}
+                recordingMetering={recordingMetering}
+                uploading={transcribing || sendingLive}
+                capabilities={{ voice: true, emoji: false, toolbar: false }}
+                voiceGestureMode="two_zone"
+                placeholder="和麦麦说说..."
+                inputAccessibilityLabel="麦麦聊天输入"
+                sendAccessibilityLabel="发送给麦麦"
+                externalImeHeight={imeHeight}
+                externalImeProgress={imeProgress}
+                dismissSignal={composerDismissSignal}
+                onModeChange={setComposerMode}
+              />
             </Reanimated.View>
           </View>
         )}
@@ -1169,59 +919,6 @@ function DeferredMaMaiRecorderMount({
     onRecorder(voiceRecorder);
   }, [onRecorder, voiceRecorder]);
   return null;
-}
-
-function MaMaiVoiceOverlay({
-  durationMs,
-  metering,
-  cancelling,
-}: {
-  durationMs: number;
-  metering: number;
-  cancelling: boolean;
-}) {
-  const durationSeconds = Math.max(0, Math.round(durationMs / 1000));
-  const normalizedLevel = Math.max(0.08, Math.min(1, (metering + 60) / 60));
-
-  return (
-    <View accessibilityLabel="麦麦正在录音" style={styles.recordingArea}>
-      <LinearGradient
-        colors={
-          cancelling
-            ? ['rgba(224,122,122,0)', 'rgba(224,122,122,0.22)', 'rgba(224,122,122,0.88)']
-            : ['rgba(221,161,94,0)', 'rgba(221,161,94,0.2)', 'rgba(130,86,42,0.92)']
-        }
-        locations={[0, 0.54, 1]}
-        start={{ x: 0.5, y: 0 }}
-        end={{ x: 0.5, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <View
-        style={[
-          styles.recordingBubble,
-          cancelling && styles.recordingBubbleCancelling,
-        ]}
-      >
-        <View style={styles.waveform}>
-          {[0.58, 0.82, 1, 0.7, 0.9, 0.64, 0.84, 0.52, 0.76, 0.95].map(
-            (height, index) => (
-              <View
-                key={index}
-                style={[
-                  styles.waveBar,
-                  { height: 8 + 26 * height * normalizedLevel },
-                ]}
-              />
-            ),
-          )}
-        </View>
-        <Text style={styles.recordingDuration}>{durationSeconds}″</Text>
-      </View>
-      <Text style={styles.recordingHint}>
-        {cancelling ? '松开取消' : '松手发送，上移取消'}
-      </Text>
-    </View>
-  );
 }
 
 const styles = StyleSheet.create({
@@ -1533,146 +1230,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: 'center',
   },
-  composerShell: {
-    minHeight: 54,
-    marginHorizontal: spacing.x3,
-    marginVertical: spacing.x2,
-    paddingHorizontal: spacing.x2,
-    paddingVertical: 5,
-    borderRadius: 18,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing.x2,
-  },
-  inputWrap: {
-    flex: 1,
-  },
-  hiddenInputWrap: {
-    display: 'none',
-  },
-  input: {
-    width: '100%',
-    minHeight: 42,
-    maxHeight: 108,
-    borderRadius: 12,
-    paddingHorizontal: spacing.x3,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 8,
-    color: colors.ink,
-    backgroundColor: 'transparent',
-    fontFamily: fonts.body,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  iconButton: {
-    width: 38,
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  speakerCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1.6,
-    borderColor: colors.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  speakerWaves: {
-    transform: [{ rotate: '90deg' }],
-    marginLeft: 1,
-  },
-  voiceHoldAnimatedWrap: {
-    flex: 1,
-  },
-  voiceHoldBar: {
-    width: '100%',
-    minHeight: 42,
-    borderRadius: 12,
-    backgroundColor: colors.surfaceRaised,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.x2,
-  },
-  voiceHoldBarActive: {
-    backgroundColor: colors.amber,
-  },
-  voiceHoldText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  voiceHoldTextActive: {
-    color: colors.amberOn,
-  },
-  sendButton: {
-    width: 42,
-    height: 42,
-    borderRadius: radius.medium,
-    backgroundColor: colors.amber,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   pressed: {
     opacity: 0.72,
-  },
-  recordingArea: {
-    minHeight: 180,
-    paddingHorizontal: spacing.x5,
-    paddingTop: spacing.x5,
-    paddingBottom: spacing.x4,
-    justifyContent: 'flex-end',
-    gap: spacing.x3,
-    overflow: 'hidden',
-  },
-  recordingBubble: {
-    alignSelf: 'center',
-    minWidth: 230,
-    minHeight: 68,
-    borderRadius: 20,
-    paddingHorizontal: spacing.x5,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.amber,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x4,
-  },
-  recordingBubbleCancelling: {
-    backgroundColor: colors.danger,
-    borderColor: colors.danger,
-  },
-  waveform: {
-    flex: 1,
-    height: 36,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  waveBar: {
-    width: 4,
-    borderRadius: 2,
-    backgroundColor: colors.amberBright,
-  },
-  recordingDuration: {
-    minWidth: 38,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 16,
-    fontWeight: '700',
-    textAlign: 'right',
-  },
-  recordingHint: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '700',
-    textAlign: 'center',
   },
 });

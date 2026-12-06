@@ -544,4 +544,32 @@ describe('MessageComposer', () => {
     expect(screen.queryByLabelText('按住说话')).toBeNull();
     expect(onModeChange).toHaveBeenLastCalledWith('none');
   });
+
+  it('supports capability-gated minimal mode without emoji/toolbar and uniform 44px send button', async () => {
+    const onSend = jest.fn();
+    const screen = await render(
+      <MessageComposer
+        value=""
+        onChangeText={jest.fn()}
+        onSend={onSend}
+        recording={false}
+        uploading={false}
+        capabilities={{ voice: true, emoji: false, toolbar: false }}
+        voiceGestureMode="two_zone"
+        inputAccessibilityLabel="极简输入框"
+        sendAccessibilityLabel="极简发送"
+      />,
+    );
+
+    expect(screen.getByLabelText('切换语音输入')).toBeTruthy();
+    expect(screen.queryByLabelText('打开表情')).toBeNull();
+    expect(screen.queryByLabelText('更多操作')).toBeNull();
+    const sendBtn = screen.getByLabelText('极简发送');
+    expect(sendBtn.props.accessibilityState?.disabled ?? true).toBe(true);
+    const sendStyleFn = sendBtn.props.style;
+    const flattened = StyleSheet.flatten(
+      typeof sendStyleFn === 'function' ? sendStyleFn({ pressed: false }) : sendStyleFn,
+    );
+    expect(flattened.height).toBe(44);
+  });
 });
