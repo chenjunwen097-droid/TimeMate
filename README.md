@@ -52,29 +52,30 @@
 * **沉浸房间（暖灯书房 · 暗房胶片）**：从「探索」推门进入可 360° 环视的线上书房。支持 **清晨微光 / 晴空午后 / 红晕晚霞 / 深夜暖灯 / 雨夜窗景** 5 种动态光影与天色（自动跟随本地时间或手动切换），内置 6 大可交互热点——**窗前书桌暖灯**（轻触为 TA 留一盏灯）、**胶片暗盒**（拉片举灯显影冲印）、**晾片照片墙**（点击翻转看背面手记）、**胡桃木书架**、**沙发与小猫**以及**休憩床铺**。
 * **状态卡片**：首页提供轻量态表达（12 种情绪 + 图文），像床头便签一样自然同步当下状态，无需反复试探追问。
 
-**首页状态卡片（真实双人联动）**
+**首页状态卡片（真实双人联动）与探索页入口**
 
-![首页状态卡片界面](docs/hackathon/assets/screen-home.png)
-
-**探索页入口（沉浸房间 & 共同回忆）**
-
-![探索页界面](docs/hackathon/assets/screen-explore.png)
+<p>
+  <img src="docs/hackathon/assets/screen-home.png" width="280" alt="首页状态卡片界面" />&nbsp;&nbsp;
+  <img src="docs/hackathon/assets/screen-explore.png" width="280" alt="探索页界面" />
+</p>
 
 **沉浸房间 · 不同时段窗边光影（深夜暖灯 / 清晨微光 / 红晕晚霞 / 雨夜窗景）**
 
-![沉浸房间-深夜暖灯](docs/hackathon/assets/screen-room.png)
-
-![沉浸房间-清晨微光](docs/hackathon/assets/screen-room-morning.png)
-
-![沉浸房间-红晕晚霞](docs/hackathon/assets/screen-room-sunset.png)
-
-![沉浸房间-雨夜窗景](docs/hackathon/assets/screen-room-rainy.png)
+<p>
+  <img src="docs/hackathon/assets/screen-room.png" width="280" alt="沉浸房间-深夜暖灯" />&nbsp;&nbsp;
+  <img src="docs/hackathon/assets/screen-room-morning.png" width="280" alt="沉浸房间-清晨微光" />
+</p>
+<p>
+  <img src="docs/hackathon/assets/screen-room-sunset.png" width="280" alt="沉浸房间-红晕晚霞" />&nbsp;&nbsp;
+  <img src="docs/hackathon/assets/screen-room-rainy.png" width="280" alt="沉浸房间-雨夜窗景" />
+</p>
 
 **沉浸房间 · 多视角交互（晾片照片墙 & 沙发与小猫）**
 
-![沉浸房间-晾片照片墙](docs/hackathon/assets/screen-room-photos.png)
-
-![沉浸房间-沙发与小猫](docs/hackathon/assets/screen-room-sofa.png)
+<p>
+  <img src="docs/hackathon/assets/screen-room-photos.png" width="280" alt="沉浸房间-晾片照片墙" />&nbsp;&nbsp;
+  <img src="docs/hackathon/assets/screen-room-sofa.png" width="280" alt="沉浸房间-沙发与小猫" />
+</p>
 
 #### ② 高共情的冲突缓冲带（双人聊天 + 麦麦 AI-Native 守护与双边沟通）
 * **解决痛点**：纯文字与语音情绪容易误解、情绪上头时脱口而出伤人，同时用户担心 AI 监听隐私、普通大模型只会“空洞说教”。
@@ -90,26 +91,24 @@
 
 > **去术语化与反诊断护栏**：麦麦在后台使用专业心理学框架推理，但输出层严格拦截学术术语（如不在对话中抛“依恋理论/NVC/NPD”等标签）、严禁临床诊断、严禁替伴侣揣测恶意，只给用户温和、克制、可落地的“人话”陪伴。
 
-**消息中心与麦麦沟通守护（真实双人守护状态）**
+**消息中心与麦麦沟通守护（真实双人守护状态）与麦麦私密对话**
 
-![消息中心与麦麦沟通守护界面](docs/hackathon/assets/screen-messages.png)
-
-**麦麦私密对话与发前缓冲**
-
-![麦麦私密对话界面](docs/hackathon/assets/screen-mamai.png)
+<p>
+  <img src="docs/hackathon/assets/screen-messages.png" width="280" alt="消息中心与麦麦沟通守护界面" />&nbsp;&nbsp;
+  <img src="docs/hackathon/assets/screen-mamai.png" width="280" alt="麦麦私密对话界面" />
+</p>
 
 #### ③ 有边界的情感沉淀（共同回忆 + 私密日记）
 * **解决痛点**：珍贵瞬间容易被日复一日的聊天流淹没，而亲密关系中同样需要安全的个人独处空间。
 * **共同回忆**：自动或手动沉淀状态卡片、情感胶囊与聊天收藏，以暖光微缩徽章时间轴呈现，支持拍立得详情、暖木画廊与原声行内播放。
 * **私密日记**：基于 `2×6` 纯文字情绪网格的“台灯下的秘密信纸”空间，仅自己可见，守住亲密关系中的自我边界。
 
-**共同回忆时间轴**
+**共同回忆时间轴与私密日记（2×6 情绪网格与手写信纸）**
 
-![共同回忆界面](docs/hackathon/assets/screen-memories.png)
-
-**私密日记（2×6 情绪网格与手写信纸）**
-
-![私密日记界面](docs/hackathon/assets/screen-diary.png)
+<p>
+  <img src="docs/hackathon/assets/screen-memories.png" width="280" alt="共同回忆界面" />&nbsp;&nbsp;
+  <img src="docs/hackathon/assets/screen-diary.png" width="280" alt="私密日记界面" />
+</p>
 
 #### ④ 越用越懂你们的长期记忆（异步关系记忆）
 * **解决痛点**：普通 AI 每次对话都像陌生人，无法理解伴侣间长期的相处模式与隐晦情绪。
