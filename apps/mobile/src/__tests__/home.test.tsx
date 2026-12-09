@@ -54,6 +54,8 @@ describe('Home', () => {
     expect(screen.queryByText('连接中')).toBeNull();
     expect(screen.getByText('现在就做')).toBeTruthy();
     expect(screen.getByLabelText('TimeMate 品牌图标')).toBeTruthy();
+    const heroDolls = screen.getByLabelText('TimeMate 双玩偶与金色爱心');
+    expect(heroDolls.props.resizeMode).toBe('contain');
   });
 
   it('shows a shared status photo directly on Home', async () => {

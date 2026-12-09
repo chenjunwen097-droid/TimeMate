@@ -25,6 +25,7 @@ import { EmotionIcon } from '@/components/EmotionIcon';
 import { AdaptiveStatusPhoto } from '@/components/AdaptiveStatusPhoto';
 import { SunsetScene } from '@/components/Illustrations';
 import { SoftRadialGlow } from '@/components/LivingAmberGlow';
+import { BreathingFeatheredAsset } from '@/components/ui/BreathingFeatheredAsset';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { TimeMateBrandMark } from '@/components/TimeMateBrandMark';
@@ -52,6 +53,8 @@ const quickEntries: readonly {
   route: Href;
   artifactLight: ImageSourcePropType;
   artifactDark: ImageSourcePropType;
+  glowColor: string;
+  breathing: boolean;
 }[] = [
   {
     title: '玩偶灯语',
@@ -59,6 +62,8 @@ const quickEntries: readonly {
     route: '/doll/light' as Href,
     artifactLight: ARTIFACT_DOLL_BEAR_LAMP,
     artifactDark: ARTIFACT_DOLL_BEAR_LAMP_DARK,
+    glowColor: '#FFAE52',
+    breathing: true,
   },
   {
     title: '情感胶囊',
@@ -66,18 +71,24 @@ const quickEntries: readonly {
     route: '/emotion/capsule',
     artifactLight: ARTIFACT_CAPSULE_3D,
     artifactDark: ARTIFACT_CAPSULE_DARK,
+    glowColor: '#FFC270',
+    breathing: true,
   },
   {
     title: '私密日记',
     route: '/emotion/diary',
     artifactLight: ARTIFACT_DIARY_3D,
     artifactDark: ARTIFACT_DIARY_DARK,
+    glowColor: '#FF9E44',
+    breathing: false,
   },
   {
     title: '沉浸房间',
     route: '/room',
     artifactLight: ARTIFACT_ROOM_LAMP_3D,
     artifactDark: ARTIFACT_ROOM_LAMP_DARK,
+    glowColor: '#FFB864',
+    breathing: true,
   },
 ];
 
@@ -294,12 +305,16 @@ export default function HomeScreen() {
               />
             </View>
           </View>
-          <View style={styles.heroArt}>
-            <Image
+          <View style={[styles.heroArt, compact && styles.heroArtCompact]}>
+            <BreathingFeatheredAsset
               accessibilityLabel="TimeMate 双玩偶与金色爱心"
               source={isDark ? HERO_SCENE_DARK : HERO_SCENE_LIGHT}
-              style={[styles.heroDollsImage, compact && styles.heroDollsImageCompact]}
+              width={compact ? 140 : 156}
+              height={compact ? 114 : 128}
               resizeMode="contain"
+              glowColor="#FFBA6B"
+              glowOpacity={isDark ? 0.28 : 0.16}
+              breathing
             />
           </View>
         </GlassCard>
@@ -581,32 +596,6 @@ export default function HomeScreen() {
                 }
                 style={[styles.quickTile, compact && styles.quickTileCompact]}
               >
-                {isDark ? (
-                  <SoftRadialGlow
-                    size={112}
-                    color="rgba(255, 192, 92, 0.38)"
-                    midColor="rgba(231, 162, 68, 0.14)"
-                    minOpacity={0.55}
-                    maxOpacity={0.85}
-                    durationMs={4000}
-                    style={[
-                      styles.quickCornerGlow,
-                      Platform.OS === 'web'
-                        ? ({ mixBlendMode: 'screen' } as unknown as ViewStyle)
-                        : undefined,
-                    ]}
-                  />
-                ) : entry.badge ? (
-                  <SoftRadialGlow
-                    size={104}
-                    color="rgba(245, 204, 139, 0.28)"
-                    midColor="rgba(233, 184, 117, 0.10)"
-                    minOpacity={0.38}
-                    maxOpacity={0.68}
-                    durationMs={4000}
-                    style={styles.quickCornerGlow}
-                  />
-                ) : null}
                 <View style={styles.quickCopy}>
                   <View style={styles.quickTitleRow}>
                     <Text style={[styles.quickTitle, { color: themeColors.ink }]}>
@@ -650,13 +639,13 @@ export default function HomeScreen() {
                   <Ionicons name="chevron-forward" size={12} color={themeColors.inkSoft} />
                 </View>
                 <View style={styles.quickArtifactWrap}>
-                  <Image
+                  <BreathingFeatheredAsset
                     source={isDark ? entry.artifactDark : entry.artifactLight}
-                    style={[
-                      styles.quickArtifactImage,
-                      compact && styles.quickArtifactImageCompact,
-                    ]}
+                    size={compact ? 60 : 72}
                     resizeMode="contain"
+                    glowColor={isDark || entry.badge ? entry.glowColor : undefined}
+                    glowOpacity={isDark ? 0.36 : 0.20}
+                    breathing={entry.breathing}
                   />
                 </View>
               </GlassCard>
@@ -973,12 +962,12 @@ const styles = StyleSheet.create({
     bottom: -32,
   },
   hero: {
-    minHeight: 184,
+    minHeight: 186,
     paddingHorizontal: spacing.x5,
     paddingVertical: spacing.x4,
   },
   heroCompact: {
-    minHeight: 164,
+    minHeight: 166,
   },
   heroHalo: {
     position: 'absolute',
@@ -986,14 +975,15 @@ const styles = StyleSheet.create({
     top: -14,
   },
   heroCopy: {
-    width: '75%',
+    width: '62%',
+    paddingRight: 4,
     zIndex: 3,
     gap: spacing.x2,
   },
   heroTitle: {
     fontFamily: fonts.display,
-    fontSize: 23,
-    lineHeight: 31,
+    fontSize: 22,
+    lineHeight: 30,
     fontWeight: '700',
   },
   heroBody: {
@@ -1004,7 +994,7 @@ const styles = StyleSheet.create({
   },
   heroAction: {
     width: 146,
-    maxWidth: '90%',
+    maxWidth: '94%',
     alignSelf: 'flex-start',
     marginTop: 14,
     marginLeft: 2,
@@ -1015,17 +1005,13 @@ const styles = StyleSheet.create({
   },
   heroArt: {
     position: 'absolute',
-    right: 0,
-    bottom: 0,
+    right: 8,
+    bottom: 10,
     zIndex: 1,
   },
-  heroDollsImage: {
-    width: 166,
-    height: 132,
-  },
-  heroDollsImageCompact: {
-    width: 148,
-    height: 118,
+  heroArtCompact: {
+    right: 6,
+    bottom: 8,
   },
   statusSection: {
     marginTop: 4,
@@ -1253,11 +1239,6 @@ const styles = StyleSheet.create({
     minHeight: 88,
     paddingVertical: spacing.x2,
   },
-  quickCornerGlow: {
-    position: 'absolute',
-    right: -20,
-    bottom: -20,
-  },
   quickSilkArc: {
     position: 'absolute',
     right: -22,
@@ -1288,7 +1269,7 @@ const styles = StyleSheet.create({
   quickCopy: {
     alignItems: 'flex-start',
     gap: 3,
-    zIndex: 2,
+    zIndex: 3,
   },
   quickTitleRow: {
     flexDirection: 'row',
@@ -1319,21 +1300,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 2,
+    zIndex: 3,
   },
   quickArtifactWrap: {
     position: 'absolute',
     right: 6,
-    bottom: 4,
+    bottom: 6,
     zIndex: 2,
-  },
-  quickArtifactImage: {
-    width: 68,
-    height: 68,
-  },
-  quickArtifactImageCompact: {
-    width: 56,
-    height: 56,
   },
   note: {
     borderRadius: 24,
