@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -13,7 +13,9 @@ import type {
   MonitoringConsentStatus,
   PrivateMemoryItem,
 } from '@/api/mamai';
-import { colors, fonts, spacing } from '@/theme';
+import { GlassCard } from '@/components/ui/GlassCard';
+import { fonts, spacing, type ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 const CATEGORY_LABELS: Record<string, string> = {
   communication_preference: '沟通偏好',
@@ -30,6 +32,8 @@ export function MaMaiPreferencesPanel({
   transport,
   active = true,
 }: MaMaiPreferencesPanelProps) {
+  const { isDark, colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const [memories, setMemories] = useState<PrivateMemoryItem[]>([]);
   const [consent, setConsent] = useState<MonitoringConsentStatus | null>(null);
   const [vocalEmotionEnabled, setVocalEmotionEnabled] = useState<boolean>(true);
@@ -141,7 +145,7 @@ export function MaMaiPreferencesPanel({
     <View style={styles.container}>
       {loading ? (
         <View style={styles.loadingRow}>
-          <ActivityIndicator size="small" color={colors.lavender} />
+          <ActivityIndicator size="small" color={themeColors.lavender} />
           <Text style={styles.loadingText}>正在加载麦麦记录…</Text>
         </View>
       ) : null}
@@ -154,13 +158,13 @@ export function MaMaiPreferencesPanel({
 
       {transport.getMonitoringConsent ? (
         <>
-          <View style={styles.guardianControlCard}>
+          <GlassCard variant="secondary" style={styles.guardianControlCard}>
             <View style={styles.cardHeader}>
               <View style={styles.titleRow}>
                 <Ionicons
                   name="shield-checkmark-outline"
                   size={18}
-                  color={colors.amberBright}
+                  color={themeColors.amberAccentText}
                 />
                 <View style={styles.controlCopy}>
                   <Text style={styles.cardTitle}>麦麦沟通守护</Text>
@@ -208,14 +212,14 @@ export function MaMaiPreferencesPanel({
                 </Text>
               ) : null}
             </View>
-          </View>
+          </GlassCard>
 
-          <View style={styles.privacyBoundaryCard}>
+          <GlassCard variant="secondary" style={styles.privacyBoundaryCard}>
             <View style={styles.titleRow}>
               <Ionicons
                 name="eye-outline"
                 size={16}
-                color={colors.amberBright}
+                color={themeColors.amberAccentText}
               />
               <Text style={styles.boundaryHeader}>隐私与能力边界说明</Text>
             </View>
@@ -245,17 +249,17 @@ export function MaMaiPreferencesPanel({
                 • 极端高风险表达即时推送安全支持卡；绝不回溯历史，永不读取私人日记
               </Text>
             </View>
-          </View>
+          </GlassCard>
         </>
       ) : null}
 
-      <View style={styles.guardianControlCard}>
+      <GlassCard variant="secondary" style={styles.guardianControlCard}>
         <View style={styles.cardHeader}>
           <View style={styles.titleRow}>
             <Ionicons
               name="mic-outline"
               size={18}
-              color={colors.amberBright}
+              color={themeColors.amberAccentText}
             />
             <View style={styles.controlCopy}>
               <Text style={styles.cardTitle}>语音语气隐式感知</Text>
@@ -296,16 +300,16 @@ export function MaMaiPreferencesPanel({
             </Pressable>
           ) : null}
         </View>
-      </View>
+      </GlassCard>
 
-      <View style={styles.unifiedCard}>
+      <GlassCard variant="secondary" style={styles.unifiedCard}>
         <View style={styles.sectionBlock}>
           <View style={styles.cardHeader}>
             <View style={styles.titleRow}>
               <Ionicons
                 name="sparkles-outline"
                 size={17}
-                color={colors.amberBright}
+                color={themeColors.amberAccentText}
               />
               <Text style={styles.cardTitle}>麦麦记住的偏好</Text>
             </View>
@@ -354,12 +358,13 @@ export function MaMaiPreferencesPanel({
             </View>
           )}
         </View>
-      </View>
+      </GlassCard>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
   container: {
     gap: spacing.x3,
   },
@@ -382,11 +387,6 @@ const styles = StyleSheet.create({
   },
   guardianControlCard: {
     padding: spacing.x4,
-    borderRadius: 20,
-    backgroundColor: colors.glassSurfaceStrong,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
   },
   controlCopy: {
     flex: 1,
@@ -400,14 +400,10 @@ const styles = StyleSheet.create({
   },
   privacyBoundaryCard: {
     padding: spacing.x4,
-    borderRadius: 20,
-    backgroundColor: 'rgba(26, 22, 19, 0.72)',
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
     gap: spacing.x3,
   },
   boundaryHeader: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
@@ -435,11 +431,6 @@ const styles = StyleSheet.create({
   },
   unifiedCard: {
     padding: spacing.x4,
-    borderRadius: 20,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
     gap: spacing.x4,
   },
   sectionBlock: {
@@ -480,7 +471,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: 'rgba(25, 21, 18, 0.7)',
+    backgroundColor: isDark ? 'rgba(25, 21, 18, 0.7)' : 'rgba(255, 248, 238, 0.85)',
     borderWidth: 1,
     borderColor: colors.glassBorder,
   },
@@ -530,7 +521,7 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
     padding: spacing.x3,
     borderRadius: 14,
-    backgroundColor: 'rgba(24, 20, 17, 0.56)',
+    backgroundColor: isDark ? 'rgba(24, 20, 17, 0.56)' : 'rgba(255, 250, 244, 0.72)',
     borderWidth: 1,
     borderColor: colors.line,
   },
@@ -539,7 +530,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   memoryCategory: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '700',

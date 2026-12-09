@@ -167,3 +167,7 @@ _Avoid_: Status feed, social wall, Common Memories list
 **Warm Lamp Resonance**:
 A wordless co-presence gesture in the `Immersive Room` where tapping the desk lamp ripples warm light to a co-present partner or leaves a lingering glow for their next visit.
 _Avoid_: Poke, read receipt, online status ping
+
+**Doll Link (玩偶联动)**:
+An intimate software-and-companion-doll capability (such as Doll Light Language and Emotion Capsule playback on the physical companion doll) that lets partners share wordless presence, light signals, and voice warmth across both the app and their bedside dolls.
+_Avoid_: 硬件, 硬件功能, 设备入口, IoT device

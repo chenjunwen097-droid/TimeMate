@@ -37,7 +37,7 @@ describe('TimeMate prototype', () => {
     const screen = await renderWithPrototype(<HomeScreen />);
 
     expect(screen.getByText('今天过得怎么样？')).toBeTruthy();
-    await fireEvent.press(screen.getByText('状态卡片'));
+    await fireEvent.press(screen.getByText('写下此刻心情'));
 
     expect(router.push).toHaveBeenCalledWith('/emotion/card');
   });

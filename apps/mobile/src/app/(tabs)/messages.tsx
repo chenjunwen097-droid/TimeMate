@@ -13,6 +13,7 @@ import { getChatSummary } from '@/api/messages';
 import { useAuth } from '@/auth/AuthContext';
 import type { AvatarKey } from '@/auth/types';
 import { Screen } from '@/components/AppChrome';
+import { GlassCard } from '@/components/ui/GlassCard';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
 import { createLiveConversationTransport } from '@/messages/liveTransport';
@@ -24,7 +25,8 @@ import {
 import type { ChatSummary } from '@/messages/transport';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { MaMaiMessage } from '@/prototype/types';
-import { colors, fonts, spacing, typeScale } from '@/theme';
+import { fonts, spacing, type ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 const CHAT_REFRESH_MS = 5_000;
 
@@ -121,6 +123,8 @@ export function MessagesScreenView({
   onOpenPartner: () => void;
   onOpenMaMaiSettings?: () => void;
 }) {
+  const { isDark, colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const partnerTime = partnerSummary.latest
     ? formatChatTime(partnerSummary.latest.created_at, now)
     : '';
@@ -131,7 +135,7 @@ export function MessagesScreenView({
   const remainingMemoryCount = Math.max(0, privateMemories.length - visibleMemories.length);
 
   return (
-    <Screen scroll bottomInset={false} style={styles.screen}>
+    <Screen scroll bottomInset={false} silkBackdrop style={styles.screen}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>消息</Text>
@@ -145,68 +149,72 @@ export function MessagesScreenView({
         <Pressable
           accessibilityRole="button"
           onPress={onOpenMaMai}
-          style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+          style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <View style={styles.avatarWrap}>
-            <MaMaiAvatar size={52} />
-            {mamaiUnread ? (
-              <View accessibilityLabel="1 条麦麦未读消息" style={styles.unreadBadge}>
-                <Text style={styles.unreadBadgeText}>1</Text>
-              </View>
-            ) : null}
-          </View>
-          <View style={styles.itemCopy}>
-            <View style={styles.itemTitleRow}>
-              <Text style={styles.itemTitle}>麦麦</Text>
-              <Text style={styles.itemTime}>{mamaiTime}</Text>
+          <GlassCard variant="secondary" style={styles.item}>
+            <View style={styles.avatarWrap}>
+              <MaMaiAvatar size={52} />
+              {mamaiUnread ? (
+                <View accessibilityLabel="1 条麦麦未读消息" style={styles.unreadBadge}>
+                  <Text style={styles.unreadBadgeText}>1</Text>
+                </View>
+              ) : null}
             </View>
-            <Text numberOfLines={1} style={styles.itemBody}>
-              {mamaiLatest?.text ?? '这里是只属于你的私密树洞，随时开口'}
-            </Text>
-          </View>
+            <View style={styles.itemCopy}>
+              <View style={styles.itemTitleRow}>
+                <Text style={styles.itemTitle}>麦麦</Text>
+                <Text style={styles.itemTime}>{mamaiTime}</Text>
+              </View>
+              <Text numberOfLines={1} style={styles.itemBody}>
+                {mamaiLatest?.text ?? '这里是只属于你的私密树洞，随时开口'}
+              </Text>
+            </View>
+          </GlassCard>
         </Pressable>
 
         {isPaired ? (
           <Pressable
             accessibilityRole="button"
             onPress={onOpenPartner}
-            style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+            style={({ pressed }) => [pressed && styles.pressed]}
           >
-            <View style={styles.avatarWrap}>
-              <UserAvatar
-                avatarKey={partnerAvatarKey}
-                avatarUrl={partnerAvatarUrl}
-                size={52}
-              />
-              {partnerSummary.unread_count > 0 ? (
-                <View
-                  accessibilityLabel={`${partnerSummary.unread_count} 条伴侣未读消息`}
-                  style={styles.unreadBadge}
-                >
-                  <Text style={styles.unreadBadgeText}>
-                    {partnerSummary.unread_count > 99
-                      ? '99+'
-                      : partnerSummary.unread_count}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-            <View style={styles.itemCopy}>
-              <View style={styles.itemTitleRow}>
-                <Text style={styles.itemTitle}>{partnerName}</Text>
-                <Text style={styles.itemTime}>{partnerTime}</Text>
+            <GlassCard variant="secondary" style={styles.item}>
+              <View style={styles.avatarWrap}>
+                <UserAvatar
+                  avatarKey={partnerAvatarKey}
+                  avatarUrl={partnerAvatarUrl}
+                  size={52}
+                />
+                {partnerSummary.unread_count > 0 ? (
+                  <View
+                    accessibilityLabel={`${partnerSummary.unread_count} 条伴侣未读消息`}
+                    style={styles.unreadBadge}
+                  >
+                    <Text style={styles.unreadBadgeText}>
+                      {partnerSummary.unread_count > 99
+                        ? '99+'
+                        : partnerSummary.unread_count}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
-              <Text numberOfLines={1} style={styles.itemBody}>
-                {draftPreview ? (
-                  <>
-                    <Text style={styles.draftPrefix}>[草稿] </Text>
-                    {draftPreview}
-                  </>
-                ) : (
-                  formatLatestMessagePreview(partnerSummary.latest)
-                )}
-              </Text>
-            </View>
+              <View style={styles.itemCopy}>
+                <View style={styles.itemTitleRow}>
+                  <Text style={styles.itemTitle}>{partnerName}</Text>
+                  <Text style={styles.itemTime}>{partnerTime}</Text>
+                </View>
+                <Text numberOfLines={1} style={styles.itemBody}>
+                  {draftPreview ? (
+                    <>
+                      <Text style={styles.draftPrefix}>[草稿] </Text>
+                      {draftPreview}
+                    </>
+                  ) : (
+                    formatLatestMessagePreview(partnerSummary.latest)
+                  )}
+                </Text>
+              </View>
+            </GlassCard>
           </Pressable>
         ) : null}
       </View>
@@ -214,17 +222,17 @@ export function MessagesScreenView({
       <View style={styles.insightsSection}>
         <View style={styles.insightsHeader}>
           <View style={styles.insightsTitleRow}>
-            <Ionicons name="lock-closed-outline" size={13} color={colors.amberBright} />
+            <Ionicons name="lock-closed-outline" size={13} color={themeColors.amberAccentText} />
             <Text style={styles.insightsTitle}>麦麦私密观察</Text>
           </View>
           <Text style={styles.insightsHint}>仅对你自己可见</Text>
         </View>
 
         {isPaired ? (
-          <View style={styles.insightCard}>
+          <GlassCard variant="secondary" style={styles.insightCard}>
             <View style={styles.insightCardHeader}>
               <View style={styles.insightCardTitleRow}>
-                <Ionicons name="pulse-outline" size={16} color={colors.amberBright} />
+                <Ionicons name="pulse-outline" size={16} color={themeColors.amberAccentText} />
                 <Text style={styles.insightCardTitle}>麦麦沟通守护</Text>
                 <View
                   style={[
@@ -283,7 +291,7 @@ export function MessagesScreenView({
                       style={({ pressed }) => [styles.inlineCta, pressed && styles.pressed]}
                     >
                       <Text style={styles.inlineCtaText}>去麦麦聊聊</Text>
-                      <Ionicons name="arrow-forward" size={12} color={colors.amberOn} />
+                      <Ionicons name="arrow-forward" size={12} color={themeColors.amberOn} />
                     </Pressable>
                   </View>
                 </View>
@@ -326,13 +334,13 @@ export function MessagesScreenView({
               你：{monitoringConsent?.own_consent ? '已开启' : '未开启'} ·{' '}
               {partnerName}：{monitoringConsent?.partner_consent ? '已开启' : '未开启'}
             </Text>
-          </View>
+          </GlassCard>
         ) : null}
 
-        <View style={styles.insightCard}>
+        <GlassCard variant="secondary" style={styles.insightCard}>
           <View style={styles.insightCardHeader}>
             <View style={styles.insightCardTitleRow}>
-              <Ionicons name="sparkles-outline" size={16} color={colors.amberBright} />
+              <Ionicons name="sparkles-outline" size={16} color={themeColors.amberAccentText} />
               <Text style={styles.insightCardTitle}>麦麦记住的偏好</Text>
               {privateMemories.length > 0 ? (
                 <View style={styles.countPill}>
@@ -406,12 +414,12 @@ export function MessagesScreenView({
                 onPress={onOpenMaMai}
                 style={({ pressed }) => [styles.fullCta, pressed && styles.pressed]}
               >
-                <Ionicons name="chatbubble-ellipses-outline" size={14} color={colors.amberOn} />
+                <Ionicons name="chatbubble-ellipses-outline" size={14} color={themeColors.amberOn} />
                 <Text style={styles.fullCtaText}>告诉麦麦我的习惯</Text>
               </Pressable>
             </View>
           )}
-        </View>
+        </GlassCard>
       </View>
     </Screen>
   );
@@ -571,354 +579,345 @@ export default function MessagesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    gap: spacing.x4,
-    paddingBottom: 96,
-  },
-  header: {
-    paddingTop: spacing.x5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  title: {
-    color: colors.ink,
-    fontFamily: fonts.display,
-    ...typeScale.display,
-  },
-  subtitle: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    ...typeScale.small,
-    marginTop: 2,
-  },
-  list: {
-    gap: spacing.x3,
-  },
-  item: {
-    minHeight: 84,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x3,
-    padding: spacing.x3,
-    backgroundColor: colors.glassSurface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-  },
-  avatarWrap: {
-    width: 52,
-    height: 52,
-  },
-  unreadBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -6,
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    paddingHorizontal: 5,
-    backgroundColor: colors.amber,
-    borderWidth: 2,
-    borderColor: colors.desk,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  unreadBadgeText: {
-    color: colors.amberOn,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '800',
-  },
-  itemCopy: {
-    flex: 1,
-    gap: 5,
-  },
-  itemTitleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: spacing.x2,
-  },
-  itemTitle: {
-    flex: 1,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 15,
-    lineHeight: 21,
-    fontWeight: '700',
-  },
-  itemTime: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    lineHeight: 16,
-  },
-  itemBody: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  draftPrefix: {
-    color: colors.amberBright,
-    fontWeight: '700',
-  },
-  insightsSection: {
-    gap: spacing.x3,
-    marginTop: spacing.x2,
-  },
-  insightsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.x1,
-  },
-  insightsTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  insightsTitle: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  insightsHint: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 10,
-  },
-  insightCard: {
-    padding: spacing.x3,
-    borderRadius: 18,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-    gap: spacing.x2,
-  },
-  insightCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.x2,
-  },
-  insightCardTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-  },
-  insightCardTitle: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  insightActionText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  statusPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(25, 21, 18, 0.7)',
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-  },
-  statusPillActive: {
-    backgroundColor: 'rgba(134, 190, 169, 0.18)',
-    borderColor: 'rgba(134, 190, 169, 0.45)',
-  },
-  statusPillText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  statusPillTextActive: {
-    color: colors.mintDark,
-  },
-  insightBody: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  insightPromptRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x2,
-  },
-  insightPromptCopy: {
-    flex: 1,
-  },
-  stateAlertBox: {
-    padding: spacing.x2,
-    borderRadius: 12,
-    backgroundColor: 'rgba(221, 161, 94, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.3)',
-    gap: spacing.x2,
-  },
-  stateAlertText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  stateAlertFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  stateAlertTime: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 10,
-  },
-  inlineCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-    backgroundColor: colors.amber,
-  },
-  inlineCtaText: {
-    color: colors.amberOn,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  memoryList: {
-    gap: 8,
-  },
-  calmStateWrap: {
-    gap: 8,
-  },
-  reassuranceRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  reassurancePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-  },
-  reassuranceText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 10,
-  },
-  dualConsentLine: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    paddingTop: 2,
-  },
-  countPill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: colors.amberSoft,
-  },
-  countPillText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  memoryItemCard: {
-    padding: spacing.x2,
-    borderRadius: 12,
-    backgroundColor: 'rgba(24, 20, 17, 0.56)',
-    borderWidth: 1,
-    borderColor: colors.line,
-    gap: 4,
-    alignItems: 'flex-start',
-  },
-  memoryCategoryPill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: colors.amberSoft,
-  },
-  memoryCategoryText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  memorySummaryText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  memorySampleText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  memoryFooterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.x2,
-    paddingTop: 2,
-  },
-  memoryMoreText: {
-    flex: 1,
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 11,
-  },
-  subtleCta: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 9,
-    backgroundColor: colors.amberSoft,
-  },
-  subtleCtaText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  memoryEmptyWrap: {
-    gap: spacing.x2,
-  },
-  fullCta: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
-    backgroundColor: colors.amber,
-  },
-  fullCtaText: {
-    color: colors.amberOn,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  pressed: {
-    opacity: 0.78,
-  },
-});
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
+    screen: {
+      gap: spacing.x4,
+      paddingBottom: 96,
+    },
+    header: {
+      paddingTop: spacing.x5,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    title: {
+      color: colors.ink,
+      fontFamily: fonts.display,
+      ...typeScale.display,
+    },
+    subtitle: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      ...typeScale.small,
+      marginTop: 2,
+    },
+    list: {
+      gap: spacing.x3,
+    },
+    item: {
+      minHeight: 84,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x3,
+      padding: spacing.x3,
+    },
+    avatarWrap: {
+      width: 52,
+      height: 52,
+    },
+    unreadBadge: {
+      position: 'absolute',
+      top: -4,
+      right: -6,
+      minWidth: 22,
+      height: 22,
+      borderRadius: 11,
+      paddingHorizontal: 5,
+      backgroundColor: colors.amber,
+      borderWidth: 2,
+      borderColor: colors.desk,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    unreadBadgeText: {
+      color: colors.amberOn,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '800',
+    },
+    itemCopy: {
+      flex: 1,
+      gap: 5,
+    },
+    itemTitleRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      gap: spacing.x2,
+    },
+    itemTitle: {
+      flex: 1,
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 15,
+      lineHeight: 21,
+      fontWeight: '700',
+    },
+    itemTime: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 10,
+      lineHeight: 16,
+    },
+    itemBody: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    draftPrefix: {
+      color: colors.amberAccentText,
+      fontWeight: '700',
+    },
+    insightsSection: {
+      gap: spacing.x3,
+      marginTop: spacing.x2,
+    },
+    insightsHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.x1,
+    },
+    insightsTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    insightsTitle: {
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    insightsHint: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 10,
+    },
+    insightCard: {
+      padding: spacing.x3,
+      gap: spacing.x2,
+    },
+    insightCardHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.x2,
+    },
+    insightCardTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flex: 1,
+    },
+    insightCardTitle: {
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    insightActionText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    statusPill: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+      backgroundColor: isDark ? 'rgba(25, 21, 18, 0.7)' : 'rgba(255, 248, 238, 0.85)',
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    statusPillActive: {
+      backgroundColor: 'rgba(134, 190, 169, 0.18)',
+      borderColor: 'rgba(134, 190, 169, 0.45)',
+    },
+    statusPillText: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 10,
+      fontWeight: '700',
+    },
+    statusPillTextActive: {
+      color: colors.mintDark,
+    },
+    insightBody: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    insightPromptRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x2,
+    },
+    insightPromptCopy: {
+      flex: 1,
+    },
+    stateAlertBox: {
+      padding: spacing.x2,
+      borderRadius: 12,
+      backgroundColor: colors.amberSoft,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(221, 161, 94, 0.3)' : colors.warmBorder,
+      gap: spacing.x2,
+    },
+    stateAlertText: {
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    stateAlertFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    stateAlertTime: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 10,
+    },
+    inlineCta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 10,
+      backgroundColor: colors.amber,
+    },
+    inlineCtaText: {
+      color: colors.amberOn,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    memoryList: {
+      gap: 8,
+    },
+    calmStateWrap: {
+      gap: 8,
+    },
+    reassuranceRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    reassurancePill: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 8,
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 250, 243, 0.72)',
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    reassuranceText: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 10,
+    },
+    dualConsentLine: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 10,
+      paddingTop: 2,
+    },
+    countPill: {
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 999,
+      backgroundColor: colors.amberSoft,
+    },
+    countPillText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 10,
+      fontWeight: '700',
+    },
+    memoryItemCard: {
+      padding: spacing.x2,
+      borderRadius: 12,
+      backgroundColor: isDark ? 'rgba(24, 20, 17, 0.56)' : 'rgba(255, 250, 244, 0.72)',
+      borderWidth: 1,
+      borderColor: colors.line,
+      gap: 4,
+      alignItems: 'flex-start',
+    },
+    memoryCategoryPill: {
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 8,
+      backgroundColor: colors.amberSoft,
+    },
+    memoryCategoryText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 10,
+      fontWeight: '700',
+    },
+    memorySummaryText: {
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    memorySampleText: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      lineHeight: 16,
+    },
+    memoryFooterRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.x2,
+      paddingTop: 2,
+    },
+    memoryMoreText: {
+      flex: 1,
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 11,
+    },
+    subtleCta: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 9,
+      backgroundColor: colors.amberSoft,
+    },
+    subtleCtaText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      fontWeight: '600',
+    },
+    memoryEmptyWrap: {
+      gap: spacing.x2,
+    },
+    fullCta: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 12,
+      backgroundColor: colors.amber,
+    },
+    fullCtaText: {
+      color: colors.amberOn,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    pressed: {
+      opacity: 0.78,
+    },
+  });

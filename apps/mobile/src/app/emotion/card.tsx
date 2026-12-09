@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -25,9 +25,12 @@ import { uploadLocalMedia } from '@/media/uploadLocalMedia';
 import { emotions, resolveEmotion } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { EmotionKey } from '@/prototype/types';
-import { colors, fonts, radius, shadow, spacing } from '@/theme';
+import { fonts, radius, shadow, spacing, type ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export default function EmotionCardScreen() {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const {
     selectedEmotion,
     setSelectedEmotion,
@@ -95,7 +98,7 @@ export default function EmotionCardScreen() {
   };
 
   return (
-    <Screen scroll={false} padded={false} bottomInset={false}>
+    <Screen scroll={false} padded={false} bottomInset={false} silkBackdrop>
       <KeyboardAvoidingView
         style={[
           styles.flex,
@@ -143,18 +146,18 @@ export default function EmotionCardScreen() {
                     onPress={clearPhoto}
                     style={styles.removePhotoBtn}
                   >
-                    <Ionicons name="close" size={14} color={colors.white} />
+                    <Ionicons name="close" size={14} color={themeColors.white} />
                     <Text style={styles.removePhotoText}>移除</Text>
                   </Pressable>
                 </View>
               </>
             ) : uploadingPhoto ? (
               <View style={styles.photoPlaceholder}>
-                <ActivityIndicator color={colors.amber} />
+                <ActivityIndicator color={themeColors.amber} />
                 <Text style={styles.photoPlaceholderTitle}>正在洗出照片…</Text>
               </View>
             ) : (
-              <View style={[styles.photoPlaceholder, { backgroundColor: colors.surface }]}>
+              <View style={[styles.photoPlaceholder, { backgroundColor: themeColors.surfaceRaised }]}>
                 <View style={[styles.moodOrbit, { backgroundColor: activeEmotion.tint }]}>
                   <EmotionIcon emotionKey={activeEmotion.key} size={34} />
                 </View>
@@ -181,7 +184,7 @@ export default function EmotionCardScreen() {
               onChangeText={setCardNote}
               placeholder="点击这里，在相纸下方写给 TA 的话…"
               placeholderTextColor="rgba(110, 96, 83, 0.56)"
-              selectionColor={colors.amber}
+              selectionColor={themeColors.amber}
               style={styles.polaroidInput}
             />
 
@@ -254,7 +257,8 @@ export default function EmotionCardScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   flex: {
     flex: 1,
   },
@@ -435,7 +439,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   moodChipLabelSelected: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontWeight: '700',
   },
   pressed: {

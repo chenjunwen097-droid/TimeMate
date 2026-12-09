@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, StyleSheet, View } from 'react-native';
 
-import { colors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 const MAX_SWIPE_TRANSLATE = -56;
 const SWIPE_CAPTURE_DX = -10;
@@ -25,6 +25,7 @@ export function SwipeableMessageRow({
   onQuote: () => void;
   children: ReactNode;
 }) {
+  const { colors: themeColors } = useTheme();
   const [translateX] = useState(() => new Animated.Value(0));
   const disabledRef = useRef(disabled);
   const onQuoteRef = useRef(onQuote);
@@ -114,7 +115,7 @@ export function SwipeableMessageRow({
           <Ionicons
             name="return-up-back"
             size={15}
-            color={colors.amberBright}
+            color={themeColors.amberAccentText}
           />
         </View>
       </Animated.View>

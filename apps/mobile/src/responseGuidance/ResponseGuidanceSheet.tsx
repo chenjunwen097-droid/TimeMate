@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -18,7 +18,8 @@ import type {
   ResponseGuidanceKind,
   ResponseGuidanceTransport,
 } from '@/responseGuidance/types';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { fonts, radius, spacing, ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 type LoadState = 'idle' | 'loading' | 'ready' | 'error';
 type CheckState = 'idle' | 'checking' | 'ready' | 'error';
@@ -79,6 +80,8 @@ export function ResponseGuidanceSheet({
   onPutInComposer: () => void;
   onClose: () => void;
 }) {
+  const { colors: themeColors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const [guidance, setGuidance] = useState<ResponseGuidance | null>(null);
   const [loadState, setLoadState] = useState<LoadState>('idle');
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -127,7 +130,7 @@ export function ResponseGuidanceSheet({
         contentContainerStyle={styles.content}
       >
         <View style={styles.privateNotice}>
-          <Ionicons name="lock-closed-outline" size={15} color={colors.lavenderDark} />
+          <Ionicons name="lock-closed-outline" size={15} color={themeColors.lavenderDark} />
           <Text style={styles.privateNoticeText}>
             只有你能看到。不会通知对方，也不会自动发送。
           </Text>
@@ -141,14 +144,14 @@ export function ResponseGuidanceSheet({
 
         {loadState === 'loading' || loadState === 'idle' ? (
           <View accessibilityLabel="正在生成回应建议" style={styles.loadingState}>
-            <ActivityIndicator color={colors.lavender} />
+            <ActivityIndicator color={themeColors.lavender} />
             <Text style={styles.loadingText}>麦麦正在听你说的这句话…</Text>
           </View>
         ) : null}
 
         {loadState === 'error' ? (
           <View accessibilityRole="alert" style={styles.errorState}>
-            <Ionicons name="cloud-offline-outline" size={23} color={colors.danger} />
+            <Ionicons name="cloud-offline-outline" size={23} color={themeColors.danger} />
             <Text style={styles.errorTitle}>回应建议暂时没有生成</Text>
             <Text style={styles.errorBody}>{loadError}</Text>
             <SecondaryButton
@@ -178,7 +181,7 @@ export function ResponseGuidanceSheet({
                   <Ionicons
                     name={option.icon}
                     size={20}
-                    color={colors.lavenderDark}
+                    color={themeColors.lavenderDark}
                   />
                 </View>
                 <View style={styles.optionCopy}>
@@ -217,7 +220,7 @@ export function ResponseGuidanceSheet({
                 setCheckState('idle');
               }}
               placeholder="选择一条建议，或写下你自己的回应…"
-              placeholderTextColor="rgba(102,99,126,0.52)"
+              placeholderTextColor={themeColors.inkSoft}
               style={styles.draftInput}
             />
 
@@ -234,12 +237,12 @@ export function ResponseGuidanceSheet({
               ]}
             >
               {checkState === 'checking' ? (
-                <ActivityIndicator size="small" color={colors.lavenderDark} />
+                <ActivityIndicator size="small" color={themeColors.lavenderDark} />
               ) : (
                 <Ionicons
                   name="shield-checkmark-outline"
                   size={18}
-                  color={colors.lavenderDark}
+                  color={themeColors.lavenderDark}
                 />
               )}
               <Text style={styles.checkButtonText}>
@@ -266,8 +269,8 @@ export function ResponseGuidanceSheet({
                       size={17}
                       color={
                         checkResult[item.key]
-                          ? colors.mintDark
-                          : colors.inkSoft
+                          ? themeColors.mintDark
+                          : themeColors.inkSoft
                       }
                     />
                     <Text
@@ -302,7 +305,8 @@ export function ResponseGuidanceSheet({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
   scroll: {
     maxHeight: 680,
   },
@@ -313,7 +317,7 @@ const styles = StyleSheet.create({
   privateNotice: {
     minHeight: 38,
     borderRadius: radius.pill,
-    backgroundColor: colors.lavenderPale,
+    backgroundColor: themeColors.lavenderPale,
     paddingHorizontal: spacing.x3,
     flexDirection: 'row',
     alignItems: 'center',
@@ -321,7 +325,7 @@ const styles = StyleSheet.create({
   },
   privateNoticeText: {
     flex: 1,
-    color: colors.lavenderDark,
+    color: themeColors.lavenderDark,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 17,
@@ -329,11 +333,13 @@ const styles = StyleSheet.create({
   },
   quote: {
     borderRadius: radius.medium,
-    backgroundColor: 'rgba(255,255,255,0.68)',
+    backgroundColor: themeColors.glassSurface,
+    borderWidth: 1,
+    borderColor: themeColors.glassBorder,
     padding: spacing.x4,
   },
   quoteText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 21,
@@ -345,32 +351,34 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   loadingText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
   },
   errorState: {
     minHeight: 170,
     borderRadius: radius.large,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    backgroundColor: themeColors.glassSurface,
+    borderWidth: 1,
+    borderColor: themeColors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.x4,
     gap: spacing.x3,
   },
   errorTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     ...typeScale.subtitle,
   },
   errorBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
     textAlign: 'center',
   },
   sectionTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 17,
     lineHeight: 24,
@@ -384,12 +392,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.x3,
     borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: 'rgba(255,255,255,0.62)',
+    borderColor: themeColors.line,
+    backgroundColor: themeColors.glassSurface,
   },
   optionSelected: {
-    borderColor: 'rgba(111,116,216,0.42)',
-    backgroundColor: 'rgba(241,239,255,0.86)',
+    borderColor: isDark ? 'rgba(143,151,232,0.52)' : 'rgba(111,116,216,0.42)',
+    backgroundColor: themeColors.lavenderPale,
   },
   optionIcon: {
     width: 42,
@@ -403,31 +411,33 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   optionTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
   },
   optionSummary: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
     lineHeight: 15,
   },
   optionDraft: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 19,
   },
   contextPanel: {
     borderRadius: radius.medium,
-    backgroundColor: 'rgba(255,248,242,0.8)',
+    backgroundColor: themeColors.glassWarmSurface,
+    borderWidth: 1,
+    borderColor: themeColors.glassBorder,
     padding: spacing.x3,
     gap: 3,
   },
   contextLabel: {
-    color: colors.lavenderDark,
+    color: themeColors.lavenderDark,
     fontFamily: fonts.body,
     fontSize: 10,
     lineHeight: 16,
@@ -435,7 +445,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.x1,
   },
   contextText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
     lineHeight: 16,
@@ -444,9 +454,9 @@ const styles = StyleSheet.create({
     minHeight: 116,
     borderRadius: radius.medium,
     borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: 'rgba(255,255,255,0.8)',
-    color: colors.ink,
+    borderColor: themeColors.line,
+    backgroundColor: themeColors.surfaceRaised,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
     lineHeight: 22,
@@ -457,7 +467,7 @@ const styles = StyleSheet.create({
   checkButton: {
     minHeight: 44,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(223,244,235,0.7)',
+    backgroundColor: isDark ? 'rgba(126,184,158,0.18)' : 'rgba(223,244,235,0.7)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -467,13 +477,13 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   checkButtonText: {
-    color: colors.mintDark,
+    color: themeColors.mintDark,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
   },
   inlineError: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 10,
     textAlign: 'center',
@@ -481,7 +491,7 @@ const styles = StyleSheet.create({
   checkPanel: {
     borderRadius: radius.medium,
     padding: spacing.x3,
-    backgroundColor: 'rgba(223,244,235,0.58)',
+    backgroundColor: isDark ? 'rgba(126,184,158,0.14)' : 'rgba(223,244,235,0.58)',
     gap: spacing.x2,
   },
   checkRow: {
@@ -490,21 +500,21 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   checkText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
   checkTextPassed: {
-    color: colors.mintDark,
+    color: themeColors.mintDark,
   },
   checkFootnote: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 9,
     lineHeight: 14,
   },
   footnote: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 9,
     lineHeight: 15,
@@ -513,4 +523,5 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.74,
   },
-});
+  });
+}

@@ -48,7 +48,8 @@ import {
   ImeReleaseWatcher,
   useComposerController,
 } from '@/messages/useComposerController';
-import { colors, fonts, radius, spacing } from '@/theme';
+import { fonts, radius, spacing, ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export type { ComposerTrayState };
 
@@ -188,6 +189,8 @@ export const MessageComposer = memo(function MessageComposer({
   sendDisabled = false,
   renderPrimaryAction,
 }: MessageComposerProps) {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const voiceEnabled = capabilities?.voice ?? true;
   const emojiEnabled = capabilities?.emoji ?? true;
   const toolbarEnabled = capabilities?.toolbar ?? true;
@@ -401,13 +404,13 @@ export const MessageComposer = memo(function MessageComposer({
               accessibilityLabel="正在处理"
               style={styles.iconButton}
             >
-              <ActivityIndicator color={colors.ink} size="small" />
+              <ActivityIndicator color={themeColors.ink} size="small" />
             </View>
           ) : showVoiceBar ? (
             <CircleIconButton
               label="展开键盘"
               icon="keypad-outline"
-              tint={colors.ink}
+              tint={themeColors.ink}
               onPress={() => dispatch({ type: 'PRESS_VOICE_TOGGLE' })}
             />
           ) : (
@@ -415,7 +418,7 @@ export const MessageComposer = memo(function MessageComposer({
               label="切换语音输入"
               icon="wifi"
               rotateWaves
-              tint={colors.ink}
+              tint={themeColors.ink}
               onPress={() => dispatch({ type: 'PRESS_VOICE_TOGGLE' })}
             />
           )
@@ -442,7 +445,7 @@ export const MessageComposer = memo(function MessageComposer({
             onFocus={handleInputFocus}
             onSelectionChange={handleSelectionChange}
             placeholder={placeholder}
-            placeholderTextColor={colors.inkSoft}
+            placeholderTextColor={themeColors.inkSoft}
             style={styles.input}
           />
         </View>
@@ -488,7 +491,7 @@ export const MessageComposer = memo(function MessageComposer({
                 <ActivityIndicator
                   testID="composer-uploading-indicator"
                   accessibilityLabel="正在处理"
-                  color={colors.amberBright}
+                  color={themeColors.amberAccentText}
                   size="small"
                 />
               ) : (
@@ -501,7 +504,7 @@ export const MessageComposer = memo(function MessageComposer({
                         : 'mic'
                   }
                   size={18}
-                  color={voiceArmed || recording ? colors.amberOn : colors.amberBright}
+                  color={voiceArmed || recording ? themeColors.amberOn : themeColors.amberAccentText}
                 />
               )}
               <Text
@@ -531,14 +534,14 @@ export const MessageComposer = memo(function MessageComposer({
             <CircleIconButton
               label="关闭表情"
               icon="keypad-outline"
-              tint={colors.ink}
+              tint={themeColors.ink}
               onPress={() => dispatch({ type: 'PRESS_EMOJI_TOGGLE' })}
             />
           ) : (
             <ComposerIcon
               label="打开表情"
               icon="happy-outline"
-              tint={colors.ink}
+              tint={themeColors.ink}
               onPress={() => dispatch({ type: 'PRESS_EMOJI_TOGGLE' })}
             />
           )
@@ -566,9 +569,9 @@ export const MessageComposer = memo(function MessageComposer({
               ]}
             >
               {uploading ? (
-                <ActivityIndicator color={colors.amberOn} size="small" />
+                <ActivityIndicator color={themeColors.amberOn} size="small" />
               ) : (
-                <Ionicons name="paper-plane" size={20} color={colors.amberOn} />
+                <Ionicons name="paper-plane" size={20} color={themeColors.amberOn} />
               )}
             </Pressable>
           )
@@ -576,7 +579,7 @@ export const MessageComposer = memo(function MessageComposer({
           <ComposerIcon
             label="更多操作"
             icon="add-circle-outline"
-            tint={colors.ink}
+            tint={themeColors.ink}
             onPress={() => dispatch({ type: 'PRESS_TOOLBAR_TOGGLE' })}
           />
         ) : null}
@@ -673,6 +676,9 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
     transform: [{ translateY: contentTranslateY.value }],
   }));
 
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+
   const floatingAnimatedStyle = useAnimatedStyle(() => {
     if (!floating) return {};
     if (composerState.instantSwap && visibleSlot !== null) {
@@ -744,7 +750,7 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
                     <Ionicons
                       name={item.icon}
                       size={22}
-                      color={colors.amberBright}
+                      color={themeColors.amberAccentText}
                     />
                   </View>
                   <Text style={styles.addLabel}>{item.label}</Text>
@@ -775,7 +781,7 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
                     <Ionicons
                       name={item.icon}
                       size={22}
-                      color={colors.amberBright}
+                      color={themeColors.amberAccentText}
                     />
                   </View>
                   <Text style={styles.addLabel}>{item.label}</Text>
@@ -802,9 +808,9 @@ const EmojiCell = memo(function EmojiCell({
       accessibilityRole="button"
       activeOpacity={0.6}
       onPress={() => onSelect(emoji)}
-      style={styles.emojiChoice}
+      style={staticStyles.emojiChoice}
     >
-      <Text style={styles.emojiText}>{emoji}</Text>
+      <Text style={staticStyles.emojiText}>{emoji}</Text>
     </TouchableOpacity>
   );
 });
@@ -818,6 +824,8 @@ const EmojiPanelGrid = memo(function EmojiPanelGrid({
   panelHeight: number;
   onSelect: (emoji: string) => void;
 }) {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   return (
     <View
       accessibilityLabel="Unicode 表情面板"
@@ -857,7 +865,7 @@ function CircleIconButton({
   label,
   icon,
   rotateWaves = false,
-  tint = colors.ink,
+  tint,
   onPress,
 }: {
   label: string;
@@ -866,6 +874,8 @@ function CircleIconButton({
   tint?: string;
   onPress: () => void;
 }) {
+  const { colors: themeColors } = useTheme();
+  const effectiveTint = tint ?? themeColors.ink;
   return (
     <TouchableOpacity
       accessibilityLabel={label}
@@ -873,14 +883,14 @@ function CircleIconButton({
       activeOpacity={0.65}
       hitSlop={4}
       onPress={onPress}
-      style={styles.iconButton}
+      style={staticStyles.iconButton}
     >
-      <View style={[styles.circleIconFrame, { borderColor: tint }]}>
+      <View style={[staticStyles.circleIconFrame, { borderColor: effectiveTint }]}>
         <Ionicons
           name={icon}
           size={16}
-          color={tint}
-          style={rotateWaves ? styles.speakerWaves : undefined}
+          color={effectiveTint}
+          style={rotateWaves ? staticStyles.speakerWaves : undefined}
         />
       </View>
     </TouchableOpacity>
@@ -890,7 +900,7 @@ function CircleIconButton({
 function ComposerIcon({
   label,
   icon,
-  tint = colors.ink,
+  tint,
   onPress,
 }: {
   label: string;
@@ -898,6 +908,8 @@ function ComposerIcon({
   tint?: string;
   onPress: () => void;
 }) {
+  const { colors: themeColors } = useTheme();
+  const effectiveTint = tint ?? themeColors.ink;
   return (
     <TouchableOpacity
       accessibilityLabel={label}
@@ -905,9 +917,9 @@ function ComposerIcon({
       activeOpacity={0.65}
       hitSlop={4}
       onPress={onPress}
-      style={styles.iconButton}
+      style={staticStyles.iconButton}
     >
-      <Ionicons name={icon} size={30} color={tint} />
+      <Ionicons name={icon} size={30} color={effectiveTint} />
     </TouchableOpacity>
   );
 }
@@ -927,6 +939,8 @@ const VoiceRecordingOverlay = memo(function VoiceRecordingOverlay({
   gestureMode?: VoiceGestureMode;
   releaseHint?: string;
 }) {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const durationSeconds = Math.max(0, Math.round(durationMs / 1000));
   const normalizedLevel = Math.max(0.08, Math.min(1, (metering + 60) / 60));
   const gradientColors: readonly [string, string, string] =
@@ -988,7 +1002,7 @@ const VoiceRecordingOverlay = memo(function VoiceRecordingOverlay({
             <Ionicons
               name="close"
               size={18}
-              color={zone === 'cancel' ? colors.white : colors.ink}
+              color={zone === 'cancel' ? themeColors.white : themeColors.ink}
             />
             <Text
               style={[
@@ -1009,7 +1023,7 @@ const VoiceRecordingOverlay = memo(function VoiceRecordingOverlay({
             <Ionicons
               name="close"
               size={18}
-              color={zone === 'cancel' ? colors.white : colors.ink}
+              color={zone === 'cancel' ? themeColors.white : themeColors.ink}
             />
             <Text
               style={[
@@ -1030,7 +1044,7 @@ const VoiceRecordingOverlay = memo(function VoiceRecordingOverlay({
             <Ionicons
               name="text-outline"
               size={18}
-              color={zone === 'transcribe' ? colors.white : colors.ink}
+              color={zone === 'transcribe' ? themeColors.white : themeColors.ink}
             />
             <Text
               style={[
@@ -1047,44 +1061,7 @@ const VoiceRecordingOverlay = memo(function VoiceRecordingOverlay({
   );
 });
 
-const styles = StyleSheet.create({
-  root: {
-    backgroundColor: colors.glassSurfaceStrong,
-  },
-  composerShell: {
-    minHeight: 58,
-    marginHorizontal: spacing.x3,
-    marginVertical: spacing.x2,
-    paddingHorizontal: spacing.x2,
-    paddingVertical: 6,
-    borderRadius: 22,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 6,
-  },
-  inputWrap: {
-    flex: 1,
-  },
-  hiddenInputWrap: {
-    display: 'none',
-  },
-  input: {
-    width: '100%',
-    minHeight: COMPOSER_BAR_HEIGHT,
-    maxHeight: 108,
-    borderRadius: 18,
-    paddingHorizontal: spacing.x2,
-    paddingVertical: Platform.OS === 'ios' ? 11 : 9,
-    backgroundColor: 'transparent',
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 15,
-    lineHeight: 21,
-  },
+const staticStyles = StyleSheet.create({
   iconButton: {
     width: COMPOSER_BAR_HEIGHT,
     height: COMPOSER_BAR_HEIGHT,
@@ -1104,6 +1081,61 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '90deg' }],
     marginLeft: 1,
   },
+  emojiChoice: {
+    width: '12.5%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.small,
+  },
+  emojiText: {
+    fontSize: 25,
+    lineHeight: 31,
+  },
+});
+
+function createStyles(themeColors: ThemeColors) {
+  return StyleSheet.create({
+  root: {
+    backgroundColor: themeColors.glassSurfaceStrong,
+  },
+  composerShell: {
+    minHeight: 58,
+    marginHorizontal: spacing.x3,
+    marginVertical: spacing.x2,
+    paddingHorizontal: spacing.x2,
+    paddingVertical: 6,
+    borderRadius: 22,
+    backgroundColor: themeColors.glassSurface,
+    borderWidth: 1,
+    borderColor: themeColors.glassBorder,
+    borderTopColor: themeColors.glassHighlight,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  inputWrap: {
+    flex: 1,
+  },
+  hiddenInputWrap: {
+    display: 'none',
+  },
+  input: {
+    width: '100%',
+    minHeight: COMPOSER_BAR_HEIGHT,
+    maxHeight: 108,
+    borderRadius: 18,
+    paddingHorizontal: spacing.x2,
+    paddingVertical: Platform.OS === 'ios' ? 11 : 9,
+    backgroundColor: 'transparent',
+    color: themeColors.ink,
+    fontFamily: fonts.body,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  iconButton: staticStyles.iconButton,
+  circleIconFrame: staticStyles.circleIconFrame,
+  speakerWaves: staticStyles.speakerWaves,
   voiceHoldAnimatedWrap: {
     flex: 1,
   },
@@ -1111,34 +1143,34 @@ const styles = StyleSheet.create({
     width: '100%',
     minHeight: COMPOSER_BAR_HEIGHT,
     borderRadius: 18,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.warmBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
   },
   voiceHoldBarActive: {
-    backgroundColor: colors.amber,
-    borderColor: colors.amber,
+    backgroundColor: themeColors.amber,
+    borderColor: themeColors.amber,
   },
   voiceHoldBarCancel: {
-    backgroundColor: colors.danger,
-    borderColor: colors.danger,
+    backgroundColor: themeColors.danger,
+    borderColor: themeColors.danger,
   },
   voiceHoldBarTranscribe: {
-    backgroundColor: colors.sky,
-    borderColor: colors.sky,
+    backgroundColor: themeColors.sky,
+    borderColor: themeColors.sky,
   },
   voiceHoldText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 15,
     fontWeight: '700',
   },
   voiceHoldTextActive: {
-    color: colors.amberOn,
+    color: themeColors.amberOn,
   },
   sendButton: {
     width: COMPOSER_BAR_HEIGHT,
@@ -1146,7 +1178,7 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
   },
   sendButtonDisabled: {
     opacity: 0.45,
@@ -1166,12 +1198,12 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 4,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: themeColors.glassSurfaceStrong,
   },
   panel: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.glassBorder,
-    backgroundColor: colors.glassSurfaceStrong,
+    borderTopColor: themeColors.glassBorder,
+    backgroundColor: themeColors.glassSurfaceStrong,
   },
   hiddenPanel: {
     display: 'none',
@@ -1186,7 +1218,7 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   emojiSectionTitle: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -1228,10 +1260,10 @@ const styles = StyleSheet.create({
     width: '30%',
     minHeight: 82,
     borderRadius: 20,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: themeColors.glassBorder,
+    borderTopColor: themeColors.glassHighlight,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -1243,12 +1275,12 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.amberSoft,
+    backgroundColor: themeColors.amberSoft,
     borderWidth: 1,
     borderColor: 'rgba(233, 185, 127, 0.24)',
   },
   addLabel: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -1268,20 +1300,20 @@ const styles = StyleSheet.create({
     minHeight: 74,
     borderRadius: 24,
     paddingHorizontal: spacing.x5,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.amber,
+    borderColor: themeColors.amber,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x4,
   },
   recordingBubbleCancel: {
-    backgroundColor: colors.danger,
-    borderColor: colors.danger,
+    backgroundColor: themeColors.danger,
+    borderColor: themeColors.danger,
   },
   recordingBubbleTranscribe: {
-    backgroundColor: colors.sky,
-    borderColor: colors.sky,
+    backgroundColor: themeColors.sky,
+    borderColor: themeColors.sky,
   },
   waveform: {
     flex: 1,
@@ -1293,18 +1325,18 @@ const styles = StyleSheet.create({
   waveBar: {
     width: 4,
     borderRadius: 2,
-    backgroundColor: colors.amberBright,
+    backgroundColor: themeColors.amberAccentText,
   },
   recordingDuration: {
     minWidth: 42,
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 16,
     fontWeight: '700',
     textAlign: 'right',
   },
   recordingHint: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -1319,29 +1351,30 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 48,
     borderRadius: radius.large,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: themeColors.line,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x1,
   },
   targetCancelActive: {
-    backgroundColor: colors.danger,
-    borderColor: colors.danger,
+    backgroundColor: themeColors.danger,
+    borderColor: themeColors.danger,
   },
   targetTranscribeActive: {
-    backgroundColor: colors.sky,
-    borderColor: colors.sky,
+    backgroundColor: themeColors.sky,
+    borderColor: themeColors.sky,
   },
   targetText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '700',
   },
   targetTextActive: {
-    color: colors.white,
+    color: themeColors.white,
   },
-});
+  });
+}

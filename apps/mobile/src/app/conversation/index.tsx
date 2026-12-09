@@ -21,18 +21,21 @@ import { createLiveConversationTransport } from '@/messages/liveTransport';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import type { VoiceRecorder } from '@/privateVent/types';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
-import { colors, fonts, spacing } from '@/theme';
+import { colors, fonts, spacing, ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export { ConversationScreen } from '@/messages/ConversationScreen';
 
 export default function ConversationRoute() {
   const { accessToken, request, user } = useAuth();
   const { couple } = useCouple();
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
 
   if (!accessToken || !user || !couple) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color={colors.amber} />
+        <ActivityIndicator color={themeColors.amber} />
         <Text style={styles.loadingText}>正在连接你们的对话…</Text>
       </View>
     );
@@ -167,17 +170,19 @@ function DeferredVoiceRecorderMount({
   return null;
 }
 
-const styles = StyleSheet.create({
-  loading: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.x3,
-    backgroundColor: colors.desk,
-  },
-  loadingText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-  },
-});
+function createStyles(themeColors: ThemeColors) {
+  return StyleSheet.create({
+    loading: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.x3,
+      backgroundColor: themeColors.desk,
+    },
+    loadingText: {
+      color: themeColors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 12,
+    },
+  });
+}

@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useMemo } from 'react';
 import { Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, fonts, radius, spacing } from '@/theme';
+import { fonts, radius, spacing, ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export type PermissionScope = 'microphone' | 'library';
 
@@ -25,6 +27,8 @@ export function PermissionDialog({
   scope: PermissionScope | null;
   onClose: () => void;
 }) {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const content = scope ? copy[scope] : null;
   return (
     <Modal visible={scope !== null} transparent animationType="fade" onRequestClose={onClose}>
@@ -33,7 +37,7 @@ export function PermissionDialog({
         {content ? (
           <View accessibilityRole="alert" style={styles.card}>
             <View style={styles.icon}>
-              <Ionicons name={content.icon} size={28} color={colors.lavenderDark} />
+              <Ionicons name={content.icon} size={28} color={themeColors.lavenderDark} />
             </View>
             <Text style={styles.title}>{content.title}</Text>
             <Text style={styles.body}>{content.body}</Text>
@@ -65,7 +69,8 @@ export function PermissionDialog({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors) {
+  return StyleSheet.create({
   root: {
     flex: 1,
     padding: spacing.x5,
@@ -85,7 +90,9 @@ const styles = StyleSheet.create({
     maxWidth: 420,
     padding: spacing.x5,
     borderRadius: radius.large,
-    backgroundColor: colors.paper,
+    backgroundColor: themeColors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: themeColors.glassBorder,
     gap: spacing.x3,
   },
   icon: {
@@ -94,16 +101,16 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.lavenderPale,
+    backgroundColor: themeColors.lavenderPale,
   },
   title: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 20,
     fontWeight: '700',
   },
   body: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 21,
@@ -120,10 +127,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.lavenderPale,
+    backgroundColor: themeColors.lavenderPale,
   },
   secondaryText: {
-    color: colors.lavenderDark,
+    color: themeColors.lavenderDark,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
@@ -134,12 +141,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.lavender,
+    backgroundColor: themeColors.amber,
   },
   primaryText: {
-    color: colors.white,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
   },
-});
+  });
+}

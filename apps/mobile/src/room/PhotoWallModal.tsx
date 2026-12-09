@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Image,
   Modal,
@@ -19,7 +19,8 @@ import Animated, {
 
 import type { DarkroomPrint } from '@/api/room';
 import { assignSharedValue } from '@/components/keyboardSync';
-import { colors, fonts, spacing } from '@/theme';
+import { fonts, spacing, ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 interface PhotoWallModalProps {
   visible: boolean;
@@ -38,6 +39,8 @@ export function PhotoWallModal({
   onOpenDarkroom,
   onDeletePrint,
 }: PhotoWallModalProps) {
+  const { colors: themeColors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -108,13 +111,13 @@ export function PhotoWallModal({
               <Text style={styles.subtitle}>点击拍立得翻转查看背面日期与故事</Text>
             </View>
             <Pressable accessibilityLabel="关闭照片墙" onPress={handleClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={colors.ink} />
+              <Ionicons name="close" size={20} color={themeColors.ink} />
             </Pressable>
           </View>
 
           {!activePrint ? (
             <View style={styles.empty}>
-              <Ionicons name="images-outline" size={34} color={colors.amber} />
+              <Ionicons name="images-outline" size={34} color={themeColors.amber} />
               <Text style={styles.emptyTitle}>晾片绳还是空的</Text>
               <Text style={styles.emptyBody}>
                 去书桌上的「胶片暗盒」拉出一卷底片，举到暖灯下显影并冲印挂上墙吧。
@@ -208,7 +211,7 @@ export function PhotoWallModal({
                   }}
                   style={styles.addMoreBtn}
                 >
-                  <Ionicons name="film-outline" size={15} color={colors.desk} />
+                  <Ionicons name="film-outline" size={15} color={themeColors.amberOn} />
                   <Text style={styles.addMoreText}>继续冲印</Text>
                 </Pressable>
               </View>
@@ -220,18 +223,19 @@ export function PhotoWallModal({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10, 8, 7, 0.84)',
+    backgroundColor: isDark ? 'rgba(10, 8, 7, 0.84)' : 'rgba(42, 32, 22, 0.40)',
     justifyContent: 'center',
     padding: spacing.x4,
   },
   card: {
-    backgroundColor: '#1B1714',
+    backgroundColor: themeColors.glassSurfaceStrong,
     borderRadius: 26,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.warmBorder,
     padding: spacing.x4,
     gap: spacing.x3,
   },
@@ -241,13 +245,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   title: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 19,
     fontWeight: '700',
   },
   subtitle: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     marginTop: 2,
@@ -256,7 +260,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: themeColors.glassSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -356,7 +360,7 @@ const styles = StyleSheet.create({
   thumbWrapActive: {
     opacity: 1,
     borderWidth: 2,
-    borderColor: colors.amberBright,
+    borderColor: themeColors.amberAccentText,
   },
   thumbImg: {
     width: '100%',
@@ -385,13 +389,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 14,
   },
   addMoreText: {
-    color: colors.desk,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -402,13 +406,13 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   emptyTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 16,
     fontWeight: '700',
   },
   emptyBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 20,
@@ -416,15 +420,16 @@ const styles = StyleSheet.create({
   },
   goDarkroomBtn: {
     marginTop: spacing.x2,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 16,
   },
   goDarkroomText: {
-    color: colors.desk,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
   },
 });
+}

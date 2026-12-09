@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
@@ -10,11 +10,15 @@ import {
   SecondaryButton,
   SectionTitle,
 } from '@/components/AppChrome';
+import { GlassCard } from '@/components/ui/GlassCard';
 import { UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
-import { colors, fonts, spacing, typeScale } from '@/theme';
+import { fonts, spacing, type ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export default function ProfileScreen() {
+  const { isDark, colors: themeColors, toggleMode } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const { user, logout, guestMode = false } = useAuth();
   const { couple, unlinkCouple } = useCouple();
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -43,7 +47,7 @@ export default function ProfileScreen() {
   }
 
   return (
-    <Screen scroll={false} bottomInset={false} style={styles.screen}>
+    <Screen scroll={false} bottomInset={false} silkBackdrop style={styles.screen}>
       <View style={styles.header}>
         <Text style={styles.title}>我的</Text>
       </View>
@@ -51,25 +55,29 @@ export default function ProfileScreen() {
         accessibilityLabel="编辑个人资料"
         accessibilityRole="button"
         onPress={() => router.push((user ? '/profile/edit' : '/login') as Href)}
-        style={({ pressed }) => [styles.profile, pressed && styles.pressed]}
+        style={({ pressed }) => [pressed && styles.pressed]}
       >
-        <UserAvatar
-          avatarKey={user?.avatar_key}
-          avatarUrl={user?.avatar_url}
-          size={58}
-        />
-        <View style={styles.profileCopy}>
-          <Text style={styles.name}>{userName}</Text>
-          {user?.email ? <Text style={styles.account}>{user.email}</Text> : null}
-          <Text style={styles.partner}>
-            {couple
-              ? `已和 ${partnerName} 完成连接`
-              : guestMode || !user
-                ? '当前为访客体验模式'
-                : '暂未与伴侣连接'}
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={colors.inkSoft} />
+        <GlassCard variant="secondary" style={styles.profile}>
+          <UserAvatar
+            avatarKey={user?.avatar_key}
+            avatarUrl={user?.avatar_url}
+            size={58}
+          />
+          <View style={styles.profileCopy}>
+            <Text style={styles.name}>{userName}</Text>
+            {user?.email ? (
+              <Text style={styles.account}>{user.email}</Text>
+            ) : null}
+            <Text style={styles.partner}>
+              {couple
+                ? `已和 ${partnerName} 完成连接`
+                : guestMode || !user
+                  ? '当前为访客体验模式'
+                  : '暂未与伴侣连接'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={themeColors.inkSoft} />
+        </GlassCard>
       </Pressable>
 
       {couple ? (
@@ -78,18 +86,20 @@ export default function ProfileScreen() {
           accessibilityRole="button"
           disabled={unlinking}
           onPress={() => setConfirmUnlink(true)}
-          style={({ pressed }) => [styles.relationRow, pressed && styles.pressed]}
+          style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <View style={styles.relationIcon}>
-            <Ionicons name="unlink-outline" size={18} color={colors.amberBright} />
-          </View>
-          <View style={styles.settingCopy}>
-            <Text style={styles.settingTitle}>解除伴侣绑定</Text>
-            <Text style={styles.settingBody}>
-              解除与 {partnerName} 的当前连接，可随时重新配对
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.inkSoft} />
+          <GlassCard variant="secondary" style={styles.relationRow}>
+            <View style={styles.relationIcon}>
+              <Ionicons name="unlink-outline" size={18} color={themeColors.amberAccentText} />
+            </View>
+            <View style={styles.settingCopy}>
+              <Text style={styles.settingTitle}>解除伴侣绑定</Text>
+              <Text style={styles.settingBody}>
+                解除与 {partnerName} 的当前连接，可随时重新配对
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={themeColors.inkSoft} />
+          </GlassCard>
         </Pressable>
       ) : (
         <Pressable
@@ -98,22 +108,24 @@ export default function ProfileScreen() {
           onPress={() =>
             router.push((user ? '/pairing?from=profile' : '/login') as Href)
           }
-          style={({ pressed }) => [styles.relationRow, pressed && styles.pressed]}
+          style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <View style={styles.relationIcon}>
-            <Ionicons name="link-outline" size={18} color={colors.amberBright} />
-          </View>
-          <View style={styles.settingCopy}>
-            <Text style={styles.settingTitle}>
-              {user ? '去配对伴侣' : '去登录并配对'}
-            </Text>
-            <Text style={styles.settingBody}>
-              {user
-                ? '创建或输入六位邀请码，连接你的伴侣'
-                : '登录后即可邀请伴侣或输入六位邀请码'}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.inkSoft} />
+          <GlassCard variant="secondary" style={styles.relationRow}>
+            <View style={styles.relationIcon}>
+              <Ionicons name="link-outline" size={18} color={themeColors.amberAccentText} />
+            </View>
+            <View style={styles.settingCopy}>
+              <Text style={styles.settingTitle}>
+                {user ? '去配对伴侣' : '去登录并配对'}
+              </Text>
+              <Text style={styles.settingBody}>
+                {user
+                  ? '创建或输入六位邀请码，连接你的伴侣'
+                  : '登录后即可邀请伴侣或输入六位邀请码'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={themeColors.inkSoft} />
+          </GlassCard>
         </Pressable>
       )}
 
@@ -124,32 +136,59 @@ export default function ProfileScreen() {
       ) : null}
 
       <View style={styles.quote}>
-        <Ionicons name="heart-outline" size={18} color={colors.rose} />
+        <Ionicons name="heart-outline" size={18} color={themeColors.rose} />
         <Text style={styles.quoteText}>“能好好表达，也能安心沉默。”</Text>
       </View>
 
       <View style={styles.section}>
         <SectionTitle title="产品设置" />
         <Pressable
+          accessibilityLabel="切换外观主题"
+          accessibilityRole="button"
+          onPress={toggleMode}
+          style={({ pressed }) => [pressed && styles.pressed]}
+        >
+          <GlassCard variant="secondary" style={styles.settingCard}>
+            <View style={styles.settingIcon}>
+              <Ionicons
+                name={isDark ? 'moon-outline' : 'sunny-outline'}
+                size={18}
+                color={themeColors.amberAccentText}
+              />
+            </View>
+            <View style={styles.settingCopy}>
+              <Text style={styles.settingTitle}>
+                外观主题 · {isDark ? '深夜暖灯' : '晨光暖白'}
+              </Text>
+              <Text style={styles.settingBody}>
+                轻点切换深浅双模式凝态玻璃与暖琥珀微光
+              </Text>
+            </View>
+            <Ionicons name="swap-horizontal" size={18} color={themeColors.amberAccentText} />
+          </GlassCard>
+        </Pressable>
+        <Pressable
           accessibilityLabel="麦麦守护与偏好"
           accessibilityRole="button"
           onPress={() => router.push('/profile/mamai-settings' as Href)}
-          style={({ pressed }) => [styles.settingCard, pressed && styles.pressed]}
+          style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <View style={styles.settingIcon}>
-            <Ionicons
-              name="shield-checkmark-outline"
-              size={18}
-              color={colors.amberBright}
-            />
-          </View>
-          <View style={styles.settingCopy}>
-            <Text style={styles.settingTitle}>麦麦守护与偏好</Text>
-            <Text style={styles.settingBody}>
-              沟通守护开关、透明隐私边界与麦麦记住的偏好
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.inkSoft} />
+          <GlassCard variant="secondary" style={styles.settingCard}>
+            <View style={styles.settingIcon}>
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={18}
+                color={themeColors.amberAccentText}
+              />
+            </View>
+            <View style={styles.settingCopy}>
+              <Text style={styles.settingTitle}>麦麦守护与偏好</Text>
+              <Text style={styles.settingBody}>
+                沟通守护开关、透明隐私边界与麦麦记住的偏好
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={themeColors.inkSoft} />
+          </GlassCard>
         </Pressable>
       </View>
 
@@ -192,137 +231,123 @@ export default function ProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    gap: spacing.x3,
-    paddingBottom: 96,
-  },
-  header: {
-    paddingTop: spacing.x1,
-  },
-  title: {
-    color: colors.ink,
-    fontFamily: fonts.display,
-    ...typeScale.display,
-  },
-  profile: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x3,
-    padding: spacing.x3,
-    borderRadius: 20,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-  },
-  profileCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  name: {
-    color: colors.ink,
-    fontFamily: fonts.display,
-    ...typeScale.title,
-  },
-  partner: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    ...typeScale.small,
-  },
-  account: {
-    color: colors.lavenderDark,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: '600',
-  },
-  relationRow: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x3,
-    paddingHorizontal: spacing.x3,
-    paddingVertical: spacing.x2,
-    borderRadius: 16,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-  },
-  relationIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: colors.amberSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statusMessage: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 17,
-    paddingHorizontal: spacing.x1,
-  },
-  quote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x2,
-    paddingHorizontal: spacing.x3,
-  },
-  quoteText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  section: {
-    gap: spacing.x2,
-  },
-  settingCard: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x3,
-    paddingHorizontal: spacing.x3,
-    paddingVertical: spacing.x2,
-    borderRadius: 16,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-  },
-  settingIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: colors.amberSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoutWrap: {
-    marginTop: 'auto',
-  },
-  settingCopy: {
-    flex: 1,
-    gap: 1,
-  },
-  settingTitle: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    lineHeight: 19,
-    fontWeight: '600',
-  },
-  settingBody: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  pressed: {
-    opacity: 0.78,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      gap: spacing.x3,
+      paddingBottom: 96,
+    },
+    header: {
+      paddingTop: spacing.x1,
+    },
+    title: {
+      color: colors.ink,
+      fontFamily: fonts.display,
+      ...typeScale.display,
+    },
+    profile: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x3,
+      padding: spacing.x3,
+    },
+    profileCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    name: {
+      color: colors.ink,
+      fontFamily: fonts.display,
+      ...typeScale.title,
+    },
+    partner: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      ...typeScale.small,
+    },
+    account: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 17,
+      fontWeight: '600',
+    },
+    relationRow: {
+      minHeight: 52,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x3,
+      paddingHorizontal: spacing.x3,
+      paddingVertical: spacing.x2,
+    },
+    relationIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 12,
+      backgroundColor: colors.amberSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    statusMessage: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 17,
+      paddingHorizontal: spacing.x1,
+    },
+    quote: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x2,
+      paddingHorizontal: spacing.x3,
+    },
+    quoteText: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 13,
+      lineHeight: 19,
+    },
+    section: {
+      gap: spacing.x2,
+    },
+    settingCard: {
+      minHeight: 56,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x3,
+      paddingHorizontal: spacing.x3,
+      paddingVertical: spacing.x2,
+    },
+    settingIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 12,
+      backgroundColor: colors.amberSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    logoutWrap: {
+      marginTop: 'auto',
+    },
+    settingCopy: {
+      flex: 1,
+      gap: 1,
+    },
+    settingTitle: {
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 14,
+      lineHeight: 19,
+      fontWeight: '600',
+    },
+    settingBody: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 16,
+    },
+    pressed: {
+      opacity: 0.78,
+    },
+  });

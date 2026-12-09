@@ -1,16 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageHeader, Pill, Screen } from '@/components/AppChrome';
+import { GlassCard } from '@/components/ui/GlassCard';
 import { assetTiles } from '@/prototype/fixtures';
-import { colors, fonts, spacing, typeScale } from '@/theme';
+import { fonts, spacing, type ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 const filters = ['全部', '照片', '语音', '文字', '视频'];
 
 export default function AssetsScreen() {
+  const { isDark, colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const [filter, setFilter] = useState('全部');
   const insets = useSafeAreaInsets();
 
@@ -18,6 +22,7 @@ export default function AssetsScreen() {
     <Screen
       scroll={false}
       bottomInset={false}
+      silkBackdrop
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
       <PageHeader
@@ -45,98 +50,100 @@ export default function AssetsScreen() {
           </Pressable>
         ))}
         <Pressable accessibilityRole="button" style={styles.addTile}>
-          <Ionicons name="add" size={30} color={colors.lavenderDark} />
+          <Ionicons name="add" size={30} color={themeColors.amberAccentText} />
           <Text style={styles.addText}>添加素材</Text>
         </Pressable>
       </View>
 
-      <View style={styles.privateNote}>
-        <Ionicons name="lock-closed-outline" size={17} color={colors.lavenderDark} />
+      <GlassCard variant="secondary" style={styles.privateNote}>
+        <Ionicons name="lock-closed-outline" size={17} color={themeColors.amberAccentText} />
         <Text style={styles.privateText}>素材默认只对自己可见，只有你主动分享才会进入共同空间。</Text>
-      </View>
+      </GlassCard>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    gap: spacing.x3,
-  },
-  counter: {
-    minWidth: 38,
-    height: 32,
-    borderRadius: 16,
-    paddingHorizontal: spacing.x2,
-    backgroundColor: 'rgba(255,255,255,0.66)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  counterText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    ...typeScale.small,
-  },
-  filters: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.x2,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.x2,
-  },
-  tile: {
-    width: '48.2%',
-    height: 108,
-    borderRadius: 22,
-    overflow: 'hidden',
-  },
-  tileGradient: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.x2,
-  },
-  tileLabel: {
-    color: 'rgba(255,255,255,0.94)',
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  addTile: {
-    width: '48.2%',
-    height: 108,
-    borderRadius: 22,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(93,95,170,0.23)',
-    backgroundColor: 'rgba(255,255,255,0.4)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.x2,
-  },
-  addText: {
-    color: colors.lavenderDark,
-    fontFamily: fonts.body,
-    fontSize: 12,
-  },
-  privateNote: {
-    flexDirection: 'row',
-    gap: spacing.x2,
-    alignItems: 'center',
-    padding: spacing.x3,
-    borderRadius: 18,
-    backgroundColor: 'rgba(238,237,255,0.75)',
-  },
-  privateText: {
-    flex: 1,
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  pressed: {
-    opacity: 0.74,
-  },
-});
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
+    screen: {
+      gap: spacing.x3,
+    },
+    counter: {
+      minWidth: 38,
+      height: 32,
+      borderRadius: 16,
+      paddingHorizontal: spacing.x2,
+      backgroundColor: colors.glassSurface,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    counterText: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      ...typeScale.small,
+    },
+    filters: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.x2,
+    },
+    grid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.x2,
+    },
+    tile: {
+      width: '48.2%',
+      height: 108,
+      borderRadius: 22,
+      overflow: 'hidden',
+    },
+    tileGradient: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.x2,
+    },
+    tileLabel: {
+      color: 'rgba(255,255,255,0.94)',
+      fontFamily: fonts.body,
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    addTile: {
+      width: '48.2%',
+      height: 108,
+      borderRadius: 22,
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: isDark ? 'rgba(231, 174, 100, 0.35)' : colors.warmBorder,
+      backgroundColor: colors.glassSurface,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.x2,
+    },
+    addText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    privateNote: {
+      flexDirection: 'row',
+      gap: spacing.x2,
+      alignItems: 'center',
+      padding: spacing.x3,
+    },
+    privateText: {
+      flex: 1,
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    pressed: {
+      opacity: 0.74,
+    },
+  });

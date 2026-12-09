@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,11 +11,15 @@ import {
   SecondaryButton,
 } from '@/components/AppChrome';
 import { CapsuleArtifact } from '@/components/Illustrations';
+import { GlassCard } from '@/components/ui/GlassCard';
 import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import { colors, fonts, radius, shadow, spacing } from '@/theme';
+import { fonts, radius, spacing, type ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export default function CapsuleResultScreen() {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const {
     capsuleResult,
     capsuleSent,
@@ -125,6 +129,7 @@ export default function CapsuleResultScreen() {
     <Screen
       scroll={false}
       bottomInset={false}
+      silkBackdrop
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
       <PageHeader
@@ -146,29 +151,31 @@ export default function CapsuleResultScreen() {
             accessibilityRole="button"
             accessibilityLabel="试拆封情感胶囊"
             onPress={() => setPreviewOpened(true)}
-            style={({ pressed }) => [styles.sealedBox, pressed && styles.pressed]}
+            style={({ pressed }) => [pressed && styles.pressed]}
           >
-            <CapsuleArtifact
-              sealed
-              opened={false}
-              durationLabel={showVoiceTag ? `${voiceSeconds}″ 真实语音` : undefined}
-              hintText="轻点试拆封"
-            />
-            <Text style={styles.sealedTitle}>TA 收到的就是这枚封存胶囊</Text>
-            <Text style={styles.sealedDesc}>
-              {'对话界面不露出正文\n保留亲手开启的仪式感'}
-            </Text>
+            <GlassCard variant="primary" style={styles.sealedBox}>
+              <CapsuleArtifact
+                sealed
+                opened={false}
+                durationLabel={showVoiceTag ? `${voiceSeconds}″ 真实语音` : undefined}
+                hintText="轻点试拆封"
+              />
+              <Text style={styles.sealedTitle}>TA 收到的就是这枚封存胶囊</Text>
+              <Text style={styles.sealedDesc}>
+                {'对话界面不露出正文\n保留亲手开启的仪式感'}
+              </Text>
+            </GlassCard>
           </Pressable>
         ) : (
-          <View style={styles.previewCard}>
+          <GlassCard variant="secondary" style={styles.previewCard}>
             <View style={styles.previewHeader}>
               <View style={styles.badge}>
-                <Ionicons name="sparkles" size={13} color={colors.amberBright} />
+                <Ionicons name="sparkles" size={13} color={themeColors.amberAccentText} />
                 <Text style={styles.badgeText}>情感胶囊</Text>
               </View>
               {showVoiceTag ? (
                 <View style={styles.voiceTag}>
-                  <Ionicons name="mic-outline" size={13} color={colors.inkSoft} />
+                  <Ionicons name="mic-outline" size={13} color={themeColors.inkSoft} />
                   <Text style={styles.voiceTagText}>源自 {voiceSeconds}″ 真实语音</Text>
                 </View>
               ) : null}
@@ -193,7 +200,7 @@ export default function CapsuleResultScreen() {
                         : 'play'
                     }
                     size={16}
-                    color={colors.amberOn}
+                    color={themeColors.amberOn}
                   />
                 </View>
                 <View style={styles.audioCopy}>
@@ -219,16 +226,16 @@ export default function CapsuleResultScreen() {
               }}
               style={styles.resealLink}
             >
-              <Ionicons name="lock-closed-outline" size={13} color={colors.inkSoft} />
+              <Ionicons name="lock-closed-outline" size={13} color={themeColors.inkSoft} />
               <Text style={styles.resealText}>重新合上封蜡</Text>
             </Pressable>
-          </View>
+          </GlassCard>
         )}
       </Animated.View>
 
       {sealedToast ? (
         <View style={styles.sealedToast}>
-          <Ionicons name="paper-plane" size={14} color={colors.amberBright} />
+          <Ionicons name="paper-plane" size={14} color={themeColors.amberAccentText} />
           <Text style={styles.sealedToastText}>封蜡落印 · 正在飞往你们的对话</Text>
         </View>
       ) : null}
@@ -269,169 +276,158 @@ export default function CapsuleResultScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    gap: spacing.x3,
-    justifyContent: 'space-between',
-  },
-  stage: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  sealedBox: {
-    borderRadius: 28,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.warmBorder,
-    borderTopColor: colors.glassHighlight,
-    paddingVertical: spacing.x6,
-    paddingHorizontal: spacing.x5,
-    alignItems: 'center',
-    gap: spacing.x3,
-    ...shadow,
-  },
-  sealedTitle: {
-    color: colors.ink,
-    fontFamily: fonts.display,
-    fontSize: 17,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  sealedDesc: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 19,
-    textAlign: 'center',
-  },
-  previewCard: {
-    borderRadius: 26,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.amber,
-    borderTopColor: colors.glassHighlight,
-    padding: spacing.x5,
-    gap: spacing.x3,
-    ...shadow,
-  },
-  previewHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.amberSoft,
-    paddingHorizontal: spacing.x3,
-    minHeight: 28,
-  },
-  badgeText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  voiceTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  voiceTagText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 11,
-  },
-  audioBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x3,
-    borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: spacing.x3,
-  },
-  audioPlayCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: colors.amber,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  audioCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  audioTitle: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  audioMeta: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 11,
-  },
-  resultText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 16,
-    lineHeight: 26,
-  },
-  resealLink: {
-    alignSelf: 'flex-end',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingTop: spacing.x1,
-  },
-  resealText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 11,
-  },
-  sealedToast: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.amberSoft,
-    paddingHorizontal: spacing.x4,
-    paddingVertical: 6,
-  },
-  sealedToastText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  hint: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 17,
-    textAlign: 'center',
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x3,
-  },
-  error: {
-    color: colors.danger,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 17,
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.8,
-    transform: [{ scale: 0.99 }],
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    screen: {
+      gap: spacing.x3,
+      justifyContent: 'space-between',
+    },
+    stage: {
+      flex: 1,
+      justifyContent: 'center',
+    },
+    sealedBox: {
+      paddingVertical: spacing.x6,
+      paddingHorizontal: spacing.x5,
+      alignItems: 'center',
+      gap: spacing.x3,
+    },
+    sealedTitle: {
+      color: colors.ink,
+      fontFamily: fonts.display,
+      fontSize: 17,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    sealedDesc: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 19,
+      textAlign: 'center',
+    },
+    previewCard: {
+      padding: spacing.x5,
+      gap: spacing.x3,
+    },
+    previewHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    badge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      borderRadius: radius.pill,
+      backgroundColor: colors.amberSoft,
+      paddingHorizontal: spacing.x3,
+      minHeight: 28,
+    },
+    badgeText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    voiceTag: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    voiceTagText: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 11,
+    },
+    audioBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x3,
+      borderRadius: radius.medium,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: 1,
+      borderColor: colors.line,
+      padding: spacing.x3,
+    },
+    audioPlayCircle: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: colors.amber,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    audioCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    audioTitle: {
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    audioMeta: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 11,
+    },
+    resultText: {
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 16,
+      lineHeight: 26,
+    },
+    resealLink: {
+      alignSelf: 'flex-end',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingTop: spacing.x1,
+    },
+    resealText: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 11,
+    },
+    sealedToast: {
+      alignSelf: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      borderRadius: radius.pill,
+      backgroundColor: colors.amberSoft,
+      paddingHorizontal: spacing.x4,
+      paddingVertical: 6,
+    },
+    sealedToastText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    hint: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      lineHeight: 17,
+      textAlign: 'center',
+    },
+    actions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x3,
+    },
+    error: {
+      color: colors.danger,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      lineHeight: 17,
+      textAlign: 'center',
+    },
+    pressed: {
+      opacity: 0.8,
+      transform: [{ scale: 0.99 }],
+    },
+  });

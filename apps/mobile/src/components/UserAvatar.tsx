@@ -4,6 +4,7 @@ import { Image, StyleSheet, View } from 'react-native';
 
 import type { AvatarKey } from '@/auth/types';
 import { colors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
 
 const avatarStyles: Record<
@@ -86,8 +87,39 @@ export function UserAvatar({
   );
 }
 
-export function MaMaiAvatar({ size = 48 }: { size?: number }) {
-  const imageSize = Math.round(size * 0.92);
+export function MaMaiAvatar({
+  size = 48,
+  frameless = false,
+}: {
+  size?: number;
+  frameless?: boolean;
+}) {
+  const { isDark } = useTheme();
+  const imageSize = frameless ? size : Math.round(size * 0.92);
+
+  if (frameless) {
+    return (
+      <View
+        accessibilityLabel="麦麦黄色玩偶头像"
+        style={{
+          width: size,
+          height: size,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Image
+          source={require('../../assets/images/mamai-avatar.png')}
+          style={{
+            width: imageSize,
+            height: imageSize,
+          }}
+          resizeMode="contain"
+        />
+      </View>
+    );
+  }
+
   return (
     <View
       accessibilityLabel="麦麦黄色玩偶头像"
@@ -97,6 +129,10 @@ export function MaMaiAvatar({ size = 48 }: { size?: number }) {
           width: size,
           height: size,
           borderRadius: size / 2,
+          backgroundColor: isDark ? 'rgba(46, 36, 26, 0.78)' : '#FFF8EE',
+          borderColor: isDark
+            ? 'rgba(233, 185, 127, 0.44)'
+            : 'rgba(217, 154, 78, 0.36)',
         },
       ]}
     >
@@ -127,9 +163,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(221, 161, 94, 0.45)',
   },
   mamai: {
-    backgroundColor: 'rgba(46, 36, 26, 0.78)',
     borderWidth: 1,
-    borderColor: 'rgba(233, 185, 127, 0.44)',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

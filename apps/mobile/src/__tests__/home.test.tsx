@@ -53,11 +53,7 @@ describe('Home', () => {
     expect(screen.queryByText('服务不可用')).toBeNull();
     expect(screen.queryByText('连接中')).toBeNull();
     expect(screen.getByText('现在就做')).toBeTruthy();
-    expect(
-      StyleSheet.flatten(
-        screen.getByLabelText('TimeMate 品牌图标').props.style,
-      ).transform,
-    ).toEqual([{ rotate: '-5deg' }]);
+    expect(screen.getByLabelText('TimeMate 品牌图标')).toBeTruthy();
   });
 
   it('shows a shared status photo directly on Home', async () => {

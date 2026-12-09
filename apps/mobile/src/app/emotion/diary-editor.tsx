@@ -27,7 +27,8 @@ import {
   Screen,
 } from '@/components/AppChrome';
 import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboardOverlap';
-import { colors, fonts, radius, shadow, spacing } from '@/theme';
+import { fonts, radius, shadow, spacing, type ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 const MOOD_ROWS = [
   ['开心', '兴奋', '想念', '平静', '期待', '惬意'],
@@ -83,6 +84,8 @@ export default function DiaryEditorScreen({
   initialContent?: string;
   onSaved?: () => void;
 }) {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const params = useOptionalDiaryParams();
   const entryId = propEntryId ?? (typeof params.id === 'string' && params.id ? params.id : undefined);
   const auth = useOptionalAuth();
@@ -221,7 +224,7 @@ export default function DiaryEditorScreen({
   };
 
   return (
-    <Screen scroll={false} padded={false} bottomInset={false}>
+    <Screen scroll={false} padded={false} bottomInset={false} silkBackdrop>
       <KeyboardAvoidingView
         style={[
           styles.flex,
@@ -243,7 +246,7 @@ export default function DiaryEditorScreen({
                   onPress={() => setConfirmDeleteOpen(true)}
                   style={styles.deleteBtn}
                 >
-                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
+                  <Ionicons name="trash-outline" size={18} color={themeColors.danger} />
                 </Pressable>
               ) : null
             }
@@ -264,14 +267,14 @@ export default function DiaryEditorScreen({
                 onPress={() => setEntryDate((prev) => shiftIsoDate(prev, -1))}
                 style={styles.dateStepBtn}
               >
-                <Ionicons name="chevron-back" size={14} color={colors.ink} />
+                <Ionicons name="chevron-back" size={14} color={themeColors.ink} />
               </Pressable>
               <TextInput
                 accessibilityLabel="日记日期"
                 value={entryDate}
                 onChangeText={setEntryDate}
                 placeholder="YYYY-MM-DD"
-                placeholderTextColor={colors.inkSoft}
+                placeholderTextColor={themeColors.inkSoft}
                 maxLength={10}
                 style={[styles.dateInput, !isIsoDateValid && styles.dateInputInvalid]}
               />
@@ -281,7 +284,7 @@ export default function DiaryEditorScreen({
                 onPress={() => setEntryDate((prev) => shiftIsoDate(prev, 1))}
                 style={styles.dateStepBtn}
               >
-                <Ionicons name="chevron-forward" size={14} color={colors.ink} />
+                <Ionicons name="chevron-forward" size={14} color={themeColors.ink} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -354,7 +357,7 @@ export default function DiaryEditorScreen({
               value={title}
               onChangeText={setTitle}
               placeholder="给这一页起个小标题（可选）"
-              placeholderTextColor={colors.diaryInkSoft}
+              placeholderTextColor={themeColors.diaryInkSoft}
               maxLength={80}
               style={styles.paperTitleInput}
             />
@@ -388,7 +391,7 @@ export default function DiaryEditorScreen({
                 onChangeText={setContent}
                 placeholder="关上房门，把今晚真实的念头一字一句写在这张纸上"
                 placeholderTextColor="rgba(110, 96, 83, 0.56)"
-                selectionColor={colors.amber}
+                selectionColor={themeColors.amber}
                 style={styles.paperBodyInput}
               />
             </View>
@@ -458,7 +461,8 @@ export default function DiaryEditorScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   flex: {
     flex: 1,
   },
@@ -527,7 +531,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   todayBtnText: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -561,7 +565,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   moodPillTextSelected: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontWeight: '700',
   },
   paperSheet: {
@@ -674,7 +678,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x2,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
-    backgroundColor: colors.desk,
+    borderTopColor: colors.glassBorder,
+    backgroundColor: colors.glassSurfaceStrong,
   },
 });

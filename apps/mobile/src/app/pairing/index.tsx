@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -21,13 +21,18 @@ import {
   Screen,
   SecondaryButton,
   SectionTitle,
-  sharedStyles,
+  useSharedStyles,
 } from '@/components/AppChrome';
+import { GlassCard } from '@/components/ui/GlassCard';
 import { TimeMateBrandMark } from '@/components/TimeMateBrandMark';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { fonts, radius, spacing, ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export default function PairingScreen() {
   const insets = useSafeAreaInsets();
+  const { colors: themeColors } = useTheme();
+  const themedSharedStyles = useSharedStyles();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const params = useLocalSearchParams<{ from?: string }>();
   const auth = useOptionalAuth();
   const {
@@ -66,8 +71,8 @@ export default function PairingScreen() {
 
   if (status === 'loading') {
     return (
-      <Screen scroll={false} style={styles.centered}>
-        <ActivityIndicator color={colors.amberBright} />
+      <Screen scroll={false} silkBackdrop style={styles.centered}>
+        <ActivityIndicator color={themeColors.amberAccentText} />
         <Text style={styles.loadingText}>正在确认你们的连接状态…</Text>
       </Screen>
     );
@@ -75,9 +80,9 @@ export default function PairingScreen() {
 
   if (status === 'error') {
     return (
-      <Screen scroll={false} style={styles.centered}>
+      <Screen scroll={false} silkBackdrop style={styles.centered}>
         <View style={styles.emptyIcon}>
-          <Ionicons name="cloud-offline-outline" size={28} color={colors.amberBright} />
+          <Ionicons name="cloud-offline-outline" size={28} color={themeColors.amberAccentText} />
         </View>
         <Text style={styles.centerTitle}>暂时无法确认配对状态</Text>
         <Text style={styles.centerBody}>{coupleError}</Text>
@@ -145,6 +150,7 @@ export default function PairingScreen() {
     <Screen
       scroll={false}
       bottomInset={false}
+      silkBackdrop
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
       <View style={styles.topBar}>
@@ -156,7 +162,7 @@ export default function PairingScreen() {
             onPress={handleBackToProfile}
             style={({ pressed }) => [styles.backIconButton, pressed && styles.pressed]}
           >
-            <Ionicons name="chevron-back" size={22} color={colors.ink} />
+            <Ionicons name="chevron-back" size={22} color={themeColors.ink} />
           </Pressable>
         ) : (
           <Pressable
@@ -165,7 +171,7 @@ export default function PairingScreen() {
             onPress={() => setConfirmBackVisible(true)}
             style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}
           >
-            <Ionicons name="arrow-back" size={16} color={colors.amberBright} />
+            <Ionicons name="arrow-back" size={16} color={themeColors.amberAccentText} />
             <Text style={styles.backText}>返回登录页</Text>
           </Pressable>
         )}
@@ -181,7 +187,7 @@ export default function PairingScreen() {
         </Text>
       </View>
 
-      <View style={styles.card}>
+      <GlassCard variant="secondary" style={styles.card}>
         <SectionTitle title="邀请伴侣" hint="单次有效 · 24 小时" />
         {activeInvitation ? (
           <>
@@ -222,9 +228,9 @@ export default function PairingScreen() {
             />
           </>
         )}
-      </View>
+      </GlassCard>
 
-      <View style={styles.card}>
+      <GlassCard variant="secondary" style={styles.card}>
         <SectionTitle title="输入邀请码" hint="六位数字" />
         <Text style={styles.cardBody}>输入伴侣发来的邀请码，确认后立即完成配对。</Text>
         <TextInput
@@ -236,8 +242,8 @@ export default function PairingScreen() {
             setMessage(null);
           }}
           placeholder="000000"
-          placeholderTextColor={colors.inkSoft}
-          style={[sharedStyles.input, styles.codeInput]}
+          placeholderTextColor={themeColors.inkSoft}
+          style={[themedSharedStyles.input, styles.codeInput]}
           value={code}
         />
         <PrimaryButton
@@ -247,7 +253,7 @@ export default function PairingScreen() {
           label={redeeming ? '正在连接…' : '确认配对'}
           onPress={() => void handleRedeem()}
         />
-      </View>
+      </GlassCard>
 
       {message ? (
         <Text accessibilityLiveRegion="polite" style={styles.message}>
@@ -293,7 +299,8 @@ function formatExpiry(value: string): string {
   }).format(new Date(value));
 }
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors) {
+  return StyleSheet.create({
   screen: {
     gap: spacing.x3,
     paddingTop: spacing.x2,
@@ -309,9 +316,9 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.glassSurface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
   },
   backRow: {
     flexDirection: 'row',
@@ -320,7 +327,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   backText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 18,
@@ -334,34 +341,29 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   title: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 26,
     lineHeight: 32,
     fontWeight: '700',
   },
   subtitle: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
     maxWidth: 350,
   },
   card: {
     gap: spacing.x2,
-    borderRadius: radius.large,
     padding: spacing.x4,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
   },
   cardBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
   },
   inviteHint: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 19,
@@ -370,14 +372,14 @@ const styles = StyleSheet.create({
   codeBox: {
     minHeight: 84,
     borderRadius: 22,
-    backgroundColor: colors.amberSoft,
+    backgroundColor: themeColors.amberSoft,
     borderWidth: 1,
     borderColor: 'rgba(245, 198, 128, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   codeText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.display,
     fontSize: 34,
     lineHeight: 42,
@@ -385,7 +387,7 @@ const styles = StyleSheet.create({
     letterSpacing: 5,
   },
   expiry: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 17,
@@ -399,7 +401,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   message: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 19,
@@ -413,7 +415,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.x8,
   },
   loadingText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
   },
@@ -423,18 +425,19 @@ const styles = StyleSheet.create({
     borderRadius: 29,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.amberSoft,
+    backgroundColor: themeColors.amberSoft,
   },
   centerTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     ...typeScale.title,
     textAlign: 'center',
   },
   centerBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.body,
     textAlign: 'center',
   },
-});
+  });
+}

@@ -18,18 +18,20 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useOptionalAuth } from '@/auth/AuthContext';
-import { PageHeader, PrimaryButton, Screen, sharedStyles } from '@/components/AppChrome';
+import { PageHeader, PrimaryButton, Screen, useSharedStyles } from '@/components/AppChrome';
 import { CapsuleArtifact } from '@/components/Illustrations';
 import {
   composerBottomPadding,
   manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
+import { GlassCard } from '@/components/ui/GlassCard';
 import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
-import { colors, fonts, radius, spacing } from '@/theme';
+import { fonts, radius, spacing, type ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 const RECORD_HOLD_MS = 60;
 
@@ -45,6 +47,9 @@ function gesturePageY(event: GestureResponderEvent): number | null {
 }
 
 export default function CapsuleScreen() {
+  const { colors: themeColors } = useTheme();
+  const dynamicShared = useSharedStyles();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const insets = useSafeAreaInsets();
   const keyboardMetrics = useKeyboardMetrics();
   const {
@@ -302,7 +307,7 @@ export default function CapsuleScreen() {
   const normalizedLevel = Math.max(0.08, Math.min(1, (recordingMetering + 60) / 60));
 
   return (
-    <Screen scroll={false} padded={false} bottomInset={false}>
+    <Screen scroll={false} padded={false} bottomInset={false} silkBackdrop>
       <KeyboardAvoidingView
         style={[
           styles.flex,
@@ -334,7 +339,8 @@ export default function CapsuleScreen() {
             </View>
           ) : null}
 
-          <View
+          <GlassCard
+            variant="secondary"
             style={[
               styles.voiceNotice,
               capsuleVoiceReady && styles.voiceNoticeReady,
@@ -343,12 +349,12 @@ export default function CapsuleScreen() {
           >
             <View style={styles.voiceNoticeIcon}>
               {voiceStage === 'transcribing' ? (
-                <ActivityIndicator size="small" color={colors.amberBright} />
+                <ActivityIndicator size="small" color={themeColors.amberAccentText} />
               ) : (
                 <Ionicons
                   name={voiceStage === 'recording' ? 'mic' : 'mic-outline'}
                   size={19}
-                  color={voiceStage === 'recording' ? colors.danger : colors.amberBright}
+                  color={voiceStage === 'recording' ? themeColors.danger : themeColors.amberAccentText}
                 />
               )}
             </View>
@@ -392,11 +398,11 @@ export default function CapsuleScreen() {
                       : 'play'
                   }
                   size={15}
-                  color={colors.amberOn}
+                  color={themeColors.amberOn}
                 />
               </Pressable>
             ) : null}
-          </View>
+          </GlassCard>
 
           {voiceError ? (
             <Text accessibilityRole="alert" style={styles.voiceError}>
@@ -418,9 +424,9 @@ export default function CapsuleScreen() {
                 ? '确认或微调想放进胶囊的话…'
                 : '按住下方语音按钮录音并转写后，文字会出现在这里'
             }
-            placeholderTextColor={colors.inkSoft}
+            placeholderTextColor={themeColors.inkSoft}
             style={[
-              sharedStyles.input,
+              dynamicShared.input,
               styles.input,
               !capsuleVoiceReady && styles.inputLocked,
             ]}
@@ -505,15 +511,15 @@ export default function CapsuleScreen() {
             ]}
           >
             {voiceStage === 'transcribing' ? (
-              <ActivityIndicator size="small" color={colors.amberOn} />
+              <ActivityIndicator size="small" color={themeColors.amberOn} />
             ) : (
               <Ionicons
                 name={cancelZone ? 'close-circle' : 'mic'}
                 size={18}
                 color={
                   voiceArmed || voiceStage === 'recording'
-                    ? colors.amberOn
-                    : colors.amberBright
+                    ? themeColors.amberOn
+                    : themeColors.amberAccentText
                 }
               />
             )}
@@ -549,7 +555,8 @@ export default function CapsuleScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   flex: {
     flex: 1,
   },
@@ -565,11 +572,6 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   voiceNotice: {
-    borderRadius: radius.medium,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
     padding: spacing.x3,
     flexDirection: 'row',
     alignItems: 'center',
@@ -709,7 +711,7 @@ const styles = StyleSheet.create({
     borderColor: colors.danger,
   },
   voiceHoldText: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 15,
     fontWeight: '700',

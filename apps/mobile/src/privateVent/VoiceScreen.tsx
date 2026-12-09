@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageHeader, PrimaryButton, Screen, SecondaryButton } from '@/components/AppChrome';
+import { GlassCard } from '@/components/ui/GlassCard';
 import type {
   PrivateVentVoiceTransport,
   RecordedAudio,
@@ -13,7 +14,8 @@ import type {
 import { privateVentTranscriptionErrorMessage } from '@/privateVent/errors';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { SpeechToTextTransport } from '@/speechToText/types';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { fonts, radius, spacing, type ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 type VoiceState =
   | 'intro'
@@ -37,6 +39,8 @@ export function PrivateVentVoiceScreen({
   elapsedSeconds?: number;
   mode?: 'private-vent' | 'capsule';
 }) {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const [state, setState] = useState<VoiceState>('intro');
   const [recordedAudio, setRecordedAudio] = useState<RecordedAudio | null>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -144,17 +148,18 @@ export function PrivateVentVoiceScreen({
     <Screen
       scroll={false}
       bottomInset={false}
+      silkBackdrop
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
       <PageHeader title="语音输入" subtitle="让停顿和叹气也留在你的语气里" />
 
-      <View style={styles.recordingStage}>
+      <GlassCard variant="primary" style={styles.recordingStage}>
         <View style={styles.ambientOne} />
         <View style={styles.ambientTwo} />
         {state === 'intro' ? (
           <>
             <View style={styles.micOrb}>
-              <Ionicons name="mic-outline" size={34} color={colors.lavenderDark} />
+              <Ionicons name="mic-outline" size={34} color={themeColors.amberAccentText} />
             </View>
             <Text style={styles.stageTitle}>准备好时，再开始录音</Text>
             <Text style={styles.stageBody}>
@@ -171,7 +176,7 @@ export function PrivateVentVoiceScreen({
         {state === 'requesting' ? (
           <>
             <View style={styles.loadingOrb}>
-              <ActivityIndicator color={colors.lavenderDark} />
+              <ActivityIndicator color={themeColors.amberAccentText} />
             </View>
             <Text style={styles.stageTitle}>正在请求麦克风权限</Text>
             <Text style={styles.stageBody}>系统会询问你是否允许本次语音整理。</Text>
@@ -213,7 +218,7 @@ export function PrivateVentVoiceScreen({
         {state === 'uploading' || state === 'transcribing' ? (
           <>
             <View style={styles.loadingOrb}>
-              <ActivityIndicator color={colors.lavenderDark} />
+              <ActivityIndicator color={themeColors.amberAccentText} />
             </View>
             <Text style={styles.stageTitle}>
               {state === 'uploading' ? '正在接收这段语音' : '正在转成文字'}
@@ -235,7 +240,7 @@ export function PrivateVentVoiceScreen({
         {state === 'error' ? (
           <>
             <View style={styles.errorOrb}>
-              <Ionicons name="cloud-offline-outline" size={30} color={colors.danger} />
+              <Ionicons name="cloud-offline-outline" size={30} color={themeColors.danger} />
             </View>
             <Text style={styles.stageTitle}>这段语音没有成功处理</Text>
             <Text style={styles.stageBody}>
@@ -265,7 +270,7 @@ export function PrivateVentVoiceScreen({
           <View style={styles.transcriptCard}>
             <View style={styles.transcriptHeader}>
               <View style={styles.transcriptIcon}>
-                <Ionicons name="checkmark" size={18} color={colors.mintDark} />
+                <Ionicons name="checkmark" size={18} color={themeColors.mintDark} />
               </View>
               <View style={styles.transcriptHeaderCopy}>
                 <Text style={styles.transcriptTitle}>已经转成文字</Text>
@@ -292,7 +297,7 @@ export function PrivateVentVoiceScreen({
             />
           </View>
         ) : null}
-      </View>
+      </GlassCard>
 
       <Text style={styles.footnote}>
         完成转写后，服务端音频会立即删除，也不会进入情感素材库。
@@ -301,23 +306,20 @@ export function PrivateVentVoiceScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    gap: spacing.x3,
-  },
-  recordingStage: {
-    flex: 1,
-    minHeight: 280,
-    borderRadius: 28,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    padding: spacing.x4,
-    gap: spacing.x3,
-  },
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    screen: {
+      gap: spacing.x3,
+    },
+    recordingStage: {
+      flex: 1,
+      minHeight: 280,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+      padding: spacing.x4,
+      gap: spacing.x3,
+    },
   ambientOne: {
     position: 'absolute',
     width: 230,
@@ -364,7 +366,7 @@ const styles = StyleSheet.create({
     maxWidth: 290,
   },
   recordTime: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.display,
     fontSize: 32,
     fontWeight: '600',

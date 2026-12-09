@@ -5,6 +5,7 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -36,7 +37,8 @@ import type { ComposerPanelMode } from '@/messages/composerStateMachine';
 import type { RealtimeMessage } from '@/messages/transport';
 import type { RecordedAudio, VoiceRecorder } from '@/privateVent/types';
 import type { SpeechToTextTransport } from '@/speechToText/types';
-import { colors, fonts, radius, spacing } from '@/theme';
+import { fonts, radius, spacing, ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 function classifyLocalValence(
   rawText: string,
@@ -174,6 +176,8 @@ function BilateralCommunicationContent({
   composerModeRef,
 }: BilateralCommunicationContentProps) {
   const insets = useSafeAreaInsets();
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const {
     composerShiftStyle,
@@ -477,7 +481,7 @@ function BilateralCommunicationContent({
         </View>
 
         <View style={styles.noticeBar}>
-          <Ionicons name="shield-checkmark-outline" size={14} color={colors.amberBright} />
+          <Ionicons name="shield-checkmark-outline" size={14} color={themeColors.amberAccentText} />
           <Text style={styles.noticeText}>
             发送前会由你亲自确认：按麦麦推荐、修改后发送，或坚持原话
           </Text>
@@ -566,7 +570,7 @@ function BilateralCommunicationContent({
                 accessibilityLabel="关闭语音建议卡"
                 onPress={() => void handleDiscardPendingVoice()}
               >
-                <Ionicons name="close" size={18} color={colors.inkSoft} />
+                <Ionicons name="close" size={18} color={themeColors.inkSoft} />
               </Pressable>
             </View>
             <Text style={styles.emotionSummary}>
@@ -634,7 +638,7 @@ function BilateralCommunicationContent({
                   setEditingDraft(null);
                 }}
               >
-                <Ionicons name="close" size={18} color={colors.inkSoft} />
+                <Ionicons name="close" size={18} color={themeColors.inkSoft} />
               </Pressable>
             </View>
             <Text style={styles.emotionSummary}>{translation.emotion_detected}</Text>
@@ -790,7 +794,7 @@ function BilateralCommunicationContent({
               style={[styles.relayBtn, disabled && styles.disabledBtn]}
             >
               {translating ? (
-                <ActivityIndicator size="small" color={colors.amberOn} />
+                <ActivityIndicator size="small" color={themeColors.amberOn} />
               ) : (
                 <Text style={styles.relayBtnText}>请麦麦整理</Text>
               )}
@@ -806,10 +810,11 @@ function BilateralCommunicationContent({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors) {
+  return StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.desk,
+    backgroundColor: themeColors.desk,
     paddingHorizontal: spacing.x4,
     gap: spacing.x3,
   },
@@ -830,13 +835,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   title: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 17,
     fontWeight: '700',
   },
   subtitle: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
@@ -844,12 +849,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
     paddingVertical: 7,
     borderRadius: radius.pill,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
   },
   endButtonText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -861,13 +866,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
     paddingVertical: 8,
     borderRadius: 12,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
   },
   noticeText: {
     flex: 1,
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
@@ -881,19 +886,19 @@ const styles = StyleSheet.create({
   emptyCard: {
     padding: spacing.x4,
     borderRadius: 18,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
     gap: spacing.x2,
   },
   emptyTitle: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.display,
     fontSize: 15,
     fontWeight: '700',
   },
   emptyBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 19,
@@ -914,23 +919,23 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   msgBubblePartner: {
-    backgroundColor: colors.glassBubblePartner,
+    backgroundColor: themeColors.glassBubblePartner,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
   },
   msgBubbleMine: {
-    backgroundColor: colors.glassBubbleMine,
+    backgroundColor: themeColors.glassBubbleMine,
     borderWidth: 1,
     borderColor: 'rgba(233, 185, 127, 0.36)',
   },
   relayBadge: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '700',
   },
   msgText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
     lineHeight: 20,
@@ -938,7 +943,7 @@ const styles = StyleSheet.create({
   confirmCard: {
     padding: spacing.x3,
     borderRadius: 18,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: themeColors.glassSurfaceStrong,
     borderWidth: 1,
     borderColor: 'rgba(233, 185, 127, 0.38)',
     gap: spacing.x2,
@@ -949,19 +954,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   confirmTitle: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
   },
   emotionSummary: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 17,
   },
   warmHint: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 16,
@@ -969,19 +974,19 @@ const styles = StyleSheet.create({
   draftOptionCard: {
     padding: spacing.x2,
     borderRadius: 12,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.warmBorder,
     gap: 6,
   },
   draftOptionLabel: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '700',
   },
   draftOptionText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 19,
@@ -996,12 +1001,12 @@ const styles = StyleSheet.create({
   editInput: {
     minHeight: 72,
     borderRadius: 12,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.warmBorder,
     paddingHorizontal: spacing.x3,
     paddingVertical: 8,
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 19,
@@ -1014,13 +1019,13 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 34,
     borderRadius: 10,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.x2,
   },
   primaryBtnText: {
-    color: colors.amberOn,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -1028,15 +1033,15 @@ const styles = StyleSheet.create({
   secondaryBtn: {
     minHeight: 34,
     borderRadius: 10,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.x3,
   },
   secondaryBtnText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -1047,13 +1052,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
   },
   rawBtnText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
     textDecorationLine: 'underline',
   },
   errorText: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 11,
     textAlign: 'center',
@@ -1061,13 +1066,13 @@ const styles = StyleSheet.create({
   relayBtn: {
     height: 44,
     borderRadius: 15,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
     paddingHorizontal: spacing.x3,
     alignItems: 'center',
     justifyContent: 'center',
   },
   relayBtnText: {
-    color: colors.amberOn,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
@@ -1079,3 +1084,4 @@ const styles = StyleSheet.create({
     opacity: 0.78,
   },
 });
+}

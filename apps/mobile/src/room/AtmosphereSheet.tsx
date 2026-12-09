@@ -1,8 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useMemo } from 'react';
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import type { RoomAtmosphere } from '@/api/room';
-import { colors, fonts, spacing } from '@/theme';
+import { fonts, spacing, ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 import { ATMOSPHERE_OPTIONS } from './roomConfig';
 
 interface AtmosphereSheetProps {
@@ -24,6 +26,8 @@ export function AtmosphereSheet({
   onToggleCopresence,
   onClose,
 }: AtmosphereSheetProps) {
+  const { colors: themeColors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
@@ -38,7 +42,7 @@ export function AtmosphereSheet({
               </Text>
             </View>
             <Pressable accessibilityLabel="关闭氛围抽屉" onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={colors.ink} />
+              <Ionicons name="close" size={20} color={themeColors.ink} />
             </Pressable>
           </View>
 
@@ -57,7 +61,7 @@ export function AtmosphereSheet({
                       {option.label}
                     </Text>
                     {selected ? (
-                      <Ionicons name="checkmark-circle" size={16} color={colors.amberBright} />
+                      <Ionicons name="checkmark-circle" size={16} color={themeColors.amberAccentText} />
                     ) : null}
                   </View>
                   <Text style={styles.optionSubtitle}>{option.subtitle}</Text>
@@ -76,8 +80,8 @@ export function AtmosphereSheet({
             <Switch
               value={copresenceEnabled}
               onValueChange={onToggleCopresence}
-              trackColor={{ false: '#3A312B', true: 'rgba(221,161,94,0.55)' }}
-              thumbColor={copresenceEnabled ? colors.amberBright : '#B0A498'}
+              trackColor={{ false: isDark ? '#3A312B' : '#DFD4C6', true: 'rgba(221,161,94,0.55)' }}
+              thumbColor={copresenceEnabled ? themeColors.amberAccentText : '#B0A498'}
             />
           </View>
         </Pressable>
@@ -86,18 +90,19 @@ export function AtmosphereSheet({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10, 8, 7, 0.72)',
+    backgroundColor: isDark ? 'rgba(10, 8, 7, 0.72)' : 'rgba(42, 32, 22, 0.36)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#1B1714',
+    backgroundColor: themeColors.glassSurfaceStrong,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderTopWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.glassBorder,
     padding: spacing.x4,
     paddingBottom: spacing.x6,
     gap: spacing.x3,
@@ -109,13 +114,13 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   title: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 19,
     fontWeight: '700',
   },
   subtitle: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     marginTop: 2,
@@ -124,7 +129,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: themeColors.glassSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -137,14 +142,14 @@ const styles = StyleSheet.create({
     width: '48%',
     borderRadius: 16,
     padding: 12,
-    backgroundColor: '#251F1B',
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.glassBorder,
     gap: 4,
   },
   optionCardSelected: {
-    backgroundColor: 'rgba(221, 161, 94, 0.16)',
-    borderColor: colors.amberBright,
+    backgroundColor: themeColors.amberSoft,
+    borderColor: themeColors.amber,
   },
   optionTop: {
     flexDirection: 'row',
@@ -152,16 +157,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   optionTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '700',
   },
   optionTitleSelected: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
   },
   optionSubtitle: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
@@ -172,24 +177,25 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
     padding: spacing.x3,
     borderRadius: 16,
-    backgroundColor: '#241E1A',
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.glassBorder,
   },
   prefCopy: {
     flex: 1,
     gap: 3,
   },
   prefTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
   },
   prefBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 17,
   },
-});
+  });
+}

@@ -20,6 +20,7 @@ export default function MaMaiSettingsScreen() {
     <Screen
       scroll={false}
       bottomInset={false}
+      silkBackdrop
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
       <PageHeader

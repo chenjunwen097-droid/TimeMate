@@ -1,15 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import {
   Image,
+  type ImageSourcePropType,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
+  type ViewStyle,
 } from 'react-native';
 
 import {
@@ -20,53 +23,67 @@ import {
 } from '@/components/AppChrome';
 import { EmotionIcon } from '@/components/EmotionIcon';
 import { AdaptiveStatusPhoto } from '@/components/AdaptiveStatusPhoto';
-import {
-  CapsuleMiniArtifact,
-  DiaryMiniArtifact,
-  ImmersiveRoomMiniArtifact,
-  PolaroidMiniArtifact,
-  RelationshipOrbs,
-  SunsetScene,
-} from '@/components/Illustrations';
+import { SunsetScene } from '@/components/Illustrations';
+import { SoftRadialGlow } from '@/components/LivingAmberGlow';
+import { GlassCard } from '@/components/ui/GlassCard';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { TimeMateBrandMark } from '@/components/TimeMateBrandMark';
+import { useDoll } from '@/doll/DollProvider';
 import { resolveEmotion } from '@/prototype/fixtures';
 import type { Emotion, StatusCard } from '@/prototype/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
-const quickEntries = [
+const HERO_SCENE_DARK = require('../../../assets/home/hero-scene-dark.png');
+const HERO_SCENE_LIGHT = require('../../../assets/home/hero-scene-light.png');
+const ARTIFACT_DOLL_BEAR_LAMP = require('../../../assets/home/artifact-doll-bear-lamp.webp');
+const ARTIFACT_DOLL_BEAR_LAMP_DARK = require('../../../assets/home/artifact-doll-bear-lamp-dark.png');
+const ARTIFACT_CAPSULE_3D = require('../../../assets/home/artifact-capsule-3d.webp');
+const ARTIFACT_CAPSULE_DARK = require('../../../assets/home/artifact-capsule-dark.png');
+const ARTIFACT_DIARY_3D = require('../../../assets/home/artifact-diary-3d.webp');
+const ARTIFACT_DIARY_DARK = require('../../../assets/home/artifact-diary-dark.png');
+const ARTIFACT_ROOM_LAMP_3D = require('../../../assets/home/artifact-room-lamp-3d.webp');
+const ARTIFACT_ROOM_LAMP_DARK = require('../../../assets/home/artifact-room-lamp-dark.png');
+
+const quickEntries: readonly {
+  title: string;
+  badge?: string;
+  route: Href;
+  artifactLight: ImageSourcePropType;
+  artifactDark: ImageSourcePropType;
+}[] = [
   {
-    title: '状态卡片',
-    subtitle: '贴一张此刻拍立得',
-    glow: 'rgba(217, 148, 120, 0.24)',
-    route: '/emotion/card' as const,
-    renderArtifact: () => <PolaroidMiniArtifact />,
+    title: '玩偶灯语',
+    badge: '联动',
+    route: '/doll/light' as Href,
+    artifactLight: ARTIFACT_DOLL_BEAR_LAMP,
+    artifactDark: ARTIFACT_DOLL_BEAR_LAMP_DARK,
   },
   {
     title: '情感胶囊',
-    subtitle: '封存原声与心意',
-    glow: 'rgba(221, 161, 94, 0.26)',
-    route: '/emotion/capsule' as const,
-    renderArtifact: () => <CapsuleMiniArtifact />,
+    badge: '联动',
+    route: '/emotion/capsule',
+    artifactLight: ARTIFACT_CAPSULE_3D,
+    artifactDark: ARTIFACT_CAPSULE_DARK,
   },
   {
     title: '私密日记',
-    subtitle: '暖米信纸钢笔手写',
-    glow: 'rgba(123, 181, 159, 0.22)',
-    route: '/emotion/diary' as const,
-    renderArtifact: () => <DiaryMiniArtifact />,
+    route: '/emotion/diary',
+    artifactLight: ARTIFACT_DIARY_3D,
+    artifactDark: ARTIFACT_DIARY_DARK,
   },
   {
     title: '沉浸房间',
-    subtitle: '暖灯书房与暗房胶片',
-    glow: 'rgba(221, 161, 94, 0.28)',
-    route: '/room' as const,
-    renderArtifact: () => <ImmersiveRoomMiniArtifact />,
+    route: '/room',
+    artifactLight: ARTIFACT_ROOM_LAMP_3D,
+    artifactDark: ARTIFACT_ROOM_LAMP_DARK,
   },
 ];
 
 export default function HomeScreen() {
+  const { isDark, colors: themeColors } = useTheme();
+  const { partnerMeta } = useDoll();
   const {
     currentStatusCard,
     partnerStatusCard,
@@ -103,57 +120,193 @@ export default function HomeScreen() {
     <Screen
       scroll={false}
       bottomInset={false}
+      silkBackdrop
       style={[styles.homeLayout, compact && styles.homeLayoutCompact]}
     >
       <View style={styles.brandRow}>
         <View style={styles.brand}>
           <TimeMateBrandMark size={44} />
           <View>
-            <Text style={styles.brandName}>TimeMate</Text>
-            <Text style={styles.brandLine}>在意彼此，也照顾自己</Text>
+            <Text style={[styles.brandName, { color: themeColors.ink }]}>
+              TimeMate
+            </Text>
+            <Text style={[styles.brandLine, { color: themeColors.inkSoft }]}>
+              在意彼此，也照顾自己
+            </Text>
           </View>
         </View>
         <View style={styles.brandActions}>
           <Pressable
+            accessibilityLabel="打开玩偶灯语"
+            accessibilityRole="button"
+            onPress={() => router.push('/doll/light' as Href)}
+            style={({ pressed }) => [
+              styles.dollOnlinePill,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(51, 38, 30, 0.72)'
+                  : 'rgba(255, 250, 243, 0.80)',
+                borderColor: isDark
+                  ? 'rgba(245, 200, 130, 0.28)'
+                  : 'rgba(237, 224, 206, 0.90)',
+              },
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.dollLedWrap}>
+              <SoftRadialGlow
+                size={20}
+                color="rgba(255, 208, 120, 0.78)"
+                midColor="rgba(231, 174, 100, 0.30)"
+                minOpacity={0.65}
+                maxOpacity={1}
+                durationMs={2400}
+              />
+              <View
+                style={[
+                  styles.dollLedDot,
+                  { backgroundColor: partnerMeta.ledColor },
+                  Platform.OS === 'web'
+                    ? ({
+                        boxShadow: '0 0 10px 3px rgba(246, 198, 108, 0.78)',
+                      } as unknown as ViewStyle)
+                    : undefined,
+                ]}
+              />
+            </View>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.dollOnlineText,
+                { color: isDark ? '#F3CC8E' : '#5E4B3A' },
+              ]}
+            >
+              {partnerMeta.shortLabel}
+            </Text>
+          </Pressable>
+          <Pressable
             accessibilityLabel="打开麦麦聊天"
             onPress={() => router.push('/mamai')}
-            style={({ pressed }) => [styles.bell, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.bell,
+              isDark
+                ? [
+                    {
+                      backgroundColor: 'rgba(44, 32, 23, 0.84)',
+                      borderWidth: Platform.OS === 'web' ? 0 : 1,
+                      borderColor: 'rgba(255, 224, 160, 0.68)',
+                    },
+                    Platform.OS === 'web'
+                      ? ({
+                          boxShadow:
+                            '0 0 18px rgba(245, 178, 78, 0.30), 0 0 6px rgba(255, 206, 122, 0.22), 0 4px 12px rgba(0, 0, 0, 0.36)',
+                        } as unknown as ViewStyle)
+                      : styles.bellDarkNativeShadow,
+                  ]
+                : {
+                    backgroundColor: '#FFFDF9',
+                    borderWidth: 1,
+                    borderColor: themeColors.glassHighlight,
+                    shadowColor: '#8B653B',
+                    shadowOpacity: 0.12,
+                    shadowRadius: 8,
+                    shadowOffset: { width: 0, height: 3 },
+                    elevation: 3,
+                  },
+              pressed && styles.pressed,
+            ]}
           >
-            <MaMaiAvatar size={28} />
+            <MaMaiAvatar size={32} frameless />
+            {isDark && Platform.OS === 'web' ? (
+              <View
+                pointerEvents="none"
+                style={[
+                  StyleSheet.absoluteFill,
+                  {
+                    borderRadius: 14,
+                    padding: 1,
+                    backgroundImage:
+                      'linear-gradient(135deg, rgba(255, 224, 160, 0.88) 0%, rgba(235, 178, 104, 0.24) 40%, rgba(255, 206, 122, 0.72) 100%)',
+                    WebkitMask:
+                      'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                    WebkitMaskComposite: 'xor',
+                    maskComposite: 'exclude',
+                  } as unknown as ViewStyle,
+                ]}
+              />
+            ) : null}
           </Pressable>
         </View>
       </View>
 
-      <View style={[styles.hero, compact && styles.heroCompact]}>
-        <LinearGradient
-          colors={['rgba(54, 42, 33, 0.84)', 'rgba(29, 24, 20, 0.72)']}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={styles.heroHalo} />
-        <View style={styles.heroCopy}>
-          <Text style={styles.heroTitle}>今天过得怎么样？</Text>
-          <Text numberOfLines={2} style={styles.heroBody}>
-            选一张照片和心情，分享你此刻的状态
-          </Text>
-          <View style={[styles.heroAction, compact && styles.heroActionCompact]}>
-            <PrimaryButton
-              compact
-              icon="create-outline"
-              label="写下此刻心情"
-              onPress={() => router.push('/emotion/card')}
+      <View style={styles.heroWrap}>
+        {Platform.OS === 'web' ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.heroExternalHaloWeb,
+              {
+                backgroundImage: isDark
+                  ? 'radial-gradient(ellipse 68% 64% at 72% 58%, rgba(255, 190, 92, 0.36) 0%, rgba(231, 164, 68, 0.14) 48%, transparent 78%)'
+                  : 'radial-gradient(ellipse 68% 64% at 72% 58%, rgba(250, 204, 134, 0.42) 0%, rgba(245, 214, 168, 0.16) 48%, transparent 78%)',
+                filter: 'blur(18px)',
+              } as unknown as ViewStyle,
+            ]}
+          />
+        ) : (
+          <SoftRadialGlow
+            size={260}
+            color={isDark ? 'rgba(255, 190, 92, 0.36)' : 'rgba(250, 204, 134, 0.42)'}
+            midColor={isDark ? 'rgba(231, 164, 68, 0.14)' : 'rgba(245, 214, 168, 0.16)'}
+            minOpacity={0.68}
+            maxOpacity={0.96}
+            durationMs={4400}
+            style={styles.heroExternalHaloNative}
+          />
+        )}
+        <GlassCard
+          variant="primary"
+          style={[styles.hero, compact && styles.heroCompact]}
+        >
+          <SoftRadialGlow
+            size={210}
+            color={isDark ? 'rgba(245, 192, 114, 0.42)' : 'rgba(245, 204, 139, 0.50)'}
+            midColor={isDark ? 'rgba(217, 148, 76, 0.16)' : 'rgba(233, 184, 117, 0.18)'}
+            minOpacity={0.68}
+            maxOpacity={1}
+            durationMs={4200}
+            style={styles.heroHalo}
+          />
+          <View style={styles.heroCopy}>
+            <Text style={[styles.heroTitle, { color: themeColors.ink }]}>
+              今天过得怎么样？
+            </Text>
+            <Text numberOfLines={2} style={[styles.heroBody, { color: themeColors.inkSoft }]}>
+              选一张照片和心情，分享你此刻的状态
+            </Text>
+            <View style={[styles.heroAction, compact && styles.heroActionCompact]}>
+              <PrimaryButton
+                compact
+                icon="create-outline"
+                label="写下此刻心情"
+                trailingIcon="chevron-forward"
+                onPress={() => router.push('/emotion/card')}
+              />
+            </View>
+          </View>
+          <View style={styles.heroArt}>
+            <Image
+              accessibilityLabel="TimeMate 双玩偶与金色爱心"
+              source={isDark ? HERO_SCENE_DARK : HERO_SCENE_LIGHT}
+              style={[styles.heroDollsImage, compact && styles.heroDollsImageCompact]}
+              resizeMode="contain"
             />
           </View>
-        </View>
-        <View style={styles.heroArt}>
-          <RelationshipOrbs compact />
-        </View>
+        </GlassCard>
       </View>
 
       <View style={styles.statusSection}>
-        <View style={styles.statusHeader}>
-          <Text style={styles.statusTitle}>你们的状态</Text>
-          <Text style={styles.statusHint}>双方可见 · 48 小时后下线</Text>
-        </View>
+        <SectionTitle title="你们的状态" hint="双方可见 · 48 小时后下线 >" />
         <View style={styles.statusRow}>
           {visibleStatusCards.map(({ card, emotion }) => (
             <Pressable
@@ -164,14 +317,51 @@ export default function HomeScreen() {
                 setCancelStatusError(null);
                 setSelectedStatusCard({ card, emotion });
               }}
-              style={({ pressed }) => [
-                styles.statusCard,
-                compact && styles.statusCardCompact,
-                { backgroundColor: emotion.tint },
-                pressed && styles.pressed,
-              ]}
+              style={({ pressed }) => [styles.statusCardPressable, pressed && styles.pressed]}
             >
-              {isSingleStatusCard ? (
+              <GlassCard
+                variant="secondary"
+                innerOverlay={
+                  <>
+                    <LinearGradient
+                      pointerEvents="none"
+                      colors={
+                        isDark
+                          ? ['rgba(231, 174, 100, 0.14)', 'rgba(231, 174, 100, 0.02)', 'rgba(245, 195, 118, 0.12)']
+                          : ['rgba(255, 255, 255, 0.42)', 'rgba(252, 228, 220, 0.22)', 'rgba(250, 212, 204, 0.34)']
+                      }
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    {Platform.OS === 'web' ? (
+                      <View
+                        pointerEvents="none"
+                        style={[
+                          StyleSheet.absoluteFill,
+                          {
+                            backgroundImage: isDark
+                              ? 'radial-gradient(150px 85px at 14% 108%, rgba(245, 184, 88, 0.18) 0%, rgba(231, 164, 68, 0.06) 52%, transparent 100%)'
+                              : 'radial-gradient(150px 85px at 14% 108%, rgba(255, 245, 234, 0.62) 0%, rgba(250, 214, 206, 0.18) 55%, transparent 100%)',
+                          } as unknown as ViewStyle,
+                        ]}
+                      />
+                    ) : (
+                      <SoftRadialGlow
+                        size={140}
+                        color={isDark ? 'rgba(245, 184, 88, 0.18)' : 'rgba(255, 245, 234, 0.55)'}
+                        midColor={isDark ? 'rgba(231, 164, 68, 0.06)' : 'rgba(250, 214, 206, 0.18)'}
+                        minOpacity={0.7}
+                        maxOpacity={0.9}
+                        durationMs={5200}
+                        style={styles.statusLowerLeftGlowNative}
+                      />
+                    )}
+                  </>
+                }
+                style={[styles.statusCard, compact && styles.statusCardCompact]}
+              >
+                {isSingleStatusCard ? (
                 <View style={styles.statusCardSingleRow}>
                   <View style={styles.statusCardMain}>
                     <View style={styles.statusCardTop}>
@@ -181,19 +371,39 @@ export default function HomeScreen() {
                         size={30}
                       />
                       <View style={styles.statusOwner}>
-                        <Text style={styles.statusOwnerName}>{card.ownerName}</Text>
-                        <Text style={styles.statusExpiry}>{card.expiresAt}</Text>
+                        <Text style={[styles.statusOwnerName, { color: themeColors.ink }]}>
+                          {card.ownerName}
+                        </Text>
+                        <Text style={[styles.statusExpiry, { color: themeColors.inkSoft }]}>
+                          {card.expiresAt}
+                        </Text>
                       </View>
                     </View>
-                    <View style={styles.statusMood}>
+                    <View
+                      style={[
+                        styles.statusMood,
+                        { backgroundColor: themeColors.surfaceRaised },
+                      ]}
+                    >
                       <EmotionIcon emotionKey={emotion.key} size={16} />
                       <Text style={[styles.statusMoodText, { color: emotion.color }]}>
                         {emotion.label}
                       </Text>
                     </View>
-                    <Text numberOfLines={compact ? 1 : 2} style={styles.statusNote}>
+                    <Text
+                      numberOfLines={compact ? 1 : 2}
+                      style={[styles.statusNote, { color: themeColors.ink }]}
+                    >
                       {card.note}
                     </Text>
+                  </View>
+                  <View style={styles.statusHeartWrap} pointerEvents="none">
+                    <Ionicons
+                      name="heart-outline"
+                      size={22}
+                      color={isDark ? '#E4AD67' : '#DFAA65'}
+                      style={styles.statusHeartIcon}
+                    />
                   </View>
                   {card.photoUrl ? (
                     <Image
@@ -218,15 +428,26 @@ export default function HomeScreen() {
                           size={26}
                         />
                         <View style={styles.statusOwner}>
-                          <Text numberOfLines={1} style={styles.statusOwnerName}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.statusOwnerName, { color: themeColors.ink }]}
+                          >
                             {card.ownerName}
                           </Text>
-                          <Text numberOfLines={1} style={styles.statusExpiry}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.statusExpiry, { color: themeColors.inkSoft }]}
+                          >
                             {card.expiresAt}
                           </Text>
                         </View>
                       </View>
-                      <View style={styles.statusMood}>
+                      <View
+                        style={[
+                          styles.statusMood,
+                          { backgroundColor: themeColors.surfaceRaised },
+                        ]}
+                      >
                         <EmotionIcon emotionKey={emotion.key} size={15} />
                         <Text style={[styles.statusMoodText, { color: emotion.color }]}>
                           {emotion.label}
@@ -245,58 +466,200 @@ export default function HomeScreen() {
                       />
                     ) : null}
                   </View>
-                  <Text numberOfLines={compact ? 1 : 2} style={styles.statusNote}>
+                  <Text
+                    numberOfLines={compact ? 1 : 2}
+                    style={[styles.statusNote, { color: themeColors.ink }]}
+                  >
                     {card.note}
                   </Text>
                 </>
               )}
+              </GlassCard>
             </Pressable>
           ))}
           {visibleStatusCards.length === 0 ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => router.push('/emotion/card')}
-              style={({ pressed }) => [
-                styles.statusEmpty,
-                pressed && styles.pressed,
-              ]}
+              style={({ pressed }) => [styles.statusCardPressable, pressed && styles.pressed]}
             >
-              <Ionicons name="cloud-upload-outline" size={21} color={colors.lavenderDark} />
-              <View style={styles.statusEmptyCopy}>
-                <Text style={styles.statusEmptyTitle}>
-                  {statusSyncState === 'loading' ? '正在同步你们的状态' : '还没有共享状态'}
-                </Text>
-                <Text style={styles.statusEmptyBody}>
-                  {statusSyncError ?? '写下一张状态卡片，TA 打开首页就能看到'}
-                </Text>
-              </View>
+              <GlassCard
+                variant="secondary"
+                innerOverlay={
+                  <>
+                    <LinearGradient
+                      pointerEvents="none"
+                      colors={
+                        isDark
+                          ? ['rgba(231, 174, 100, 0.14)', 'rgba(231, 174, 100, 0.02)', 'rgba(245, 195, 118, 0.12)']
+                          : ['rgba(255, 255, 255, 0.42)', 'rgba(252, 228, 220, 0.22)', 'rgba(250, 212, 204, 0.34)']
+                      }
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    {Platform.OS === 'web' ? (
+                      <View
+                        pointerEvents="none"
+                        style={[
+                          StyleSheet.absoluteFill,
+                          {
+                            backgroundImage: isDark
+                              ? 'radial-gradient(150px 85px at 14% 108%, rgba(245, 184, 88, 0.18) 0%, rgba(231, 164, 68, 0.06) 52%, transparent 100%)'
+                              : 'radial-gradient(150px 85px at 14% 108%, rgba(255, 245, 234, 0.62) 0%, rgba(250, 214, 206, 0.18) 55%, transparent 100%)',
+                          } as unknown as ViewStyle,
+                        ]}
+                      />
+                    ) : (
+                      <SoftRadialGlow
+                        size={140}
+                        color={isDark ? 'rgba(245, 184, 88, 0.18)' : 'rgba(255, 245, 234, 0.55)'}
+                        midColor={isDark ? 'rgba(231, 164, 68, 0.06)' : 'rgba(250, 214, 206, 0.18)'}
+                        minOpacity={0.7}
+                        maxOpacity={0.9}
+                        durationMs={5200}
+                        style={styles.statusLowerLeftGlowNative}
+                      />
+                    )}
+                  </>
+                }
+                style={styles.statusEmpty}
+              >
+                <Ionicons
+                  name="cloud-upload-outline"
+                  size={21}
+                  color={themeColors.amberAccentText}
+                />
+                <View style={styles.statusEmptyCopy}>
+                  <Text style={[styles.statusEmptyTitle, { color: themeColors.ink }]}>
+                    {statusSyncState === 'loading' ? '正在同步你们的状态' : '还没有共享状态'}
+                  </Text>
+                  <Text style={[styles.statusEmptyBody, { color: themeColors.inkSoft }]}>
+                    {statusSyncError ?? '写下一张状态卡片，TA 打开首页就能看到'}
+                  </Text>
+                </View>
+              </GlassCard>
             </Pressable>
           ) : null}
         </View>
       </View>
 
       <View style={styles.section}>
-        <SectionTitle title="现在就做" hint="轻轻开始就好" />
+        <SectionTitle title="现在就做" hint="轻轻开始就好 ♡" />
         <View style={styles.quickGrid}>
-          {quickEntries.map((entry) => (
+          {quickEntries.map((entry, idx) => (
             <Pressable
               key={entry.title}
               accessibilityRole="button"
               onPress={() => router.push(entry.route)}
-              style={({ pressed }) => [
-                styles.quickTile,
-                compact && styles.quickTileCompact,
-                pressed && styles.pressed,
-              ]}
+              style={({ pressed }) => [styles.quickTilePressable, pressed && styles.pressed]}
             >
-              <View style={[styles.quickCornerGlow, { backgroundColor: entry.glow }]} />
-              <View style={styles.quickCopy}>
-                <Text style={styles.quickTitle}>{entry.title}</Text>
-                <Text numberOfLines={1} style={styles.quickSubtitle}>
-                  {entry.subtitle}
-                </Text>
-              </View>
-              <View style={styles.quickArtifactWrap}>{entry.renderArtifact()}</View>
+              <GlassCard
+                variant="tile"
+                innerOverlay={
+                  !isDark ? (
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        styles.quickSilkArc,
+                        idx % 2 === 1 && styles.quickSilkArcAlt,
+                        idx >= 2 && styles.quickSilkArcBottom,
+                      ]}
+                    >
+                      <LinearGradient
+                        colors={
+                          idx % 2 === 0
+                            ? ['rgba(255, 245, 240, 0.58)', 'rgba(248, 212, 202, 0.32)']
+                            : ['rgba(255, 248, 242, 0.56)', 'rgba(244, 212, 186, 0.30)']
+                        }
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    </View>
+                  ) : null
+                }
+                style={[styles.quickTile, compact && styles.quickTileCompact]}
+              >
+                {isDark ? (
+                  <SoftRadialGlow
+                    size={112}
+                    color="rgba(255, 192, 92, 0.38)"
+                    midColor="rgba(231, 162, 68, 0.14)"
+                    minOpacity={0.55}
+                    maxOpacity={0.85}
+                    durationMs={4000}
+                    style={[
+                      styles.quickCornerGlow,
+                      Platform.OS === 'web'
+                        ? ({ mixBlendMode: 'screen' } as unknown as ViewStyle)
+                        : undefined,
+                    ]}
+                  />
+                ) : entry.badge ? (
+                  <SoftRadialGlow
+                    size={104}
+                    color="rgba(245, 204, 139, 0.28)"
+                    midColor="rgba(233, 184, 117, 0.10)"
+                    minOpacity={0.38}
+                    maxOpacity={0.68}
+                    durationMs={4000}
+                    style={styles.quickCornerGlow}
+                  />
+                ) : null}
+                <View style={styles.quickCopy}>
+                  <View style={styles.quickTitleRow}>
+                    <Text style={[styles.quickTitle, { color: themeColors.ink }]}>
+                      {entry.title}
+                    </Text>
+                    {entry.badge ? (
+                      <View
+                        style={[
+                          styles.linkBadge,
+                          {
+                            backgroundColor: themeColors.amberSoft,
+                            borderColor: 'rgba(231, 174, 100, 0.36)',
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.linkBadgeText,
+                            { color: themeColors.amberAccentText },
+                          ]}
+                        >
+                          {entry.badge}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+                <View
+                  style={[
+                    styles.quickChevron,
+                    {
+                      backgroundColor: isDark
+                        ? 'rgba(255, 246, 232, 0.06)'
+                        : 'rgba(255, 255, 255, 0.56)',
+                      borderColor: isDark
+                        ? 'rgba(255, 246, 232, 0.20)'
+                        : 'rgba(196, 152, 102, 0.32)',
+                    },
+                  ]}
+                >
+                  <Ionicons name="chevron-forward" size={12} color={themeColors.inkSoft} />
+                </View>
+                <View style={styles.quickArtifactWrap}>
+                  <Image
+                    source={isDark ? entry.artifactDark : entry.artifactLight}
+                    style={[
+                      styles.quickArtifactImage,
+                      compact && styles.quickArtifactImageCompact,
+                    ]}
+                    resizeMode="contain"
+                  />
+                </View>
+              </GlassCard>
             </Pressable>
           ))}
         </View>
@@ -551,20 +914,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  immersiveSlot: {
+  dollOnlinePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     paddingHorizontal: 10,
-    minHeight: 30,
+    minHeight: 32,
+    maxWidth: 134,
     borderRadius: radius.pill,
-    backgroundColor: colors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
   },
-  immersiveSlotText: {
-    color: colors.amberBright,
+  dollLedWrap: {
+    width: 12,
+    height: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dollLedDot: {
+    position: 'absolute',
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  dollOnlineText: {
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '600',
@@ -572,21 +944,36 @@ const styles = StyleSheet.create({
   bell: {
     width: 44,
     height: 44,
-    borderRadius: 16,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  bellDarkNativeShadow: {
+    shadowColor: '#F2AE4E',
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 5,
+  },
+  heroWrap: {
+    position: 'relative',
+    overflow: 'visible',
+  },
+  heroExternalHaloWeb: {
+    position: 'absolute',
+    top: -22,
+    right: -22,
+    bottom: -22,
+    left: -18,
+    borderRadius: 44,
+  },
+  heroExternalHaloNative: {
+    position: 'absolute',
+    right: -36,
+    bottom: -32,
+  },
   hero: {
     minHeight: 184,
-    borderRadius: 24,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
     paddingHorizontal: spacing.x5,
     paddingVertical: spacing.x4,
   },
@@ -595,47 +982,50 @@ const styles = StyleSheet.create({
   },
   heroHalo: {
     position: 'absolute',
-    width: 230,
-    height: 230,
-    borderRadius: 115,
-    backgroundColor: 'rgba(221, 161, 94, 0.14)',
-    right: -70,
-    top: -60,
+    right: -12,
+    top: -14,
   },
   heroCopy: {
-    width: '72%',
-    zIndex: 2,
+    width: '75%',
+    zIndex: 3,
     gap: spacing.x2,
   },
   heroTitle: {
-    color: colors.ink,
     fontFamily: fonts.display,
-    fontSize: 24,
-    lineHeight: 32,
+    fontSize: 23,
+    lineHeight: 31,
     fontWeight: '700',
   },
   heroBody: {
-    color: colors.inkSoft,
     fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 11.5,
+    lineHeight: 17,
     marginBottom: spacing.x1,
   },
   heroAction: {
-    width: 190,
-    maxWidth: '76%',
+    width: 146,
+    maxWidth: '90%',
     alignSelf: 'flex-start',
-    marginLeft: -4,
-    marginTop: 4,
-    transform: [{ translateY: 4 }],
+    marginTop: 14,
+    marginLeft: 2,
   },
   heroActionCompact: {
-    width: 176,
+    width: 138,
+    marginTop: 10,
   },
   heroArt: {
     position: 'absolute',
-    right: -12,
-    bottom: -1,
+    right: 0,
+    bottom: 0,
+    zIndex: 1,
+  },
+  heroDollsImage: {
+    width: 166,
+    height: 132,
+  },
+  heroDollsImageCompact: {
+    width: 148,
+    height: 118,
   },
   statusSection: {
     marginTop: 4,
@@ -662,27 +1052,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.x3,
   },
-  statusCard: {
+  statusCardPressable: {
     flex: 1,
+  },
+  statusLowerLeftGlowNative: {
+    position: 'absolute',
+    left: -50,
+    bottom: -60,
+  },
+  statusCard: {
     minHeight: 96,
-    borderRadius: 20,
     padding: spacing.x2,
     gap: 6,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
   },
   statusCardCompact: {
     minHeight: 84,
   },
   statusCardSingleRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.x3,
+    alignItems: 'center',
+    gap: spacing.x2,
   },
   statusCardMain: {
     flex: 1,
     gap: 6,
+  },
+  statusHeartWrap: {
+    width: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusHeartIcon: {
+    transform: [{ rotate: '-10deg' }],
+    opacity: 0.9,
   },
   statusCardPairTop: {
     flexDirection: 'row',
@@ -695,13 +1097,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   statusEmpty: {
-    flex: 1,
     minHeight: 86,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-    backgroundColor: colors.glassSurface,
     paddingHorizontal: spacing.x4,
     flexDirection: 'row',
     alignItems: 'center',
@@ -733,8 +1129,8 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   statusPhotoSingle: {
-    width: 88,
-    height: 88,
+    width: 90,
+    height: 90,
     borderRadius: 16,
     backgroundColor: colors.surfaceRaised,
   },
@@ -843,55 +1239,101 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     rowGap: spacing.x2,
   },
-  quickTile: {
+  quickTilePressable: {
     width: '48.6%',
-    minHeight: 102,
-    borderRadius: 20,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+  },
+  quickTile: {
+    width: '100%',
+    minHeight: 104,
     paddingHorizontal: spacing.x3,
     paddingVertical: spacing.x3,
     justifyContent: 'space-between',
-    overflow: 'hidden',
   },
   quickTileCompact: {
-    minHeight: 86,
+    minHeight: 88,
     paddingVertical: spacing.x2,
   },
   quickCornerGlow: {
     position: 'absolute',
     right: -20,
     bottom: -20,
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    opacity: 0.72,
+  },
+  quickSilkArc: {
+    position: 'absolute',
+    right: -22,
+    bottom: -24,
+    width: 124,
+    height: 84,
+    borderTopLeftRadius: 78,
+    borderTopWidth: 1.5,
+    borderLeftWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.72)',
+    overflow: 'hidden',
+    opacity: 0.85,
+  },
+  quickSilkArcAlt: {
+    right: -28,
+    bottom: -18,
+    width: 132,
+    height: 76,
+    borderTopLeftRadius: 92,
+  },
+  quickSilkArcBottom: {
+    right: -16,
+    bottom: -26,
+    width: 112,
+    height: 86,
+    borderTopLeftRadius: 68,
   },
   quickCopy: {
     alignItems: 'flex-start',
-    gap: 2,
+    gap: 3,
     zIndex: 2,
   },
+  quickTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   quickTitle: {
-    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 15,
     lineHeight: 20,
     fontWeight: '700',
   },
-  quickSubtitle: {
-    color: colors.inkSoft,
+  linkBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    borderWidth: 0.75,
+  },
+  linkBadgeText: {
     fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: 8,
+    fontWeight: '700',
+  },
+  quickChevron: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
   },
   quickArtifactWrap: {
     position: 'absolute',
-    right: 12,
-    bottom: 10,
+    right: 6,
+    bottom: 4,
     zIndex: 2,
+  },
+  quickArtifactImage: {
+    width: 68,
+    height: 68,
+  },
+  quickArtifactImageCompact: {
+    width: 56,
+    height: 56,
   },
   note: {
     borderRadius: 24,

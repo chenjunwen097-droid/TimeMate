@@ -25,7 +25,8 @@ import Animated, {
 
 import type { FilmFrame, FilmRoll } from '@/api/room';
 import { assignSharedValue } from '@/components/keyboardSync';
-import { colors, fonts, spacing } from '@/theme';
+import { fonts, spacing, ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 interface FilmDarkroomModalProps {
   visible: boolean;
@@ -51,6 +52,8 @@ export function FilmDarkroomModal({
   onDevelopPrint,
   onImportManualPhoto,
 }: FilmDarkroomModalProps) {
+  const { colors: themeColors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const [activeRollIndex, setActiveRollIndex] = useState(0);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const [developing, setDeveloping] = useState(false);
@@ -216,24 +219,24 @@ export function FilmDarkroomModal({
                   style={styles.importBtn}
                 >
                   {importing ? (
-                    <ActivityIndicator size="small" color={colors.amberBright} />
+                    <ActivityIndicator size="small" color={themeColors.amberAccentText} />
                   ) : (
                     <>
-                      <Ionicons name="add-circle-outline" size={15} color={colors.amberBright} />
+                      <Ionicons name="add-circle-outline" size={15} color={themeColors.amberAccentText} />
                       <Text style={styles.importBtnText}>补片</Text>
                     </>
                   )}
                 </Pressable>
               ) : null}
               <Pressable accessibilityLabel="关闭暗房" onPress={handleClose} style={styles.closeBtn}>
-                <Ionicons name="close" size={20} color={colors.ink} />
+                <Ionicons name="close" size={20} color={themeColors.ink} />
               </Pressable>
             </View>
           </View>
 
           {!paired ? (
             <View style={styles.emptyBox}>
-              <Ionicons name="film-outline" size={34} color={colors.amber} />
+              <Ionicons name="film-outline" size={34} color={themeColors.amber} />
               <Text style={styles.emptyTitle}>绑定伴侣后解锁共同胶片暗房</Text>
               <Text style={styles.emptyBody}>
                 你们发布的状态卡片照片与收藏的聊天影像，会自动沉淀成一卷卷 35mm 底片。
@@ -241,7 +244,7 @@ export function FilmDarkroomModal({
             </View>
           ) : rolls.length === 0 ? (
             <View style={styles.emptyBox}>
-              <Ionicons name="film-outline" size={34} color={colors.amber} />
+              <Ionicons name="film-outline" size={34} color={themeColors.amber} />
               <Text style={styles.emptyTitle}>胶片盒里还没有底片</Text>
               <Text style={styles.emptyBody}>
                 发布带照片的状态卡片、在聊天里收藏图片，或点右上角「补片」从相册导入第一张影像。
@@ -266,7 +269,7 @@ export function FilmDarkroomModal({
                       <Ionicons
                         name="film"
                         size={13}
-                        color={selected ? colors.desk : colors.amberBright}
+                        color={selected ? themeColors.amberOn : themeColors.amberAccentText}
                       />
                       <Text style={[styles.rollPillText, selected && styles.rollPillTextActive]}>
                         {roll.title} ({roll.frames.length})
@@ -286,7 +289,7 @@ export function FilmDarkroomModal({
                     />
                   </Animated.View>
                   <View style={styles.lampHintRow}>
-                    <Ionicons name="sunny-outline" size={14} color={colors.amberBright} />
+                    <Ionicons name="sunny-outline" size={14} color={themeColors.amberAccentText} />
                     <Text style={styles.lampHintText}>
                       {isHeldToLight
                         ? '暖灯显影中 · 已还原正片色彩'
@@ -386,7 +389,7 @@ export function FilmDarkroomModal({
                   onPress={toggleHoldToLight}
                   style={styles.secondaryBtn}
                 >
-                  <Ionicons name="flashlight-outline" size={16} color={colors.amberBright} />
+                  <Ionicons name="flashlight-outline" size={16} color={themeColors.amberAccentText} />
                   <Text style={styles.secondaryBtnText}>
                     {isHeldToLight ? '放回底片' : '举到暖灯下'}
                   </Text>
@@ -398,10 +401,10 @@ export function FilmDarkroomModal({
                   style={[styles.primaryBtn, (!selectedFrame || developing) && styles.disabledBtn]}
                 >
                   {developing ? (
-                    <ActivityIndicator size="small" color={colors.desk} />
+                    <ActivityIndicator size="small" color={themeColors.amberOn} />
                   ) : (
                     <>
-                      <Ionicons name="sparkles-outline" size={16} color={colors.desk} />
+                      <Ionicons name="sparkles-outline" size={16} color={themeColors.amberOn} />
                       <Text style={styles.primaryBtnText}>暗房冲印上墙</Text>
                     </>
                   )}
@@ -415,18 +418,19 @@ export function FilmDarkroomModal({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10, 8, 7, 0.84)',
+    backgroundColor: isDark ? 'rgba(10, 8, 7, 0.84)' : 'rgba(42, 32, 22, 0.40)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#1B1714',
+    backgroundColor: themeColors.glassSurfaceStrong,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderTopWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.warmBorder,
     padding: spacing.x4,
     paddingBottom: spacing.x6,
     gap: spacing.x3,
@@ -437,13 +441,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   title: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 20,
     fontWeight: '700',
   },
   subtitle: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     marginTop: 2,
@@ -465,7 +469,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(221, 161, 94, 0.35)',
   },
   importBtnText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -474,7 +478,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: themeColors.glassSurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -492,20 +496,20 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.warmBorder,
   },
   rollPillActive: {
-    backgroundColor: colors.amber,
-    borderColor: colors.amberBright,
+    backgroundColor: themeColors.amber,
+    borderColor: themeColors.amberAccentText,
   },
   rollPillText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
   },
   rollPillTextActive: {
-    color: colors.desk,
+    color: themeColors.amberOn,
   },
   lightStage: {
     alignItems: 'center',
@@ -533,7 +537,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.x2,
   },
   lampHintText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
   },
@@ -586,7 +590,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(176, 36, 24, 0.72)',
   },
   frameMeta: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     marginTop: spacing.x2,
@@ -607,7 +611,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   stripCellActive: {
-    borderColor: colors.amberBright,
+    borderColor: themeColors.amberAccentText,
   },
   frameNumber: {
     color: '#D59858',
@@ -631,12 +635,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(221, 161, 94, 0.9)',
   },
   printedBadgeText: {
-    color: colors.desk,
+    color: themeColors.amberOn,
     fontSize: 8,
     fontWeight: '700',
   },
   statusToast: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     textAlign: 'center',
@@ -658,7 +662,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   secondaryBtnText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '600',
@@ -667,14 +671,14 @@ const styles = StyleSheet.create({
     flex: 1.2,
     minHeight: 44,
     borderRadius: 16,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
   primaryBtnText: {
-    color: colors.desk,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '700',
@@ -689,16 +693,17 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   emptyTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 16,
     fontWeight: '700',
   },
   emptyBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 20,
     textAlign: 'center',
   },
 });
+}

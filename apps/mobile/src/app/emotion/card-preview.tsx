@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Animated,
   StyleSheet,
@@ -23,9 +23,12 @@ import { SunsetScene } from '@/components/Illustrations';
 import { UserAvatar } from '@/components/UserAvatar';
 import { emotions, resolveEmotion } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import { colors, fonts, radius, shadow, spacing, typeScale } from '@/theme';
+import { fonts, radius, shadow, spacing, type ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export default function CardPreviewScreen() {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const {
     selectedEmotion,
     cardNote,
@@ -125,6 +128,7 @@ export default function CardPreviewScreen() {
     <Screen
       scroll={false}
       bottomInset={false}
+      silkBackdrop
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
       <PageHeader title="预览状态" subtitle="发布后会贴在对方桌角，并保存到共同回忆" />
@@ -194,14 +198,14 @@ export default function CardPreviewScreen() {
 
       {sealedBanner ? (
         <View style={styles.sealBanner}>
-          <Ionicons name="sparkles" size={14} color={colors.amberBright} />
+          <Ionicons name="sparkles" size={14} color={themeColors.amberAccentText} />
           <Text style={styles.sealBannerText}>已贴上今日桌角 · 同步给 TA</Text>
         </View>
       ) : null}
 
       {publishError ? (
         <View accessibilityRole="alert" style={styles.errorToast}>
-          <Ionicons name="cloud-offline-outline" size={18} color={colors.danger} />
+          <Ionicons name="cloud-offline-outline" size={18} color={themeColors.danger} />
           <Text style={styles.errorToastText}>{publishError}</Text>
         </View>
       ) : null}
@@ -253,7 +257,8 @@ export default function CardPreviewScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
   screen: {
     gap: spacing.x3,
   },
@@ -271,7 +276,7 @@ const styles = StyleSheet.create({
   noPhoto: {
     height: 224,
     borderRadius: 18,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
@@ -366,7 +371,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   sealBannerText: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',

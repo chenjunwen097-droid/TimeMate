@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { PropsWithChildren, ReactNode } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -20,12 +21,18 @@ import {
   manualKeyboardPadding,
   useKeyboardMetrics,
 } from './keyboardOverlap';
+import { AmbientGlowField } from './LivingAmberGlow';
 import { colors, fonts, radius, shadow, spacing, typeScale } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
+
+const HOME_BG_DARK = require('../../assets/home/home-bg-dark.webp');
+const HOME_BG_LIGHT = require('../../assets/home/home-bg-light.webp');
 
 interface ScreenProps extends PropsWithChildren {
   scroll?: boolean;
   padded?: boolean;
   bottomInset?: boolean;
+  silkBackdrop?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -34,9 +41,11 @@ export function Screen({
   scroll = true,
   padded = true,
   bottomInset = true,
+  silkBackdrop = false,
   style,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
+  const { isDark, colors: themeColors, gradients } = useTheme();
   const keyboardMetrics = useKeyboardMetrics();
   const keyboardPadding = scroll
     ? manualKeyboardPadding(
@@ -53,13 +62,24 @@ export function Screen({
   ];
 
   return (
-    <View style={styles.outer}>
-      <LinearGradient
-        colors={['#211B16', '#161412', '#13110F']}
-        locations={[0, 0.38, 1]}
-        style={StyleSheet.absoluteFill}
-      />
+    <View style={[styles.outer, { backgroundColor: themeColors.desk }]}>
       <SafeAreaView style={styles.surface} edges={['top', 'left', 'right']}>
+        <LinearGradient
+          colors={gradients.backdrop}
+          locations={[0, 0.48, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+        {silkBackdrop ? (
+          <Image
+            source={isDark ? HOME_BG_DARK : HOME_BG_LIGHT}
+            resizeMode="cover"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : (
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: 0.45 }]}>
+            <AmbientGlowField />
+          </View>
+        )}
         {scroll ? (
           <KeyboardAvoidingView
             style={[styles.surface, { paddingBottom: keyboardPadding }]}
@@ -90,6 +110,7 @@ interface PageHeaderProps {
 }
 
 export function PageHeader({ title, subtitle, back = true, onBack, right }: PageHeaderProps) {
+  const { colors: themeColors } = useTheme();
   return (
     <View style={styles.pageHeader}>
       <View style={styles.headerSide}>
@@ -99,15 +120,27 @@ export function PageHeader({ title, subtitle, back = true, onBack, right }: Page
             accessibilityLabel="返回"
             hitSlop={8}
             onPress={onBack ?? (() => router.back())}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.iconButton,
+              {
+                backgroundColor: themeColors.glassSurface,
+                borderColor: themeColors.glassBorder,
+                borderTopColor: themeColors.glassHighlight,
+              },
+              pressed && styles.pressed,
+            ]}
           >
-            <Ionicons name="chevron-back" size={21} color={colors.ink} />
+            <Ionicons name="chevron-back" size={21} color={themeColors.ink} />
           </Pressable>
         ) : null}
       </View>
       <View style={styles.headerTitleBlock}>
-        <Text style={styles.pageTitle}>{title}</Text>
-        {subtitle ? <Text style={styles.pageSubtitle}>{subtitle}</Text> : null}
+        <Text style={[styles.pageTitle, { color: themeColors.ink }]}>{title}</Text>
+        {subtitle ? (
+          <Text style={[styles.pageSubtitle, { color: themeColors.inkSoft }]}>
+            {subtitle}
+          </Text>
+        ) : null}
       </View>
       <View style={[styles.headerSide, styles.headerRight]}>{right}</View>
     </View>
@@ -117,6 +150,7 @@ export function PageHeader({ title, subtitle, back = true, onBack, right }: Page
 interface PrimaryButtonProps {
   label: string;
   icon?: keyof typeof Ionicons.glyphMap;
+  trailingIcon?: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
   disabled?: boolean;
   tone?: 'lavender' | 'peach' | 'ink';
@@ -127,20 +161,17 @@ interface PrimaryButtonProps {
 export function PrimaryButton({
   label,
   icon,
+  trailingIcon,
   onPress,
   disabled,
   tone = 'lavender',
   compact,
   flex,
 }: PrimaryButtonProps) {
+  const { colors: themeColors, gradients } = useTheme();
   const isInk = tone === 'ink';
-  const fillColor =
-    tone === 'peach'
-      ? colors.peach
-      : isInk
-        ? colors.surfaceRaised
-        : colors.amber;
-  const fgColor = isInk ? colors.ink : colors.amberOn;
+  const isPeach = tone === 'peach';
+  const fgColor = isInk ? themeColors.ink : themeColors.amberOn;
 
   return (
     <Pressable
@@ -149,6 +180,7 @@ export function PrimaryButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.primaryPressable,
+        !isInk && !isPeach && styles.primaryAmberShadow,
         flex && styles.flexButton,
         disabled && styles.disabled,
         pressed && !disabled && styles.primaryPressed,
@@ -157,15 +189,44 @@ export function PrimaryButton({
       <View
         style={[
           styles.primaryButton,
-          { backgroundColor: fillColor },
-          isInk && styles.primaryButtonInkBorder,
+          !isInk && !isPeach && styles.primaryAmberBorder,
+          isPeach && { backgroundColor: themeColors.peach },
+          isInk && {
+            backgroundColor: themeColors.surfaceRaised,
+            borderWidth: 1,
+            borderColor: themeColors.warmBorder,
+          },
           compact && styles.primaryButtonCompact,
         ]}
       >
-        {icon ? <Ionicons name={icon} size={18} color={fgColor} /> : null}
-        <Text numberOfLines={1} style={[styles.primaryLabel, { color: fgColor }]}>
+        {!isInk && !isPeach ? (
+          <LinearGradient
+            colors={gradients.amberCta}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {icon ? (
+          <Ionicons name={icon} size={compact ? 15 : 18} color={fgColor} />
+        ) : null}
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.primaryLabel,
+            compact && styles.primaryLabelCompact,
+            { color: fgColor },
+          ]}
+        >
           {label}
         </Text>
+        {trailingIcon ? (
+          <Ionicons
+            name={trailingIcon}
+            size={compact ? 14 : 16}
+            color={fgColor}
+          />
+        ) : null}
       </View>
     </Pressable>
   );
@@ -186,6 +247,7 @@ export function SecondaryButton({
   disabled,
   flex,
 }: SecondaryButtonProps) {
+  const { colors: themeColors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -193,13 +255,20 @@ export function SecondaryButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.secondaryButton,
+        {
+          borderColor: themeColors.warmBorder,
+          borderTopColor: themeColors.glassHighlight,
+          backgroundColor: themeColors.glassSurface,
+        },
         flex && styles.flexButton,
         disabled && styles.disabled,
         pressed && !disabled && styles.pressed,
       ]}
     >
-      {icon ? <Ionicons name={icon} size={18} color={colors.amberBright} /> : null}
-      <Text numberOfLines={1} style={styles.secondaryLabel}>{label}</Text>
+      {icon ? <Ionicons name={icon} size={18} color={themeColors.amberAccentText} /> : null}
+      <Text numberOfLines={1} style={[styles.secondaryLabel, { color: themeColors.ink }]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -208,31 +277,46 @@ export function IconButton({
   icon,
   label,
   onPress,
-  tint = colors.surfaceRaised,
+  tint,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
   tint?: string;
 }) {
+  const { colors: themeColors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={8}
       onPress={onPress}
-      style={({ pressed }) => [styles.iconButton, { backgroundColor: tint }, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.iconButton,
+        {
+          backgroundColor: tint ?? themeColors.surfaceRaised,
+          borderColor: themeColors.glassBorder,
+          borderTopColor: themeColors.glassHighlight,
+        },
+        pressed && styles.pressed,
+      ]}
     >
-      <Ionicons name={icon} size={20} color={colors.ink} />
+      <Ionicons name={icon} size={20} color={themeColors.ink} />
     </Pressable>
   );
 }
 
 export function SectionTitle({ title, hint }: { title: string; hint?: string }) {
+  const { colors: themeColors } = useTheme();
   return (
     <View style={styles.sectionTitleRow}>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      {hint ? <Text style={styles.sectionHint}>{hint}</Text> : null}
+      <View style={styles.sectionTitleLead}>
+        <View style={[styles.sectionAccentBar, { backgroundColor: themeColors.amber }]} />
+        <Text style={[styles.sectionTitle, { color: themeColors.ink }]}>{title}</Text>
+      </View>
+      {hint ? (
+        <Text style={[styles.sectionHint, { color: themeColors.inkSoft }]}>{hint}</Text>
+      ) : null}
     </View>
   );
 }
@@ -250,30 +334,36 @@ export function Pill({
   onPress?: () => void;
   testID?: string;
 }) {
+  const { colors: themeColors } = useTheme();
   const content = (
     <>
       {icon ? (
         <Ionicons
           name={icon}
           size={15}
-          color={selected ? colors.amberOn : colors.amberBright}
+          color={selected ? themeColors.amberOn : themeColors.amberAccentText}
         />
       ) : null}
       <Text
         numberOfLines={1}
-        style={[styles.pillLabel, selected && styles.pillLabelSelected]}
+        style={[
+          styles.pillLabel,
+          { color: selected ? themeColors.amberOn : themeColors.inkSoft },
+        ]}
       >
         {label}
       </Text>
     </>
   );
 
+  const pillDynamicStyle = {
+    backgroundColor: selected ? themeColors.amber : themeColors.surface,
+    borderColor: selected ? themeColors.amber : themeColors.line,
+  };
+
   if (!onPress) {
     return (
-      <View
-        testID={testID}
-        style={[styles.pill, selected && styles.pillSelected]}
-      >
+      <View testID={testID} style={[styles.pill, pillDynamicStyle]}>
         {content}
       </View>
     );
@@ -284,11 +374,7 @@ export function Pill({
       accessibilityRole="button"
       testID={testID}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.pill,
-        selected && styles.pillSelected,
-        pressed && styles.pressed,
-      ]}
+      style={({ pressed }) => [styles.pill, pillDynamicStyle, pressed && styles.pressed]}
     >
       {content}
     </Pressable>
@@ -303,6 +389,7 @@ interface BottomSheetProps extends PropsWithChildren {
 
 export function BottomSheet({ visible, onClose, title, children }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
+  const { colors: themeColors } = useTheme();
   const keyboardMetrics = useKeyboardMetrics();
   const keyboardPadding = manualKeyboardPadding(
     Platform.OS,
@@ -320,6 +407,9 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
           style={[
             styles.sheet,
             {
+              backgroundColor: themeColors.glassSurfaceStrong,
+              borderColor: themeColors.warmBorder,
+              borderTopColor: themeColors.glassHighlight,
               paddingBottom: keyboardMetrics.visible
                 ? Math.max(keyboardPadding + 14, 24)
                 : Math.max(insets.bottom + 16, 28),
@@ -327,7 +417,9 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
           ]}
         >
           <View style={styles.sheetHandle} />
-          {title ? <Text style={styles.sheetTitle}>{title}</Text> : null}
+          {title ? (
+            <Text style={[styles.sheetTitle, { color: themeColors.ink }]}>{title}</Text>
+          ) : null}
           {children}
         </View>
       </KeyboardAvoidingView>
@@ -350,6 +442,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const { colors: themeColors } = useTheme();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <View style={styles.confirmRoot}>
@@ -358,26 +451,42 @@ export function ConfirmDialog({
           onPress={onCancel}
           style={styles.backdrop}
         />
-        <View accessibilityRole="alert" style={styles.confirmCard}>
+        <View
+          accessibilityRole="alert"
+          style={[
+            styles.confirmCard,
+            {
+              backgroundColor: themeColors.glassSurfaceStrong,
+              borderColor: themeColors.warmBorder,
+              borderTopColor: themeColors.glassHighlight,
+            },
+          ]}
+        >
           <View style={styles.confirmIcon}>
-            <Ionicons name="alert-circle-outline" size={24} color={colors.danger} />
+            <Ionicons name="alert-circle-outline" size={24} color={themeColors.danger} />
           </View>
-          <Text style={styles.confirmTitle}>{title}</Text>
-          <Text style={styles.confirmBody}>{body}</Text>
+          <Text style={[styles.confirmTitle, { color: themeColors.ink }]}>{title}</Text>
+          <Text style={[styles.confirmBody, { color: themeColors.inkSoft }]}>{body}</Text>
           <View style={styles.confirmActions}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="取消"
               onPress={onCancel}
-              style={styles.confirmCancel}
+              style={[
+                styles.confirmCancel,
+                {
+                  backgroundColor: themeColors.surfaceRaised,
+                  borderColor: themeColors.line,
+                },
+              ]}
             >
-              <Text style={styles.confirmCancelText}>取消</Text>
+              <Text style={[styles.confirmCancelText, { color: themeColors.ink }]}>取消</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={confirmLabel}
               onPress={onConfirm}
-              style={styles.confirmDanger}
+              style={[styles.confirmDanger, { backgroundColor: themeColors.danger }]}
             >
               <Text style={styles.confirmDangerText}>{confirmLabel}</Text>
             </Pressable>
@@ -399,16 +508,54 @@ export function EmptyState({
   body: string;
   action?: ReactNode;
 }) {
+  const { colors: themeColors } = useTheme();
   return (
     <View style={styles.emptyState}>
-      <View style={styles.emptyIcon}>
-        <Ionicons name={icon} size={24} color={colors.amberBright} />
+      <View style={[styles.emptyIcon, { backgroundColor: themeColors.amberSoft }]}>
+        <Ionicons name={icon} size={24} color={themeColors.amberAccentText} />
       </View>
-      <Text style={styles.emptyTitle}>{title}</Text>
-      <Text style={styles.emptyBody}>{body}</Text>
+      <Text style={[styles.emptyTitle, { color: themeColors.ink }]}>{title}</Text>
+      <Text style={[styles.emptyBody, { color: themeColors.inkSoft }]}>{body}</Text>
       {action}
     </View>
   );
+}
+
+export function useSharedStyles() {
+  const { colors: themeColors } = useTheme();
+  return {
+    card: {
+      backgroundColor: themeColors.glassSurface,
+      borderColor: themeColors.glassBorder,
+      borderTopColor: themeColors.glassHighlight,
+      borderWidth: 1,
+      borderRadius: radius.large,
+      padding: spacing.x5,
+    },
+    input: {
+      backgroundColor: themeColors.glassSurface,
+      borderColor: themeColors.glassBorder,
+      borderTopColor: themeColors.glassHighlight,
+      borderWidth: 1,
+      borderRadius: radius.medium,
+      color: themeColors.ink,
+      fontFamily: fonts.body,
+      fontSize: 15,
+      lineHeight: 23,
+      minHeight: 50,
+      paddingHorizontal: spacing.x4,
+      paddingVertical: spacing.x3,
+    },
+    body: {
+      color: themeColors.inkSoft,
+      fontFamily: fonts.body,
+      ...typeScale.body,
+    },
+    row: {
+      flexDirection: 'row' as const,
+      alignItems: 'center' as const,
+    },
+  };
 }
 
 export const sharedStyles = StyleSheet.create({
@@ -448,7 +595,6 @@ export const sharedStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   outer: {
     flex: 1,
-    backgroundColor: colors.desk,
     alignItems: 'center',
     overflow: 'hidden',
   },
@@ -479,7 +625,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   headerSide: {
-    width: 68,
+    width: 78,
     alignItems: 'flex-start',
   },
   headerRight: {
@@ -490,13 +636,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pageTitle: {
-    color: colors.ink,
     fontFamily: fonts.display,
     ...typeScale.title,
     textAlign: 'center',
   },
   pageSubtitle: {
-    color: colors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
     marginTop: 2,
@@ -508,9 +652,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.glassSurface,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
     borderWidth: 1,
   },
   pressed: {
@@ -522,24 +663,34 @@ const styles = StyleSheet.create({
   },
   primaryPressable: {
     alignSelf: 'stretch',
-    borderRadius: radius.medium,
+    borderRadius: radius.pill,
     overflow: 'hidden',
+  },
+  primaryAmberShadow: {
+    shadowColor: '#DDA15E',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.36,
+    shadowRadius: 14,
+    elevation: 6,
+  },
+  primaryAmberBorder: {
+    borderWidth: 1,
+    borderColor: 'rgba(255, 246, 224, 0.34)',
   },
   primaryButton: {
     minHeight: 50,
-    borderRadius: radius.medium,
+    borderRadius: radius.pill,
     paddingHorizontal: spacing.x4,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
     gap: spacing.x2,
-  },
-  primaryButtonInkBorder: {
-    borderWidth: 1,
-    borderColor: colors.warmBorder,
+    overflow: 'hidden',
   },
   primaryButtonCompact: {
-    minHeight: 44,
+    minHeight: 40,
+    paddingHorizontal: 10,
+    gap: 5,
   },
   primaryPressed: {
     opacity: 0.9,
@@ -551,6 +702,10 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: '700',
   },
+  primaryLabelCompact: {
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
   disabled: {
     opacity: 0.42,
   },
@@ -558,9 +713,6 @@ const styles = StyleSheet.create({
     minHeight: 50,
     borderRadius: radius.medium,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
-    borderTopColor: colors.glassHighlight,
-    backgroundColor: colors.glassSurface,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -568,7 +720,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x4,
   },
   secondaryLabel: {
-    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 15,
     lineHeight: 22,
@@ -576,18 +727,26 @@ const styles = StyleSheet.create({
   },
   sectionTitleRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
   },
+  sectionTitleLead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionAccentBar: {
+    width: 3,
+    height: 14,
+    borderRadius: 2,
+  },
   sectionTitle: {
-    color: colors.ink,
     fontFamily: fonts.display,
     fontSize: 17,
     lineHeight: 24,
     fontWeight: '700',
   },
   sectionHint: {
-    color: colors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
   },
@@ -603,23 +762,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x1,
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
-  },
-  pillSelected: {
-    backgroundColor: colors.amber,
-    borderColor: colors.amber,
   },
   pillLabel: {
-    color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 19,
     fontWeight: '600',
-  },
-  pillLabelSelected: {
-    color: colors.amberOn,
   },
   modalRoot: {
     flex: 1,
@@ -637,10 +786,7 @@ const styles = StyleSheet.create({
     maxWidth: 360,
     borderRadius: 24,
     padding: spacing.x5,
-    backgroundColor: colors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
-    borderTopColor: colors.glassHighlight,
     alignItems: 'center',
     gap: spacing.x3,
     shadowColor: '#000000',
@@ -658,13 +804,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   confirmTitle: {
-    color: colors.ink,
     fontFamily: fonts.display,
     ...typeScale.subtitle,
     textAlign: 'center',
   },
   confirmBody: {
-    color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 19,
@@ -680,14 +824,11 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 46,
     borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.line,
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmCancelText: {
-    color: colors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
@@ -696,7 +837,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 46,
     borderRadius: radius.medium,
-    backgroundColor: colors.danger,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -717,10 +857,7 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 430,
-    backgroundColor: colors.glassSurfaceStrong,
     borderTopWidth: 1,
-    borderColor: colors.warmBorder,
-    borderTopColor: colors.glassHighlight,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     paddingHorizontal: spacing.x5,
@@ -736,11 +873,10 @@ const styles = StyleSheet.create({
     width: 42,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(242, 235, 225, 0.2)',
+    backgroundColor: 'rgba(164, 153, 141, 0.35)',
     alignSelf: 'center',
   },
   sheetTitle: {
-    color: colors.ink,
     fontFamily: fonts.display,
     ...typeScale.title,
     textAlign: 'center',
@@ -757,16 +893,13 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.amberSoft,
   },
   emptyTitle: {
-    color: colors.ink,
     fontFamily: fonts.display,
     ...typeScale.subtitle,
     textAlign: 'center',
   },
   emptyBody: {
-    color: colors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.body,
     textAlign: 'center',

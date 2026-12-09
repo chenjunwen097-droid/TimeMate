@@ -1,7 +1,94 @@
-import { StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Image, Platform, StyleSheet, View, type ViewStyle } from 'react-native';
+
+import { useTheme } from '@/theme/ThemeContext';
+
+const DARK_ICON = require('../../assets/icon.png');
+const LIGHT_DOLLS_CUTOUT = require('../../assets/images/twin-dolls-cutout.png');
 
 export function TimeMateBrandMark({ size = 44 }: { size?: number }) {
-  const scale = size / 44;
+  const { isDark, colors } = useTheme();
+  const cornerRadius = Math.round((14 / 44) * size);
+  const lightImgW = Math.round((34 / 44) * size);
+  const lightImgH = Math.round((30 / 44) * size);
+
+  if (isDark) {
+    if (Platform.OS === 'web') {
+      return (
+        <View
+          accessibilityLabel="TimeMate 品牌图标"
+          style={[
+            styles.darkWebOuter,
+            {
+              width: size,
+              height: size,
+              borderRadius: cornerRadius,
+              backgroundColor: '#2B2017',
+              boxShadow:
+                '0 0 18px rgba(245, 178, 78, 0.30), 0 0 6px rgba(255, 206, 122, 0.22), 0 4px 12px rgba(0, 0, 0, 0.36)',
+            } as unknown as ViewStyle,
+          ]}
+        >
+          <Image
+            source={DARK_ICON}
+            style={{ width: size, height: size, borderRadius: cornerRadius }}
+            resizeMode="cover"
+          />
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                borderRadius: cornerRadius,
+                padding: 1,
+                backgroundImage:
+                  'linear-gradient(135deg, rgba(255, 224, 160, 0.88) 0%, rgba(235, 178, 104, 0.24) 40%, rgba(255, 206, 122, 0.72) 100%)',
+                WebkitMask:
+                  'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                WebkitMaskComposite: 'xor',
+                maskComposite: 'exclude',
+              } as unknown as ViewStyle,
+            ]}
+          />
+        </View>
+      );
+    }
+
+    return (
+      <LinearGradient
+        accessibilityLabel="TimeMate 品牌图标"
+        colors={[
+          'rgba(255, 224, 160, 0.88)',
+          'rgba(235, 178, 104, 0.24)',
+          'rgba(255, 206, 122, 0.72)',
+        ]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[
+          styles.darkNativeOuter,
+          {
+            width: size,
+            height: size,
+            borderRadius: cornerRadius,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.darkNativeInner,
+            { borderRadius: cornerRadius - 1, backgroundColor: '#1A1511' },
+          ]}
+        >
+          <Image
+            source={DARK_ICON}
+            style={{ width: size - 2, height: size - 2 }}
+            resizeMode="cover"
+          />
+        </View>
+      </LinearGradient>
+    );
+  }
+
   return (
     <View
       accessibilityLabel="TimeMate 品牌图标"
@@ -10,91 +97,50 @@ export function TimeMateBrandMark({ size = 44 }: { size?: number }) {
         {
           width: size,
           height: size,
-          borderRadius: Math.round(15 * scale),
+          borderRadius: cornerRadius,
+          borderColor: colors.glassHighlight,
+          backgroundColor: '#FFFDF9',
+          shadowColor: '#8B653B',
+          shadowOpacity: 0.12,
+          shadowRadius: 8,
+          shadowOffset: { width: 0, height: 3 },
+          elevation: 3,
         },
       ]}
     >
-      <View
-        style={[
-          styles.brandLogoGlow,
-          {
-            width: Math.round(34 * scale),
-            height: Math.round(34 * scale),
-            borderRadius: Math.round(17 * scale),
-          },
-        ]}
+      <Image
+        source={LIGHT_DOLLS_CUTOUT}
+        style={{ width: lightImgW, height: lightImgH }}
+        resizeMode="contain"
       />
-      <View
-        style={[
-          styles.brandMiniBlob,
-          styles.brandMiniBlue,
-          {
-            width: Math.round(19 * scale),
-            height: Math.round(18 * scale),
-            borderRadius: Math.round(9 * scale),
-            left: Math.round(4 * scale),
-            bottom: Math.round(9 * scale),
-            gap: Math.max(2, Math.round(3 * scale)),
-          },
-        ]}
-      >
-        <View style={styles.brandMiniEye} />
-        <View style={styles.brandMiniEye} />
-      </View>
-      <View
-        style={[
-          styles.brandMiniBlob,
-          styles.brandMiniPeach,
-          {
-            width: Math.round(19 * scale),
-            height: Math.round(18 * scale),
-            borderRadius: Math.round(9 * scale),
-            right: Math.round(4 * scale),
-            bottom: Math.round(9 * scale),
-            gap: Math.max(2, Math.round(3 * scale)),
-          },
-        ]}
-      >
-        <View style={styles.brandMiniEye} />
-        <View style={styles.brandMiniEye} />
-      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   brandMark: {
-    backgroundColor: '#1E1814',
     borderWidth: 1,
-    borderColor: 'rgba(233, 185, 127, 0.36)',
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
     overflow: 'hidden',
-    transform: [{ rotate: '-5deg' }],
   },
-  brandLogoGlow: {
-    position: 'absolute',
-    backgroundColor: 'rgba(221, 161, 94, 0.24)',
-  },
-  brandMiniBlob: {
-    position: 'absolute',
-    borderWidth: 1.5,
-    borderColor: '#F2EBE1',
-    flexDirection: 'row',
+  darkWebOuter: {
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'visible',
   },
-  brandMiniBlue: {
-    backgroundColor: '#667D99',
+  darkNativeOuter: {
+    padding: 1,
+    shadowColor: '#F2AE4E',
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 5,
   },
-  brandMiniPeach: {
-    backgroundColor: '#CE866A',
-  },
-  brandMiniEye: {
-    width: 2.5,
-    height: 2.5,
-    borderRadius: 1.5,
-    backgroundColor: '#1E1713',
+  darkNativeInner: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
 });

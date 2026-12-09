@@ -15,10 +15,12 @@ import { useKeyboardMetrics } from '@/components/keyboardOverlap';
 import { AppKeyboardProvider } from '@/components/keyboardSync';
 import { LaunchSplashOverlay } from '@/components/LaunchSplashOverlay';
 import { CoupleProvider, useCouple } from '@/couples/CoupleContext';
+import { DollProvider } from '@/doll/DollProvider';
 import { uploadLocalMedia } from '@/media/uploadLocalMedia';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 import type { CapsuleVoiceAudio } from '@/prototype/types';
 import { colors, fonts, spacing } from '@/theme';
+import { ThemeProvider, useTheme } from '@/theme/ThemeContext';
 
 if (Platform.OS !== 'web' && !process.env.JEST_WORKER_ID) {
   SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -54,17 +56,26 @@ export default function RootLayout() {
         <AppKeyboardProvider>
           <KeyboardHeightObserver />
           <AuthProvider>
-            <CoupleBoundary>
-              <PrototypeBoundary>
-                <StatusBar style="light" />
-                <RootNavigator fontsLoaded={fontsLoaded} onSplashPainted={hideNativeSplash} />
-              </PrototypeBoundary>
-            </CoupleBoundary>
+            <ThemeProvider>
+              <DollProvider>
+                <CoupleBoundary>
+                  <PrototypeBoundary>
+                    <ThemedStatusBar />
+                    <RootNavigator fontsLoaded={fontsLoaded} onSplashPainted={hideNativeSplash} />
+                  </PrototypeBoundary>
+                </CoupleBoundary>
+              </DollProvider>
+            </ThemeProvider>
           </AuthProvider>
         </AppKeyboardProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
+}
+
+function ThemedStatusBar() {
+  const { isDark } = useTheme();
+  return <StatusBar style={isDark ? 'light' : 'dark'} />;
 }
 
 function CoupleBoundary({ children }: { children: React.ReactNode }) {
@@ -181,6 +192,7 @@ function RootNavigator({
             redirectTo={authenticated ? '/pairing' : '/login'}
           >
             <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="doll/light" />
             <Stack.Screen name="room/index" options={{ animation: 'fade' }} />
             <Stack.Screen name="conversation/index" />
             <Stack.Screen name="mamai/index" />

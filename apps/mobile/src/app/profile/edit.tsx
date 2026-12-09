@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -20,10 +20,12 @@ import {
   PrimaryButton,
   Screen,
   SectionTitle,
-  sharedStyles,
+  useSharedStyles,
 } from '@/components/AppChrome';
+import { GlassCard } from '@/components/ui/GlassCard';
 import { UserAvatar } from '@/components/UserAvatar';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { fonts, radius, spacing, ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 const avatarOptions: { key: AvatarKey; label: string }[] = [
   { key: 'lavender', label: '心情' },
@@ -44,6 +46,9 @@ const genderOptions: { value: Gender; label: string }[] = [
 export default function ProfileEditScreen() {
   const { user, request, updateProfile } = useAuth();
   const insets = useSafeAreaInsets();
+  const { colors: themeColors } = useTheme();
+  const themedSharedStyles = useSharedStyles();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const [nickname, setNickname] = useState(user?.nickname ?? '');
   const [avatarKey, setAvatarKey] = useState<AvatarKey>(
     user?.avatar_key ?? 'lavender',
@@ -126,11 +131,12 @@ export default function ProfileEditScreen() {
     <Screen
       scroll={false}
       bottomInset={false}
+      silkBackdrop
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
       <PageHeader title="个人资料" subtitle="这些信息会同步给你和伴侣" />
 
-      <View style={styles.preview}>
+      <GlassCard variant="secondary" style={styles.preview}>
         <UserAvatar
           avatarKey={avatarKey}
           avatarUrl={displayedAvatarUrl}
@@ -147,9 +153,9 @@ export default function ProfileEditScreen() {
               style={({ pressed }) => [styles.uploadBtn, pressed && styles.pressed]}
             >
               {uploadingAvatar ? (
-                <ActivityIndicator size="small" color={colors.amberOn} />
+                <ActivityIndicator size="small" color={themeColors.amberOn} />
               ) : (
-                <Ionicons name="image-outline" size={14} color={colors.amberOn} />
+                <Ionicons name="image-outline" size={14} color={themeColors.amberOn} />
               )}
               <Text style={styles.uploadBtnText}>
                 {uploadingAvatar ? '上传中…' : '相册上传头像'}
@@ -168,7 +174,7 @@ export default function ProfileEditScreen() {
             ) : null}
           </View>
         </View>
-      </View>
+      </GlassCard>
 
       <SectionTitle
         title="备用图标"
@@ -209,8 +215,8 @@ export default function ProfileEditScreen() {
         maxLength={20}
         onChangeText={setNickname}
         placeholder="伴侣会看到这个名字"
-        placeholderTextColor={colors.inkSoft}
-        style={sharedStyles.input}
+        placeholderTextColor={themeColors.inkSoft}
+        style={themedSharedStyles.input}
         value={nickname}
       />
 
@@ -259,7 +265,8 @@ export default function ProfileEditScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors) {
+  return StyleSheet.create({
   screen: {
     gap: spacing.x2,
     justifyContent: 'space-between',
@@ -269,17 +276,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x3,
     padding: spacing.x3,
-    borderRadius: radius.large,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.warmBorder,
   },
   previewCopy: {
     flex: 1,
     gap: 6,
   },
   previewName: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     ...typeScale.title,
   },
@@ -293,27 +296,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     borderRadius: radius.small,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
     paddingHorizontal: spacing.x3,
     minHeight: 32,
   },
   uploadBtnText: {
-    color: colors.amberOn,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
   },
   resetBtn: {
     borderRadius: radius.small,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.warmBorder,
     paddingHorizontal: spacing.x3,
     minHeight: 32,
     justifyContent: 'center',
   },
   resetBtnText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -331,21 +334,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    backgroundColor: colors.surface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: themeColors.glassBorder,
   },
   avatarOptionSelected: {
-    borderColor: colors.amber,
-    backgroundColor: colors.amberSoft,
+    borderColor: themeColors.amber,
+    backgroundColor: themeColors.amberSoft,
   },
   avatarLabel: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
   },
   avatarLabelSelected: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontWeight: '700',
   },
   genderGrid: {
@@ -357,26 +360,26 @@ const styles = StyleSheet.create({
     minHeight: 38,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.x4,
-    backgroundColor: colors.surface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: themeColors.glassBorder,
     justifyContent: 'center',
   },
   genderOptionSelected: {
-    backgroundColor: colors.amber,
-    borderColor: colors.amber,
+    backgroundColor: themeColors.amber,
+    borderColor: themeColors.amber,
   },
   genderText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
   },
   genderTextSelected: {
-    color: colors.amberOn,
+    color: themeColors.amberOn,
   },
   error: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 18,
@@ -385,4 +388,5 @@ const styles = StyleSheet.create({
     opacity: 0.78,
     transform: [{ scale: 0.98 }],
   },
-});
+  });
+}

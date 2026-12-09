@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -14,9 +14,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/AuthContext';
 import { authenticationErrorMessage } from '@/auth/errors';
-import { colors, fonts, spacing, typeScale } from '@/theme';
+import { GlassCard } from '@/components/ui/GlassCard';
+import { fonts, spacing, ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
-import { PrimaryButton, Screen, sharedStyles } from './AppChrome';
+import { PrimaryButton, Screen, useSharedStyles } from './AppChrome';
 import { TimeMateBrandMark } from './TimeMateBrandMark';
 import {
   composerBottomPadding,
@@ -29,6 +31,9 @@ type AuthMode = 'login' | 'register';
 export function AuthForm({ mode }: { mode: AuthMode }) {
   const auth = useAuth();
   const insets = useSafeAreaInsets();
+  const { colors: themeColors } = useTheme();
+  const themedSharedStyles = useSharedStyles();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const keyboardMetrics = useKeyboardMetrics();
   const [nickname, setNickname] = useState('');
   const [email, setEmail] = useState('');
@@ -79,7 +84,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   }
 
   return (
-    <Screen scroll={false} bottomInset={false} padded={false} style={styles.screen}>
+    <Screen scroll={false} bottomInset={false} padded={false} silkBackdrop style={styles.screen}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={[styles.keyboardView, { paddingBottom: keyboardPadding }]}
@@ -107,7 +112,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               onPress={() => router.replace('/login')}
               style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}
             >
-              <Ionicons name="arrow-back" size={16} color={colors.amberBright} />
+              <Ionicons name="arrow-back" size={16} color={themeColors.amberAccentText} />
               <Text style={styles.backText}>返回登录页</Text>
             </Pressable>
           ) : null}
@@ -129,7 +134,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             </Text>
           </View>
 
-          <View style={styles.form}>
+          <GlassCard variant="primary" style={styles.form}>
             {!isLogin ? (
               <View style={styles.field}>
                 <Text style={styles.label}>昵称</Text>
@@ -143,8 +148,8 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                     if (error) setError(null);
                   }}
                   placeholder="伴侣会看到这个名字"
-                  placeholderTextColor="#7D7368"
-                  style={sharedStyles.input}
+                  placeholderTextColor={themeColors.inkSoft}
+                  style={themedSharedStyles.input}
                   value={nickname}
                 />
               </View>
@@ -163,8 +168,8 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                   if (error) setError(null);
                 }}
                 placeholder="you@example.com"
-                placeholderTextColor="#7D7368"
-                style={sharedStyles.input}
+                placeholderTextColor={themeColors.inkSoft}
+                style={themedSharedStyles.input}
                 value={email}
               />
             </View>
@@ -182,9 +187,9 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
                   if (error) setError(null);
                 }}
                 placeholder="至少 8 个字符"
-                placeholderTextColor="#7D7368"
+                placeholderTextColor={themeColors.inkSoft}
                 secureTextEntry
-                style={sharedStyles.input}
+                style={themedSharedStyles.input}
                 value={password}
               />
             </View>
@@ -205,7 +210,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               label={submitting ? '请稍候…' : isLogin ? '登录' : '创建账号'}
               onPress={() => void submit()}
             />
-          </View>
+          </GlassCard>
 
           <View style={styles.switchRow}>
             <Text style={styles.switchHint}>
@@ -239,7 +244,8 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors) {
+  return StyleSheet.create({
   screen: {
     flex: 1,
   },
@@ -273,7 +279,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   backText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 18,
@@ -285,14 +291,14 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   brandName: {
-    color: colors.lavenderDark,
+    color: themeColors.lavenderDark,
     fontFamily: fonts.display,
     fontSize: 20,
     lineHeight: 24,
     fontWeight: '800',
   },
   brandLine: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 16,
@@ -301,33 +307,34 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   title: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 32,
     lineHeight: 40,
     fontWeight: '700',
   },
   subtitle: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.body,
     maxWidth: 310,
   },
   form: {
     gap: spacing.x4,
+    padding: spacing.x4,
   },
   field: {
     gap: spacing.x2,
   },
   label: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '700',
   },
   error: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 18,
@@ -339,12 +346,12 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   switchHint: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 13,
   },
   switchAction: {
-    color: colors.lavenderDark,
+    color: themeColors.lavenderDark,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
@@ -355,11 +362,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.x2,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    backgroundColor: colors.glassSurface,
+    borderColor: themeColors.glassBorder,
+    backgroundColor: themeColors.glassSurface,
   },
   guestButtonText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 18,
@@ -368,4 +375,5 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
-});
+  });
+}

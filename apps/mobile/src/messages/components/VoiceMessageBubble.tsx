@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { colors, fonts, spacing } from '@/theme';
+import { fonts, spacing, ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export function VoiceMessageBubble({
   durationMs,
@@ -21,6 +23,8 @@ export function VoiceMessageBubble({
   delayLongPress?: number;
 }) {
   const { width } = useWindowDimensions();
+  const { colors: themeColors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const durationSeconds = Math.max(1, Math.round(durationMs / 1000));
   const normalizedProgress = Math.max(0, Math.min(1, progress));
   const viewportWidth = Math.min(width || 390, 430);
@@ -50,7 +54,7 @@ export function VoiceMessageBubble({
       <Ionicons
         name={playing ? 'pause' : 'play'}
         size={19}
-        color={mine ? colors.amberBright : colors.amberBright}
+        color={themeColors.amberAccentText}
       />
       <View style={styles.waveform}>
         {bars.map((height, index) => {
@@ -64,11 +68,15 @@ export function VoiceMessageBubble({
                   height,
                   backgroundColor: mine
                     ? active
-                      ? colors.amberBright
-                      : 'rgba(232,179,115,0.34)'
+                      ? themeColors.amberAccentText
+                      : isDark
+                        ? 'rgba(232,179,115,0.34)'
+                        : 'rgba(181,114,46,0.28)'
                     : active
-                      ? colors.amberBright
-                      : 'rgba(242,235,225,0.24)',
+                      ? themeColors.amberAccentText
+                      : isDark
+                        ? 'rgba(242,235,225,0.24)'
+                        : 'rgba(138,115,96,0.26)',
                 },
               ]}
             />
@@ -90,65 +98,67 @@ export function VoiceMessageBubble({
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    height: 46,
-    minHeight: 46,
-    borderRadius: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x2,
-    paddingHorizontal: spacing.x4,
-    paddingVertical: 0,
-  },
-  mine: {
-    borderBottomRightRadius: 7,
-    backgroundColor: colors.glassBubbleMine,
-    borderWidth: 1,
-    borderColor: 'rgba(232,179,115,0.40)',
-  },
-  partner: {
-    borderBottomLeftRadius: 7,
-    backgroundColor: colors.glassBubblePartner,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-  },
-  waveform: {
-    position: 'relative',
-    flex: 1,
-    minHeight: 24,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    overflow: 'hidden',
-  },
-  bar: {
-    width: 3,
-    borderRadius: 2,
-  },
-  progress: {
-    position: 'absolute',
-    left: 0,
-    bottom: 0,
-    height: 2,
-    borderRadius: 1,
-  },
-  progressMine: {
-    backgroundColor: colors.amberBright,
-  },
-  progressPartner: {
-    backgroundColor: colors.amberBright,
-  },
-  duration: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  mineText: {
-    color: colors.ink,
-  },
-  pressed: {
-    opacity: 0.72,
-  },
-});
+function createStyles(themeColors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
+    root: {
+      height: 46,
+      minHeight: 46,
+      borderRadius: 20,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x2,
+      paddingHorizontal: spacing.x4,
+      paddingVertical: 0,
+    },
+    mine: {
+      borderBottomRightRadius: 7,
+      backgroundColor: themeColors.glassBubbleMine,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(232,179,115,0.40)' : 'rgba(196,136,77,0.38)',
+    },
+    partner: {
+      borderBottomLeftRadius: 7,
+      backgroundColor: themeColors.glassBubblePartner,
+      borderWidth: 1,
+      borderColor: themeColors.glassBorder,
+    },
+    waveform: {
+      position: 'relative',
+      flex: 1,
+      minHeight: 24,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      overflow: 'hidden',
+    },
+    bar: {
+      width: 3,
+      borderRadius: 2,
+    },
+    progress: {
+      position: 'absolute',
+      left: 0,
+      bottom: 0,
+      height: 2,
+      borderRadius: 1,
+    },
+    progressMine: {
+      backgroundColor: themeColors.amberAccentText,
+    },
+    progressPartner: {
+      backgroundColor: themeColors.amberAccentText,
+    },
+    duration: {
+      color: themeColors.ink,
+      fontFamily: fonts.body,
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    mineText: {
+      color: themeColors.ink,
+    },
+    pressed: {
+      opacity: 0.72,
+    },
+  });
+}

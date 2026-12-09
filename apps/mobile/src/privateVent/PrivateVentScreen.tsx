@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -19,9 +19,10 @@ import {
   PrimaryButton,
   Screen,
   SecondaryButton,
-  sharedStyles,
+  useSharedStyles,
 } from '@/components/AppChrome';
 import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboardOverlap';
+import { GlassCard } from '@/components/ui/GlassCard';
 import type { RealtimeMessage } from '@/messages/transport';
 import type {
   PrivateDraftKey,
@@ -29,7 +30,8 @@ import type {
   PrivateVentTransport,
 } from '@/privateVent/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { fonts, radius, spacing, type ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 const prompts = [
   '其实我今天有点失落',
@@ -72,6 +74,9 @@ export function PrivateVentScreen({
   onPutInComposer?: (text: string) => void;
   onClose?: () => void;
 }) {
+  const { isDark, colors: themeColors } = useTheme();
+  const dynamicShared = useSharedStyles();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const { privateInput, setPrivateInput, transferDraft } = usePrototype();
   const insets = useSafeAreaInsets();
   const keyboardMetrics = useKeyboardMetrics();
@@ -163,7 +168,7 @@ export function PrivateVentScreen({
         : draftOptions;
 
     return (
-      <Screen scroll={false} padded={false} bottomInset={false}>
+      <Screen scroll={false} padded={false} bottomInset={false} silkBackdrop>
         <KeyboardAvoidingView
           style={[
             styles.flex,
@@ -188,7 +193,7 @@ export function PrivateVentScreen({
                 onPress={clearPrivateReflection}
                 style={styles.headerAction}
               >
-                <Ionicons name="refresh-outline" size={19} color={colors.amberBright} />
+                <Ionicons name="refresh-outline" size={19} color={themeColors.amberAccentText} />
               </Pressable>
             }
           />
@@ -200,7 +205,7 @@ export function PrivateVentScreen({
                   <Ionicons
                     name="chatbox-ellipses-outline"
                     size={14}
-                    color={colors.amberBright}
+                    color={themeColors.amberAccentText}
                   />
                   <Text numberOfLines={2} style={styles.quotedBarText}>
                     回应这句：{quotedPreview}
@@ -212,7 +217,7 @@ export function PrivateVentScreen({
                 {insights.map((insight) => (
                   <View key={insight.key} style={styles.insightRow}>
                     <View style={styles.insightHead}>
-                      <Ionicons name={insight.icon} size={13} color={colors.amberBright} />
+                      <Ionicons name={insight.icon} size={13} color={themeColors.amberAccentText} />
                       <Text style={styles.insightTitle}>{insight.title}</Text>
                     </View>
                     <Text numberOfLines={2} style={styles.insightText}>
@@ -241,7 +246,7 @@ export function PrivateVentScreen({
             {visibleOptions.map((option) => {
               const currentText = draftValues?.[option.key] ?? '';
               return (
-                <View key={option.key} style={styles.draftCard}>
+                <GlassCard key={option.key} variant="secondary" style={styles.draftCard}>
                   <View style={styles.draftCardHead}>
                     <View style={styles.draftLabelWrap}>
                       <View style={styles.draftBadge}>
@@ -263,7 +268,7 @@ export function PrivateVentScreen({
                       ]}
                     >
                       <Text style={styles.pickBtnText}>选这句填入</Text>
-                      <Ionicons name="arrow-forward" size={13} color={colors.amberOn} />
+                      <Ionicons name="arrow-forward" size={13} color={themeColors.amberOn} />
                     </Pressable>
                   </View>
 
@@ -281,13 +286,13 @@ export function PrivateVentScreen({
                       )
                     }
                     placeholder="可以在这里直接修改表达…"
-                    placeholderTextColor={colors.inkSoft}
+                    placeholderTextColor={themeColors.inkSoft}
                     style={[
                       styles.draftInput,
                       compactForKeyboard && styles.draftInputExpanded,
                     ]}
                   />
-                </View>
+                </GlassCard>
               );
             })}
           </View>
@@ -331,7 +336,7 @@ export function PrivateVentScreen({
             <Ionicons
               name="chatbox-ellipses-outline"
               size={14}
-              color={colors.amberBright}
+              color={themeColors.amberAccentText}
             />
             <Text numberOfLines={2} style={styles.quotedBarText}>
               针对 TA 的这句：{quotedPreview}
@@ -340,9 +345,9 @@ export function PrivateVentScreen({
         ) : null}
 
         {!compactForKeyboard ? (
-          <View style={styles.privateHero}>
+          <GlassCard variant="secondary" style={styles.privateHero}>
             <View style={styles.privateHeroIcon}>
-              <Ionicons name="moon-outline" size={20} color={colors.amberBright} />
+              <Ionicons name="moon-outline" size={20} color={themeColors.amberAccentText} />
             </View>
             <View style={styles.privateHeroCopy}>
               <Text style={styles.privateHeroTitle}>这里不用先考虑对方怎么想</Text>
@@ -350,7 +355,7 @@ export function PrivateVentScreen({
                 {'写下此刻的委屈或想法\n帮你转成 2 句不带刺的表达，不会通知 TA'}
               </Text>
             </View>
-          </View>
+          </GlassCard>
         ) : null}
 
         {!onClose ? (
@@ -365,14 +370,14 @@ export function PrivateVentScreen({
         ) : null}
 
         {analysisState === 'loading' ? (
-          <View style={styles.loadingCard}>
-            <ActivityIndicator color={colors.amber} />
+          <GlassCard variant="secondary" style={styles.loadingCard}>
+            <ActivityIndicator color={themeColors.amber} />
             <Text style={styles.loadingTitle}>正在听你把话说完</Text>
             <Text style={styles.loadingBody}>梳理感受 → 看清期待 → 生成温和回应</Text>
-          </View>
+          </GlassCard>
         ) : analysisState === 'error' ? (
-          <View accessibilityRole="alert" style={styles.errorCard}>
-            <Ionicons name="cloud-offline-outline" size={24} color={colors.danger} />
+          <GlassCard variant="secondary" style={styles.errorCard}>
+            <Ionicons name="cloud-offline-outline" size={24} color={themeColors.danger} />
             <Text style={styles.errorTitle}>这次没有整理成功</Text>
             <Text style={styles.errorBody}>{analysisError}</Text>
             <SecondaryButton
@@ -380,7 +385,7 @@ export function PrivateVentScreen({
               icon="refresh-outline"
               onPress={() => void submitPrivateVent()}
             />
-          </View>
+          </GlassCard>
         ) : (
           <View style={styles.composerArea}>
             <TextInput
@@ -389,8 +394,8 @@ export function PrivateVentScreen({
               value={privateInput}
               onChangeText={setPrivateInput}
               placeholder="此刻，你最想对 TA 表达什么感受？"
-              placeholderTextColor={colors.inkSoft}
-              style={[sharedStyles.input, styles.privateInput]}
+              placeholderTextColor={themeColors.inkSoft}
+              style={[dynamicShared.input, styles.privateInput]}
             />
             {!compactForKeyboard ? (
               <View style={styles.prompts}>
@@ -416,7 +421,7 @@ export function PrivateVentScreen({
 
         {!compactForKeyboard ? (
           <View style={styles.privacyFootnote}>
-            <Ionicons name="lock-closed-outline" size={14} color={colors.inkSoft} />
+            <Ionicons name="lock-closed-outline" size={14} color={themeColors.inkSoft} />
             <Text style={styles.privacyText}>
               不保留私密存档，也不参与关系状态监测，不会自动发给伴侣
             </Text>
@@ -427,7 +432,8 @@ export function PrivateVentScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
   flex: {
     flex: 1,
   },
@@ -617,7 +623,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   insightTitle: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 14,
@@ -639,7 +645,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.amberSoft,
   },
   transcriptSectionTitle: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -691,7 +697,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   draftBadgeText: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -731,7 +737,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: radius.small,
-    backgroundColor: 'rgba(24, 20, 17, 0.56)',
+    backgroundColor: isDark ? 'rgba(24, 20, 17, 0.56)' : 'rgba(255, 250, 244, 0.72)',
     borderWidth: 1,
     borderColor: colors.line,
   },

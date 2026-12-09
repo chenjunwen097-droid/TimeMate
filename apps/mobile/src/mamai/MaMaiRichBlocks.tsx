@@ -7,11 +7,14 @@ import type {
   MaMaiQuestionBlock,
   MaMaiTableBlock,
 } from '@/api/mamai';
-import { colors, fonts, radius, spacing } from '@/theme';
+import { fonts, radius, spacing, type ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 const OTHER_OPTION_KEY = '__other__';
 
 export function MaMaiTableView({ table }: { table: MaMaiTableBlock }) {
+  const { isDark, colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   if (!table.headers.length || !table.rows.length) return null;
   return (
     <View accessibilityLabel="麦麦对比表格" style={styles.tableCard}>
@@ -68,6 +71,8 @@ export function MaMaiQuestionGroupView({
   disabled?: boolean;
   onSubmitAnswers: (formattedText: string) => void;
 }) {
+  const { isDark, colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const [selectedByQ, setSelectedByQ] = useState<Record<string, string[]>>({});
   const [otherTextByQ, setOtherTextByQ] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -173,7 +178,7 @@ export function MaMaiQuestionGroupView({
                         <Ionicons
                           name="checkmark"
                           size={12}
-                          color={colors.amberOn}
+                          color={themeColors.amberOn}
                         />
                       ) : null}
                     </View>
@@ -208,7 +213,7 @@ export function MaMaiQuestionGroupView({
                   ]}
                 >
                   {otherSelected ? (
-                    <Ionicons name="checkmark" size={12} color={colors.amberOn} />
+                    <Ionicons name="checkmark" size={12} color={themeColors.amberOn} />
                   ) : null}
                 </View>
                 <Text
@@ -269,6 +274,8 @@ export function MaMaiDraftCardsView({
   draftCards: MaMaiDraftCard[];
   onFill: (text: string) => void;
 }) {
+  const { isDark, colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   if (!draftCards.length) return null;
   return (
     <View accessibilityLabel="麦麦回复草稿列表" style={styles.draftList}>
@@ -291,7 +298,7 @@ export function MaMaiDraftCardsView({
             <Ionicons
               name="return-down-back-outline"
               size={14}
-              color={colors.amberOn}
+              color={themeColors.amberOn}
             />
             <Text style={styles.fillButtonText}>填入聊天输入框</Text>
           </Pressable>
@@ -301,233 +308,234 @@ export function MaMaiDraftCardsView({
   );
 }
 
-const styles = StyleSheet.create({
-  tableCard: {
-    marginTop: spacing.x2,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(26, 22, 19, 0.72)',
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-  },
-  tableHeaderRow: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(221, 161, 94, 0.16)',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.glassBorder,
-  },
-  tableRow: {
-    flexDirection: 'row',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
-  },
-  tableRowAlt: {
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-  },
-  tableCell: {
-    flex: 1.4,
-    paddingHorizontal: spacing.x2,
-    paddingVertical: 7,
-    justifyContent: 'center',
-  },
-  tableFirstCell: {
-    flex: 0.9,
-  },
-  tableCellBorder: {
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: colors.line,
-  },
-  tableHeaderText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  tableCellText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  tableFirstCellText: {
-    color: colors.amberBright,
-    fontWeight: '600',
-  },
-  questionGroupCard: {
-    marginTop: spacing.x2,
-    borderRadius: 14,
-    backgroundColor: 'rgba(26, 22, 19, 0.74)',
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    padding: spacing.x3,
-    gap: spacing.x3,
-  },
-  questionBlock: {
-    gap: spacing.x2,
-  },
-  questionBlockDivider: {
-    paddingTop: spacing.x2,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
-  },
-  questionHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: spacing.x2,
-  },
-  questionTitle: {
-    flex: 1,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: '700',
-  },
-  modeTag: {
-    borderRadius: radius.pill,
-    backgroundColor: colors.amberSoft,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  modeTagText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  optionsList: {
-    gap: 6,
-  },
-  optionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x2,
-    paddingHorizontal: spacing.x2,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  optionRowActive: {
-    backgroundColor: 'rgba(221, 161, 94, 0.16)',
-    borderColor: colors.amberBright,
-  },
-  radioCircle: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: colors.inkSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkSquare: {
-    width: 16,
-    height: 16,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    borderColor: colors.inkSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  indicatorActive: {
-    backgroundColor: colors.amber,
-    borderColor: colors.amber,
-  },
-  optionText: {
-    flex: 1,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  optionTextActive: {
-    color: colors.amberBright,
-    fontWeight: '600',
-  },
-  otherInput: {
-    minHeight: 40,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.warmBorder,
-    backgroundColor: colors.glassSurfaceStrong,
-    paddingHorizontal: spacing.x3,
-    paddingVertical: 8,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  submitAnswersBtn: {
-    minHeight: 36,
-    borderRadius: 10,
-    backgroundColor: colors.amber,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.x3,
-  },
-  submitAnswersBtnDisabled: {
-    opacity: 0.45,
-  },
-  submitAnswersText: {
-    color: colors.amberOn,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  draftList: {
-    marginTop: spacing.x2,
-    gap: spacing.x2,
-  },
-  draftCard: {
-    padding: spacing.x3,
-    borderRadius: 12,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.warmBorder,
-    gap: spacing.x2,
-  },
-  draftHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  draftLabelBadge: {
-    borderRadius: radius.pill,
-    backgroundColor: colors.amberSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  draftLabelText: {
-    color: colors.amberBright,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  draftText: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  fillButton: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: spacing.x3,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: colors.amber,
-  },
-  fillButtonText: {
-    color: colors.amberOn,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  pressed: {
-    opacity: 0.78,
-  },
-});
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
+    tableCard: {
+      marginTop: spacing.x2,
+      borderRadius: 12,
+      overflow: 'hidden',
+      backgroundColor: isDark ? 'rgba(26, 22, 19, 0.72)' : 'rgba(255, 250, 244, 0.85)',
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    tableHeaderRow: {
+      flexDirection: 'row',
+      backgroundColor: colors.amberSoft,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.glassBorder,
+    },
+    tableRow: {
+      flexDirection: 'row',
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.line,
+    },
+    tableRowAlt: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.02)' : 'rgba(217, 154, 78, 0.04)',
+    },
+    tableCell: {
+      flex: 1.4,
+      paddingHorizontal: spacing.x2,
+      paddingVertical: 7,
+      justifyContent: 'center',
+    },
+    tableFirstCell: {
+      flex: 0.9,
+    },
+    tableCellBorder: {
+      borderLeftWidth: StyleSheet.hairlineWidth,
+      borderLeftColor: colors.line,
+    },
+    tableHeaderText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    tableCellText: {
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      lineHeight: 16,
+    },
+    tableFirstCellText: {
+      color: colors.amberAccentText,
+      fontWeight: '600',
+    },
+    questionGroupCard: {
+      marginTop: spacing.x2,
+      borderRadius: 14,
+      backgroundColor: isDark ? 'rgba(26, 22, 19, 0.74)' : 'rgba(255, 250, 244, 0.85)',
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      padding: spacing.x3,
+      gap: spacing.x3,
+    },
+    questionBlock: {
+      gap: spacing.x2,
+    },
+    questionBlockDivider: {
+      paddingTop: spacing.x2,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.line,
+    },
+    questionHeader: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: spacing.x2,
+    },
+    questionTitle: {
+      flex: 1,
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 18,
+      fontWeight: '700',
+    },
+    modeTag: {
+      borderRadius: radius.pill,
+      backgroundColor: colors.amberSoft,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+    },
+    modeTagText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 10,
+      fontWeight: '700',
+    },
+    optionsList: {
+      gap: 6,
+    },
+    optionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.x2,
+      paddingHorizontal: spacing.x2,
+      paddingVertical: 8,
+      borderRadius: 10,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: 1,
+      borderColor: colors.line,
+    },
+    optionRowActive: {
+      backgroundColor: colors.amberSoft,
+      borderColor: colors.amber,
+    },
+    radioCircle: {
+      width: 16,
+      height: 16,
+      borderRadius: 8,
+      borderWidth: 1.5,
+      borderColor: colors.inkSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkSquare: {
+      width: 16,
+      height: 16,
+      borderRadius: 4,
+      borderWidth: 1.5,
+      borderColor: colors.inkSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    indicatorActive: {
+      backgroundColor: colors.amber,
+      borderColor: colors.amber,
+    },
+    optionText: {
+      flex: 1,
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 17,
+    },
+    optionTextActive: {
+      color: colors.amberAccentText,
+      fontWeight: '600',
+    },
+    otherInput: {
+      minHeight: 40,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: colors.warmBorder,
+      backgroundColor: colors.glassSurfaceStrong,
+      paddingHorizontal: spacing.x3,
+      paddingVertical: 8,
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 17,
+    },
+    submitAnswersBtn: {
+      minHeight: 36,
+      borderRadius: 10,
+      backgroundColor: colors.amber,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.x3,
+    },
+    submitAnswersBtnDisabled: {
+      opacity: 0.45,
+    },
+    submitAnswersText: {
+      color: colors.amberOn,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    draftList: {
+      marginTop: spacing.x2,
+      gap: spacing.x2,
+    },
+    draftCard: {
+      padding: spacing.x3,
+      borderRadius: 12,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: 1,
+      borderColor: colors.warmBorder,
+      gap: spacing.x2,
+    },
+    draftHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    draftLabelBadge: {
+      borderRadius: radius.pill,
+      backgroundColor: colors.amberSoft,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+    draftLabelText: {
+      color: colors.amberAccentText,
+      fontFamily: fonts.body,
+      fontSize: 10,
+      fontWeight: '700',
+    },
+    draftText: {
+      color: colors.ink,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    fillButton: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: spacing.x3,
+      paddingVertical: 7,
+      borderRadius: 10,
+      backgroundColor: colors.amber,
+    },
+    fillButtonText: {
+      color: colors.amberOn,
+      fontFamily: fonts.body,
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    pressed: {
+      opacity: 0.78,
+    },
+  });

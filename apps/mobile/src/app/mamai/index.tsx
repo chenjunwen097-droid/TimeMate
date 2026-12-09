@@ -50,13 +50,16 @@ import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import type { VoiceRecorder } from '@/privateVent/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
-import { colors, fonts, spacing } from '@/theme';
+import { fonts, spacing, type ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export function resolveMaMaiVoiceCancel(dy: number): boolean {
   return dy <= -60;
 }
 
 export default function MaMaiChatScreen() {
+  const { isDark, colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const insets = useSafeAreaInsets();
   const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const {
@@ -496,7 +499,7 @@ export default function MaMaiChatScreen() {
             onPress={() => router.back()}
             style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
           >
-            <Ionicons name="chevron-back" size={21} color={colors.ink} />
+            <Ionicons name="chevron-back" size={21} color={themeColors.ink} />
           </Pressable>
           <View style={styles.identity}>
             <View style={styles.mamaiAvatar}>
@@ -516,7 +519,7 @@ export default function MaMaiChatScreen() {
                 onPress={() => void startNewTopic()}
                 style={({ pressed }) => [styles.headerPill, pressed && styles.pressed]}
               >
-                <Ionicons name="refresh-outline" size={14} color={colors.amberBright} />
+                <Ionicons name="refresh-outline" size={14} color={themeColors.amberAccentText} />
                 <Text style={styles.headerPillText}>新话题</Text>
               </Pressable>
             ) : null}
@@ -539,7 +542,7 @@ export default function MaMaiChatScreen() {
                 <Ionicons
                   name={view === 'preferences' ? 'chatbubble-outline' : 'shield-checkmark-outline'}
                   size={14}
-                  color={view === 'preferences' ? colors.amberOn : colors.amberBright}
+                  color={view === 'preferences' ? themeColors.amberOn : themeColors.amberAccentText}
                 />
                 <Text
                   style={[
@@ -555,7 +558,7 @@ export default function MaMaiChatScreen() {
         </View>
 
         <View style={styles.privateBanner}>
-          <Ionicons name="lock-closed-outline" size={14} color={colors.amberBright} />
+          <Ionicons name="lock-closed-outline" size={14} color={themeColors.amberAccentText} />
           <Text style={styles.privateText}>
             这段聊天只对你自己可见，不会自动通知{partnerName}
           </Text>
@@ -616,7 +619,7 @@ export default function MaMaiChatScreen() {
                         {streamingReply ? (
                           <Text style={styles.messageText}>{streamingReply}</Text>
                         ) : (
-                          <ActivityIndicator size="small" color={colors.amberBright} />
+                          <ActivityIndicator size="small" color={themeColors.amberAccentText} />
                         )}
                       </View>
                     </View>
@@ -707,7 +710,7 @@ export default function MaMaiChatScreen() {
                         <Ionicons
                           name={isStateCard ? 'pulse-outline' : 'heart-outline'}
                           size={15}
-                          color={colors.amberBright}
+                          color={themeColors.amberAccentText}
                         />
                         <Text style={styles.systemCardTitle}>
                           {isStateCard ? '关系沟通状态卡片' : '安全支持提示'}
@@ -725,7 +728,7 @@ export default function MaMaiChatScreen() {
                           style={styles.fillComposerButton}
                         >
                           {analyzingMessageId === message.id ? (
-                            <ActivityIndicator size="small" color={colors.amberOn} />
+                            <ActivityIndicator size="small" color={themeColors.amberOn} />
                           ) : (
                             <Text style={styles.fillComposerText}>请麦麦帮我梳理</Text>
                           )}
@@ -850,7 +853,7 @@ export default function MaMaiChatScreen() {
                             <Ionicons
                               name="return-down-back-outline"
                               size={14}
-                              color={colors.amberOn}
+                              color={themeColors.amberOn}
                             />
                             <Text style={styles.fillComposerText}>
                               填入聊天输入框
@@ -929,16 +932,17 @@ function DeferredMaMaiRecorderMount({
   return null;
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  topChrome: {
-    zIndex: 10,
-    backgroundColor: colors.desk,
-  },
-  rigidBody: {
-    zIndex: 2,
-    backgroundColor: colors.desk,
-  },
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
+    flex: { flex: 1 },
+    topChrome: {
+      zIndex: 10,
+      backgroundColor: 'transparent',
+    },
+    rigidBody: {
+      zIndex: 2,
+      backgroundColor: 'transparent',
+    },
   header: {
     minHeight: 66,
     paddingHorizontal: spacing.x4,
@@ -980,7 +984,7 @@ const styles = StyleSheet.create({
     borderColor: colors.amber,
   },
   headerPillText: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -1053,7 +1057,7 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   privateText: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
   },
@@ -1116,7 +1120,7 @@ const styles = StyleSheet.create({
     paddingLeft: 2,
   },
   mamaiSenderName: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -1137,8 +1141,8 @@ const styles = StyleSheet.create({
   myBubble: {
     backgroundColor: colors.glassBubbleMine,
     borderWidth: 1,
-    borderColor: 'rgba(233, 185, 127, 0.36)',
-    borderTopColor: 'rgba(255, 240, 214, 0.28)',
+    borderColor: isDark ? 'rgba(233, 185, 127, 0.36)' : 'rgba(217, 154, 78, 0.42)',
+    borderTopColor: isDark ? 'rgba(255, 240, 214, 0.28)' : 'rgba(255, 255, 255, 0.85)',
     borderBottomRightRadius: 6,
   },
   messageText: {
@@ -1170,7 +1174,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   systemCardTitle: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',

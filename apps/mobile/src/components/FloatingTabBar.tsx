@@ -1,20 +1,24 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
-import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import Reanimated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { assignSharedValue } from './keyboardSync';
-import { colors, fonts } from '../theme';
+import { fonts } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 const TAB_BAR_HORIZONTAL_PADDING = 10;
-const PILL_WIDTH = 44;
-const PILL_SPRING = { damping: 22, stiffness: 260, mass: 0.8 };
+const PILL_WIDTH = 52;
+const PILL_SPRING = { damping: 26, stiffness: 340, mass: 0.75 };
 
 const tabMeta: Record<string, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
   index: { label: '首页', icon: 'home-outline' },
@@ -25,10 +29,17 @@ const tabMeta: Record<string, { label: string; icon: keyof typeof Ionicons.glyph
 
 export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { isDark, colors, gradients } = useTheme();
   const [tabBarWidth, setTabBarWidth] = useState(0);
+  const hasPositionedRef = useRef(false);
+  const prevWidthRef = useRef(0);
   const pillX = useSharedValue(0);
   const routeCount = Math.max(1, state.routes.length);
-  const innerWidth = Math.max(0, tabBarWidth - TAB_BAR_HORIZONTAL_PADDING * 2);
+  const horizontalBorder = Platform.OS === 'web' ? 0 : 2;
+  const innerWidth = Math.max(
+    0,
+    tabBarWidth - horizontalBorder - TAB_BAR_HORIZONTAL_PADDING * 2,
+  );
   const slotWidth = innerWidth / routeCount;
   const targetPillX =
     tabBarWidth > 0
@@ -39,8 +50,23 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarPr
 
   useEffect(() => {
     if (tabBarWidth <= 0) return;
-    if (process.env.JEST_WORKER_ID) {
+    const widthChanged = Math.abs(tabBarWidth - prevWidthRef.current) > 0.5;
+    if (widthChanged) {
+      prevWidthRef.current = tabBarWidth;
+    }
+    if (process.env.JEST_WORKER_ID || !hasPositionedRef.current || widthChanged) {
+      hasPositionedRef.current = true;
       assignSharedValue(pillX, targetPillX);
+      return;
+    }
+    if (Platform.OS === 'web') {
+      assignSharedValue(
+        pillX,
+        withTiming(targetPillX, {
+          duration: 200,
+          easing: Easing.out(Easing.cubic),
+        }),
+      );
       return;
     }
     assignSharedValue(pillX, withSpring(targetPillX, PILL_SPRING));
@@ -57,23 +83,98 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarPr
           const width = event.nativeEvent.layout.width;
           if (width > 0 && Math.abs(width - tabBarWidth) > 0.5) {
             setTabBarWidth(width);
-            const nextInner = Math.max(0, width - TAB_BAR_HORIZONTAL_PADDING * 2);
-            const nextSlot = nextInner / routeCount;
-            assignSharedValue(
-              pillX,
-              TAB_BAR_HORIZONTAL_PADDING +
-                nextSlot * state.index +
-                (nextSlot - PILL_WIDTH) / 2,
-            );
           }
         }}
-        style={styles.tabBar}
+        style={[
+          styles.tabBar,
+          Platform.OS === 'web'
+            ? ({
+                backdropFilter: 'blur(28px) saturate(140%)',
+                WebkitBackdropFilter: 'blur(28px) saturate(140%)',
+                boxShadow: isDark
+                  ? '-8px 6px 32px rgba(245, 178, 84, 0.26), 0 0 26px rgba(245, 176, 82, 0.18), 0 14px 32px rgba(0, 0, 0, 0.44)'
+                  : '0 12px 28px rgba(120, 83, 43, 0.14)',
+              } as unknown as ViewStyle)
+            : {
+                borderWidth: 1,
+                borderColor: colors.glassBorder,
+                shadowColor: isDark ? '#F5B052' : '#78532B',
+                shadowOpacity: isDark ? 0.32 : 0.12,
+              },
+        ]}
       >
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.tabBarClip]}
+        >
+          <LinearGradient
+            colors={gradients.tabBarGlass}
+            style={StyleSheet.absoluteFill}
+          />
+          {Platform.OS === 'web' && isDark ? (
+            <>
+              <View
+                style={[
+                  styles.tabCornerGlowLeft,
+                  {
+                    mixBlendMode: 'screen',
+                    backgroundImage:
+                      'radial-gradient(circle at 0% 0%, rgba(255, 194, 96, 0.28) 0%, transparent 70%)',
+                  } as unknown as ViewStyle,
+                ]}
+              />
+              <View
+                style={[
+                  styles.tabCornerGlowRight,
+                  {
+                    mixBlendMode: 'screen',
+                    backgroundImage:
+                      'radial-gradient(circle at 100% 100%, rgba(255, 194, 96, 0.26) 0%, transparent 70%)',
+                  } as unknown as ViewStyle,
+                ]}
+              />
+            </>
+          ) : null}
+        </View>
+        {Platform.OS === 'web' ? (
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                borderRadius: 32,
+                padding: 1,
+                backgroundImage: isDark
+                  ? 'linear-gradient(135deg, rgba(255, 224, 160, 0.78) 0%, rgba(235, 178, 104, 0.20) 28%, rgba(235, 178, 104, 0.14) 68%, rgba(255, 204, 118, 0.58) 100%)'
+                  : 'linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(237, 224, 206, 0.45) 30%, rgba(237, 224, 206, 0.35) 70%, rgba(255, 246, 232, 0.85) 100%)',
+                WebkitMask:
+                  'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                WebkitMaskComposite: 'xor',
+                maskComposite: 'exclude',
+              } as unknown as ViewStyle,
+            ]}
+          />
+        ) : null}
         {tabBarWidth > 0 ? (
           <Reanimated.View
             pointerEvents="none"
-            style={[styles.slidingPill, pillAnimatedStyle]}
-          />
+            style={[
+              styles.slidingPill,
+              Platform.OS === 'web' && isDark
+                ? ({
+                    boxShadow: '0 0 20px 3px rgba(248, 190, 96, 0.58)',
+                  } as unknown as ViewStyle)
+                : undefined,
+              pillAnimatedStyle,
+            ]}
+          >
+            <LinearGradient
+              colors={gradients.tabPill}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={StyleSheet.absoluteFill}
+            />
+          </Reanimated.View>
         ) : null}
         {state.routes.map((route, index) => {
           const focused = state.index === index;
@@ -101,17 +202,36 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarPr
               <View
                 style={[
                   styles.iconWrap,
-                  focused && tabBarWidth === 0 && styles.iconWrapFocused,
+                  focused && tabBarWidth === 0 && { backgroundColor: colors.amber },
                   focused && styles.iconWrapScaleFocused,
                 ]}
               >
                 <Ionicons
                   name={meta.icon}
                   size={20}
-                  color={focused ? colors.amberOn : colors.inkSoft}
+                  color={
+                    focused
+                      ? isDark
+                        ? '#FFF8EE'
+                        : colors.amberOn
+                      : colors.inkSoft
+                  }
                 />
               </View>
-              <Text style={[styles.label, focused && styles.labelFocused]}>{meta.label}</Text>
+              <Text
+                style={[
+                  styles.label,
+                  {
+                    color: focused
+                      ? isDark
+                        ? colors.amberAccentText
+                        : colors.ink
+                      : colors.inkSoft,
+                  },
+                ]}
+              >
+                {meta.label}
+              </Text>
             </Pressable>
           );
         })}
@@ -131,28 +251,46 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 408,
     height: 68,
-    borderRadius: 22,
+    borderRadius: 32,
+    overflow: 'visible',
     paddingHorizontal: TAB_BAR_HORIZONTAL_PADDING,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(28, 23, 19, 0.86)',
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.42,
     shadowRadius: 24,
     elevation: 10,
+  },
+  tabBarClip: {
+    borderRadius: 32,
+    overflow: 'hidden',
+  },
+  tabCornerGlowLeft: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 110,
+    height: 68,
+  },
+  tabCornerGlowRight: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 110,
+    height: 68,
   },
   slidingPill: {
     position: 'absolute',
     left: 0,
-    top: 10,
+    top: 8,
     width: PILL_WIDTH,
-    height: 28,
-    borderRadius: 11,
-    backgroundColor: colors.amber,
+    height: 32,
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#DDA15E',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    elevation: 4,
   },
   tab: {
     flex: 1,
@@ -162,29 +300,21 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   iconWrap: {
-    width: 44,
-    height: 28,
-    borderRadius: 11,
+    width: PILL_WIDTH,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-  },
-  iconWrapFocused: {
-    backgroundColor: colors.amber,
-    borderRadius: 11,
   },
   iconWrapScaleFocused: {
     transform: [{ scale: 1.04 }],
   },
   label: {
-    color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 15,
     fontWeight: '600',
-  },
-  labelFocused: {
-    color: colors.amberBright,
   },
   pressed: {
     opacity: 0.74,

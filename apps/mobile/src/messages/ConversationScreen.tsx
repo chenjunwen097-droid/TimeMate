@@ -94,7 +94,8 @@ import type {
   PartnerStatusKind,
   PartnerStatusTransport,
 } from '@/status/types';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { fonts, radius, spacing, ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 import { copyToClipboard } from '@/utils/clipboard';
 import {
   useDeferredVoicePlayback,
@@ -326,6 +327,8 @@ const ConversationStatusStrip = memo(function ConversationStatusStrip({
   statusRefreshMs: number;
   onOpenSheet: () => void;
 }) {
+  const { colors: themeColors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const [, setStatusClockTick] = useState(0);
 
   useEffect(() => {
@@ -358,7 +361,7 @@ const ConversationStatusStrip = memo(function ConversationStatusStrip({
   return (
     <View style={styles.statusStrip}>
       <View style={styles.statusCopy}>
-        <Ionicons name="alarm-outline" size={16} color={colors.lavenderDark} />
+        <Ionicons name="alarm-outline" size={16} color={themeColors.lavenderDark} />
         <View style={styles.statusTextBlock}>
           {hasStatusTransport ? (
             remotePartnerStatusText || remoteOwnStatusText ? (
@@ -422,6 +425,8 @@ export function ConversationScreen({
     refreshCommonMemories,
   } = usePrototype();
   const cacheKey = buildPartnerCacheKey(currentUserId, partnerName);
+  const { colors: themeColors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const [initialCachedMessages] = useState<RealtimeMessage[] | null>(() =>
     process.env.JEST_WORKER_ID ? null : getCachedPartnerMessages(cacheKey),
   );
@@ -1831,7 +1836,7 @@ export function ConversationScreen({
   }, [chatListItems, pruneMeasuredItems]);
 
   return (
-    <Screen scroll={false} padded={false} bottomInset={false}>
+    <Screen scroll={false} padded={false} bottomInset={false} silkBackdrop>
       {voicePlaybackReady ? (
         <VoicePlaybackBridge onChange={handleVoicePlaybackChange} />
       ) : null}
@@ -1839,7 +1844,7 @@ export function ConversationScreen({
         <View style={styles.topChrome}>
           <View style={styles.header}>
             <Pressable accessibilityLabel="返回" onPress={() => router.back()} style={styles.headerButton}>
-              <Ionicons name="chevron-back" size={22} color={colors.ink} />
+              <Ionicons name="chevron-back" size={22} color={themeColors.ink} />
             </Pressable>
             <View style={styles.partnerIdentity}>
               <View style={styles.partnerAvatar}>
@@ -1885,7 +1890,7 @@ export function ConversationScreen({
           />
           {isReconnecting ? (
             <View accessibilityRole="alert" style={styles.reconnectNotice}>
-              <Ionicons name="cloud-offline-outline" size={14} color={colors.inkSoft} />
+              <Ionicons name="cloud-offline-outline" size={14} color={themeColors.inkSoft} />
               <Text style={styles.reconnectText}>连接中断，正在恢复消息…</Text>
             </View>
           ) : null}
@@ -1954,7 +1959,7 @@ export function ConversationScreen({
                               {isLoadingOlder ? (
                                 <ActivityIndicator
                                   size="small"
-                                  color={colors.lavenderDark}
+                                  color={themeColors.lavenderDark}
                                 />
                               ) : (
                                 <Text style={styles.loadOlderText}>加载更早消息</Text>
@@ -1974,7 +1979,7 @@ export function ConversationScreen({
                             accessibilityLabel="正在加载对话"
                             style={styles.loadingState}
                           >
-                            <ActivityIndicator color={colors.lavender} />
+                            <ActivityIndicator color={themeColors.lavender} />
                             <Text style={styles.loadingText}>
                               正在加载你们的对话…
                             </Text>
@@ -2003,7 +2008,7 @@ export function ConversationScreen({
                             <Ionicons
                               name="sparkles-outline"
                               size={24}
-                              color={colors.amberBright}
+                              color={themeColors.amberAccentText}
                             />
                             <Text style={styles.emptyTitle}>你们已连接彼此</Text>
                             <Text style={styles.emptyBody}>
@@ -2091,7 +2096,7 @@ export function ConversationScreen({
                                   <Ionicons
                                     name="alert-circle-outline"
                                     size={13}
-                                    color={colors.danger}
+                                    color={themeColors.danger}
                                   />
                                   <Text style={styles.failedDeliveryText}>
                                     未发送，点此重试
@@ -2113,7 +2118,7 @@ export function ConversationScreen({
                                     <Ionicons
                                       name="close"
                                       size={14}
-                                      color={colors.inkSoft}
+                                      color={themeColors.inkSoft}
                                     />
                                   </Pressable>
                                 ) : null}
@@ -2249,7 +2254,7 @@ export function ConversationScreen({
                         />
                       ) : (
                         <View style={styles.attachmentFallback}>
-                          <Ionicons name="image-outline" size={26} color={colors.lavenderDark} />
+                          <Ionicons name="image-outline" size={26} color={themeColors.lavenderDark} />
                           <Text style={styles.attachmentFallbackText}>图片</Text>
                         </View>
                       )
@@ -2264,7 +2269,7 @@ export function ConversationScreen({
                       />
                     ) : message.message_type === 'file' ? (
                       <View style={styles.attachmentCard}>
-                        <Ionicons name="document-text" size={30} color={colors.lavenderDark} />
+                        <Ionicons name="document-text" size={30} color={themeColors.lavenderDark} />
                         <View style={styles.attachmentCopy}>
                           <Text style={styles.attachmentTitle}>
                             {String(message.metadata?.file_name ?? '文件')}
@@ -2297,7 +2302,7 @@ export function ConversationScreen({
                       <View style={styles.capsuleMessage}>
                         <View style={styles.capsuleMessageHeader}>
                           <View style={styles.capsuleSealBadge}>
-                            <Ionicons name="lock-closed" size={13} color={colors.amberBright} />
+                            <Ionicons name="lock-closed" size={13} color={themeColors.amberAccentText} />
                             <Text style={styles.capsuleMessageLabel}>情感胶囊</Text>
                           </View>
                           <Pressable
@@ -2310,7 +2315,7 @@ export function ConversationScreen({
                             <Ionicons
                               name={message.favorite ? 'star' : 'star-outline'}
                               size={17}
-                              color={message.favorite ? colors.amberBright : colors.inkSoft}
+                              color={message.favorite ? themeColors.amberAccentText : themeColors.inkSoft}
                             />
                           </Pressable>
                         </View>
@@ -2330,7 +2335,7 @@ export function ConversationScreen({
                           <Ionicons
                             name="git-compare-outline"
                             size={15}
-                            color={colors.amberBright}
+                            color={themeColors.amberAccentText}
                           />
                           <Text style={styles.bilateralInviteTitle}>
                             麦麦双边温和沟通邀请
@@ -2388,7 +2393,7 @@ export function ConversationScreen({
                     >
                       {voiceTranscripts[message.id].status === 'loading' ? (
                         <View style={styles.voiceTranscriptLoading}>
-                          <ActivityIndicator size="small" color={colors.amberBright} />
+                          <ActivityIndicator size="small" color={themeColors.amberAccentText} />
                           <Text style={styles.voiceTranscriptHint}>正在转成文字…</Text>
                         </View>
                       ) : voiceTranscripts[message.id].status === 'error' ? (
@@ -2477,7 +2482,7 @@ export function ConversationScreen({
               <Ionicons
                 name="arrow-down"
                 size={unreadBelowCount > 0 ? 15 : 19}
-                color={unreadBelowCount > 0 ? colors.amberOn : colors.amberBright}
+                color={unreadBelowCount > 0 ? themeColors.amberOn : themeColors.amberAccentText}
               />
               {unreadBelowCount > 0 ? (
                 <Text style={styles.scrollUnreadText}>
@@ -2506,7 +2511,7 @@ export function ConversationScreen({
         <Reanimated.View style={[styles.composerLayer, composerShiftStyle]}>
         {copyToast ? (
           <View style={styles.copyToastPill}>
-            <Ionicons name="checkmark-circle" size={14} color={colors.amberBright} />
+            <Ionicons name="checkmark-circle" size={14} color={themeColors.amberAccentText} />
             <Text style={styles.copyToastText}>已复制</Text>
           </View>
         ) : null}
@@ -2529,7 +2534,7 @@ export function ConversationScreen({
               }}
               style={styles.replyComposerClose}
             >
-              <Ionicons name="close" size={18} color={colors.inkSoft} />
+              <Ionicons name="close" size={18} color={themeColors.inkSoft} />
             </Pressable>
           </View>
         ) : null}
@@ -2553,7 +2558,7 @@ export function ConversationScreen({
               onPress={() => setReplyingTo(null)}
               style={styles.replyComposerClose}
             >
-              <Ionicons name="close" size={18} color={colors.inkSoft} />
+              <Ionicons name="close" size={18} color={themeColors.inkSoft} />
             </Pressable>
           </View>
         ) : null}
@@ -2654,7 +2659,7 @@ export function ConversationScreen({
                 <Ionicons
                   name="time-outline"
                   size={17}
-                  color={colors.lavenderDark}
+                  color={themeColors.lavenderDark}
                 />
                 <Text style={styles.extendStatusText}>延长到 8 小时后</Text>
               </Pressable>
@@ -2683,7 +2688,7 @@ export function ConversationScreen({
             style={styles.optionRow}
           >
             <View style={styles.optionIcon}>
-              <Ionicons name={option.icon} size={19} color={colors.lavenderDark} />
+              <Ionicons name={option.icon} size={19} color={themeColors.lavenderDark} />
             </View>
             <View style={styles.optionCopy}>
               <Text style={styles.optionTitle}>{option.title}</Text>
@@ -2811,7 +2816,7 @@ export function ConversationScreen({
                       onPress={() => setPendingMessageDeletion('me')}
                       style={styles.popoverItem}
                     >
-                      <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                      <Ionicons name="trash-outline" size={20} color={themeColors.danger} />
                       <Text style={[styles.popoverLabel, styles.dangerText]}>删除</Text>
                     </Pressable>
                   </View>
@@ -2823,7 +2828,7 @@ export function ConversationScreen({
                         onPress={() => startQuoteReply(messageSheet)}
                         style={styles.popoverItem}
                       >
-                        <Ionicons name="return-up-back-outline" size={20} color={colors.ink} />
+                        <Ionicons name="return-up-back-outline" size={20} color={themeColors.ink} />
                         <Text style={styles.popoverLabel}>引用</Text>
                       </Pressable>
                       {isVoice ? (
@@ -2835,7 +2840,7 @@ export function ConversationScreen({
                           <Ionicons
                             name="document-text-outline"
                             size={19}
-                            color={colors.ink}
+                            color={themeColors.ink}
                           />
                           <Text style={styles.popoverLabel}>转文字</Text>
                         </Pressable>
@@ -2845,7 +2850,7 @@ export function ConversationScreen({
                           onPress={() => handleCopyMessage(messageSheet)}
                           style={styles.popoverItem}
                         >
-                          <Ionicons name="copy-outline" size={19} color={colors.ink} />
+                          <Ionicons name="copy-outline" size={19} color={themeColors.ink} />
                           <Text style={styles.popoverLabel}>复制</Text>
                         </Pressable>
                       )}
@@ -2857,7 +2862,7 @@ export function ConversationScreen({
                         <Ionicons
                           name={messageSheet.favorite ? 'star' : 'star-outline'}
                           size={20}
-                          color={messageSheet.favorite ? colors.amberBright : colors.ink}
+                          color={messageSheet.favorite ? themeColors.amberAccentText : themeColors.ink}
                         />
                         <Text style={styles.popoverLabel}>
                           {messageSheet.favorite ? '取消收藏' : '收藏'}
@@ -2872,7 +2877,7 @@ export function ConversationScreen({
                           onPress={() => startInlineEdit(messageSheet)}
                           style={styles.popoverItem}
                         >
-                          <Ionicons name="create-outline" size={20} color={colors.ink} />
+                          <Ionicons name="create-outline" size={20} color={themeColors.ink} />
                           <Text style={styles.popoverLabel}>编辑</Text>
                         </Pressable>
                       ) : null}
@@ -2881,7 +2886,7 @@ export function ConversationScreen({
                         onPress={() => setPendingMessageDeletion('everyone')}
                         style={styles.popoverItem}
                       >
-                        <Ionicons name="arrow-undo-outline" size={20} color={colors.danger} />
+                        <Ionicons name="arrow-undo-outline" size={20} color={themeColors.danger} />
                         <Text style={[styles.popoverLabel, styles.dangerText]}>撤回</Text>
                       </Pressable>
                       <Pressable
@@ -2889,7 +2894,7 @@ export function ConversationScreen({
                         onPress={() => setPendingMessageDeletion('me')}
                         style={styles.popoverItem}
                       >
-                        <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                        <Ionicons name="trash-outline" size={20} color={themeColors.danger} />
                         <Text style={[styles.popoverLabel, styles.dangerText]}>删除</Text>
                       </Pressable>
                     </View>
@@ -2902,7 +2907,7 @@ export function ConversationScreen({
                         onPress={() => startQuoteReply(messageSheet)}
                         style={styles.popoverItem}
                       >
-                        <Ionicons name="return-up-back-outline" size={20} color={colors.ink} />
+                        <Ionicons name="return-up-back-outline" size={20} color={themeColors.ink} />
                         <Text style={styles.popoverLabel}>引用</Text>
                       </Pressable>
                       {isVoice ? (
@@ -2914,7 +2919,7 @@ export function ConversationScreen({
                           <Ionicons
                             name="document-text-outline"
                             size={19}
-                            color={colors.ink}
+                            color={themeColors.ink}
                           />
                           <Text style={styles.popoverLabel}>转文字</Text>
                         </Pressable>
@@ -2924,7 +2929,7 @@ export function ConversationScreen({
                           onPress={() => handleCopyMessage(messageSheet)}
                           style={styles.popoverItem}
                         >
-                          <Ionicons name="copy-outline" size={19} color={colors.ink} />
+                          <Ionicons name="copy-outline" size={19} color={themeColors.ink} />
                           <Text style={styles.popoverLabel}>复制</Text>
                         </Pressable>
                       )}
@@ -2936,7 +2941,7 @@ export function ConversationScreen({
                         <Ionicons
                           name={messageSheet.favorite ? 'star' : 'star-outline'}
                           size={20}
-                          color={messageSheet.favorite ? colors.amberBright : colors.ink}
+                          color={messageSheet.favorite ? themeColors.amberAccentText : themeColors.ink}
                         />
                         <Text style={styles.popoverLabel}>
                           {messageSheet.favorite ? '取消收藏' : '收藏'}
@@ -2947,7 +2952,7 @@ export function ConversationScreen({
                         onPress={() => setPendingMessageDeletion('me')}
                         style={styles.popoverItem}
                       >
-                        <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                        <Ionicons name="trash-outline" size={20} color={themeColors.danger} />
                         <Text style={[styles.popoverLabel, styles.dangerText]}>删除</Text>
                       </Pressable>
                     </View>
@@ -2966,7 +2971,7 @@ export function ConversationScreen({
                         <Ionicons
                           name="chatbubble-ellipses-outline"
                           size={19}
-                          color={colors.amberBright}
+                          color={themeColors.amberAccentText}
                         />
                         <Text style={styles.popoverLabelWide}>跟麦麦聊这句</Text>
                       </Pressable>
@@ -3116,7 +3121,7 @@ export function ConversationScreen({
             >
               <View style={styles.unsealTopRow}>
                 <View style={styles.unsealBadge}>
-                  <Ionicons name="sparkles" size={13} color={colors.amberBright} />
+                  <Ionicons name="sparkles" size={13} color={themeColors.amberAccentText} />
                   <Text style={styles.unsealBadgeText}>情感胶囊已开启</Text>
                 </View>
                 <Pressable
@@ -3130,7 +3135,7 @@ export function ConversationScreen({
                   <Ionicons
                     name={unsealingCapsule.favorite ? 'star' : 'star-outline'}
                     size={18}
-                    color={unsealingCapsule.favorite ? colors.amberBright : colors.inkSoft}
+                    color={unsealingCapsule.favorite ? themeColors.amberAccentText : themeColors.inkSoft}
                   />
                 </Pressable>
               </View>
@@ -3167,7 +3172,7 @@ export function ConversationScreen({
                           : 'play'
                       }
                       size={16}
-                      color={colors.amberOn}
+                      color={themeColors.amberOn}
                     />
                   </View>
                   <View style={styles.unsealVoiceCopy}>
@@ -3270,11 +3275,13 @@ const VideoThumbnailBubble = memo(function VideoThumbnailBubble({
   url: string | null;
   durationMs: number;
 }) {
+  const { colors: themeColors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   return (
     <View accessibilityLabel="视频消息封面" style={styles.videoThumbnail}>
       {url ? <VideoThumbnailPreview url={url} /> : null}
       <View style={styles.videoPlayBadge}>
-        <Ionicons name="play" size={24} color={colors.white} style={styles.videoPlayIcon} />
+        <Ionicons name="play" size={24} color={themeColors.white} style={styles.videoPlayIcon} />
       </View>
       {durationMs > 0 ? (
         <View style={styles.videoDurationChip}>
@@ -3287,7 +3294,8 @@ const VideoThumbnailBubble = memo(function VideoThumbnailBubble({
   );
 });
 
-const styles = StyleSheet.create({
+function createStyles(themeColors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
   flex: {
     flex: 1,
   },
@@ -3302,9 +3310,9 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.warmBorder,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000000',
@@ -3320,7 +3328,7 @@ const styles = StyleSheet.create({
     minHeight: 36,
     borderRadius: 18,
     paddingHorizontal: spacing.x3,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3332,23 +3340,23 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   scrollUnreadText: {
-    color: colors.amberOn,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
   },
   topChrome: {
     zIndex: 10,
-    backgroundColor: colors.desk,
+    backgroundColor: 'transparent',
   },
   chatStage: {
     flex: 1,
     overflow: 'hidden',
-    backgroundColor: colors.desk,
+    backgroundColor: 'transparent',
   },
   composerLayer: {
     zIndex: 5,
-    backgroundColor: colors.desk,
+    backgroundColor: 'transparent',
   },
   header: {
     minHeight: 68,
@@ -3363,9 +3371,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.glassSurface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
   },
   mamaiUnreadDot: {
     position: 'absolute',
@@ -3374,9 +3382,9 @@ const styles = StyleSheet.create({
     width: 9,
     height: 9,
     borderRadius: 5,
-    backgroundColor: colors.danger,
+    backgroundColor: themeColors.danger,
     borderWidth: 1.5,
-    borderColor: colors.desk,
+    borderColor: themeColors.desk,
   },
   partnerIdentity: {
     flexDirection: 'row',
@@ -3397,19 +3405,19 @@ const styles = StyleSheet.create({
     width: 11,
     height: 11,
     borderRadius: 6,
-    backgroundColor: colors.mint,
+    backgroundColor: themeColors.mint,
     borderWidth: 2,
-    borderColor: colors.desk,
+    borderColor: themeColors.desk,
   },
   partnerName: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
     lineHeight: 19,
     fontWeight: '700',
   },
   partnerMeta: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
     lineHeight: 14,
@@ -3419,9 +3427,9 @@ const styles = StyleSheet.create({
     minHeight: 42,
     borderRadius: 14,
     paddingHorizontal: spacing.x3,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -3437,33 +3445,33 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   statusText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '600',
   },
   statusAction: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
   },
   currentStatusPanel: {
     borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: themeColors.line,
     padding: spacing.x3,
     gap: spacing.x2,
   },
   currentStatusLabel: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '700',
   },
   currentStatusValue: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 20,
@@ -3472,14 +3480,14 @@ const styles = StyleSheet.create({
   extendStatus: {
     minHeight: 40,
     borderRadius: radius.medium,
-    backgroundColor: colors.amberSoft,
+    backgroundColor: themeColors.amberSoft,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
   },
   extendStatusText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -3489,16 +3497,16 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.x5,
     marginTop: spacing.x2,
     borderRadius: radius.small,
-    backgroundColor: colors.surface,
+    backgroundColor: themeColors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: themeColors.line,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
   },
   reconnectText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
   },
@@ -3519,13 +3527,13 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   loadingText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
   },
   loadError: {
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: themeColors.surface,
     borderWidth: 1,
     borderColor: 'rgba(224,122,122,0.35)',
     padding: spacing.x4,
@@ -3533,13 +3541,13 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   loadErrorText: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     ...typeScale.small,
     textAlign: 'center',
   },
   retryText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -3552,13 +3560,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x5,
   },
   emptyTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     ...typeScale.subtitle,
     textAlign: 'center',
   },
   emptyBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     ...typeScale.small,
     textAlign: 'center',
@@ -3572,7 +3580,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   bilateralInviteTitle: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -3582,16 +3590,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
     paddingVertical: 7,
     borderRadius: 10,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
   },
   bilateralActionText: {
-    color: colors.amberOn,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
   },
   bilateralRelayTag: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '700',
@@ -3604,20 +3612,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
   },
   loadOlderText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '600',
   },
   inlineError: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 10,
     textAlign: 'center',
   },
   dayLabel: {
     alignSelf: 'center',
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
     marginBottom: spacing.x1,
@@ -3628,7 +3636,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   timeDividerText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
     letterSpacing: 0.2,
@@ -3662,15 +3670,15 @@ const styles = StyleSheet.create({
   },
   partnerBubble: {
     borderBottomLeftRadius: 7,
-    backgroundColor: colors.glassBubblePartner,
+    backgroundColor: themeColors.glassBubblePartner,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
   },
   myBubble: {
     borderBottomRightRadius: 7,
-    backgroundColor: colors.glassBubbleMine,
+    backgroundColor: themeColors.glassBubbleMine,
     borderWidth: 1,
-    borderColor: 'rgba(232,179,115,0.40)',
+    borderColor: isDark ? 'rgba(232,179,115,0.40)' : 'rgba(196,136,77,0.38)',
   },
   stickerBubble: {
     backgroundColor: 'transparent',
@@ -3718,7 +3726,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(22,20,18,0.72)',
   },
   videoDurationText: {
-    color: colors.white,
+    color: themeColors.white,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '700',
@@ -3731,18 +3739,18 @@ const styles = StyleSheet.create({
   },
   capsuleBubble: {
     minWidth: 232,
-    backgroundColor: '#2E231B',
+    backgroundColor: isDark ? '#2E231B' : 'rgba(255, 245, 232, 0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(221,161,94,0.46)',
+    borderColor: isDark ? 'rgba(221,161,94,0.46)' : 'rgba(196,136,77,0.44)',
   },
   messageText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
     lineHeight: 22,
   },
   myMessageText: {
-    color: colors.ink,
+    color: themeColors.ink,
   },
   capsuleMessage: {
     gap: 6,
@@ -3758,12 +3766,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     borderRadius: radius.pill,
-    backgroundColor: colors.amberSoft,
+    backgroundColor: themeColors.amberSoft,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
   capsuleMessageLabel: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -3772,18 +3780,18 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: colors.surface,
+    backgroundColor: themeColors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   capsuleMysteryTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.display,
     fontSize: 15,
     fontWeight: '700',
   },
   capsuleMysteryHint: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '600',
@@ -3794,25 +3802,25 @@ const styles = StyleSheet.create({
   },
   replyQuote: {
     borderLeftWidth: 3,
-    borderLeftColor: colors.amber,
+    borderLeftColor: themeColors.amber,
     paddingLeft: spacing.x2,
     marginBottom: spacing.x2,
     opacity: 0.85,
   },
   myReplyQuote: {
-    borderLeftColor: colors.amberBright,
+    borderLeftColor: themeColors.amberAccentText,
   },
   replyQuoteText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
     lineHeight: 15,
   },
   myReplyQuoteText: {
-    color: 'rgba(242,235,225,0.85)',
+    color: isDark ? 'rgba(242,235,225,0.85)' : 'rgba(74,58,42,0.85)',
   },
   recalledText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     fontStyle: 'italic',
@@ -3834,13 +3842,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   attachmentTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
   },
   attachmentMeta: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
   },
@@ -3851,10 +3859,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    backgroundColor: colors.surface,
+    backgroundColor: themeColors.surface,
   },
   attachmentFallbackText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -3868,12 +3876,12 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   time: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 9,
   },
   deliveryText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 9,
   },
@@ -3894,10 +3902,10 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
   },
   failedDeliveryText: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '600',
@@ -3919,21 +3927,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
   },
   pendingVideoText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
   },
   composerDock: {
-    backgroundColor: colors.desk,
+    backgroundColor: 'transparent',
   },
   composerError: {
     paddingHorizontal: spacing.x4,
     paddingTop: spacing.x2,
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 10,
     textAlign: 'center',
@@ -3947,12 +3955,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: themeColors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
   },
   copyToastText: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -3962,7 +3970,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.x1,
     minHeight: 48,
     borderRadius: radius.medium,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: themeColors.glassSurfaceStrong,
     borderWidth: 1,
     borderColor: 'rgba(232,179,115,0.34)',
     flexDirection: 'row',
@@ -3975,9 +3983,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.x1,
     minHeight: 48,
     borderRadius: radius.medium,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: themeColors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.x3,
@@ -3988,20 +3996,20 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     marginVertical: spacing.x2,
     borderRadius: 2,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
   },
   replyComposerCopy: {
     flex: 1,
     gap: 1,
   },
   replyComposerLabel: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 9,
     fontWeight: '700',
   },
   replyComposerText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
@@ -4017,7 +4025,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x3,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
+    borderBottomColor: themeColors.line,
   },
   attachmentGrid: {
     flexDirection: 'row',
@@ -4030,9 +4038,9 @@ const styles = StyleSheet.create({
     minHeight: 78,
     flexGrow: 1,
     borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: themeColors.line,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x1,
@@ -4044,12 +4052,12 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: colors.surface,
+    backgroundColor: themeColors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   attachmentActionLabel: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '600',
@@ -4064,7 +4072,7 @@ const styles = StyleSheet.create({
     minHeight: 50,
     flexGrow: 1,
     borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -4079,7 +4087,7 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
   },
   uploadingText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
@@ -4095,20 +4103,20 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   sheetActionTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 15,
     lineHeight: 21,
     fontWeight: '700',
   },
   sheetActionBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 18,
   },
   sheetDescription: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 18,
@@ -4124,7 +4132,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 12,
-    backgroundColor: colors.amberSoft,
+    backgroundColor: themeColors.amberSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -4133,32 +4141,32 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   optionTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '700',
   },
   optionBody: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
   replyTimePanel: {
     borderRadius: radius.medium,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: themeColors.line,
     padding: spacing.x3,
     gap: spacing.x2,
   },
   replyTimeTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
   },
   replyTimeHint: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
     lineHeight: 15,
@@ -4171,21 +4179,21 @@ const styles = StyleSheet.create({
   replyTimeOption: {
     minHeight: 40,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: themeColors.surface,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: themeColors.warmBorder,
     paddingHorizontal: spacing.x3,
     alignItems: 'center',
     justifyContent: 'center',
   },
   replyTimeOptionText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
   },
   statusError: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 10,
     textAlign: 'center',
@@ -4196,7 +4204,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   clearStatusText: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
   },
@@ -4207,9 +4215,9 @@ const styles = StyleSheet.create({
   popoverCard: {
     position: 'absolute',
     borderRadius: 14,
-    backgroundColor: 'rgba(34, 30, 27, 0.96)',
+    backgroundColor: isDark ? 'rgba(34, 30, 27, 0.96)' : 'rgba(255, 248, 239, 0.97)',
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
     paddingHorizontal: spacing.x2,
     paddingVertical: spacing.x2,
     gap: spacing.x1,
@@ -4243,14 +4251,14 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   popoverLabel: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '500',
     textAlign: 'center',
   },
   popoverLabelWide: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '600',
@@ -4258,16 +4266,16 @@ const styles = StyleSheet.create({
   },
   popoverDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    backgroundColor: themeColors.line,
     marginHorizontal: spacing.x2,
   },
   popoverArrow: {
     position: 'absolute',
     width: 12,
     height: 12,
-    backgroundColor: 'rgba(34, 30, 27, 0.96)',
+    backgroundColor: isDark ? 'rgba(34, 30, 27, 0.96)' : 'rgba(255, 248, 239, 0.97)',
     transform: [{ rotate: '45deg' }],
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
   },
   popoverArrowTop: {
     top: -6,
@@ -4280,10 +4288,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   dangerText: {
-    color: colors.danger,
+    color: themeColors.danger,
   },
   actionError: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 11,
     textAlign: 'center',
@@ -4299,9 +4307,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxHeight: '78%',
     borderRadius: 24,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: themeColors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
     padding: spacing.x5,
     gap: spacing.x3,
   },
@@ -4315,12 +4323,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     borderRadius: radius.pill,
-    backgroundColor: colors.amberSoft,
+    backgroundColor: themeColors.amberSoft,
     paddingHorizontal: spacing.x3,
     paddingVertical: 5,
   },
   unsealBadgeText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -4329,7 +4337,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: themeColors.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -4338,16 +4346,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.x3,
     borderRadius: radius.medium,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: themeColors.glassSurface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
     padding: spacing.x3,
   },
   unsealVoiceCircle: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -4356,13 +4364,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   unsealVoiceTitle: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '600',
   },
   unsealVoiceSub: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
@@ -4370,7 +4378,7 @@ const styles = StyleSheet.create({
     maxHeight: 200,
   },
   unsealBody: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 16,
     lineHeight: 25,
@@ -4378,12 +4386,12 @@ const styles = StyleSheet.create({
   unsealCloseBtn: {
     minHeight: 46,
     borderRadius: radius.medium,
-    backgroundColor: colors.amber,
+    backgroundColor: themeColors.amber,
     alignItems: 'center',
     justifyContent: 'center',
   },
   unsealCloseText: {
-    color: colors.amberOn,
+    color: themeColors.amberOn,
     fontFamily: fonts.body,
     fontSize: 14,
     fontWeight: '700',
@@ -4391,9 +4399,9 @@ const styles = StyleSheet.create({
   voiceTranscriptCard: {
     maxWidth: 236,
     borderRadius: 14,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: themeColors.glassSurfaceStrong,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: themeColors.glassBorder,
     paddingHorizontal: spacing.x3,
     paddingVertical: spacing.x2,
     gap: 6,
@@ -4407,12 +4415,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   voiceTranscriptHint: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 12,
   },
   voiceTranscriptBody: {
-    color: colors.ink,
+    color: themeColors.ink,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 19,
@@ -4423,13 +4431,13 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   voiceTranscriptActionText: {
-    color: colors.amberBright,
+    color: themeColors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '600',
   },
   voiceTranscriptMutedAction: {
-    color: colors.inkSoft,
+    color: themeColors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 11,
   },
@@ -4440,7 +4448,7 @@ const styles = StyleSheet.create({
     gap: spacing.x3,
   },
   voiceTranscriptErrorText: {
-    color: colors.danger,
+    color: themeColors.danger,
     fontFamily: fonts.body,
     fontSize: 12,
   },
@@ -4448,3 +4456,4 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
 });
+}

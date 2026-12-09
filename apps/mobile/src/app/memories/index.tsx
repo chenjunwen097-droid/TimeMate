@@ -21,7 +21,8 @@ import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { resolveEmotion } from '@/prototype/fixtures';
 import type { MemoryEntry } from '@/prototype/types';
-import { colors, fonts, radius, spacing, typeScale } from '@/theme';
+import { fonts, radius, spacing, type ThemeColors, typeScale } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 function isImageMessageMemory(entry: MemoryEntry): boolean {
   if (entry.kind !== 'message' || !entry.media) return false;
@@ -61,8 +62,11 @@ function renderMemoryMedia(
     playingAudioId: string | null;
     onToggleAudio: (entryId: string, url: string) => void;
     onOpenPhotoFrame: (entry: MemoryEntry, url: string) => void;
+    styles: ReturnType<typeof createStyles>;
+    themeColors: ThemeColors;
   },
 ) {
+  const { styles, themeColors } = options;
   const media = entry.media;
   if (!media) return null;
 
@@ -112,7 +116,7 @@ function renderMemoryMedia(
           <Ionicons
             name={isPlaying ? 'pause' : 'play'}
             size={15}
-            color={colors.amberOn}
+            color={themeColors.amberOn}
           />
         </View>
         <View style={styles.voiceTextWrap}>
@@ -146,7 +150,7 @@ function renderMemoryMedia(
           resizeMode="cover"
         />
         <View style={styles.photoZoomBadge}>
-          <Ionicons name="expand-outline" size={13} color={colors.ink} />
+          <Ionicons name="expand-outline" size={13} color={themeColors.white} />
         </View>
       </Pressable>
     );
@@ -159,7 +163,7 @@ function renderMemoryMedia(
         style={styles.attachmentPreview}
       >
         <View style={styles.attachmentIconWrap}>
-          <Ionicons name="videocam-outline" size={18} color={colors.lavenderDark} />
+          <Ionicons name="videocam-outline" size={18} color={themeColors.amberAccentText} />
         </View>
         <View style={styles.attachmentTextWrap}>
           <Text numberOfLines={1} style={styles.attachmentTitle}>
@@ -183,7 +187,7 @@ function renderMemoryMedia(
           style={styles.attachmentPreview}
         >
           <View style={styles.attachmentIconWrap}>
-            <Ionicons name="mic-outline" size={18} color={colors.lavenderDark} />
+            <Ionicons name="mic-outline" size={18} color={themeColors.amberAccentText} />
           </View>
           <View style={styles.attachmentTextWrap}>
             <Text style={styles.attachmentTitle}>{durationLabel}</Text>
@@ -208,7 +212,7 @@ function renderMemoryMedia(
           <Ionicons
             name={isPlaying ? 'pause' : 'play'}
             size={15}
-            color={colors.amberOn}
+            color={themeColors.amberOn}
           />
         </View>
         <View style={styles.voiceTextWrap}>
@@ -228,7 +232,7 @@ function renderMemoryMedia(
         style={styles.attachmentPreview}
       >
         <View style={styles.attachmentIconWrap}>
-          <Ionicons name="document-outline" size={18} color={colors.lavenderDark} />
+          <Ionicons name="document-outline" size={18} color={themeColors.amberAccentText} />
         </View>
         <View style={styles.attachmentTextWrap}>
           <Text numberOfLines={1} style={styles.attachmentTitle}>
@@ -261,6 +265,8 @@ const filters = [
 type MemoryFilter = (typeof filters)[number]['key'];
 
 export default function CommonMemoriesScreen() {
+  const { isDark, colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
   const {
     commonMemories,
     removeMemory,
@@ -321,13 +327,13 @@ export default function CommonMemoriesScreen() {
       : null;
 
   return (
-    <Screen>
+    <Screen silkBackdrop>
       <PageHeader
         title="共同回忆"
         subtitle="只收录你们明确共享过的东西"
         right={
           <View style={styles.sharedBadge}>
-            <Ionicons name="people-outline" size={15} color={colors.lavenderDark} />
+            <Ionicons name="people-outline" size={15} color={themeColors.amberAccentText} />
             <Text style={styles.sharedBadgeText}>双方可见</Text>
           </View>
         }
@@ -335,7 +341,7 @@ export default function CommonMemoriesScreen() {
 
       {statusSyncError || commonMemorySyncState === 'error' ? (
         <View accessibilityRole="alert" style={styles.syncWarning}>
-          <Ionicons name="cloud-offline-outline" size={17} color={colors.danger} />
+          <Ionicons name="cloud-offline-outline" size={17} color={themeColors.danger} />
           <Text style={styles.syncWarningText}>
             {statusSyncError ?? '共同回忆暂时没有同步成功，请检查网络后重试。'}
           </Text>
@@ -366,6 +372,8 @@ export default function CommonMemoriesScreen() {
             onToggleAudio: toggleAudioPlayback,
             onOpenPhotoFrame: (targetEntry, url) =>
               setFramedPhoto({ entry: targetEntry, url }),
+            styles,
+            themeColors,
           });
           return (
             <View key={entry.id} style={styles.memoryRow}>
@@ -423,7 +431,7 @@ export default function CommonMemoriesScreen() {
                     <Ionicons
                       name={entry.favorite ? 'star' : 'star-outline'}
                       size={17}
-                      color={entry.favorite ? '#D49A34' : colors.inkSoft}
+                      color={entry.favorite ? '#D49A34' : themeColors.inkSoft}
                     />
                   </Pressable>
                   <Pressable
@@ -432,7 +440,7 @@ export default function CommonMemoriesScreen() {
                     onPress={() => setPendingRemoval(entry)}
                     style={styles.removeButton}
                   >
-                    <Ionicons name="trash-outline" size={15} color={colors.inkSoft} />
+                    <Ionicons name="trash-outline" size={15} color={themeColors.inkSoft} />
                     <Text style={styles.removeText}>移除回忆</Text>
                   </Pressable>
                 </View>
@@ -444,7 +452,7 @@ export default function CommonMemoriesScreen() {
 
       {visibleMemories.length === 0 ? (
         <View style={styles.empty}>
-          <Ionicons name="images-outline" size={30} color={colors.lavenderDark} />
+          <Ionicons name="images-outline" size={30} color={themeColors.amberAccentText} />
           <Text style={styles.emptyTitle}>
             {filter === 'favorite' ? '还没有收藏的回忆' : '还没有共同回忆'}
           </Text>
@@ -485,7 +493,7 @@ export default function CommonMemoriesScreen() {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Ionicons name="close" size={18} color={colors.diaryInkSoft} />
+                  <Ionicons name="close" size={18} color={themeColors.diaryInkSoft} />
                 </Pressable>
                 {selectedStatusMemory.hasPhoto ? (
                   selectedStatusPhotoUrl ? (
@@ -593,7 +601,7 @@ export default function CommonMemoriesScreen() {
             >
               <View style={styles.photoFrameHeader}>
                 <View style={styles.photoFrameBadge}>
-                  <Ionicons name="images-outline" size={14} color={colors.amberBright} />
+                  <Ionicons name="images-outline" size={14} color={themeColors.amberAccentText} />
                   <Text style={styles.photoFrameBadgeText}>珍藏瞬间</Text>
                 </View>
                 <Pressable
@@ -605,7 +613,7 @@ export default function CommonMemoriesScreen() {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Ionicons name="close" size={18} color={colors.ink} />
+                  <Ionicons name="close" size={18} color={themeColors.ink} />
                 </Pressable>
               </View>
               <View style={styles.photoFrameMat}>
@@ -647,7 +655,8 @@ export default function CommonMemoriesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors, isDark: boolean) =>
+  StyleSheet.create({
   sharedBadge: {
     minHeight: 32,
     borderRadius: 16,
@@ -658,7 +667,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   sharedBadgeText: {
-    color: colors.lavenderDark,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 9,
     fontWeight: '600',
@@ -736,7 +745,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   memoryKind: {
-    color: colors.lavenderDark,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 10,
     fontWeight: '700',
@@ -897,7 +906,7 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(12, 10, 9, 0.78)',
+    backgroundColor: isDark ? 'rgba(12, 10, 9, 0.78)' : 'rgba(73, 52, 38, 0.42)',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.x5,
@@ -1053,7 +1062,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   photoFrameBadgeText: {
-    color: colors.amberBright,
+    color: colors.amberAccentText,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',

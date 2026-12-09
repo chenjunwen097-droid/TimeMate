@@ -12,11 +12,14 @@ import { PrivateVentVoiceScreen } from '@/privateVent/VoiceScreen';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
 import { createPrivateVentVoiceTransport } from '@/privateVent/voiceTransport';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
-import { colors, fonts, spacing } from '@/theme';
+import { fonts, spacing, type ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
 
 export { PrivateVentVoiceScreen } from '@/privateVent/VoiceScreen';
 
 export default function PrivateVentVoiceRoute() {
+  const { colors: themeColors } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const { request, user } = useAuth();
   const { target } = useLocalSearchParams<{ target?: string }>();
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -37,7 +40,7 @@ export default function PrivateVentVoiceRoute() {
   if (!user) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color={colors.lavender} />
+        <ActivityIndicator color={themeColors.amberAccentText} />
         <Text style={styles.loadingText}>正在准备私密录音…</Text>
       </View>
     );
@@ -54,17 +57,18 @@ export default function PrivateVentVoiceRoute() {
   );
 }
 
-const styles = StyleSheet.create({
-  loading: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.x3,
-    backgroundColor: colors.paper,
-  },
-  loadingText: {
-    color: colors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-  },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    loading: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.x3,
+      backgroundColor: colors.desk,
+    },
+    loadingText: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 12,
+    },
+  });
