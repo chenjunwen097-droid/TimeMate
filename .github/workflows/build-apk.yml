@@ -65,6 +65,20 @@ jobs:
             echo "platform-37 present, keeping compileSdk 37"
           fi
 
+      - name: Pre-create skipped AAR metadata check outputs
+        working-directory: apps/mobile
+        # The two checkReleaseAarMetadata tasks are skipped below, so Gradle
+        # never creates their output directories — but the downstream
+        # bundleReleaseLocalLintAar tasks still validate those directories
+        # as inputs and fail with "An input file was expected to be present
+        # but it doesn't exist" (run 48326340400, :expo only; :app would
+        # hit the same failure next). Creating the empty directories
+        # satisfies that validation; they would otherwise only hold the
+        # skipped check's report. Gradle's own suggested fix, solution 1.
+        run: |
+          mkdir -p android/app/build/intermediates/aar_metadata_check/release/checkReleaseAarMetadata
+          mkdir -p node_modules/expo/android/build/intermediates/aar_metadata_check/release/checkReleaseAarMetadata
+
       - name: Build release APK
         working-directory: apps/mobile/android
         # Skip the AAR metadata check: Expo 58's AARs declare minCompileSdk 37,
@@ -73,6 +87,8 @@ jobs:
         # compiles cleanly against 36 (it uses no API 37-only calls) and
         # compileSdk does not change runtime behavior, so skipping only the
         # metadata check is safe for this preview APK.
+        # The skipped checks' output directories are pre-created in the
+        # previous step so bundleReleaseLocalLintAar validation passes.
         run: ./gradlew :app:assembleRelease -x lint -x :expo:checkReleaseAarMetadata -x :app:checkReleaseAarMetadata --stacktrace
 
       - name: Upload APK
