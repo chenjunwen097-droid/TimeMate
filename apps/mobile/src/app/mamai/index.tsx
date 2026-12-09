@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { RecordingPresets, useAudioRecorder } from 'expo-audio';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -24,6 +25,7 @@ import {
 } from '@/api/mamai';
 import { useAuth } from '@/auth/AuthContext';
 import { Screen } from '@/components/AppChrome';
+import { BackButton } from '@/components/ui/BackButton';
 import { composerBottomPadding } from '@/components/keyboardOverlap';
 import {
   scheduleAfterTransition,
@@ -52,14 +54,18 @@ import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
 import { fonts, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 export function resolveMaMaiVoiceCancel(dy: number): boolean {
   return dy <= -60;
 }
 
 export default function MaMaiChatScreen() {
-  const { isDark, colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { isDark, colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, isDark, theme),
+    [themeColors, isDark, theme],
+  );
   const insets = useSafeAreaInsets();
   const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const {
@@ -494,13 +500,8 @@ export default function MaMaiChatScreen() {
       <View style={styles.flex}>
         <View style={styles.topChrome}>
           <View style={styles.header}>
-          <Pressable
-            accessibilityLabel="返回"
-            onPress={() => router.back()}
-            style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
-          >
-            <Ionicons name="chevron-back" size={21} color={themeColors.ink} />
-          </Pressable>
+          {/* P5：返回按钮收敛为共享 BackButton（38×38 L1 静谧玻璃）。 */}
+          <BackButton onPress={() => router.back()} />
           <View style={styles.identity}>
             <View style={styles.mamaiAvatar}>
               <MaMaiAvatar size={40} />
@@ -558,7 +559,7 @@ export default function MaMaiChatScreen() {
         </View>
 
         <View style={styles.privateBanner}>
-          <Ionicons name="lock-closed-outline" size={14} color={themeColors.amberAccentText} />
+          <Ionicons name="lock-closed-outline" size={14} color={theme.text.accent} />
           <Text style={styles.privateText}>
             这段聊天只对你自己可见，不会自动通知{partnerName}
           </Text>
@@ -773,11 +774,25 @@ export default function MaMaiChatScreen() {
                                     accessibilityRole="button"
                                     accessibilityLabel="填入聊天输入框"
                                     onPress={() => handleFillInCoupleChat(rec)}
-                                    style={styles.fillComposerButton}
+                                    style={[
+                                      styles.fillComposerButton,
+                                      {
+                                        backgroundColor: 'transparent',
+                                        paddingHorizontal: 0,
+                                        paddingVertical: 0,
+                                      },
+                                    ]}
                                   >
-                                    <Text style={styles.fillComposerText}>
-                                      填入聊天输入框
-                                    </Text>
+                                    <LinearGradient
+                                      colors={theme.accent.cta}
+                                      start={{ x: 0, y: 0 }}
+                                      end={{ x: 1, y: 0 }}
+                                      style={styles.fillComposerGradient}
+                                    >
+                                      <Text style={styles.fillComposerText}>
+                                        填入聊天输入框
+                                      </Text>
+                                    </LinearGradient>
                                   </Pressable>
                                 </View>
                               ))}
@@ -817,7 +832,15 @@ export default function MaMaiChatScreen() {
                       <MaMaiAvatar size={18} />
                       <Text style={styles.mamaiSenderName}>麦麦</Text>
                     </View>
-                    <View style={[styles.bubble, styles.mamaiBubble]}>
+                    <View
+                      style={[
+                        styles.bubble,
+                        styles.mamaiBubble,
+                        message.draft_cards && message.draft_cards.length > 0
+                          ? styles.draftGroupBubble
+                          : null,
+                      ]}
+                    >
                       <Text style={styles.messageText}>
                         {message.content}
                       </Text>
@@ -848,16 +871,30 @@ export default function MaMaiChatScreen() {
                               message.suggested_draft &&
                               handleFillInCoupleChat(message.suggested_draft)
                             }
-                            style={styles.fillComposerButton}
+                            style={[
+                              styles.fillComposerButton,
+                              {
+                                backgroundColor: 'transparent',
+                                paddingHorizontal: 0,
+                                paddingVertical: 0,
+                              },
+                            ]}
                           >
-                            <Ionicons
-                              name="return-down-back-outline"
-                              size={14}
-                              color={themeColors.amberOn}
-                            />
-                            <Text style={styles.fillComposerText}>
-                              填入聊天输入框
-                            </Text>
+                            <LinearGradient
+                              colors={theme.accent.cta}
+                              start={{ x: 0, y: 0 }}
+                              end={{ x: 1, y: 0 }}
+                              style={styles.fillComposerGradient}
+                            >
+                              <Ionicons
+                                name="return-down-back-outline"
+                                size={14}
+                                color={theme.text.onCta}
+                              />
+                              <Text style={styles.fillComposerText}>
+                                填入聊天输入框
+                              </Text>
+                            </LinearGradient>
                           </Pressable>
                         </View>
                       ) : null}
@@ -932,7 +969,15 @@ function DeferredMaMaiRecorderMount({
   return null;
 }
 
-const createStyles = (colors: ThemeColors, isDark: boolean) =>
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme) =>
   StyleSheet.create({
     flex: { flex: 1 },
     topChrome: {
@@ -951,40 +996,30 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     justifyContent: 'space-between',
     gap: spacing.x2,
   },
-  headerButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
-    backgroundColor: colors.glassSurface,
-    borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
   },
   headerPill: {
+    // P4：顶部双按钮改紧凑 L1 玻璃胶囊：高 32dp、全圆角、零角落亮斑。
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
+    height: 32,
     paddingHorizontal: spacing.x2,
-    paddingVertical: 6,
-    borderRadius: 12,
-    backgroundColor: colors.glassSurface,
+    borderRadius: 999,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: theme.border.subtle,
   },
   headerPillActive: {
     backgroundColor: colors.amber,
     borderColor: colors.amber,
   },
   headerPillText: {
-    color: colors.amberAccentText,
+    color: theme.text.accent,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '600',
@@ -1044,14 +1079,14 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     fontSize: 10,
   },
   privateBanner: {
+    // P4：隐私声明横幅归入 L1 静谧条：均匀玻璃底 + 细边，无高亮光团。
     minHeight: 38,
     marginHorizontal: spacing.x4,
     borderRadius: 12,
     paddingHorizontal: spacing.x3,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: theme.border.subtle,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x2,
@@ -1132,17 +1167,23 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     borderRadius: 18,
   },
   mamaiBubble: {
-    backgroundColor: colors.glassBubblePartner,
+    // P4：麦麦气泡与对方气泡同规：theme.surface.bubbleOther + L1 细边，
+    // 无模糊滤镜与角落亮斑。
+    backgroundColor: theme.surface.bubbleOther,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: theme.border.subtle,
     borderBottomLeftRadius: 6,
   },
+  // P4：含建议卡片的消息，外层总容器用 theme.surface.l2（见 renderItem
+  // 中 draft_cards 的条件样式）。
+  draftGroupBubble: {
+    backgroundColor: theme.surface.l2,
+  },
   myBubble: {
-    backgroundColor: colors.glassBubbleMine,
+    // P4：我方气泡用 theme.surface.bubbleSelf + 细金边。
+    backgroundColor: theme.surface.bubbleSelf,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(233, 185, 127, 0.36)' : 'rgba(217, 154, 78, 0.42)',
-    borderTopColor: isDark ? 'rgba(255, 240, 214, 0.28)' : 'rgba(255, 255, 255, 0.85)',
+    borderColor: theme.border.bubbleSelf,
     borderBottomRightRadius: 6,
   },
   messageText: {
@@ -1152,7 +1193,8 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     lineHeight: 20,
   },
   myMessageText: {
-    color: colors.ink,
+    // P4：我方气泡文字用 theme.text.primary（浅色为深棕字）。
+    color: theme.text.primary,
   },
   time: {
     alignSelf: 'flex-end',
@@ -1199,12 +1241,14 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     lineHeight: 18,
   },
   draftCallout: {
+    // P4：本文件内的建议子卡用 theme.surface.nested，与外层容器拉开层次。
+    // 注：draft_cards 的 3 张风格卡在 MaMaiRichBlocks.tsx 内，不在本次范围。
     marginTop: spacing.x2,
     padding: spacing.x3,
     borderRadius: 12,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: theme.surface.nested,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: theme.border.subtle,
     gap: spacing.x2,
   },
   draftCalloutText: {
@@ -1223,16 +1267,31 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     borderRadius: 10,
     backgroundColor: colors.amber,
   },
+  // P4：「填入聊天输入框」用紧凑版主 CTA 琥珀金渐变（theme.accent.cta），
+  // 且不带任何外发光投影（无 shadow / elevation / bloom）。
+  // 用法：Pressable 保留 fillComposerButton 作外框并把背景与内边距清掉，
+  // 内层 LinearGradient 承载渐变与圆角；「请麦麦帮我梳理」按钮仍用
+  // 旧的纯色 fillComposerButton，不在此列。
+  fillComposerGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.x3,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
   fillComposerText: {
-    color: colors.amberOn,
+    color: theme.text.onCta,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
   },
   composerDock: {
-    backgroundColor: colors.glassSurfaceStrong,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.glassBorder,
+    // P5：输入栏贴底融合（spec 85%–92%，取 88%，与私聊页 composerLayer 一致），
+    // 上方仅留 0.5px 极细暖色分割线。
+    backgroundColor: hexToRgba(theme.bg.baseGradient[1], 0.88),
+    borderTopWidth: 0.5,
+    borderTopColor: theme.border.subtle,
   },
   voiceError: {
     paddingHorizontal: spacing.x4,

@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   type GestureResponderEvent,
   Keyboard,
   KeyboardAvoidingView,
@@ -18,8 +19,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useOptionalAuth } from '@/auth/AuthContext';
-import { PageHeader, PrimaryButton, Screen, useSharedStyles } from '@/components/AppChrome';
+import { PageHeader, Screen, useSharedStyles } from '@/components/AppChrome';
 import { CapsuleArtifact } from '@/components/Illustrations';
+import { BreathingAmberAura } from '@/components/LivingAmberGlow';
 import {
   composerBottomPadding,
   manualKeyboardPadding,
@@ -32,6 +34,7 @@ import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
 import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 const RECORD_HOLD_MS = 60;
 
@@ -47,9 +50,9 @@ function gesturePageY(event: GestureResponderEvent): number | null {
 }
 
 export default function CapsuleScreen() {
-  const { colors: themeColors } = useTheme();
+  const { colors: themeColors, theme } = useTheme();
   const dynamicShared = useSharedStyles();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const styles = useMemo(() => createStyles(themeColors, theme), [themeColors, theme]);
   const insets = useSafeAreaInsets();
   const keyboardMetrics = useKeyboardMetrics();
   const {
@@ -306,6 +309,23 @@ export default function CapsuleScreen() {
     : null;
   const normalizedLevel = Math.max(0.08, Math.min(1, (recordingMetering + 60) / 60));
 
+  // 按住录音时的脉冲扩散波纹（ui.md §8）：手指导通期间循环扩散。
+  const [holdRipple] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (process.env.JEST_WORKER_ID) return undefined;
+    if (!(voiceArmed || voiceStage === 'recording')) return undefined;
+    holdRipple.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(holdRipple, {
+        toValue: 1,
+        duration: 1200,
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [voiceArmed, voiceStage, holdRipple]);
+
   return (
     <Screen scroll={false} padded={false} bottomInset={false} silkBackdrop>
       <KeyboardAvoidingView
@@ -329,18 +349,36 @@ export default function CapsuleScreen() {
 
           {!keyboardMetrics.visible ? (
             <View style={styles.artifactStage}>
-              <CapsuleArtifact
-                compact
-                sealed={!capsuleVoiceReady}
-                opened={capsuleVoiceReady}
-                durationLabel={durationSeconds ? `${durationSeconds}″ 真实语音` : undefined}
-                hintText={capsuleVoiceReady ? '语音已封入' : '等待封入声音'}
+              <BreathingAmberAura
+                size={230}
+                color={theme.semantic.sealBg}
+                midColor={theme.semantic.sealBg}
+                minOpacity={0.5}
+                maxOpacity={0.9}
+                durationMs={3200}
+                style={styles.artifactSealHalo}
               />
+              <View style={styles.artifactDisc}>
+                <LinearGradient
+                  colors={theme.surface.l3Gradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+                <CapsuleArtifact
+                  compact
+                  sealed={!capsuleVoiceReady}
+                  opened={capsuleVoiceReady}
+                  durationLabel={durationSeconds ? `${durationSeconds}″ 真实语音` : undefined}
+                  hintText={capsuleVoiceReady ? '语音已封入' : '等待封入声音'}
+                />
+              </View>
             </View>
           ) : null}
 
           <GlassCard
             variant="secondary"
+            level={1}
             style={[
               styles.voiceNotice,
               capsuleVoiceReady && styles.voiceNoticeReady,
@@ -349,12 +387,12 @@ export default function CapsuleScreen() {
           >
             <View style={styles.voiceNoticeIcon}>
               {voiceStage === 'transcribing' ? (
-                <ActivityIndicator size="small" color={themeColors.amberAccentText} />
+                <ActivityIndicator size="small" color={theme.text.accent} />
               ) : (
                 <Ionicons
                   name={voiceStage === 'recording' ? 'mic' : 'mic-outline'}
                   size={19}
-                  color={voiceStage === 'recording' ? themeColors.danger : themeColors.amberAccentText}
+                  color={voiceStage === 'recording' ? themeColors.danger : theme.text.accent}
                 />
               )}
             </View>
@@ -398,7 +436,7 @@ export default function CapsuleScreen() {
                       : 'play'
                   }
                   size={15}
-                  color={themeColors.amberOn}
+                  color={theme.text.onCta}
                 />
               </Pressable>
             ) : null}
@@ -481,9 +519,8 @@ export default function CapsuleScreen() {
             },
           ]}
         >
-          <PrimaryButton
-            label={canGenerate ? '整理成情感胶囊' : '先录制语音'}
-            icon="sparkles-outline"
+          <Pressable
+            accessibilityRole="button"
             disabled={!canGenerate}
             onPress={() => {
               if (!canGenerate) return;
@@ -491,7 +528,37 @@ export default function CapsuleScreen() {
               setCapsuleResult(confirmedText);
               router.push('/emotion/capsule-result');
             }}
-          />
+            style={({ pressed }) => [
+              styles.capsuleCta,
+              {
+                backgroundColor: canGenerate ? 'transparent' : theme.accent.ctaDisabledBg,
+              },
+              canGenerate && theme.shadow.ctaBloom,
+              pressed && canGenerate && styles.capsuleCtaPressed,
+            ]}
+          >
+            {canGenerate ? (
+              <LinearGradient
+                colors={theme.accent.cta}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : null}
+            <Ionicons
+              name="sparkles-outline"
+              size={18}
+              color={canGenerate ? theme.text.onCta : theme.accent.ctaDisabledText}
+            />
+            <Text
+              style={[
+                styles.capsuleCtaText,
+                { color: canGenerate ? theme.text.onCta : theme.accent.ctaDisabledText },
+              ]}
+            >
+              {canGenerate ? '整理成情感胶囊' : '先录制语音'}
+            </Text>
+          </Pressable>
 
           <View
             accessibilityLabel="语音输入情感胶囊"
@@ -510,16 +577,46 @@ export default function CapsuleScreen() {
               cancelZone && styles.voiceHoldBarCancel,
             ]}
           >
+            {(voiceArmed || voiceStage === 'recording') && !cancelZone ? (
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  styles.voiceHoldRipple,
+                  {
+                    opacity: holdRipple.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.55, 0],
+                    }),
+                    transform: [
+                      {
+                        scale: holdRipple.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [1, 1.1],
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              />
+            ) : null}
+            {(voiceArmed || voiceStage === 'recording') && !cancelZone ? (
+              <LinearGradient
+                colors={theme.accent.cta}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={[StyleSheet.absoluteFill, { borderRadius: radius.medium }]}
+              />
+            ) : null}
             {voiceStage === 'transcribing' ? (
-              <ActivityIndicator size="small" color={themeColors.amberOn} />
+              <ActivityIndicator size="small" color={theme.accent.outlineBtnText} />
             ) : (
               <Ionicons
                 name={cancelZone ? 'close-circle' : 'mic'}
                 size={18}
                 color={
                   voiceArmed || voiceStage === 'recording'
-                    ? themeColors.amberOn
-                    : themeColors.amberAccentText
+                    ? theme.text.onCta
+                    : theme.accent.outlineBtnText
                 }
               />
             )}
@@ -555,7 +652,7 @@ export default function CapsuleScreen() {
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   StyleSheet.create({
   flex: {
     flex: 1,
@@ -570,6 +667,23 @@ const createStyles = (colors: ThemeColors) =>
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 2,
+    position: 'relative',
+  },
+  artifactSealHalo: {
+    position: 'absolute',
+    top: -11,
+    left: '50%',
+    marginLeft: -115,
+  },
+  artifactDisc: {
+    width: 208,
+    height: 208,
+    borderRadius: 104,
+    borderWidth: 1,
+    borderColor: theme.border.specular[0],
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
   voiceNotice: {
     padding: spacing.x3,
@@ -595,7 +709,7 @@ const createStyles = (colors: ThemeColors) =>
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: theme.surface.nested,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -604,13 +718,13 @@ const createStyles = (colors: ThemeColors) =>
     gap: 2,
   },
   voiceNoticeTitle: {
-    color: colors.ink,
+    color: theme.text.primary,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
   },
   voiceNoticeBody: {
-    color: colors.inkSoft,
+    color: theme.text.secondary,
     fontFamily: fonts.body,
     fontSize: 11,
     lineHeight: 16,
@@ -619,7 +733,7 @@ const createStyles = (colors: ThemeColors) =>
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: colors.amber,
+    backgroundColor: theme.accent.cta[1],
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -628,10 +742,13 @@ const createStyles = (colors: ThemeColors) =>
     minHeight: 88,
     textAlignVertical: 'top',
     paddingTop: spacing.x3,
+    backgroundColor: theme.surface.nested,
+    borderColor: theme.border.subtle,
+    borderRadius: 18,
   },
   inputLocked: {
     opacity: 0.65,
-    backgroundColor: colors.surface,
+    backgroundColor: theme.surface.l1,
   },
   recordingOverlay: {
     paddingHorizontal: spacing.x5,
@@ -687,40 +804,71 @@ const createStyles = (colors: ThemeColors) =>
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x3,
     gap: spacing.x2,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: theme.surface.l1,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.glassBorder,
+    borderTopColor: theme.border.subtle,
   },
-  voiceHoldBar: {
-    minHeight: 48,
-    borderRadius: radius.medium,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.amber,
+  capsuleCta: {
+    minHeight: 50,
+    borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
+    overflow: 'hidden',
+  },
+  capsuleCtaText: {
+    fontFamily: fonts.body,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
+  capsuleCtaPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.985 }],
+  },
+  voiceHoldBar: {
+    minHeight: 48,
+    borderRadius: radius.medium,
+    backgroundColor: theme.accent.outlineBtnBg,
+    borderWidth: 1,
+    borderColor: theme.accent.outlineBtnBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x2,
+    position: 'relative',
+    overflow: 'visible',
   },
   voiceHoldBarActive: {
-    backgroundColor: colors.amber,
-    borderColor: colors.amber,
+    borderColor: theme.accent.cta[0],
+    ...theme.shadow.ctaBloom,
+  },
+  voiceHoldRipple: {
+    position: 'absolute',
+    left: -6,
+    right: -6,
+    top: -6,
+    bottom: -6,
+    borderRadius: radius.medium + 6,
+    borderWidth: 1.5,
+    borderColor: theme.accent.cta[0],
   },
   voiceHoldBarCancel: {
     backgroundColor: colors.danger,
     borderColor: colors.danger,
   },
   voiceHoldText: {
-    color: colors.amberAccentText,
+    color: theme.accent.outlineBtnText,
     fontFamily: fonts.body,
     fontSize: 15,
     fontWeight: '700',
   },
   voiceHoldTextActive: {
-    color: colors.amberOn,
+    color: theme.text.onCta,
   },
   disclaimer: {
-    color: colors.inkSoft,
+    color: theme.text.secondary,
     fontFamily: fonts.body,
     fontSize: 11,
     textAlign: 'center',

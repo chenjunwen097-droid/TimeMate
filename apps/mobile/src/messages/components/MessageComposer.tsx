@@ -50,6 +50,7 @@ import {
 } from '@/messages/useComposerController';
 import { fonts, radius, spacing, ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 export type { ComposerTrayState };
 
@@ -189,8 +190,11 @@ export const MessageComposer = memo(function MessageComposer({
   sendDisabled = false,
   renderPrimaryAction,
 }: MessageComposerProps) {
-  const { colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
+  );
   const voiceEnabled = capabilities?.voice ?? true;
   const emojiEnabled = capabilities?.emoji ?? true;
   const toolbarEnabled = capabilities?.toolbar ?? true;
@@ -445,7 +449,7 @@ export const MessageComposer = memo(function MessageComposer({
             onFocus={handleInputFocus}
             onSelectionChange={handleSelectionChange}
             placeholder={placeholder}
-            placeholderTextColor={themeColors.inkSoft}
+            placeholderTextColor={theme.text.muted}
             style={styles.input}
           />
         </View>
@@ -568,10 +572,17 @@ export const MessageComposer = memo(function MessageComposer({
                 pressed && !primaryDisabled && styles.pressed,
               ]}
             >
+              {/* P5：主 CTA 琥珀金渐变，无外发光投影 */}
+              <LinearGradient
+                colors={theme.accent.cta}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={StyleSheet.absoluteFill}
+              />
               {uploading ? (
-                <ActivityIndicator color={themeColors.amberOn} size="small" />
+                <ActivityIndicator color={theme.text.onCta} size="small" />
               ) : (
-                <Ionicons name="paper-plane" size={20} color={themeColors.amberOn} />
+                <Ionicons name="paper-plane" size={20} color={theme.text.onCta} />
               )}
             </Pressable>
           )
@@ -676,8 +687,11 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
     transform: [{ translateY: contentTranslateY.value }],
   }));
 
-  const { colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
+  );
 
   const floatingAnimatedStyle = useAnimatedStyle(() => {
     if (!floating) return {};
@@ -824,8 +838,11 @@ const EmojiPanelGrid = memo(function EmojiPanelGrid({
   panelHeight: number;
   onSelect: (emoji: string) => void;
 }) {
-  const { colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
+  );
   return (
     <View
       accessibilityLabel="Unicode 表情面板"
@@ -939,8 +956,11 @@ const VoiceRecordingOverlay = memo(function VoiceRecordingOverlay({
   gestureMode?: VoiceGestureMode;
   releaseHint?: string;
 }) {
-  const { colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
+  );
   const durationSeconds = Math.max(0, Math.round(durationMs / 1000));
   const normalizedLevel = Math.max(0.08, Math.min(1, (metering + 60) / 60));
   const gradientColors: readonly [string, string, string] =
@@ -1094,10 +1114,14 @@ const staticStyles = StyleSheet.create({
   },
 });
 
-function createStyles(themeColors: ThemeColors) {
+function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
   return StyleSheet.create({
   root: {
-    backgroundColor: themeColors.glassSurfaceStrong,
+    // P5：根容器透明，不再自带 dock 底色。贴底融合底色 + 0.5px 分割线
+    // 由各调用方的 dock 层提供：私聊页 composerLayer（P4 已做 88% 融合）、
+    // 麦麦页 composerDock、MaMaiSheet 底部、双边沟通 composerDock。
+    // 旧的 glassSurfaceStrong 会盖掉调用方的融合底色（P4 C 组已指出）。
+    backgroundColor: 'transparent',
   },
   composerShell: {
     minHeight: 58,
@@ -1106,10 +1130,10 @@ function createStyles(themeColors: ThemeColors) {
     paddingHorizontal: spacing.x2,
     paddingVertical: 6,
     borderRadius: 22,
-    backgroundColor: themeColors.glassSurface,
+    // P5：输入框本体归 L1 静谧层，去掉顶部高光边。
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
-    borderTopColor: themeColors.glassHighlight,
+    borderColor: theme.border.subtle,
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 6,
@@ -1128,7 +1152,7 @@ function createStyles(themeColors: ThemeColors) {
     paddingHorizontal: spacing.x2,
     paddingVertical: Platform.OS === 'ios' ? 11 : 9,
     backgroundColor: 'transparent',
-    color: themeColors.ink,
+    color: theme.text.primary,
     fontFamily: fonts.body,
     fontSize: 15,
     lineHeight: 21,
@@ -1178,7 +1202,8 @@ function createStyles(themeColors: ThemeColors) {
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: themeColors.amber,
+    overflow: 'hidden',
+    // P5：底色由内层 LinearGradient（theme.accent.cta）提供，无外发光投影。
   },
   sendButtonDisabled: {
     opacity: 0.45,

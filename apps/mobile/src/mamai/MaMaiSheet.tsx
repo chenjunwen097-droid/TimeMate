@@ -54,6 +54,7 @@ import type { PrivateVentTransport, VoiceRecorder } from '@/privateVent/types';
 import { useOptionalPrototype } from '@/prototype/PrototypeContext';
 import type { SpeechToTextTransport } from '@/speechToText/types';
 import { colors, fonts, radius, spacing } from '@/theme';
+import { DARK_THEME } from '@/theme/themeTokens';
 
 type SheetView = 'chat' | 'preferences';
 
@@ -991,7 +992,7 @@ function MaMaiSheetContent({
               />
               </Reanimated.View>
 
-              <Reanimated.View style={composerShiftStyle}>
+              <Reanimated.View style={[composerShiftStyle, styles.composerDock]}>
               {selectedMessage ? (
                 <View style={styles.anchorBanner}>
                   <Ionicons
@@ -1072,6 +1073,13 @@ const styles = StyleSheet.create({
     borderTopColor: colors.glassHighlight,
     paddingTop: spacing.x2,
     paddingHorizontal: spacing.x4,
+  },
+  composerDock: {
+    // P5：输入栏上方仅留 0.5px 极细暖色分割线。底色由 sheet 本身的
+    // glassSurfaceStrong（深色 0.88）提供，与 MessageComposer 透明根容器
+    // 叠加后仍在 spec 85%–92% 融合区间内，故此处不再另铺底色。
+    borderTopWidth: 0.5,
+    borderTopColor: 'rgba(255, 218, 170, 0.14)',
   },
   handle: {
     alignSelf: 'center',
@@ -1254,17 +1262,20 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   userBubble: {
-    backgroundColor: colors.glassBubbleMine,
+    // P5：我方气泡与私聊页同规。注意：本文件样式表是静态深色
+    //（`colors = darkColors`，整个 Sheet 不跟随浅色模式，属既有结构
+    // 限制，见报告），故直接取 DARK_THEME 的 token 值；顶部高光边删除。
+    backgroundColor: DARK_THEME.surface.bubbleSelf,
     borderWidth: 1,
-    borderColor: 'rgba(233, 185, 127, 0.36)',
-    borderTopColor: 'rgba(255, 240, 214, 0.28)',
+    borderColor: DARK_THEME.border.bubbleSelf,
     borderBottomRightRadius: 6,
   },
   assistantBubble: {
-    backgroundColor: colors.glassBubblePartner,
+    // P5：对方/麦麦气泡与私聊页同规（DARK_THEME，原因同上）；
+    // 顶部高光边删除，改用均匀细边。
+    backgroundColor: DARK_THEME.surface.bubbleOther,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: DARK_THEME.border.subtle,
     borderBottomLeftRadius: 6,
   },
   bubbleQuote: {

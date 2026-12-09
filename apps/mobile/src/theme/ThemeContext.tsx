@@ -18,6 +18,11 @@ import {
   type ThemeGradients,
   type ThemeMode,
 } from '@/theme';
+import {
+  DARK_THEME,
+  LIGHT_THEME,
+  type TimeMateTheme,
+} from '@/theme/themeTokens';
 
 const THEME_STORAGE_KEY = 'timemate.theme_mode';
 
@@ -26,6 +31,8 @@ export interface ThemeContextValue {
   isDark: boolean;
   colors: ThemeColors;
   gradients: ThemeGradients;
+  /** P1 新规范主题（timemate_ui.md 第五节）；旧 colors/gradients 保留作过渡兼容。 */
+  theme: TimeMateTheme;
   setMode: (mode: ThemeMode) => void;
   toggleMode: () => void;
 }
@@ -35,6 +42,7 @@ const defaultThemeValue: ThemeContextValue = {
   isDark: true,
   colors: darkColors,
   gradients: darkGradients,
+  theme: DARK_THEME,
   setMode: () => undefined,
   toggleMode: () => undefined,
 };
@@ -112,6 +120,7 @@ export function ThemeProvider({
       isDark: mode === 'dark',
       colors: tokens.colors,
       gradients: tokens.gradients,
+      theme: mode === 'light' ? LIGHT_THEME : DARK_THEME,
       setMode,
       toggleMode,
     };

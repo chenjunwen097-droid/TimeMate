@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { fonts, spacing, ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 export function VoiceMessageBubble({
   durationMs,
@@ -23,8 +24,11 @@ export function VoiceMessageBubble({
   delayLongPress?: number;
 }) {
   const { width } = useWindowDimensions();
-  const { colors: themeColors, isDark } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { colors: themeColors, theme, isDark } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
+  );
   const durationSeconds = Math.max(1, Math.round(durationMs / 1000));
   const normalizedProgress = Math.max(0, Math.min(1, progress));
   const viewportWidth = Math.min(width || 390, 430);
@@ -98,7 +102,7 @@ export function VoiceMessageBubble({
   );
 }
 
-function createStyles(themeColors: ThemeColors, isDark: boolean) {
+function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
   return StyleSheet.create({
     root: {
       height: 46,
@@ -111,16 +115,18 @@ function createStyles(themeColors: ThemeColors, isDark: boolean) {
       paddingVertical: 0,
     },
     mine: {
+      // P5：语音气泡与文字气泡同规（我方 bubbleSelf + 细金边）。
       borderBottomRightRadius: 7,
-      backgroundColor: themeColors.glassBubbleMine,
+      backgroundColor: theme.surface.bubbleSelf,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(232,179,115,0.40)' : 'rgba(196,136,77,0.38)',
+      borderColor: theme.border.bubbleSelf,
     },
     partner: {
+      // P5：语音气泡与文字气泡同规（对方 bubbleOther + 细边）。
       borderBottomLeftRadius: 7,
-      backgroundColor: themeColors.glassBubblePartner,
+      backgroundColor: theme.surface.bubbleOther,
       borderWidth: 1,
-      borderColor: themeColors.glassBorder,
+      borderColor: theme.border.subtle,
     },
     waveform: {
       position: 'relative',

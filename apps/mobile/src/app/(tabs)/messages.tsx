@@ -27,6 +27,7 @@ import { usePrototype } from '@/prototype/PrototypeContext';
 import type { MaMaiMessage } from '@/prototype/types';
 import { fonts, spacing, type ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 const CHAT_REFRESH_MS = 5_000;
 
@@ -123,8 +124,11 @@ export function MessagesScreenView({
   onOpenPartner: () => void;
   onOpenMaMaiSettings?: () => void;
 }) {
-  const { isDark, colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { isDark, colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, isDark, theme),
+    [themeColors, isDark, theme],
+  );
   const partnerTime = partnerSummary.latest
     ? formatChatTime(partnerSummary.latest.created_at, now)
     : '';
@@ -151,7 +155,7 @@ export function MessagesScreenView({
           onPress={onOpenMaMai}
           style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <GlassCard variant="secondary" style={styles.item}>
+          <GlassCard variant="secondary" level={1} style={styles.item}>
             <View style={styles.avatarWrap}>
               <MaMaiAvatar size={52} />
               {mamaiUnread ? (
@@ -178,7 +182,7 @@ export function MessagesScreenView({
             onPress={onOpenPartner}
             style={({ pressed }) => [pressed && styles.pressed]}
           >
-            <GlassCard variant="secondary" style={styles.item}>
+            <GlassCard variant="secondary" level={1} style={styles.item}>
               <View style={styles.avatarWrap}>
                 <UserAvatar
                   avatarKey={partnerAvatarKey}
@@ -229,196 +233,203 @@ export function MessagesScreenView({
         </View>
 
         {isPaired ? (
-          <GlassCard variant="secondary" style={styles.insightCard}>
-            <View style={styles.insightCardHeader}>
-              <View style={styles.insightCardTitleRow}>
-                <Ionicons name="pulse-outline" size={16} color={themeColors.amberAccentText} />
-                <Text style={styles.insightCardTitle}>麦麦沟通守护</Text>
-                <View
-                  style={[
-                    styles.statusPill,
-                    monitoringConsent?.monitoring_active && styles.statusPillActive,
-                  ]}
-                >
-                  <Text
+          <GlassCard variant="secondary" level={2}>
+            {/* L2 卡的 padding/gap 必须落在内层容器上：GlassSurface 把 style
+                作用于外层渐变边框，padding 会顶出 12px 渐变框、gap 会失效。 */}
+            <View style={styles.insightCard}>
+              <View style={styles.insightCardHeader}>
+                <View style={styles.insightCardTitleRow}>
+                  <Ionicons name="pulse-outline" size={16} color={themeColors.amberAccentText} />
+                  <Text style={styles.insightCardTitle}>麦麦沟通守护</Text>
+                  <View
                     style={[
-                      styles.statusPillText,
-                      monitoringConsent?.monitoring_active && styles.statusPillTextActive,
+                      styles.statusPill,
+                      monitoringConsent?.monitoring_active && styles.statusPillActive,
                     ]}
                   >
-                    {monitoringConsent?.monitoring_active
-                      ? '已生效'
-                      : monitoringConsent?.own_consent
-                        ? '等待伴侣'
-                        : '未开启'}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.statusPillText,
+                        monitoringConsent?.monitoring_active && styles.statusPillTextActive,
+                      ]}
+                    >
+                      {monitoringConsent?.monitoring_active
+                        ? '已生效'
+                        : monitoringConsent?.own_consent
+                          ? '等待伴侣'
+                          : '未开启'}
+                    </Text>
+                  </View>
                 </View>
+                {onOpenMaMaiSettings ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="设置麦麦沟通守护"
+                    onPress={onOpenMaMaiSettings}
+                  >
+                    <Text style={styles.insightActionText}>设置</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              {monitoringConsent?.monitoring_active ? (
+                latestStateCard ? (
+                  <View style={styles.stateAlertBox}>
+                    <Text numberOfLines={3} style={styles.stateAlertText}>
+                      {latestStateCard.content}
+                    </Text>
+                    {latestStateCard.signals && latestStateCard.signals.length > 0 ? (
+                      <View style={styles.reassuranceRow}>
+                        {latestStateCard.signals.slice(0, 2).map((signal) => (
+                          <View key={signal} style={styles.reassurancePill}>
+                            <Text style={styles.reassuranceText}>{signal}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+                    <View style={styles.stateAlertFooter}>
+                      <Text style={styles.stateAlertTime}>
+                        {formatChatTime(latestStateCard.created_at, now)}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="去麦麦聊聊"
+                        onPress={onOpenMaMai}
+                        style={({ pressed }) => [styles.inlineCta, pressed && styles.pressed]}
+                      >
+                        <Text style={styles.inlineCtaText}>去麦麦聊聊</Text>
+                        <Ionicons name="arrow-forward" size={12} color={themeColors.amberOn} />
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.calmStateWrap}>
+                    <Text style={styles.insightBody}>
+                      近期沟通平稳，麦麦正在安静守护你们的授权对话。
+                    </Text>
+                    <View style={styles.reassuranceRow}>
+                      {['每 5 轮轻度感知', '不读私密吐槽', '不回溯历史'].map((tag) => (
+                        <View key={tag} style={styles.reassurancePill}>
+                          <Text style={styles.reassuranceText}>{tag}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                )
+              ) : monitoringConsent?.own_consent ? (
+                <Text style={styles.insightBody}>
+                  你已开启沟通守护，等待 {partnerName} 同意后生效。
+                </Text>
+              ) : (
+                <View style={styles.insightPromptRow}>
+                  <Text style={[styles.insightBody, styles.insightPromptCopy]}>
+                    双方开启后，麦麦会在每 5 轮授权对话中轻度感知情绪升温或摩擦，仅私密提醒你。
+                  </Text>
+                  {onOpenMaMaiSettings ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="去开启沟通守护"
+                      onPress={onOpenMaMaiSettings}
+                      style={({ pressed }) => [styles.inlineCta, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.inlineCtaText}>去开启</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              )}
+              <Text style={styles.dualConsentLine}>
+                你：{monitoringConsent?.own_consent ? '已开启' : '未开启'} ·{' '}
+                {partnerName}：{monitoringConsent?.partner_consent ? '已开启' : '未开启'}
+              </Text>
+            </View>
+          </GlassCard>
+        ) : null}
+
+        <GlassCard variant="secondary" level={2}>
+          {/* 与守护卡同理：L2 卡的 padding/gap 落在内层容器上。 */}
+          <View style={styles.insightCard}>
+            <View style={styles.insightCardHeader}>
+              <View style={styles.insightCardTitleRow}>
+                <Ionicons name="sparkles-outline" size={16} color={themeColors.amberAccentText} />
+                <Text style={styles.insightCardTitle}>麦麦记住的偏好</Text>
+                {privateMemories.length > 0 ? (
+                  <View style={styles.countPill}>
+                    <Text style={styles.countPillText}>{privateMemories.length} 条</Text>
+                  </View>
+                ) : null}
               </View>
               {onOpenMaMaiSettings ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="设置麦麦沟通守护"
+                  accessibilityLabel="管理麦麦记住的偏好"
                   onPress={onOpenMaMaiSettings}
                 >
-                  <Text style={styles.insightActionText}>设置</Text>
+                  <Text style={styles.insightActionText}>管理</Text>
                 </Pressable>
               ) : null}
             </View>
 
-            {monitoringConsent?.monitoring_active ? (
-              latestStateCard ? (
-                <View style={styles.stateAlertBox}>
-                  <Text numberOfLines={3} style={styles.stateAlertText}>
-                    {latestStateCard.content}
-                  </Text>
-                  {latestStateCard.signals && latestStateCard.signals.length > 0 ? (
-                    <View style={styles.reassuranceRow}>
-                      {latestStateCard.signals.slice(0, 2).map((signal) => (
-                        <View key={signal} style={styles.reassurancePill}>
-                          <Text style={styles.reassuranceText}>{signal}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
-                  <View style={styles.stateAlertFooter}>
-                    <Text style={styles.stateAlertTime}>
-                      {formatChatTime(latestStateCard.created_at, now)}
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="去麦麦聊聊"
-                      onPress={onOpenMaMai}
-                      style={({ pressed }) => [styles.inlineCta, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.inlineCtaText}>去麦麦聊聊</Text>
-                      <Ionicons name="arrow-forward" size={12} color={themeColors.amberOn} />
-                    </Pressable>
-                  </View>
-                </View>
-              ) : (
-                <View style={styles.calmStateWrap}>
-                  <Text style={styles.insightBody}>
-                    近期沟通平稳，麦麦正在安静守护你们的授权对话。
-                  </Text>
-                  <View style={styles.reassuranceRow}>
-                    {['每 5 轮轻度感知', '不读私密吐槽', '不回溯历史'].map((tag) => (
-                      <View key={tag} style={styles.reassurancePill}>
-                        <Text style={styles.reassuranceText}>{tag}</Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              )
-            ) : monitoringConsent?.own_consent ? (
-              <Text style={styles.insightBody}>
-                你已开启沟通守护，等待 {partnerName} 同意后生效。
-              </Text>
-            ) : (
-              <View style={styles.insightPromptRow}>
-                <Text style={[styles.insightBody, styles.insightPromptCopy]}>
-                  双方开启后，麦麦会在每 5 轮授权对话中轻度感知情绪升温或摩擦，仅私密提醒你。
-                </Text>
-                {onOpenMaMaiSettings ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="去开启沟通守护"
-                    onPress={onOpenMaMaiSettings}
-                    style={({ pressed }) => [styles.inlineCta, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.inlineCtaText}>去开启</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            )}
-            <Text style={styles.dualConsentLine}>
-              你：{monitoringConsent?.own_consent ? '已开启' : '未开启'} ·{' '}
-              {partnerName}：{monitoringConsent?.partner_consent ? '已开启' : '未开启'}
-            </Text>
-          </GlassCard>
-        ) : null}
-
-        <GlassCard variant="secondary" style={styles.insightCard}>
-          <View style={styles.insightCardHeader}>
-            <View style={styles.insightCardTitleRow}>
-              <Ionicons name="sparkles-outline" size={16} color={themeColors.amberAccentText} />
-              <Text style={styles.insightCardTitle}>麦麦记住的偏好</Text>
-              {privateMemories.length > 0 ? (
-                <View style={styles.countPill}>
-                  <Text style={styles.countPillText}>{privateMemories.length} 条</Text>
-                </View>
-              ) : null}
-            </View>
-            {onOpenMaMaiSettings ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="管理麦麦记住的偏好"
-                onPress={onOpenMaMaiSettings}
-              >
-                <Text style={styles.insightActionText}>管理</Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          {visibleMemories.length > 0 ? (
-            <View style={styles.memoryList}>
-              {visibleMemories.map((item) => (
-                <View key={item.id} style={styles.memoryItemCard}>
-                  <View style={styles.memoryCategoryPill}>
-                    <Text style={styles.memoryCategoryText}>
-                      {MEMORY_CATEGORY_LABELS[item.category] ?? '沟通偏好'}
-                    </Text>
-                  </View>
-                  <Text numberOfLines={3} style={styles.memorySummaryText}>
-                    {item.summary}
-                  </Text>
-                </View>
-              ))}
-              <View style={styles.memoryFooterRow}>
-                <Text style={styles.memoryMoreText}>
-                  {remainingMemoryCount > 0
-                    ? `共记住 ${privateMemories.length} 条（还有 ${remainingMemoryCount} 条）· 伴侣不可见`
-                    : `共记住 ${privateMemories.length} 条 · 伴侣不可见`}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="补充偏好"
-                  onPress={onOpenMaMai}
-                  style={({ pressed }) => [styles.subtleCta, pressed && styles.pressed]}
-                >
-                  <Text style={styles.subtleCtaText}>补充偏好</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : (
-            <View style={styles.memoryEmptyWrap}>
-              <Text style={styles.insightBody}>
-                和麦麦聊天时，它会帮你私密记下这 3 类习惯，让每次表达更合拍：
-              </Text>
+            {visibleMemories.length > 0 ? (
               <View style={styles.memoryList}>
-                {[
-                  ['沟通偏好', '例：忙碌前先简单说一声，不用长篇回复'],
-                  ['情绪触发点', '例：很久没回且没说明时容易胡思乱想'],
-                  ['安抚方式', '例：委屈时先被听见和抱抱，不急着听道理'],
-                ].map(([label, sample]) => (
-                  <View key={label} style={styles.memoryItemCard}>
+                {visibleMemories.map((item) => (
+                  <View key={item.id} style={styles.memoryItemCard}>
                     <View style={styles.memoryCategoryPill}>
-                      <Text style={styles.memoryCategoryText}>{label}</Text>
+                      <Text style={styles.memoryCategoryText}>
+                        {MEMORY_CATEGORY_LABELS[item.category] ?? '沟通偏好'}
+                      </Text>
                     </View>
-                    <Text style={styles.memorySampleText}>{sample}</Text>
+                    <Text numberOfLines={3} style={styles.memorySummaryText}>
+                      {item.summary}
+                    </Text>
                   </View>
                 ))}
+                <View style={styles.memoryFooterRow}>
+                  <Text style={styles.memoryMoreText}>
+                    {remainingMemoryCount > 0
+                      ? `共记住 ${privateMemories.length} 条（还有 ${remainingMemoryCount} 条）· 伴侣不可见`
+                      : `共记住 ${privateMemories.length} 条 · 伴侣不可见`}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="补充偏好"
+                    onPress={onOpenMaMai}
+                    style={({ pressed }) => [styles.subtleCta, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.subtleCtaText}>补充偏好</Text>
+                  </Pressable>
+                </View>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="告诉麦麦我的习惯"
-                onPress={onOpenMaMai}
-                style={({ pressed }) => [styles.fullCta, pressed && styles.pressed]}
-              >
-                <Ionicons name="chatbubble-ellipses-outline" size={14} color={themeColors.amberOn} />
-                <Text style={styles.fullCtaText}>告诉麦麦我的习惯</Text>
-              </Pressable>
-            </View>
-          )}
+            ) : (
+              <View style={styles.memoryEmptyWrap}>
+                <Text style={styles.insightBody}>
+                  和麦麦聊天时，它会帮你私密记下这 3 类习惯，让每次表达更合拍：
+                </Text>
+                <View style={styles.memoryList}>
+                  {[
+                    ['沟通偏好', '例：忙碌前先简单说一声，不用长篇回复'],
+                    ['情绪触发点', '例：很久没回且没说明时容易胡思乱想'],
+                    ['安抚方式', '例：委屈时先被听见和抱抱，不急着听道理'],
+                  ].map(([label, sample]) => (
+                    <View key={label} style={styles.memoryItemCard}>
+                      <View style={styles.memoryCategoryPill}>
+                        <Text style={styles.memoryCategoryText}>{label}</Text>
+                      </View>
+                      <Text style={styles.memorySampleText}>{sample}</Text>
+                    </View>
+                  ))}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="告诉麦麦我的习惯"
+                  onPress={onOpenMaMai}
+                  style={({ pressed }) => [styles.fullCta, pressed && styles.pressed]}
+                >
+                  <Ionicons name="chatbubble-ellipses-outline" size={14} color={themeColors.amberOn} />
+                  <Text style={styles.fullCtaText}>告诉麦麦我的习惯</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
         </GlassCard>
       </View>
     </Screen>
@@ -579,7 +590,7 @@ export default function MessagesScreen() {
   );
 }
 
-const createStyles = (colors: ThemeColors, isDark: boolean) =>
+const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme) =>
   StyleSheet.create({
     screen: {
       gap: spacing.x4,
@@ -696,7 +707,9 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       fontFamily: fonts.body,
       fontSize: 10,
     },
+    // L2 卡的内层容器：padding/gap 落在这里（见守护卡/偏好卡处的注释）。
     insightCard: {
+      flex: 1,
       padding: spacing.x3,
       gap: spacing.x2,
     },
@@ -719,7 +732,7 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       fontWeight: '700',
     },
     insightActionText: {
-      color: colors.amberAccentText,
+      color: theme.text.accent,
       fontFamily: fonts.body,
       fontSize: 12,
       fontWeight: '600',
@@ -733,8 +746,8 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       borderColor: colors.glassBorder,
     },
     statusPillActive: {
-      backgroundColor: 'rgba(134, 190, 169, 0.18)',
-      borderColor: 'rgba(134, 190, 169, 0.45)',
+      backgroundColor: theme.semantic.activeBg,
+      borderColor: theme.semantic.activeBorder,
     },
     statusPillText: {
       color: colors.inkSoft,
@@ -743,7 +756,7 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       fontWeight: '700',
     },
     statusPillTextActive: {
-      color: colors.mintDark,
+      color: theme.semantic.activeText,
     },
     insightBody: {
       color: colors.inkSoft,
@@ -813,9 +826,9 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       paddingHorizontal: 8,
       paddingVertical: 3,
       borderRadius: 8,
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 250, 243, 0.72)',
+      backgroundColor: theme.surface.nested,
       borderWidth: 1,
-      borderColor: colors.glassBorder,
+      borderColor: theme.border.subtle,
     },
     reassuranceText: {
       color: colors.inkSoft,
@@ -843,9 +856,9 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     memoryItemCard: {
       padding: spacing.x2,
       borderRadius: 12,
-      backgroundColor: isDark ? 'rgba(24, 20, 17, 0.56)' : 'rgba(255, 250, 244, 0.72)',
+      backgroundColor: theme.surface.nested,
       borderWidth: 1,
-      borderColor: colors.line,
+      borderColor: theme.border.subtle,
       gap: 4,
       alignItems: 'flex-start',
     },
@@ -890,10 +903,12 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       paddingHorizontal: 10,
       paddingVertical: 4,
       borderRadius: 9,
-      backgroundColor: colors.amberSoft,
+      backgroundColor: theme.surface.l1,
+      borderWidth: 1,
+      borderColor: theme.border.subtle,
     },
     subtleCtaText: {
-      color: colors.amberAccentText,
+      color: theme.text.accent,
       fontFamily: fonts.body,
       fontSize: 11,
       fontWeight: '600',

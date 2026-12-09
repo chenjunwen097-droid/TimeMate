@@ -11,10 +11,14 @@ import { usePrototype } from '@/prototype/PrototypeContext';
 import { ROOM_OVERVIEW_COVER } from '@/room/roomConfig';
 import { fonts, spacing, type ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 export default function ExploreScreen() {
-  const { isDark, colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { isDark, colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, isDark, theme),
+    [themeColors, isDark, theme],
+  );
   const { commonMemories } = usePrototype();
   const { height } = useWindowDimensions();
   const compact = height < 760;
@@ -43,7 +47,7 @@ export default function ExploreScreen() {
           onPress={() => router.push('/room' as Href)}
           style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <GlassCard variant="primary" style={styles.roomGlass}>
+          <GlassCard variant="primary" level={3} style={styles.roomGlass}>
             <View style={styles.roomInner}>
               <View style={[styles.roomCoverWrap, !compact && styles.roomCoverWrapTall]}>
                 <Image
@@ -55,8 +59,13 @@ export default function ExploreScreen() {
                   colors={['rgba(18,14,11,0.06)', 'rgba(18,14,11,0.48)']}
                   style={StyleSheet.absoluteFill}
                 />
+                {/* P4：48dp 垂直遮罩渐变，消解插画底边与下方文案区的硬切线（ui.md §4.2）。 */}
+                <LinearGradient
+                  colors={['transparent', isDark ? '#241A12' : '#FAF0E4']}
+                  style={styles.roomCoverScrim}
+                />
                 <View style={[styles.photoBadge, styles.roomCoverBadge]}>
-                  <Ionicons name="sparkles" size={12} color="#FFD28D" />
+                  <Ionicons name="sparkles" size={12} color="#FFF5E6" />
                   <Text style={styles.photoBadgeText}>暖灯书房 · 暗房胶片</Text>
                 </View>
               </View>
@@ -67,7 +76,7 @@ export default function ExploreScreen() {
                 </Text>
                 <View style={styles.inlineAction}>
                   <Text style={styles.inlineActionText}>推门进入</Text>
-                  <Ionicons name="arrow-forward" size={15} color={themeColors.amberAccentText} />
+                  <Ionicons name="arrow-forward" size={15} color={theme.text.accent} />
                 </View>
               </View>
             </View>
@@ -80,7 +89,7 @@ export default function ExploreScreen() {
           onPress={() => router.push('/memories')}
           style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <GlassCard variant="secondary" style={styles.featureCard}>
+          <GlassCard variant="secondary" level={2} style={styles.featureCard}>
             <View style={styles.memoryTopRow}>
               <View style={styles.badge}>
                 <Ionicons name="images-outline" size={12} color={themeColors.amberAccentText} />
@@ -122,7 +131,7 @@ export default function ExploreScreen() {
 
             <View style={styles.inlineActionTight}>
               <Text style={styles.inlineActionText}>翻开回忆</Text>
-              <Ionicons name="arrow-forward" size={15} color={themeColors.amberAccentText} />
+              <Ionicons name="arrow-forward" size={15} color={theme.text.accent} />
             </View>
           </GlassCard>
         </Pressable>
@@ -131,7 +140,7 @@ export default function ExploreScreen() {
   );
 }
 
-const createStyles = (colors: ThemeColors, isDark: boolean) =>
+const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme) =>
   StyleSheet.create({
     exploreLayout: {
       flex: 1,
@@ -180,6 +189,13 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       width: '100%',
       height: '100%',
     },
+    roomCoverScrim: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: 48,
+    },
     roomCoverBadge: {
       position: 'absolute',
       left: spacing.x3,
@@ -193,12 +209,13 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       paddingHorizontal: 10,
       paddingVertical: 5,
       borderRadius: 14,
-      backgroundColor: 'rgba(22, 18, 15, 0.72)',
+      // P4：深浅模式通用深棕半透明磨砂胶囊（ui.md §4.2）。
+      backgroundColor: 'rgba(24, 17, 11, 0.68)',
       borderWidth: 1,
       borderColor: 'rgba(221, 161, 94, 0.42)',
     },
     photoBadgeText: {
-      color: '#FFD28D',
+      color: '#FFF5E6',
       fontFamily: fonts.body,
       fontSize: 11,
       fontWeight: '600',
@@ -226,9 +243,10 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       paddingHorizontal: 10,
       paddingVertical: 5,
       borderRadius: 12,
-      backgroundColor: isDark ? 'rgba(255, 248, 240, 0.06)' : 'rgba(255, 250, 243, 0.65)',
+      // P4：内嵌凹槽用 surface.nested（ui.md §4.2）。
+      backgroundColor: theme.surface.nested,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 248, 240, 0.10)' : colors.line,
+      borderColor: theme.border.subtle,
     },
     memoryStatText: {
       color: colors.inkSoft,
@@ -243,9 +261,10 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       paddingHorizontal: spacing.x3,
       paddingVertical: spacing.x2,
       borderRadius: 12,
-      backgroundColor: isDark ? 'rgba(22, 18, 15, 0.48)' : 'rgba(255, 248, 238, 0.72)',
+      // P4：内嵌「最近珍藏」条用 surface.nested（ui.md §4.2）。
+      backgroundColor: theme.surface.nested,
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(221, 161, 94, 0.18)' : colors.warmBorder,
+      borderColor: theme.border.subtle,
     },
     latestTag: {
       paddingHorizontal: 7,
@@ -316,7 +335,8 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       marginTop: spacing.x2,
     },
     inlineActionText: {
-      color: colors.amberAccentText,
+      // P4：「推门进入」「翻开回忆」统一用品牌强调色 text.accent（ui.md §4.2）。
+      color: theme.text.accent,
       fontFamily: fonts.body,
       fontSize: 12,
       fontWeight: '700',

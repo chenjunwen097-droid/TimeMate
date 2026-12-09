@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Reanimated, {
   Easing,
   useAnimatedStyle,
@@ -13,6 +13,7 @@ import Reanimated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { assignSharedValue } from './keyboardSync';
+import { GlassSurface } from './ui/GlassSurface';
 import { fonts } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -29,7 +30,10 @@ const tabMeta: Record<string, { label: string; icon: keyof typeof Ionicons.glyph
 
 export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
-  const { isDark, colors, gradients } = useTheme();
+  // P5：L2 药丸磨砂玻璃。选中胶囊渐变用 theme.accent.tabActive
+  //（token 值与 ui.md §3.4 字面值完全一致：深 #DDB579→#DBB071 /
+  // 浅 #F9D18E→#FADCA9，内字 theme.text.onTabActive）。
+  const { isDark, colors, theme } = useTheme();
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const hasPositionedRef = useRef(false);
   const prevWidthRef = useRef(0);
@@ -85,91 +89,23 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarPr
             setTabBarWidth(width);
           }
         }}
-        style={[
-          styles.tabBar,
-          Platform.OS === 'web'
-            ? ({
-                backdropFilter: 'blur(28px) saturate(140%)',
-                WebkitBackdropFilter: 'blur(28px) saturate(140%)',
-                boxShadow: isDark
-                  ? '-8px 6px 32px rgba(245, 178, 84, 0.26), 0 0 26px rgba(245, 176, 82, 0.18), 0 14px 32px rgba(0, 0, 0, 0.44)'
-                  : '0 12px 28px rgba(120, 83, 43, 0.14)',
-              } as unknown as ViewStyle)
-            : {
-                borderWidth: 1,
-                borderColor: colors.glassBorder,
-                shadowColor: isDark ? '#F5B052' : '#78532B',
-                shadowOpacity: isDark ? 0.32 : 0.12,
-              },
-        ]}
+        style={[styles.tabBar]}
       >
-        <View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, styles.tabBarClip]}
-        >
-          <LinearGradient
-            colors={gradients.tabBarGlass}
-            style={StyleSheet.absoluteFill}
-          />
-          {Platform.OS === 'web' && isDark ? (
-            <>
-              <View
-                style={[
-                  styles.tabCornerGlowLeft,
-                  {
-                    mixBlendMode: 'screen',
-                    backgroundImage:
-                      'radial-gradient(circle at 0% 0%, rgba(255, 194, 96, 0.28) 0%, transparent 70%)',
-                  } as unknown as ViewStyle,
-                ]}
-              />
-              <View
-                style={[
-                  styles.tabCornerGlowRight,
-                  {
-                    mixBlendMode: 'screen',
-                    backgroundImage:
-                      'radial-gradient(circle at 100% 100%, rgba(255, 194, 96, 0.26) 0%, transparent 70%)',
-                  } as unknown as ViewStyle,
-                ]}
-              />
-            </>
-          ) : null}
-        </View>
-        {Platform.OS === 'web' ? (
-          <View
-            pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                borderRadius: 32,
-                padding: 1,
-                backgroundImage: isDark
-                  ? 'linear-gradient(135deg, rgba(255, 224, 160, 0.78) 0%, rgba(235, 178, 104, 0.20) 28%, rgba(235, 178, 104, 0.14) 68%, rgba(255, 204, 118, 0.58) 100%)'
-                  : 'linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(237, 224, 206, 0.45) 30%, rgba(237, 224, 206, 0.35) 70%, rgba(255, 246, 232, 0.85) 100%)',
-                WebkitMask:
-                  'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                WebkitMaskComposite: 'xor',
-                maskComposite: 'exclude',
-              } as unknown as ViewStyle,
-            ]}
-          />
-        ) : null}
+        {/* P5：L2 药丸磨砂玻璃底层（GlassSurface：135° 镜面描边 + 左上单向
+            微光 + surface.l2）。外层 View 保留布局与 onLayout 测宽，玻璃层
+            仅作背景；旧的 tabBarGlass 渐变、双角光斑与 Web 描边遮罩已删除。
+            注意：GlassSurface 本身无 Web backdrop blur，Web 端磨砂感
+            较旧版弱一档（P2 已接受的取舍）。 */}
+        <GlassSurface theme={theme} level={2} radius={32} style={StyleSheet.absoluteFill}>
+          {null}
+        </GlassSurface>
         {tabBarWidth > 0 ? (
           <Reanimated.View
             pointerEvents="none"
-            style={[
-              styles.slidingPill,
-              Platform.OS === 'web' && isDark
-                ? ({
-                    boxShadow: '0 0 20px 3px rgba(248, 190, 96, 0.58)',
-                  } as unknown as ViewStyle)
-                : undefined,
-              pillAnimatedStyle,
-            ]}
+            style={[styles.slidingPill, pillAnimatedStyle]}
           >
             <LinearGradient
-              colors={gradients.tabPill}
+              colors={theme.accent.tabActive}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={StyleSheet.absoluteFill}
@@ -202,20 +138,14 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarPr
               <View
                 style={[
                   styles.iconWrap,
-                  focused && tabBarWidth === 0 && { backgroundColor: colors.amber },
+                  focused && tabBarWidth === 0 && { backgroundColor: theme.accent.tabActive[0] },
                   focused && styles.iconWrapScaleFocused,
                 ]}
               >
                 <Ionicons
                   name={meta.icon}
                   size={20}
-                  color={
-                    focused
-                      ? isDark
-                        ? '#FFF8EE'
-                        : colors.amberOn
-                      : colors.inkSoft
-                  }
+                  color={focused ? theme.text.onTabActive : colors.inkSoft}
                 />
               </View>
               <Text
@@ -256,27 +186,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: TAB_BAR_HORIZONTAL_PADDING,
     flexDirection: 'row',
     alignItems: 'center',
-    shadowOffset: { width: 0, height: 14 },
-    shadowRadius: 24,
-    elevation: 10,
-  },
-  tabBarClip: {
-    borderRadius: 32,
-    overflow: 'hidden',
-  },
-  tabCornerGlowLeft: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 110,
-    height: 68,
-  },
-  tabCornerGlowRight: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 110,
-    height: 68,
+    // P5：阴影与描边改由内层 GlassSurface（theme.shadow.card + 镜面描边）提供。
   },
   slidingPill: {
     position: 'absolute',

@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -6,7 +7,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   PageHeader,
-  PrimaryButton,
   Screen,
   SecondaryButton,
 } from '@/components/AppChrome';
@@ -16,10 +16,11 @@ import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 export default function CapsuleResultScreen() {
-  const { colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { colors: themeColors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, theme), [themeColors, theme]);
   const {
     capsuleResult,
     capsuleSent,
@@ -49,6 +50,7 @@ export default function CapsuleResultScreen() {
     capsuleVoiceDurationMs !== null &&
     capsuleVoiceDurationMs > 0 &&
     capsuleResult.trim().length > 0;
+  const sendEnabled = canSend && !sending && !capsuleSent;
   const voiceSeconds =
     sentSnapshot?.voiceSeconds ??
     Math.max(1, Math.round((capsuleVoiceDurationMs ?? 1000) / 1000));
@@ -153,7 +155,7 @@ export default function CapsuleResultScreen() {
             onPress={() => setPreviewOpened(true)}
             style={({ pressed }) => [pressed && styles.pressed]}
           >
-            <GlassCard variant="primary" style={styles.sealedBox}>
+            <GlassCard variant="primary" level={3} style={styles.sealedBox}>
               <CapsuleArtifact
                 sealed
                 opened={false}
@@ -167,15 +169,15 @@ export default function CapsuleResultScreen() {
             </GlassCard>
           </Pressable>
         ) : (
-          <GlassCard variant="secondary" style={styles.previewCard}>
+          <GlassCard variant="secondary" level={2} style={styles.previewCard}>
             <View style={styles.previewHeader}>
               <View style={styles.badge}>
-                <Ionicons name="sparkles" size={13} color={themeColors.amberAccentText} />
+                <Ionicons name="sparkles" size={13} color={theme.text.accent} />
                 <Text style={styles.badgeText}>情感胶囊</Text>
               </View>
               {showVoiceTag ? (
                 <View style={styles.voiceTag}>
-                  <Ionicons name="mic-outline" size={13} color={themeColors.inkSoft} />
+                  <Ionicons name="mic-outline" size={13} color={theme.text.secondary} />
                   <Text style={styles.voiceTagText}>源自 {voiceSeconds}″ 真实语音</Text>
                 </View>
               ) : null}
@@ -200,7 +202,7 @@ export default function CapsuleResultScreen() {
                         : 'play'
                     }
                     size={16}
-                    color={themeColors.amberOn}
+                    color={theme.text.onCta}
                   />
                 </View>
                 <View style={styles.audioCopy}>
@@ -226,7 +228,7 @@ export default function CapsuleResultScreen() {
               }}
               style={styles.resealLink}
             >
-              <Ionicons name="lock-closed-outline" size={13} color={themeColors.inkSoft} />
+              <Ionicons name="lock-closed-outline" size={13} color={theme.text.secondary} />
               <Text style={styles.resealText}>重新合上封蜡</Text>
             </Pressable>
           </GlassCard>
@@ -235,7 +237,7 @@ export default function CapsuleResultScreen() {
 
       {sealedToast ? (
         <View style={styles.sealedToast}>
-          <Ionicons name="paper-plane" size={14} color={themeColors.amberAccentText} />
+          <Ionicons name="paper-plane" size={14} color={theme.text.accent} />
           <Text style={styles.sealedToastText}>封蜡落印 · 正在飞往你们的对话</Text>
         </View>
       ) : null}
@@ -264,19 +266,47 @@ export default function CapsuleResultScreen() {
             router.back();
           }}
         />
-        <PrimaryButton
-          flex
-          label={capsuleSent ? '已发送' : sending ? '正在封缄送出…' : '发送给 TA'}
-          icon="paper-plane-outline"
-          disabled={!canSend || sending || capsuleSent}
+        <Pressable
+          accessibilityRole="button"
+          disabled={!sendEnabled}
           onPress={() => void submit()}
-        />
+          style={({ pressed }) => [
+            styles.sendCta,
+            {
+              backgroundColor: sendEnabled ? 'transparent' : theme.accent.ctaDisabledBg,
+            },
+            sendEnabled && theme.shadow.ctaBloom,
+            pressed && sendEnabled && styles.sendCtaPressed,
+          ]}
+        >
+          {sendEnabled ? (
+            <LinearGradient
+              colors={theme.accent.cta}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
+          <Ionicons
+            name="paper-plane-outline"
+            size={18}
+            color={sendEnabled ? theme.text.onCta : theme.accent.ctaDisabledText}
+          />
+          <Text
+            style={[
+              styles.sendCtaText,
+              { color: sendEnabled ? theme.text.onCta : theme.accent.ctaDisabledText },
+            ]}
+          >
+            {capsuleSent ? '已发送' : sending ? '正在封缄送出…' : '发送给 TA'}
+          </Text>
+        </Pressable>
       </View>
     </Screen>
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   StyleSheet.create({
     screen: {
       gap: spacing.x3,
@@ -293,14 +323,14 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.x3,
     },
     sealedTitle: {
-      color: colors.ink,
+      color: theme.text.primary,
       fontFamily: fonts.display,
       fontSize: 17,
       fontWeight: '700',
       textAlign: 'center',
     },
     sealedDesc: {
-      color: colors.inkSoft,
+      color: theme.text.secondary,
       fontFamily: fonts.body,
       fontSize: 12,
       lineHeight: 19,
@@ -325,7 +355,7 @@ const createStyles = (colors: ThemeColors) =>
       minHeight: 28,
     },
     badgeText: {
-      color: colors.amberAccentText,
+      color: theme.text.accent,
       fontFamily: fonts.body,
       fontSize: 11,
       fontWeight: '700',
@@ -336,7 +366,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: 4,
     },
     voiceTagText: {
-      color: colors.inkSoft,
+      color: theme.text.secondary,
       fontFamily: fonts.body,
       fontSize: 11,
     },
@@ -345,16 +375,16 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       gap: spacing.x3,
       borderRadius: radius.medium,
-      backgroundColor: colors.surfaceRaised,
+      backgroundColor: theme.surface.nested,
       borderWidth: 1,
-      borderColor: colors.line,
+      borderColor: theme.border.subtle,
       padding: spacing.x3,
     },
     audioPlayCircle: {
       width: 34,
       height: 34,
       borderRadius: 17,
-      backgroundColor: colors.amber,
+      backgroundColor: theme.accent.cta[1],
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -363,18 +393,18 @@ const createStyles = (colors: ThemeColors) =>
       gap: 2,
     },
     audioTitle: {
-      color: colors.ink,
+      color: theme.text.primary,
       fontFamily: fonts.body,
       fontSize: 13,
       fontWeight: '600',
     },
     audioMeta: {
-      color: colors.inkSoft,
+      color: theme.text.secondary,
       fontFamily: fonts.body,
       fontSize: 11,
     },
     resultText: {
-      color: colors.ink,
+      color: theme.text.primary,
       fontFamily: fonts.body,
       fontSize: 16,
       lineHeight: 26,
@@ -387,7 +417,7 @@ const createStyles = (colors: ThemeColors) =>
       paddingTop: spacing.x1,
     },
     resealText: {
-      color: colors.inkSoft,
+      color: theme.text.secondary,
       fontFamily: fonts.body,
       fontSize: 11,
     },
@@ -402,13 +432,13 @@ const createStyles = (colors: ThemeColors) =>
       paddingVertical: 6,
     },
     sealedToastText: {
-      color: colors.amberAccentText,
+      color: theme.text.accent,
       fontFamily: fonts.body,
       fontSize: 12,
       fontWeight: '700',
     },
     hint: {
-      color: colors.inkSoft,
+      color: theme.text.secondary,
       fontFamily: fonts.body,
       fontSize: 11,
       lineHeight: 17,
@@ -418,6 +448,26 @@ const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.x3,
+    },
+    sendCta: {
+      flex: 1,
+      minHeight: 50,
+      borderRadius: radius.pill,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.x2,
+      overflow: 'hidden',
+    },
+    sendCtaText: {
+      fontFamily: fonts.body,
+      fontSize: 15,
+      lineHeight: 22,
+      fontWeight: '700',
+    },
+    sendCtaPressed: {
+      opacity: 0.9,
+      transform: [{ scale: 0.985 }],
     },
     error: {
       color: colors.danger,

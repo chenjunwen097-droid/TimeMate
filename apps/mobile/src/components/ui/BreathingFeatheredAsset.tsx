@@ -85,6 +85,12 @@ export function FeatheredAsset({
 /**
  * Adds a smooth ambient breathing halo behind lossless RGBA assets,
  * keeping the foreground silhouette sharp while blending warmth into GlassCard.
+ *
+ * P2 无损融底：对未抠图的均匀底色 RGB 资产（首页 4 张功能图标），
+ * 用 `blendMode="lighten"`（深色深底）或 `"multiply"`（浅色白底）让底色
+ * 在渲染阶段自然消失，不再做硬阈值抠图。底色均匀且对象约占画面 72%，
+ * 混合模式已足以让方形边缘不可见，故不另加 SVG 径向羽化遮罩
+ * （见 .scratch/ui-polish/p2.md）。
  */
 export function BreathingFeatheredAsset({
   source,

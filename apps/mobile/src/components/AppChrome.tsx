@@ -22,6 +22,7 @@ import {
   useKeyboardMetrics,
 } from './keyboardOverlap';
 import { AmbientGlowField } from './LivingAmberGlow';
+import { BackButton } from './ui/BackButton';
 import { colors, fonts, radius, shadow, spacing, typeScale } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -114,25 +115,8 @@ export function PageHeader({ title, subtitle, back = true, onBack, right }: Page
   return (
     <View style={styles.pageHeader}>
       <View style={styles.headerSide}>
-        {back ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="返回"
-            hitSlop={8}
-            onPress={onBack ?? (() => router.back())}
-            style={({ pressed }) => [
-              styles.iconButton,
-              {
-                backgroundColor: themeColors.glassSurface,
-                borderColor: themeColors.glassBorder,
-                borderTopColor: themeColors.glassHighlight,
-              },
-              pressed && styles.pressed,
-            ]}
-          >
-            <Ionicons name="chevron-back" size={21} color={themeColors.ink} />
-          </Pressable>
-        ) : null}
+        {/* P5：返回按钮收敛为共享 BackButton（38×38 L1 静谧玻璃）。 */}
+        {back ? <BackButton onPress={onBack ?? (() => router.back())} /> : null}
       </View>
       <View style={styles.headerTitleBlock}>
         <Text style={[styles.pageTitle, { color: themeColors.ink }]}>{title}</Text>
@@ -284,7 +268,7 @@ export function IconButton({
   onPress: () => void;
   tint?: string;
 }) {
-  const { colors: themeColors } = useTheme();
+  const { colors: themeColors, theme } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -294,9 +278,10 @@ export function IconButton({
       style={({ pressed }) => [
         styles.iconButton,
         {
-          backgroundColor: tint ?? themeColors.surfaceRaised,
-          borderColor: themeColors.glassBorder,
-          borderTopColor: themeColors.glassHighlight,
+          // P5：与 BackButton 同款 L1 静谧玻璃（38×38，见 styles.iconButton），
+          // 去掉旧的顶部高光边；tint 仍可覆盖底色。
+          backgroundColor: tint ?? theme.surface.l1,
+          borderColor: theme.border.subtle,
         },
         pressed && styles.pressed,
       ]}
@@ -647,9 +632,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   iconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
+    // P5：与 BackButton 对齐，38×38、borderRadius 13 的 L1 静谧玻璃。
+    width: 38,
+    height: 38,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

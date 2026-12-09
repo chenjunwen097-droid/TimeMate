@@ -36,6 +36,7 @@ import {
   Screen,
 } from '@/components/AppChrome';
 import { CapsuleArtifact } from '@/components/Illustrations';
+import { BackButton } from '@/components/ui/BackButton';
 import {
   composerBottomPadding,
   useKeyboardMetrics,
@@ -96,6 +97,7 @@ import type {
 } from '@/status/types';
 import { fonts, radius, spacing, ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 import { copyToClipboard } from '@/utils/clipboard';
 import {
   useDeferredVoicePlayback,
@@ -327,8 +329,11 @@ const ConversationStatusStrip = memo(function ConversationStatusStrip({
   statusRefreshMs: number;
   onOpenSheet: () => void;
 }) {
-  const { colors: themeColors, isDark } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { colors: themeColors, isDark, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, isDark, theme),
+    [themeColors, isDark, theme],
+  );
   const [, setStatusClockTick] = useState(0);
 
   useEffect(() => {
@@ -361,7 +366,7 @@ const ConversationStatusStrip = memo(function ConversationStatusStrip({
   return (
     <View style={styles.statusStrip}>
       <View style={styles.statusCopy}>
-        <Ionicons name="alarm-outline" size={16} color={themeColors.lavenderDark} />
+        <Ionicons name="alarm-outline" size={16} color={theme.text.accent} />
         <View style={styles.statusTextBlock}>
           {hasStatusTransport ? (
             remotePartnerStatusText || remoteOwnStatusText ? (
@@ -425,8 +430,11 @@ export function ConversationScreen({
     refreshCommonMemories,
   } = usePrototype();
   const cacheKey = buildPartnerCacheKey(currentUserId, partnerName);
-  const { colors: themeColors, isDark } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { colors: themeColors, isDark, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, isDark, theme),
+    [themeColors, isDark, theme],
+  );
   const [initialCachedMessages] = useState<RealtimeMessage[] | null>(() =>
     process.env.JEST_WORKER_ID ? null : getCachedPartnerMessages(cacheKey),
   );
@@ -1841,11 +1849,11 @@ export function ConversationScreen({
         <VoicePlaybackBridge onChange={handleVoicePlaybackChange} />
       ) : null}
       <View style={styles.flex}>
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.chatDimVeil]} />
         <View style={styles.topChrome}>
           <View style={styles.header}>
-            <Pressable accessibilityLabel="返回" onPress={() => router.back()} style={styles.headerButton}>
-              <Ionicons name="chevron-back" size={22} color={themeColors.ink} />
-            </Pressable>
+            {/* P5：返回按钮收敛为共享 BackButton（38×38 L1 静谧玻璃）。 */}
+            <BackButton onPress={() => router.back()} />
             <View style={styles.partnerIdentity}>
               <View style={styles.partnerAvatar}>
                 <UserAvatar
@@ -3275,8 +3283,11 @@ const VideoThumbnailBubble = memo(function VideoThumbnailBubble({
   url: string | null;
   durationMs: number;
 }) {
-  const { colors: themeColors, isDark } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { colors: themeColors, isDark, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, isDark, theme),
+    [themeColors, isDark, theme],
+  );
   return (
     <View accessibilityLabel="视频消息封面" style={styles.videoThumbnail}>
       {url ? <VideoThumbnailPreview url={url} /> : null}
@@ -3294,10 +3305,29 @@ const VideoThumbnailBubble = memo(function VideoThumbnailBubble({
   );
 });
 
-function createStyles(themeColors: ThemeColors, isDark: boolean) {
+/** P4：把 6 位 hex 转成指定透明度的 rgba（输入栏与页面底色做半透明融合用）。 */
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMateTheme) {
   return StyleSheet.create({
   flex: {
     flex: 1,
+  },
+  // P4 私聊页 L0 遮光罩：本页没有可缩放的光斑组件（背景是 Screen 的烘焙
+  // silk 图，属共享组件不在本次范围），故在内容层下垫一层画布底色，
+  // 把光斑强度压到 tokens 的设计值：有效光斑 ≈ orbs[0].opacity ×
+  // chatOrbOpacityScale，深色 0.72×0.35≈0.25、浅色 0.85×0.50=0.43，
+  // 约等于 spec 上限（深 ≤0.25 / 浅 ≤0.45，深色多 0.002，属取整误差）；
+  // token 本身未改动。
+  chatDimVeil: {
+    backgroundColor: theme.bg.baseGradient[0],
+    opacity: 1 - theme.bg.orbs[0].opacity * theme.bg.chatOrbOpacityScale,
   },
   listStage: {
     flex: 1,
@@ -3356,7 +3386,13 @@ function createStyles(themeColors: ThemeColors, isDark: boolean) {
   },
   composerLayer: {
     zIndex: 5,
-    backgroundColor: 'transparent',
+    // P4：输入栏贴底，背景与页面底色 88% 半透明融合（spec 85%–92%），
+    // 上方仅留 0.5px 极细暖色分割线。注意：内层 MessageComposer 的
+    // root 仍会盖一层 glassSurfaceStrong（该文件不在本次范围），
+    // 分割线与预览区背景由此处保证。
+    backgroundColor: hexToRgba(theme.bg.baseGradient[1], 0.88),
+    borderTopWidth: 0.5,
+    borderTopColor: theme.border.subtle,
   },
   header: {
     minHeight: 68,
@@ -3399,15 +3435,17 @@ function createStyles(themeColors: ThemeColors, isDark: boolean) {
     justifyContent: 'center',
   },
   onlineDot: {
+    // P4：8dp 在线绿点（theme.semantic.activeText），外圈 1.5px 画布底色
+    // 描边（theme.bg.baseGradient[0]）防与头像粘连。
     position: 'absolute',
     right: 0,
     bottom: 1,
-    width: 11,
-    height: 11,
-    borderRadius: 6,
-    backgroundColor: themeColors.mint,
-    borderWidth: 2,
-    borderColor: themeColors.desk,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: theme.semantic.activeText,
+    borderWidth: 1.5,
+    borderColor: theme.bg.baseGradient[0],
   },
   partnerName: {
     color: themeColors.ink,
@@ -3423,13 +3461,14 @@ function createStyles(themeColors: ThemeColors, isDark: boolean) {
     lineHeight: 14,
   },
   statusStrip: {
+    // P4：沟通状态提示条归入 L1 静谧层（theme.surface.l1 + 细边），无亮斑。
     marginHorizontal: spacing.x5,
     minHeight: 42,
     borderRadius: 14,
     paddingHorizontal: spacing.x3,
-    backgroundColor: themeColors.glassSurface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -3451,7 +3490,8 @@ function createStyles(themeColors: ThemeColors, isDark: boolean) {
     fontWeight: '600',
   },
   statusAction: {
-    color: themeColors.amberAccentText,
+    // P4：「调整」用品牌强调色 theme.text.accent。
+    color: theme.text.accent,
     fontFamily: fonts.body,
     fontSize: 11,
     fontWeight: '700',
@@ -3669,16 +3709,20 @@ function createStyles(themeColors: ThemeColors, isDark: boolean) {
     borderRadius: 20,
   },
   partnerBubble: {
+    // P4：对方气泡用 theme.surface.bubbleOther + L1 细边；严禁模糊滤镜
+    // 与角落亮斑（本文件气泡本就无此二者，改后仍无）。
     borderBottomLeftRadius: 7,
-    backgroundColor: themeColors.glassBubblePartner,
+    backgroundColor: theme.surface.bubbleOther,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
   },
   myBubble: {
+    // P4：我方气泡用 theme.surface.bubbleSelf + 细金边
+    // theme.border.bubbleSelf。
     borderBottomRightRadius: 7,
-    backgroundColor: themeColors.glassBubbleMine,
+    backgroundColor: theme.surface.bubbleSelf,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(232,179,115,0.40)' : 'rgba(196,136,77,0.38)',
+    borderColor: theme.border.bubbleSelf,
   },
   stickerBubble: {
     backgroundColor: 'transparent',
@@ -3687,14 +3731,24 @@ function createStyles(themeColors: ThemeColors, isDark: boolean) {
     paddingVertical: 0,
   },
   mediaBubble: {
+    // P4：图片消息固定圆角 16；浅色加极轻暖棕投影，深色加 0.5px
+    // 极细半透明白边，防止暗色照片融入背景。
+    // 注意：overflow: hidden（圆角裁剪必需）会在 iOS 上裁掉外投影，
+    // 浅色阴影以 Android elevation 为准，属平台限制，见 p4-c 记录。
     backgroundColor: 'transparent',
-    borderWidth: 0,
+    borderWidth: isDark ? 0.5 : 0,
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.35)' : 'transparent',
     paddingHorizontal: 0,
     paddingVertical: 0,
     borderRadius: 16,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
     overflow: 'hidden',
+    shadowColor: '#B88450',
+    shadowOpacity: isDark ? 0 : 0.14,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: isDark ? 0 : 2,
   },
   videoThumbnail: {
     width: 220,
@@ -3750,7 +3804,8 @@ function createStyles(themeColors: ThemeColors, isDark: boolean) {
     lineHeight: 22,
   },
   myMessageText: {
-    color: themeColors.ink,
+    // P4：我方气泡文字用 theme.text.primary（浅色为深棕字）。
+    color: theme.text.primary,
   },
   capsuleMessage: {
     gap: 6,
@@ -3828,7 +3883,8 @@ function createStyles(themeColors: ThemeColors, isDark: boolean) {
   messageImage: {
     width: 220,
     height: 180,
-    borderRadius: radius.medium,
+    // P4：图片消息固定圆角 16（外层 mediaBubble 同为 16 并裁剪）。
+    borderRadius: 16,
   },
   attachmentCard: {
     minWidth: 210,

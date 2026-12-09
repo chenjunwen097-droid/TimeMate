@@ -7,7 +7,6 @@ import { useAuth } from '@/auth/AuthContext';
 import {
   ConfirmDialog,
   Screen,
-  SecondaryButton,
   SectionTitle,
 } from '@/components/AppChrome';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -15,10 +14,14 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
 import { fonts, spacing, type ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 export default function ProfileScreen() {
-  const { isDark, colors: themeColors, toggleMode } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { isDark, colors: themeColors, theme, toggleMode } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
+  );
   const { user, logout, guestMode = false } = useAuth();
   const { couple, unlinkCouple } = useCouple();
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -57,26 +60,30 @@ export default function ProfileScreen() {
         onPress={() => router.push((user ? '/profile/edit' : '/login') as Href)}
         style={({ pressed }) => [pressed && styles.pressed]}
       >
-        <GlassCard variant="secondary" style={styles.profile}>
-          <UserAvatar
-            avatarKey={user?.avatar_key}
-            avatarUrl={user?.avatar_url}
-            size={58}
-          />
-          <View style={styles.profileCopy}>
-            <Text style={styles.name}>{userName}</Text>
-            {user?.email ? (
-              <Text style={styles.account}>{user.email}</Text>
-            ) : null}
-            <Text style={styles.partner}>
-              {couple
-                ? `已和 ${partnerName} 完成连接`
-                : guestMode || !user
-                  ? '当前为访客体验模式'
-                  : '暂未与伴侣连接'}
-            </Text>
+        <GlassCard variant="secondary" level={2}>
+          {/* L2 卡的 padding/横向布局必须落在内层容器上：GlassSurface 把
+              style 作用于外层渐变边框，padding 会顶出渐变框、row 布局会失效。 */}
+          <View style={styles.profile}>
+            <UserAvatar
+              avatarKey={user?.avatar_key}
+              avatarUrl={user?.avatar_url}
+              size={58}
+            />
+            <View style={styles.profileCopy}>
+              <Text style={styles.name}>{userName}</Text>
+              {user?.email ? (
+                <Text style={styles.account}>{user.email}</Text>
+              ) : null}
+              <Text style={styles.partner}>
+                {couple
+                  ? `已和 ${partnerName} 完成连接`
+                  : guestMode || !user
+                    ? '当前为访客体验模式'
+                    : '暂未与伴侣连接'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={themeColors.inkSoft} />
           </View>
-          <Ionicons name="chevron-forward" size={20} color={themeColors.inkSoft} />
         </GlassCard>
       </Pressable>
 
@@ -88,9 +95,9 @@ export default function ProfileScreen() {
           onPress={() => setConfirmUnlink(true)}
           style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <GlassCard variant="secondary" style={styles.relationRow}>
+          <GlassCard variant="secondary" level={1} style={styles.relationRow}>
             <View style={styles.relationIcon}>
-              <Ionicons name="unlink-outline" size={18} color={themeColors.amberAccentText} />
+              <Ionicons name="unlink-outline" size={18} color={theme.text.accent} />
             </View>
             <View style={styles.settingCopy}>
               <Text style={styles.settingTitle}>解除伴侣绑定</Text>
@@ -110,9 +117,9 @@ export default function ProfileScreen() {
           }
           style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <GlassCard variant="secondary" style={styles.relationRow}>
+          <GlassCard variant="secondary" level={1} style={styles.relationRow}>
             <View style={styles.relationIcon}>
-              <Ionicons name="link-outline" size={18} color={themeColors.amberAccentText} />
+              <Ionicons name="link-outline" size={18} color={theme.text.accent} />
             </View>
             <View style={styles.settingCopy}>
               <Text style={styles.settingTitle}>
@@ -136,7 +143,7 @@ export default function ProfileScreen() {
       ) : null}
 
       <View style={styles.quote}>
-        <Ionicons name="heart-outline" size={18} color={themeColors.rose} />
+        <Ionicons name="heart-outline" size={18} color={theme.semantic.sealGlow} />
         <Text style={styles.quoteText}>“能好好表达，也能安心沉默。”</Text>
       </View>
 
@@ -148,12 +155,12 @@ export default function ProfileScreen() {
           onPress={toggleMode}
           style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <GlassCard variant="secondary" style={styles.settingCard}>
+          <GlassCard variant="secondary" level={1} style={styles.settingCard}>
             <View style={styles.settingIcon}>
               <Ionicons
                 name={isDark ? 'moon-outline' : 'sunny-outline'}
                 size={18}
-                color={themeColors.amberAccentText}
+                color={theme.text.accent}
               />
             </View>
             <View style={styles.settingCopy}>
@@ -173,12 +180,12 @@ export default function ProfileScreen() {
           onPress={() => router.push('/profile/mamai-settings' as Href)}
           style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <GlassCard variant="secondary" style={styles.settingCard}>
+          <GlassCard variant="secondary" level={1} style={styles.settingCard}>
             <View style={styles.settingIcon}>
               <Ionicons
                 name="shield-checkmark-outline"
                 size={18}
-                color={themeColors.amberAccentText}
+                color={theme.text.accent}
               />
             </View>
             <View style={styles.settingCopy}>
@@ -193,11 +200,20 @@ export default function ProfileScreen() {
       </View>
 
       <View style={styles.logoutWrap}>
-        <SecondaryButton
-          label={user ? '退出登录' : '返回登录页'}
-          icon="log-out-outline"
+        {/* 极低干扰轮廓按钮：透明底 + border.subtle 细边 + 柔和文字。
+            不用 AppChrome 的 SecondaryButton（共享组件，玻璃底 + 金边），
+            避免与下方悬浮 TabBar 视觉打架。 */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={user ? '退出登录' : '返回登录页'}
           onPress={() => setConfirmLogout(true)}
-        />
+          style={({ pressed }) => [styles.logoutButton, pressed && styles.pressed]}
+        >
+          <Ionicons name="log-out-outline" size={18} color={theme.text.secondary} />
+          <Text style={styles.logoutButtonText}>
+            {user ? '退出登录' : '返回登录页'}
+          </Text>
+        </Pressable>
       </View>
 
       <ConfirmDialog
@@ -231,7 +247,7 @@ export default function ProfileScreen() {
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   StyleSheet.create({
     screen: {
       flex: 1,
@@ -246,7 +262,9 @@ const createStyles = (colors: ThemeColors) =>
       fontFamily: fonts.display,
       ...typeScale.display,
     },
+    // 顶部个人卡的内层容器：row 布局 + padding 落在这里（见卡片处注释）。
     profile: {
+      flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.x3,
@@ -262,12 +280,12 @@ const createStyles = (colors: ThemeColors) =>
       ...typeScale.title,
     },
     partner: {
-      color: colors.inkSoft,
+      color: theme.text.secondary,
       fontFamily: fonts.body,
       ...typeScale.small,
     },
     account: {
-      color: colors.amberAccentText,
+      color: theme.text.accent,
       fontFamily: fonts.body,
       fontSize: 12,
       lineHeight: 17,
@@ -285,7 +303,7 @@ const createStyles = (colors: ThemeColors) =>
       width: 36,
       height: 36,
       borderRadius: 12,
-      backgroundColor: colors.amberSoft,
+      backgroundColor: theme.surface.nested,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -323,12 +341,31 @@ const createStyles = (colors: ThemeColors) =>
       width: 36,
       height: 36,
       borderRadius: 12,
-      backgroundColor: colors.amberSoft,
+      backgroundColor: theme.surface.nested,
       alignItems: 'center',
       justifyContent: 'center',
     },
     logoutWrap: {
       marginTop: 'auto',
+    },
+    logoutButton: {
+      minHeight: 50,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: theme.border.subtle,
+      backgroundColor: 'transparent',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.x2,
+      paddingHorizontal: spacing.x4,
+    },
+    logoutButtonText: {
+      color: theme.text.secondary,
+      fontFamily: fonts.body,
+      fontSize: 15,
+      lineHeight: 22,
+      fontWeight: '600',
     },
     settingCopy: {
       flex: 1,

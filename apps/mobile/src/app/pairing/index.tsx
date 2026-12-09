@@ -24,6 +24,7 @@ import {
   useSharedStyles,
 } from '@/components/AppChrome';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { BackButton } from '@/components/ui/BackButton';
 import { TimeMateBrandMark } from '@/components/TimeMateBrandMark';
 import { fonts, radius, spacing, ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
@@ -155,15 +156,9 @@ export default function PairingScreen() {
     >
       <View style={styles.topBar}>
         {isFromInApp ? (
-          <Pressable
-            accessibilityLabel="返回"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={handleBackToProfile}
-            style={({ pressed }) => [styles.backIconButton, pressed && styles.pressed]}
-          >
-            <Ionicons name="chevron-back" size={22} color={themeColors.ink} />
-          </Pressable>
+          // P5：返回按钮收敛为共享 BackButton（38×38 L1 静谧玻璃）。
+          <BackButton onPress={handleBackToProfile} />
+
         ) : (
           <Pressable
             accessibilityLabel="返回登录页"
@@ -309,16 +304,6 @@ function createStyles(themeColors: ThemeColors) {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  backIconButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: themeColors.glassSurface,
-    borderWidth: 1,
-    borderColor: themeColors.glassBorder,
   },
   backRow: {
     flexDirection: 'row',

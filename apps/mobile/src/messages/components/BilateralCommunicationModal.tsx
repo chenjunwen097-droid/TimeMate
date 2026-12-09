@@ -38,6 +38,7 @@ import type { RealtimeMessage } from '@/messages/transport';
 import type { RecordedAudio, VoiceRecorder } from '@/privateVent/types';
 import type { SpeechToTextTransport } from '@/speechToText/types';
 import { fonts, radius, spacing, ThemeColors } from '@/theme';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 import { useTheme } from '@/theme/ThemeContext';
 
 function classifyLocalValence(
@@ -176,8 +177,11 @@ function BilateralCommunicationContent({
   composerModeRef,
 }: BilateralCommunicationContentProps) {
   const insets = useSafeAreaInsets();
-  const { colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
+  );
   const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const {
     composerShiftStyle,
@@ -761,6 +765,8 @@ function BilateralCommunicationContent({
           </Text>
         ) : null}
 
+        {/* P5：输入栏贴底融合底色 + 0.5px 分割线（MessageComposer 根容器已透明）。 */}
+        <View style={styles.composerDock}>
         <MessageComposer
           value={draftInput}
           onChangeText={(nextText) => {
@@ -805,12 +811,21 @@ function BilateralCommunicationContent({
           dismissSignal={composerDismissSignal}
           onModeChange={setComposerMode}
         />
+        </View>
         </Reanimated.View>
       </View>
   );
 }
 
-function createStyles(themeColors: ThemeColors) {
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
   return StyleSheet.create({
   container: {
     flex: 1,
@@ -919,14 +934,18 @@ function createStyles(themeColors: ThemeColors) {
     gap: 4,
   },
   msgBubblePartner: {
-    backgroundColor: themeColors.glassBubblePartner,
+    // P5：对方气泡与私聊页同规。旧 glassBubblePartner（深 0.76 浅底 /
+    // 浅 0.88）偏透偏亮，改用 token bubbleOther；边用 border.subtle。
+    backgroundColor: theme.surface.bubbleOther,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
   },
   msgBubbleMine: {
-    backgroundColor: themeColors.glassBubbleMine,
+    // P5：我方气泡与私聊页同规。旧 glassBubbleMine 只是 0.20–0.22 的
+    // 淡琥珀 wash，改用 token bubbleSelf + 细金边 bubbleSelf。
+    backgroundColor: theme.surface.bubbleSelf,
     borderWidth: 1,
-    borderColor: 'rgba(233, 185, 127, 0.36)',
+    borderColor: theme.border.bubbleSelf,
   },
   relayBadge: {
     color: themeColors.amberAccentText,
@@ -935,10 +954,17 @@ function createStyles(themeColors: ThemeColors) {
     fontWeight: '700',
   },
   msgText: {
-    color: themeColors.ink,
+    color: theme.text.primary,
     fontFamily: fonts.body,
     fontSize: 14,
     lineHeight: 20,
+  },
+  composerDock: {
+    // P5：输入栏贴底融合（spec 85%–92%，取 88%，与私聊页 composerLayer 一致），
+    // 上方仅留 0.5px 极细暖色分割线。
+    backgroundColor: hexToRgba(theme.bg.baseGradient[1], 0.88),
+    borderTopWidth: 0.5,
+    borderTopColor: theme.border.subtle,
   },
   confirmCard: {
     padding: spacing.x3,

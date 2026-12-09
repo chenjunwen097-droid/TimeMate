@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +9,7 @@ import {
   SectionTitle,
   useSharedStyles,
 } from '@/components/AppChrome';
+import { PrivacyBanner } from '@/components/ui/PrivacyBanner';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { fonts, radius, spacing, type ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
@@ -105,10 +105,14 @@ export default function TagsScreen() {
       </View>
 
       {saved ? (
-        <View style={styles.saved}>
-          <Ionicons name="checkmark-circle" size={18} color={themeColors.mintDark} />
-          <Text style={styles.savedText}>今天的标签已经收好，只对你自己可见。</Text>
-        </View>
+        // P5：保存确认横幅收敛为共享 PrivacyBanner（L1 静谧层）；
+        // 成功语义保留：对勾图标仍用语义绿，文字仍用 mintDark。
+        <PrivacyBanner
+          icon="checkmark-circle"
+          iconColor={themeColors.mintDark}
+          text="今天的标签已经收好，只对你自己可见。"
+          textStyle={styles.savedText}
+        />
       ) : null}
       <PrimaryButton
         label={saved ? '已保存' : '保存今天的标签'}
@@ -181,17 +185,6 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       fontFamily: fonts.body,
       fontSize: 10,
       fontWeight: '600',
-    },
-    saved: {
-      minHeight: 38,
-      borderRadius: 18,
-      backgroundColor: isDark ? 'rgba(108, 163, 142, 0.18)' : 'rgba(223, 244, 235, 0.86)',
-      borderWidth: 1,
-      borderColor: isDark ? 'rgba(134, 190, 169, 0.35)' : 'rgba(77, 130, 109, 0.25)',
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: spacing.x4,
-      gap: spacing.x2,
     },
     savedText: {
       color: colors.mintDark,

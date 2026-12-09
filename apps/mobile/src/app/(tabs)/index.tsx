@@ -38,13 +38,16 @@ import { useTheme } from '@/theme/ThemeContext';
 
 const HERO_SCENE_DARK = require('../../../assets/home/hero-scene-dark.png');
 const HERO_SCENE_LIGHT = require('../../../assets/home/hero-scene-light.png');
-const ARTIFACT_DOLL_BEAR_LAMP = require('../../../assets/home/artifact-doll-bear-lamp.webp');
+// P2：未抠图原图裁切（512×512，见 .scratch/ui-polish/p0-p1.md）。
+// 深色为均匀深底 RGB，用 lighten 融底；浅色为纯白底 RGB，用 multiply 融底。
+// 旧的硬阈值抠图 PNG/WebP 已删除。
+const ARTIFACT_DOLL_BEAR_LAMP = require('../../../assets/home/artifact-doll-bear-lamp-light.png');
 const ARTIFACT_DOLL_BEAR_LAMP_DARK = require('../../../assets/home/artifact-doll-bear-lamp-dark.png');
-const ARTIFACT_CAPSULE_3D = require('../../../assets/home/artifact-capsule-3d.webp');
+const ARTIFACT_CAPSULE_3D = require('../../../assets/home/artifact-capsule-light.png');
 const ARTIFACT_CAPSULE_DARK = require('../../../assets/home/artifact-capsule-dark.png');
-const ARTIFACT_DIARY_3D = require('../../../assets/home/artifact-diary-3d.webp');
+const ARTIFACT_DIARY_3D = require('../../../assets/home/artifact-diary-light.png');
 const ARTIFACT_DIARY_DARK = require('../../../assets/home/artifact-diary-dark.png');
-const ARTIFACT_ROOM_LAMP_3D = require('../../../assets/home/artifact-room-lamp-3d.webp');
+const ARTIFACT_ROOM_LAMP_3D = require('../../../assets/home/artifact-room-lamp-light.png');
 const ARTIFACT_ROOM_LAMP_DARK = require('../../../assets/home/artifact-room-lamp-dark.png');
 
 const quickEntries: readonly {
@@ -54,6 +57,8 @@ const quickEntries: readonly {
   artifactLight: ImageSourcePropType;
   artifactDark: ImageSourcePropType;
   glowColor: string;
+  /** timemate_agent.md 推荐的深色光晕透明度（小熊/胶囊/台灯 0.22，日记 0.18）。 */
+  glowOpacity: number;
   breathing: boolean;
 }[] = [
   {
@@ -63,6 +68,7 @@ const quickEntries: readonly {
     artifactLight: ARTIFACT_DOLL_BEAR_LAMP,
     artifactDark: ARTIFACT_DOLL_BEAR_LAMP_DARK,
     glowColor: '#FFAE52',
+    glowOpacity: 0.22,
     breathing: true,
   },
   {
@@ -72,6 +78,7 @@ const quickEntries: readonly {
     artifactLight: ARTIFACT_CAPSULE_3D,
     artifactDark: ARTIFACT_CAPSULE_DARK,
     glowColor: '#FFC270',
+    glowOpacity: 0.22,
     breathing: true,
   },
   {
@@ -80,6 +87,7 @@ const quickEntries: readonly {
     artifactLight: ARTIFACT_DIARY_3D,
     artifactDark: ARTIFACT_DIARY_DARK,
     glowColor: '#FF9E44',
+    glowOpacity: 0.18,
     breathing: false,
   },
   {
@@ -88,6 +96,7 @@ const quickEntries: readonly {
     artifactLight: ARTIFACT_ROOM_LAMP_3D,
     artifactDark: ARTIFACT_ROOM_LAMP_DARK,
     glowColor: '#FFB864',
+    glowOpacity: 0.22,
     breathing: true,
   },
 ];
@@ -277,6 +286,7 @@ export default function HomeScreen() {
         )}
         <GlassCard
           variant="primary"
+          level={3}
           style={[styles.hero, compact && styles.heroCompact]}
         >
           <SoftRadialGlow
@@ -334,46 +344,11 @@ export default function HomeScreen() {
               }}
               style={({ pressed }) => [styles.statusCardPressable, pressed && styles.pressed]}
             >
+              {/* P4：有态状态卡与空态统一，去掉旧 innerOverlay 的强光对角渐变
+                  （浅色 0.42）与左下光斑（浅色 0.55），只留 L2 均匀玻璃底。 */}
               <GlassCard
                 variant="secondary"
-                innerOverlay={
-                  <>
-                    <LinearGradient
-                      pointerEvents="none"
-                      colors={
-                        isDark
-                          ? ['rgba(231, 174, 100, 0.14)', 'rgba(231, 174, 100, 0.02)', 'rgba(245, 195, 118, 0.12)']
-                          : ['rgba(255, 255, 255, 0.42)', 'rgba(252, 228, 220, 0.22)', 'rgba(250, 212, 204, 0.34)']
-                      }
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={StyleSheet.absoluteFill}
-                    />
-                    {Platform.OS === 'web' ? (
-                      <View
-                        pointerEvents="none"
-                        style={[
-                          StyleSheet.absoluteFill,
-                          {
-                            backgroundImage: isDark
-                              ? 'radial-gradient(150px 85px at 14% 108%, rgba(245, 184, 88, 0.18) 0%, rgba(231, 164, 68, 0.06) 52%, transparent 100%)'
-                              : 'radial-gradient(150px 85px at 14% 108%, rgba(255, 245, 234, 0.62) 0%, rgba(250, 214, 206, 0.18) 55%, transparent 100%)',
-                          } as unknown as ViewStyle,
-                        ]}
-                      />
-                    ) : (
-                      <SoftRadialGlow
-                        size={140}
-                        color={isDark ? 'rgba(245, 184, 88, 0.18)' : 'rgba(255, 245, 234, 0.55)'}
-                        midColor={isDark ? 'rgba(231, 164, 68, 0.06)' : 'rgba(250, 214, 206, 0.18)'}
-                        minOpacity={0.7}
-                        maxOpacity={0.9}
-                        durationMs={5200}
-                        style={styles.statusLowerLeftGlowNative}
-                      />
-                    )}
-                  </>
-                }
+                level={2}
                 style={[styles.statusCard, compact && styles.statusCardCompact]}
               >
                 {isSingleStatusCard ? (
@@ -500,50 +475,15 @@ export default function HomeScreen() {
             >
               <GlassCard
                 variant="secondary"
-                innerOverlay={
-                  <>
-                    <LinearGradient
-                      pointerEvents="none"
-                      colors={
-                        isDark
-                          ? ['rgba(231, 174, 100, 0.14)', 'rgba(231, 174, 100, 0.02)', 'rgba(245, 195, 118, 0.12)']
-                          : ['rgba(255, 255, 255, 0.42)', 'rgba(252, 228, 220, 0.22)', 'rgba(250, 212, 204, 0.34)']
-                      }
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={StyleSheet.absoluteFill}
-                    />
-                    {Platform.OS === 'web' ? (
-                      <View
-                        pointerEvents="none"
-                        style={[
-                          StyleSheet.absoluteFill,
-                          {
-                            backgroundImage: isDark
-                              ? 'radial-gradient(150px 85px at 14% 108%, rgba(245, 184, 88, 0.18) 0%, rgba(231, 164, 68, 0.06) 52%, transparent 100%)'
-                              : 'radial-gradient(150px 85px at 14% 108%, rgba(255, 245, 234, 0.62) 0%, rgba(250, 214, 206, 0.18) 55%, transparent 100%)',
-                          } as unknown as ViewStyle,
-                        ]}
-                      />
-                    ) : (
-                      <SoftRadialGlow
-                        size={140}
-                        color={isDark ? 'rgba(245, 184, 88, 0.18)' : 'rgba(255, 245, 234, 0.55)'}
-                        midColor={isDark ? 'rgba(231, 164, 68, 0.06)' : 'rgba(250, 214, 206, 0.18)'}
-                        minOpacity={0.7}
-                        maxOpacity={0.9}
-                        durationMs={5200}
-                        style={styles.statusLowerLeftGlowNative}
-                      />
-                    )}
-                  </>
-                }
+                level={2}
                 style={styles.statusEmpty}
               >
+                {/* P4 空态：去掉旧 innerOverlay 的强光渐变/左下光斑，改用柔和均匀的 L2 玻璃底；
+                    云朵图标用低饱和暖金（ui.md §4.1）。 */}
                 <Ionicons
                   name="cloud-upload-outline"
                   size={21}
-                  color={themeColors.amberAccentText}
+                  color={isDark ? '#C99D66' : '#C98A42'}
                 />
                 <View style={styles.statusEmptyCopy}>
                   <Text style={[styles.statusEmptyTitle, { color: themeColors.ink }]}>
@@ -571,6 +511,7 @@ export default function HomeScreen() {
             >
               <GlassCard
                 variant="tile"
+                level={2}
                 innerOverlay={
                   !isDark ? (
                     <View
@@ -643,8 +584,13 @@ export default function HomeScreen() {
                     source={isDark ? entry.artifactDark : entry.artifactLight}
                     size={compact ? 60 : 72}
                     resizeMode="contain"
+                    // P2 无损融底：深色均匀深底用 lighten（暗底自动隐形），
+                    // 浅色纯白底用 multiply（白底自动隐形），不再用硬阈值抠图。
+                    // 尺寸保持 72（60 紧凑），agent.md 的 88–94 会超出
+                    // 104 高的卡片，与标题重叠，故不采用。
+                    blendMode={isDark ? 'lighten' : 'multiply'}
                     glowColor={isDark || entry.badge ? entry.glowColor : undefined}
-                    glowOpacity={isDark ? 0.36 : 0.20}
+                    glowOpacity={isDark ? entry.glowOpacity : 0.2}
                     breathing={entry.breathing}
                   />
                 </View>

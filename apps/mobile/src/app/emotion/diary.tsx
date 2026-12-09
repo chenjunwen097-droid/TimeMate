@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as ExpoRouter from 'expo-router';
 import { router, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -19,13 +20,14 @@ import { useOptionalAuth } from '@/auth/AuthContext';
 import {
   EmptyState,
   PageHeader,
-  PrimaryButton,
   Screen,
   SecondaryButton,
 } from '@/components/AppChrome';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { PrivacyBanner } from '@/components/ui/PrivacyBanner';
 import { fonts, radius, spacing, type ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 function useFallbackFocusEffect(effect: () => void) {
   useEffect(effect, [effect]);
@@ -40,8 +42,8 @@ export default function DiaryScreen({
 }: {
   transport?: DiaryTransport;
 }) {
-  const { colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { colors: themeColors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, theme), [themeColors, theme]);
   const auth = useOptionalAuth();
   const resolvedTransport = useMemo<DiaryTransport | null>(() => {
     if (injectedTransport) return injectedTransport;
@@ -104,7 +106,7 @@ export default function DiaryScreen({
               onPress={openNewDiary}
               style={({ pressed }) => [styles.writeBtn, pressed && styles.pressed]}
             >
-              <Ionicons name="create-outline" size={16} color={themeColors.amberOn} />
+              <Ionicons name="create-outline" size={16} color={theme.text.onCta} />
               <Text style={styles.writeBtnText}>写日记</Text>
             </Pressable>
           }
@@ -114,14 +116,11 @@ export default function DiaryScreen({
         </Text>
       </View>
 
-      <GlassCard variant="secondary" style={styles.drawerNotice}>
-        <View style={styles.drawerNoticeIcon}>
-          <Ionicons name="lock-closed" size={14} color={themeColors.amberAccentText} />
-        </View>
-        <Text style={styles.drawerNoticeText}>
-          仅你个人可见 · 共有 {entries.length} 页私密存档
-        </Text>
-      </GlassCard>
+      {/* P5：隐私横幅收敛为共享 PrivacyBanner（L1 静谧层）。 */}
+      <PrivacyBanner
+        icon="lock-closed"
+        text={`仅你个人可见 · 共有 ${entries.length} 页私密存档`}
+      />
 
       {loading ? (
         <View style={styles.centerBox}>
@@ -129,7 +128,7 @@ export default function DiaryScreen({
           <Text style={styles.loadingText}>正在轻轻拉开书桌抽屉…</Text>
         </View>
       ) : loadError ? (
-        <GlassCard variant="secondary" style={styles.errorBox}>
+        <GlassCard variant="secondary" level={1} style={styles.errorBox}>
           <Ionicons name="cloud-offline-outline" size={24} color={themeColors.danger} />
           <Text style={styles.errorTitle}>{loadError}</Text>
           <SecondaryButton
@@ -148,11 +147,26 @@ export default function DiaryScreen({
             title="抽屉里还是空的"
             body={'睡前写几行只留给自己的话\n它会安静地留在温暖信纸上'}
           />
-          <PrimaryButton
-            label="铺开第一页信纸"
-            icon="pencil-outline"
+          <Pressable
+            accessibilityRole="button"
             onPress={openNewDiary}
-          />
+            style={({ pressed }) => [
+              styles.emptyCta,
+              theme.shadow.ctaBloom,
+              pressed && styles.emptyCtaPressed,
+            ]}
+          >
+            <LinearGradient
+              colors={theme.accent.cta}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <Ionicons name="pencil-outline" size={18} color={theme.text.onCta} />
+            <Text style={[styles.emptyCtaText, { color: theme.text.onCta }]}>
+              铺开第一页信纸
+            </Text>
+          </Pressable>
         </View>
       ) : (
         <View style={styles.list}>
@@ -164,10 +178,10 @@ export default function DiaryScreen({
               onPress={() => openEntry(entry)}
               style={({ pressed }) => [pressed && styles.pressed]}
             >
-              <GlassCard variant="secondary" style={styles.card}>
+              <GlassCard variant="secondary" level={2} style={styles.card}>
                 <View style={styles.cardHeader}>
                   <View style={styles.dateBadge}>
-                    <Ionicons name="calendar-outline" size={12} color={themeColors.amberAccentText} />
+                    <Ionicons name="calendar-outline" size={12} color={theme.text.accent} />
                     <Text style={styles.dateText}>{entry.entry_date}</Text>
                   </View>
                   {entry.mood ? (
@@ -176,7 +190,7 @@ export default function DiaryScreen({
                     </View>
                   ) : null}
                   <View style={styles.spacer} />
-                  <Ionicons name="chevron-forward" size={16} color={themeColors.inkSoft} />
+                  <Ionicons name="chevron-forward" size={16} color={theme.text.secondary} />
                 </View>
 
                 {entry.title ? (
@@ -200,7 +214,7 @@ export default function DiaryScreen({
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   StyleSheet.create({
     screen: {
       gap: spacing.x3,
@@ -209,7 +223,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: 2,
     },
     headerSubtitle: {
-      color: colors.inkSoft,
+      color: theme.text.secondary,
       fontFamily: fonts.body,
       ...typeScale.small,
       textAlign: 'center',
@@ -221,7 +235,7 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: 5,
-      backgroundColor: colors.amber,
+      backgroundColor: theme.accent.cta[1],
       borderRadius: radius.medium,
       paddingHorizontal: spacing.x3,
       minWidth: 84,
@@ -229,30 +243,10 @@ const createStyles = (colors: ThemeColors) =>
       marginBottom: 4,
     },
     writeBtnText: {
-      color: colors.amberOn,
+      color: theme.text.onCta,
       fontFamily: fonts.body,
       fontSize: 13,
       fontWeight: '700',
-    },
-    drawerNotice: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.x2,
-      paddingHorizontal: spacing.x3,
-      paddingVertical: spacing.x2,
-    },
-    drawerNoticeIcon: {
-      width: 26,
-      height: 26,
-      borderRadius: 8,
-      backgroundColor: colors.amberSoft,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    drawerNoticeText: {
-      color: colors.inkSoft,
-      fontFamily: fonts.body,
-      fontSize: 12,
     },
     centerBox: {
       minHeight: 240,
@@ -261,7 +255,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.x3,
     },
     loadingText: {
-      color: colors.inkSoft,
+      color: theme.text.secondary,
       fontFamily: fonts.body,
       fontSize: 13,
     },
@@ -271,7 +265,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: spacing.x3,
     },
     errorTitle: {
-      color: colors.ink,
+      color: theme.text.primary,
       fontFamily: fonts.body,
       fontSize: 14,
       textAlign: 'center',
@@ -279,6 +273,25 @@ const createStyles = (colors: ThemeColors) =>
     emptyWrap: {
       gap: spacing.x4,
       paddingTop: spacing.x3,
+    },
+    emptyCta: {
+      minHeight: 50,
+      borderRadius: radius.pill,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.x2,
+      overflow: 'hidden',
+    },
+    emptyCtaText: {
+      fontFamily: fonts.body,
+      fontSize: 15,
+      lineHeight: 22,
+      fontWeight: '700',
+    },
+    emptyCtaPressed: {
+      opacity: 0.9,
+      transform: [{ scale: 0.985 }],
     },
     list: {
       gap: spacing.x3,
@@ -297,12 +310,12 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       gap: 5,
       borderRadius: radius.small,
-      backgroundColor: colors.surfaceRaised,
+      backgroundColor: theme.surface.nested,
       paddingHorizontal: spacing.x2,
       paddingVertical: 4,
     },
     dateText: {
-      color: colors.ink,
+      color: theme.text.primary,
       fontFamily: fonts.body,
       fontSize: 12,
       fontWeight: '600',
@@ -314,7 +327,7 @@ const createStyles = (colors: ThemeColors) =>
       paddingVertical: 3,
     },
     moodText: {
-      color: colors.amberAccentText,
+      color: theme.text.accent,
       fontFamily: fonts.body,
       fontSize: 11,
       fontWeight: '600',
@@ -323,15 +336,15 @@ const createStyles = (colors: ThemeColors) =>
       flex: 1,
     },
     entryTitle: {
-      color: colors.ink,
+      color: theme.text.primary,
       fontFamily: fonts.display,
       ...typeScale.subtitle,
     },
     paperSnippet: {
       borderRadius: radius.medium,
-      backgroundColor: colors.diaryPaper,
-      borderWidth: 1,
-      borderColor: colors.diaryPaperEdge,
+      backgroundColor: theme.paper.bg,
+      borderWidth: 0.5,
+      borderColor: theme.paper.border,
       paddingVertical: spacing.x2,
       paddingHorizontal: spacing.x3,
       paddingLeft: spacing.x4,
@@ -343,10 +356,10 @@ const createStyles = (colors: ThemeColors) =>
       top: 0,
       bottom: 0,
       width: 1.5,
-      backgroundColor: 'rgba(182, 88, 72, 0.28)',
+      backgroundColor: theme.paper.rule,
     },
     paperSnippetText: {
-      color: colors.diaryInk,
+      color: theme.paper.ink,
       fontFamily: fonts.handwriting,
       fontSize: 18,
       lineHeight: 26,

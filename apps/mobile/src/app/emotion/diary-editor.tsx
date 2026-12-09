@@ -20,15 +20,17 @@ import {
   type DiaryTransport,
 } from '@/api/diaries';
 import { useOptionalAuth } from '@/auth/AuthContext';
+import { LinearGradient } from 'expo-linear-gradient';
+
 import {
   ConfirmDialog,
   PageHeader,
-  PrimaryButton,
   Screen,
 } from '@/components/AppChrome';
 import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboardOverlap';
-import { fonts, radius, shadow, spacing, type ThemeColors } from '@/theme';
+import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 const MOOD_ROWS = [
   ['开心', '兴奋', '想念', '平静', '期待', '惬意'],
@@ -84,8 +86,8 @@ export default function DiaryEditorScreen({
   initialContent?: string;
   onSaved?: () => void;
 }) {
-  const { colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors), [themeColors]);
+  const { colors: themeColors, theme } = useTheme();
+  const styles = useMemo(() => createStyles(themeColors, theme), [themeColors, theme]);
   const params = useOptionalDiaryParams();
   const entryId = propEntryId ?? (typeof params.id === 'string' && params.id ? params.id : undefined);
   const auth = useOptionalAuth();
@@ -267,14 +269,14 @@ export default function DiaryEditorScreen({
                 onPress={() => setEntryDate((prev) => shiftIsoDate(prev, -1))}
                 style={styles.dateStepBtn}
               >
-                <Ionicons name="chevron-back" size={14} color={themeColors.ink} />
+                <Ionicons name="chevron-back" size={14} color={theme.text.primary} />
               </Pressable>
               <TextInput
                 accessibilityLabel="日记日期"
                 value={entryDate}
                 onChangeText={setEntryDate}
                 placeholder="YYYY-MM-DD"
-                placeholderTextColor={themeColors.inkSoft}
+                placeholderTextColor={theme.text.secondary}
                 maxLength={10}
                 style={[styles.dateInput, !isIsoDateValid && styles.dateInputInvalid]}
               />
@@ -284,7 +286,7 @@ export default function DiaryEditorScreen({
                 onPress={() => setEntryDate((prev) => shiftIsoDate(prev, 1))}
                 style={styles.dateStepBtn}
               >
-                <Ionicons name="chevron-forward" size={14} color={themeColors.ink} />
+                <Ionicons name="chevron-forward" size={14} color={theme.text.primary} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -432,20 +434,47 @@ export default function DiaryEditorScreen({
             },
           ]}
         >
-          <PrimaryButton
-            label={
-              archiving
+          <Pressable
+            accessibilityRole="button"
+            disabled={!canSave}
+            onPress={() => void handleSave()}
+            style={({ pressed }) => [
+              styles.saveCta,
+              {
+                backgroundColor: canSave ? 'transparent' : theme.accent.ctaDisabledBg,
+              },
+              canSave && theme.shadow.ctaBloom,
+              pressed && canSave && styles.saveCtaPressed,
+            ]}
+          >
+            {canSave ? (
+              <LinearGradient
+                colors={theme.accent.cta}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : null}
+            <Ionicons
+              name="bookmark-outline"
+              size={18}
+              color={canSave ? theme.text.onCta : theme.accent.ctaDisabledText}
+            />
+            <Text
+              style={[
+                styles.saveCtaText,
+                { color: canSave ? theme.text.onCta : theme.accent.ctaDisabledText },
+              ]}
+            >
+              {archiving
                 ? '正在封存入抽屉…'
                 : saving
                   ? '正在保存…'
                   : entryId
                     ? '更新这一页'
-                    : '存档入日记抽屉'
-            }
-            icon="bookmark-outline"
-            disabled={!canSave}
-            onPress={() => void handleSave()}
-          />
+                    : '存档入日记抽屉'}
+            </Text>
+          </Pressable>
         </View>
       </KeyboardAvoidingView>
 
@@ -461,7 +490,7 @@ export default function DiaryEditorScreen({
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   StyleSheet.create({
   flex: {
     flex: 1,
@@ -475,7 +504,7 @@ const createStyles = (colors: ThemeColors) =>
     width: 40,
     height: 40,
     borderRadius: radius.medium,
-    backgroundColor: colors.surface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
     borderColor: 'rgba(224, 122, 122, 0.35)',
     alignItems: 'center',
@@ -499,9 +528,9 @@ const createStyles = (colors: ThemeColors) =>
     width: 34,
     height: 34,
     borderRadius: radius.small,
-    backgroundColor: colors.surface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: theme.border.subtle,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -509,11 +538,11 @@ const createStyles = (colors: ThemeColors) =>
     flex: 1,
     minHeight: 34,
     borderRadius: radius.small,
-    backgroundColor: colors.surface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: theme.border.subtle,
     paddingHorizontal: spacing.x3,
-    color: colors.ink,
+    color: theme.text.primary,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '600',
@@ -531,7 +560,7 @@ const createStyles = (colors: ThemeColors) =>
     justifyContent: 'center',
   },
   todayBtnText: {
-    color: colors.amberAccentText,
+    color: theme.text.accent,
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',
@@ -548,40 +577,40 @@ const createStyles = (colors: ThemeColors) =>
     flex: 1,
     minHeight: 32,
     borderRadius: radius.pill,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: theme.surface.l2,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: theme.border.subtle,
     paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   moodPillSelected: {
     backgroundColor: colors.amberSoft,
-    borderColor: colors.amber,
+    borderColor: theme.border.selected,
   },
   moodPillText: {
-    color: colors.inkSoft,
+    color: theme.text.secondary,
     fontFamily: fonts.body,
     fontSize: 12,
   },
   moodPillTextSelected: {
-    color: colors.amberAccentText,
+    color: theme.text.accent,
     fontWeight: '700',
   },
   paperSheet: {
     flex: 1,
     minHeight: 380,
     borderRadius: radius.medium,
-    backgroundColor: colors.diaryPaper,
-    borderWidth: 1,
-    borderColor: colors.diaryPaperEdge,
+    backgroundColor: theme.paper.bg,
+    borderWidth: 0.5,
+    borderColor: theme.paper.border,
     paddingTop: spacing.x4,
     paddingBottom: spacing.x5,
     paddingRight: spacing.x4,
     paddingLeft: spacing.x7,
     gap: spacing.x2,
     overflow: 'hidden',
-    ...shadow,
+    ...theme.shadow.card,
   },
   paperMarginRule: {
     position: 'absolute',
@@ -589,7 +618,7 @@ const createStyles = (colors: ThemeColors) =>
     top: 0,
     bottom: 0,
     width: 1.5,
-    backgroundColor: 'rgba(182, 88, 72, 0.34)',
+    backgroundColor: theme.paper.rule,
   },
   ruledLinesOverlay: {
     position: 'absolute',
@@ -603,7 +632,7 @@ const createStyles = (colors: ThemeColors) =>
     left: 0,
     right: 0,
     height: 1,
-    backgroundColor: colors.diaryRule,
+    backgroundColor: theme.paper.rule,
   },
   paperTopRow: {
     flexDirection: 'row',
@@ -611,7 +640,7 @@ const createStyles = (colors: ThemeColors) =>
     justifyContent: 'space-between',
     paddingBottom: 4,
     borderBottomWidth: 1,
-    borderBottomColor: colors.diaryRule,
+    borderBottomColor: theme.paper.rule,
   },
   paperDateWatermark: {
     color: colors.diaryInkSoft,
@@ -624,14 +653,14 @@ const createStyles = (colors: ThemeColors) =>
     fontSize: 11,
   },
   paperTitleInput: {
-    color: colors.diaryInk,
+    color: theme.paper.ink,
     fontFamily: fonts.handwriting,
     fontSize: 23,
     lineHeight: 32,
     includeFontPadding: false,
     paddingVertical: 4,
     borderBottomWidth: 1,
-    borderBottomColor: colors.diaryRule,
+    borderBottomColor: theme.paper.rule,
   },
   bodyPaperArea: {
     flex: 1,
@@ -641,7 +670,7 @@ const createStyles = (colors: ThemeColors) =>
   paperBodyInput: {
     flex: 1,
     minHeight: BODY_LINE_HEIGHT * 8,
-    color: colors.diaryInk,
+    color: theme.paper.ink,
     fontFamily: fonts.handwriting,
     fontSize: 20,
     lineHeight: BODY_LINE_HEIGHT,
@@ -655,14 +684,14 @@ const createStyles = (colors: ThemeColors) =>
     right: 22,
     bottom: 24,
     borderWidth: 2,
-    borderColor: '#9E3E33',
+    borderColor: theme.semantic.sealCore,
     borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 6,
     backgroundColor: 'rgba(244, 236, 224, 0.92)',
   },
   archiveStampText: {
-    color: '#9E3E33',
+    color: theme.semantic.sealCore,
     fontFamily: fonts.display,
     fontSize: 14,
     fontWeight: '700',
@@ -678,7 +707,26 @@ const createStyles = (colors: ThemeColors) =>
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x2,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.glassBorder,
-    backgroundColor: colors.glassSurfaceStrong,
+    borderTopColor: theme.border.subtle,
+    backgroundColor: theme.surface.l1,
+  },
+  saveCta: {
+    minHeight: 50,
+    borderRadius: radius.pill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.x2,
+    overflow: 'hidden',
+  },
+  saveCtaText: {
+    fontFamily: fonts.body,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
+  saveCtaPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.985 }],
   },
 });

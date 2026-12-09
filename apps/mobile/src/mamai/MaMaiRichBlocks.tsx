@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -9,12 +10,16 @@ import type {
 } from '@/api/mamai';
 import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 const OTHER_OPTION_KEY = '__other__';
 
 export function MaMaiTableView({ table }: { table: MaMaiTableBlock }) {
-  const { isDark, colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { isDark, colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, isDark, theme),
+    [themeColors, isDark, theme],
+  );
   if (!table.headers.length || !table.rows.length) return null;
   return (
     <View accessibilityLabel="麦麦对比表格" style={styles.tableCard}>
@@ -71,8 +76,11 @@ export function MaMaiQuestionGroupView({
   disabled?: boolean;
   onSubmitAnswers: (formattedText: string) => void;
 }) {
-  const { isDark, colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { isDark, colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, isDark, theme),
+    [themeColors, isDark, theme],
+  );
   const [selectedByQ, setSelectedByQ] = useState<Record<string, string[]>>({});
   const [otherTextByQ, setOtherTextByQ] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -274,8 +282,11 @@ export function MaMaiDraftCardsView({
   draftCards: MaMaiDraftCard[];
   onFill: (text: string) => void;
 }) {
-  const { isDark, colors: themeColors } = useTheme();
-  const styles = useMemo(() => createStyles(themeColors, isDark), [themeColors, isDark]);
+  const { isDark, colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, isDark, theme),
+    [themeColors, isDark, theme],
+  );
   if (!draftCards.length) return null;
   return (
     <View accessibilityLabel="麦麦回复草稿列表" style={styles.draftList}>
@@ -293,14 +304,22 @@ export function MaMaiDraftCardsView({
               index === 0 ? '填入聊天输入框' : `填入聊天输入框：${card.label}`
             }
             onPress={() => onFill(card.text)}
-            style={({ pressed }) => [styles.fillButton, pressed && styles.pressed]}
+            style={({ pressed }) => [pressed && styles.pressed]}
           >
-            <Ionicons
-              name="return-down-back-outline"
-              size={14}
-              color={themeColors.amberOn}
-            />
-            <Text style={styles.fillButtonText}>填入聊天输入框</Text>
+            {/* P4：紧凑版主 CTA 琥珀金渐变，无外发光投影 */}
+            <LinearGradient
+              colors={theme.accent.cta}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.fillButton}
+            >
+              <Ionicons
+                name="return-down-back-outline"
+                size={14}
+                color={theme.text.onCta}
+              />
+              <Text style={styles.fillButtonText}>填入聊天输入框</Text>
+            </LinearGradient>
           </Pressable>
         </View>
       ))}
@@ -308,7 +327,7 @@ export function MaMaiDraftCardsView({
   );
 }
 
-const createStyles = (colors: ThemeColors, isDark: boolean) =>
+const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme) =>
   StyleSheet.create({
     tableCard: {
       marginTop: spacing.x2,
@@ -492,9 +511,10 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     draftCard: {
       padding: spacing.x3,
       borderRadius: 12,
-      backgroundColor: colors.surfaceRaised,
+      // P4：外层建议卡组已是 L2，此处内层卡用 nested 凹槽清晰分隔
+      backgroundColor: theme.surface.nested,
       borderWidth: 1,
-      borderColor: colors.warmBorder,
+      borderColor: theme.border.subtle,
       gap: spacing.x2,
     },
     draftHeader: {
@@ -527,10 +547,10 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       paddingHorizontal: spacing.x3,
       paddingVertical: 7,
       borderRadius: 10,
-      backgroundColor: colors.amber,
+      // P4：背景由 LinearGradient 的 theme.accent.cta 提供，无投影
     },
     fillButtonText: {
-      color: colors.amberOn,
+      color: theme.text.onCta,
       fontFamily: fonts.body,
       fontSize: 11,
       fontWeight: '700',

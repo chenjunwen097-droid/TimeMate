@@ -9,6 +9,8 @@ import {
 } from 'react-native';
 
 import { SoftRadialGlow } from '@/components/LivingAmberGlow';
+import { GlassSurface } from '@/components/ui/GlassSurface';
+import type { GlassLevel } from '@/theme/themeTokens';
 import { useTheme } from '@/theme/ThemeContext';
 
 export type GlassVariant = 'primary' | 'secondary' | 'tile' | 'floating';
@@ -27,9 +29,79 @@ const WEB_BLUR: Record<GlassVariant, string> = {
   floating: 'blur(28px) saturate(140%)',
 };
 
+/**
+ * P4 修复：GlassSurface 外层是 1px 镜面描边（LinearGradient + padding: 1），
+ * 若把调用方整个 style 原样传给外层，style 里的 padding 会把描边顶成
+ * 12px 厚的金框，gap / flexDirection 也会失效（B 组在 messages/profile
+ * 用临时 jest 渲染验证过）。因此委托时把 style 拆成两份：布局类留给
+ * 外层，内容排版类交给 GlassSurface 的 contentStyle（内层 View）。
+ * 背景/边框/圆角由 GlassSurface 统一管，调用方传了也丢弃。
+ */
+const CONTENT_STYLE_KEYS = new Set([
+  'padding',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+  'paddingHorizontal',
+  'paddingVertical',
+  'gap',
+  'columnGap',
+  'rowGap',
+  'flexDirection',
+  'flexWrap',
+  'alignItems',
+  'justifyContent',
+  'alignContent',
+]);
+
+const DROPPED_STYLE_KEYS = new Set([
+  'backgroundColor',
+  'borderWidth',
+  'borderTopWidth',
+  'borderRightWidth',
+  'borderBottomWidth',
+  'borderLeftWidth',
+  'borderColor',
+  'borderTopColor',
+  'borderRightColor',
+  'borderBottomColor',
+  'borderLeftColor',
+  'borderRadius',
+  'overflow',
+]);
+
+function splitGlassStyle(style: StyleProp<ViewStyle>): {
+  outerStyle?: ViewStyle;
+  contentStyle?: ViewStyle;
+} {
+  const flat = StyleSheet.flatten(style);
+  if (!flat) return {};
+  const outerStyle: ViewStyle = {};
+  const contentStyle: ViewStyle = {};
+  for (const [key, value] of Object.entries(flat)) {
+    if (DROPPED_STYLE_KEYS.has(key)) continue;
+    if (CONTENT_STYLE_KEYS.has(key)) {
+      (contentStyle as Record<string, unknown>)[key] = value;
+    } else {
+      (outerStyle as Record<string, unknown>)[key] = value;
+    }
+  }
+  return {
+    outerStyle: Object.keys(outerStyle).length > 0 ? outerStyle : undefined,
+    contentStyle: Object.keys(contentStyle).length > 0 ? contentStyle : undefined,
+  };
+}
+
 export interface GlassCardProps extends PropsWithChildren {
   variant?: GlassVariant;
   showCornerGlow?: boolean;
+  /**
+   * P2 分级光效（ui.md §2）：1=静谧阅读层（零角落光斑）、2=标准交互层
+   * （仅左上微光）、3=视觉焦点层。设置后走 GlassSurface 的规范实现，
+   * 不设置时保持旧渲染路径不变，112 处现有调用零回归。
+   */
+  level?: GlassLevel;
   innerOverlay?: ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -42,13 +114,31 @@ export interface GlassCardProps extends PropsWithChildren {
 export function GlassCard({
   variant = 'secondary',
   showCornerGlow = true,
+  level,
   innerOverlay,
   style,
   testID,
   children,
 }: GlassCardProps) {
-  const { isDark, gradients } = useTheme();
+  const { isDark, gradients, theme } = useTheme();
   const borderRadius = GLASS_RADIUS[variant];
+
+  if (level !== undefined) {
+    const { outerStyle, contentStyle } = splitGlassStyle(style);
+    return (
+      <GlassSurface
+        theme={theme}
+        level={level}
+        radius={borderRadius}
+        style={outerStyle}
+        contentStyle={contentStyle}
+        testID={testID}
+      >
+        {innerOverlay}
+        {children}
+      </GlassSurface>
+    );
+  }
 
   const gradientColors =
     variant === 'primary'
