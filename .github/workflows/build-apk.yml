@@ -1,0 +1,71 @@
+name: Build preview APK
+
+# Builds the Android preview APK for the ui-polish branch.
+# Triggered on push to ui-polish, or manually from the Actions tab.
+# The APK is uploaded as an artifact named "timemate-preview-apk".
+on:
+  push:
+    branches: [ui-polish]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_PUBLIC_API_BASE_URL: http://47.115.148.30:8001
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          sdkmanager "platform-tools" || true
+          sdkmanager "platforms;android-36" || true
+          sdkmanager "build-tools;37.0.0" || true
+          # platform-37 is not published in Google's public repo as of 2026-12-09;
+          # if it is still missing, the build falls back to compileSdk 36 below.
+          sdkmanager "platforms;android-37" || echo "platform-37 not available, using fallback"
+
+      - name: Install JS dependencies
+        working-directory: apps/mobile
+        run: npm ci
+
+      - name: Prebuild Android
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --clean --non-interactive
+
+      - name: Fall back to compileSdk 36 if platform 37 is missing
+        working-directory: apps/mobile
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            printf 'ext.compileSdkVersion = 36\n' | cat - android/build.gradle > android/build.gradle.tmp
+            mv android/build.gradle.tmp android/build.gradle
+            echo "compileSdk set to 36 (platform-37 not installed)"
+          else
+            echo "platform-37 present, keeping compileSdk 37"
+          fi
+
+      - name: Build release APK
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:assembleRelease -x lint --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: timemate-preview-apk
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
