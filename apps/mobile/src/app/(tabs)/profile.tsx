@@ -12,6 +12,7 @@ import {
 import { GlassCard } from '@/components/ui/GlassCard';
 import { UserAvatar } from '@/components/UserAvatar';
 import { useCouple } from '@/couples/CoupleContext';
+import { useDoll } from '@/doll/DollProvider';
 import { fonts, spacing, type ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
 import type { TimeMateTheme } from '@/theme/themeTokens';
@@ -24,6 +25,9 @@ export default function ProfileScreen() {
   );
   const { user, logout, guestMode = false } = useAuth();
   const { couple, unlinkCouple } = useCouple();
+  const { snapshot: dollSnapshot } = useDoll();
+  const [dollGuestHint, setDollGuestHint] = useState(false);
+  const isGuest = guestMode || !user;
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
@@ -197,6 +201,53 @@ export default function ProfileScreen() {
             <Ionicons name="chevron-forward" size={18} color={themeColors.inkSoft} />
           </GlassCard>
         </Pressable>
+        <Pressable
+          accessibilityLabel="连接玩偶"
+          accessibilityRole="button"
+          onPress={() => {
+            // 访客只提示登录后绑定：不进连接页、不发后端请求。
+            if (isGuest) {
+              setDollGuestHint(true);
+              return;
+            }
+            router.push('/doll/connect' as Href);
+          }}
+          style={({ pressed }) => [pressed && styles.pressed]}
+        >
+          <GlassCard variant="secondary" level={1} style={styles.settingCard}>
+            <View style={styles.settingIcon}>
+              <Ionicons
+                name="bluetooth-outline"
+                size={18}
+                color={theme.text.accent}
+              />
+            </View>
+            <View style={styles.settingCopy}>
+              <Text style={styles.settingTitle}>
+                {isGuest
+                  ? '连接玩偶 · 登录后绑定'
+                  : `连接玩偶 · ${dollSnapshot.bound ? '已绑定' : '未绑定'}`}
+              </Text>
+              <Text style={styles.settingBody}>
+                {isGuest
+                  ? '登录后即可绑定玩偶，同步灯语状态'
+                  : dollSnapshot.degraded
+                    ? '尚未与伴侣配对，绑定状态暂存本机'
+                    : dollSnapshot.bound
+                      ? dollSnapshot.deviceLabel
+                        ? `${dollSnapshot.deviceLabel} · 蓝牙配对即将支持`
+                        : '已手动绑定 · 蓝牙配对即将支持'
+                      : '绑定后对方才能看到你的灯语状态'}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={themeColors.inkSoft} />
+          </GlassCard>
+        </Pressable>
+        {dollGuestHint && isGuest ? (
+          <Text accessibilityLiveRegion="polite" style={styles.statusMessage}>
+            访客模式下不会连接后端，登录后就能绑定玩偶
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.logoutWrap}>

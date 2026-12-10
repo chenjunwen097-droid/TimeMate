@@ -345,19 +345,31 @@ export function createRemoteDollTransport(
           getPartnerDollLight(request),
           getPendingDollMiss(request),
         ]);
-        const wasDegraded = snapshot.degraded;
         snapshot = { ...snapshot, degraded: false };
-        if (wasDegraded && localDirty) {
-          // 降级期间本地选的状态/守夜/亮度推回后端，再以回执为准。
+        if (localDirty) {
+          // 降级/写失败期间的本地改动（状态/守夜/亮度/绑定）推回
+          // 后端再以回执为准；票06 绑定暂存靠这里在配对恢复后同步，
+          // 否则 applyMe(me) 会把本机绑定冲掉。
           localDirty = false;
-          if (snapshot.myState) {
-            applyMe(await updateMyDollLightState(request, snapshot.myState));
+          const local = {
+            state: snapshot.myState,
+            dnd: snapshot.myDnd,
+            brightnessPercent: snapshot.device.brightnessPercent,
+            bound: snapshot.bound,
+            deviceLabel: snapshot.deviceLabel,
+          };
+          if (local.state) {
+            applyMe(await updateMyDollLightState(request, local.state));
           }
-          applyMe(await updateMyDollLightDnd(request, snapshot.myDnd));
+          applyMe(await updateMyDollLightDnd(request, local.dnd));
           applyMe(
-            await updateMyDollLightBrightness(
+            await updateMyDollLightBrightness(request, local.brightnessPercent),
+          );
+          applyMe(
+            await updateMyDollBinding(
               request,
-              snapshot.device.brightnessPercent,
+              local.bound,
+              local.deviceLabel ?? undefined,
             ),
           );
         } else {
@@ -640,6 +652,8 @@ export function createRemoteDollTransport(
           snapshot = {
             ...snapshot,
             bound,
+            // 与后端一致：解绑清设备名；绑定未给新名时保留旧名。
+            deviceLabel: bound ? (deviceLabel ?? snapshot.deviceLabel) : null,
             device: { ...snapshot.device, paired: bound, online: bound },
           };
         },
