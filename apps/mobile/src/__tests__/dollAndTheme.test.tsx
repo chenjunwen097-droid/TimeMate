@@ -130,7 +130,7 @@ describe('ThemeProvider & DollProvider & HomeScreen UI', () => {
     expect(view.getByText('Primary Glass')).toBeTruthy();
   });
 
-  it('renders DollLightScreen 5x5 matrix and 8 presence states', async () => {
+  it('renders DollLightScreen big glowing heart and 8 presence states', async () => {
     const view = await render(
       <SafeAreaProvider initialMetrics={metrics}>
         <ThemeProvider>

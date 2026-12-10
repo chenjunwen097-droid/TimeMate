@@ -5,12 +5,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PageHeader, Screen, SectionTitle } from '@/components/AppChrome';
 import { BrightnessSlider } from '@/components/doll/BrightnessSlider';
-import { HeartMatrix } from '@/components/doll/HeartMatrix';
+import { GlowingHeart } from '@/components/doll/GlowingHeart';
 import {
   resolveBreathSeconds,
   resolveDollLightColor,
 } from '@/components/doll/heartMatrix';
-import { BreathingAmberAura } from '@/components/LivingAmberGlow';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { useDoll } from '@/doll/DollProvider';
 import {
@@ -47,12 +46,12 @@ export default function DollLightScreen() {
     snapshot.myPresence,
   );
   const [feedback, setFeedback] = useState<string | null>(null);
-  // 亮度本地 state：拖动时只更新这里（灯阵实时联动），松手/节流后才同步硬件。
+  // 亮度本地 state：拖动时只更新这里（大爱心实时联动），松手/节流后才同步硬件。
   const [localBrightness, setLocalBrightness] = useState(
     snapshot.device.brightnessPercent,
   );
   const slidingRef = useRef(false);
-  // 轻拍脉冲触发器：递增即触发 HeartMatrix 一次 2200ms 高亮脉冲。
+  // 轻拍脉冲触发器：递增即触发大爱心一次 2200ms 膨胀 + 光波。
   const [pulseKey, setPulseKey] = useState(0);
   const lastPatAtRef = useRef(0);
 
@@ -100,7 +99,6 @@ export default function DollLightScreen() {
     <Screen scroll bottomInset={false} silkBackdrop style={styles.container}>
       <PageHeader
         title="玩偶灯语"
-        subtitle="5×5 WS2812 点阵 · 双端联动"
         right={
           <View
             style={[
@@ -120,23 +118,13 @@ export default function DollLightScreen() {
       />
 
       <GlassCard variant="primary" level={3} style={styles.stageCard}>
-        <BreathingAmberAura
-          size={190}
-          color={isDark ? 'rgba(221, 161, 94, 0.24)' : 'rgba(221, 161, 94, 0.22)'}
-          style={styles.stageAura}
-        />
-
-        <HeartMatrix
-          matrix={selectedMeta.matrix}
+        <GlowingHeart
           color={lightColor}
           breathingSeconds={breathSeconds}
           brightnessPercent={localBrightness}
           pulseKey={pulseKey}
-          boardColor={theme.surface.matrixBoard}
-          borderColor={theme.border.subtle}
-          offColor={theme.surface.matrixLedOff}
           onPress={() => void handlePatWarmth()}
-          accessibilityLabel={`5×5 玩偶点阵预览：${selectedMeta.label}，轻拍传暖`}
+          accessibilityLabel={`发光大爱心预览：${selectedMeta.label}，轻拍传暖`}
         />
 
         <Pressable
@@ -252,7 +240,7 @@ export default function DollLightScreen() {
         onPress={() => void handleSync()}
         style={({ pressed }) => [
           styles.syncCta,
-          { backgroundColor: syncing ? theme.accent.ctaDisabledBg : 'transparent' },
+          { backgroundColor: syncing ? theme.accent.ctaDisabledBg : theme.accent.cta[1] },
           !syncing && theme.shadow.ctaBloom,
           pressed && !syncing && styles.pressed,
         ]}
@@ -262,9 +250,10 @@ export default function DollLightScreen() {
             colors={theme.accent.cta}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
-            style={StyleSheet.absoluteFill}
+            style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
           />
         ) : null}
+        {!syncing ? <View pointerEvents="none" style={styles.ctaTopHighlight} /> : null}
         <Ionicons
           name="sunny-outline"
           size={18}
@@ -313,10 +302,6 @@ const styles = StyleSheet.create({
     padding: spacing.x4,
     alignItems: 'center',
     gap: spacing.x4,
-  },
-  stageAura: {
-    position: 'absolute',
-    top: -12,
   },
   patButton: {
     flexDirection: 'row',
@@ -416,8 +401,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    overflow: 'hidden',
-    backgroundColor: 'transparent',
+    // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom），
+    // 渐变自带 radius.pill 裁切。
+  },
+  // v4 fixup（票03遗留）：CTA 顶部 1px 奶白内高光（同 AppChrome PrimaryButton）。
+  ctaTopHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 14,
+    right: 14,
+    height: 1,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   syncCtaText: {
     fontFamily: fonts.body,
