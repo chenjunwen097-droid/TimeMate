@@ -1,17 +1,41 @@
 import { render } from '@testing-library/react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import HomeScreen from '@/app/(tabs)/index';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { GlassSurface } from '@/components/ui/GlassSurface';
+import { PrototypeProvider } from '@/prototype/PrototypeContext';
 import { ThemeProvider } from '@/theme/ThemeContext';
 import { DARK_THEME, LIGHT_THEME } from '@/theme/themeTokens';
 
+jest.mock('expo-router', () => ({
+  router: {
+    back: jest.fn(),
+    push: jest.fn(),
+    replace: jest.fn(),
+  },
+}));
+
+// 与 home.test.tsx 相同的渲染尺寸；Jest 下 useWindowDimensions 为
+// 750x1334，compact=false，所以 Hero/quickTile 取非紧凑 minHeight。
+const metrics = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 44, left: 0, right: 0, bottom: 34 },
+};
+
+type TestNode = {
+  type?: string;
+  props?: Record<string, unknown>;
+  children?: unknown[];
+};
+
 /** Walk a rendered host tree, collecting every node. */
-const allNodes = (root: unknown): { props?: Record<string, unknown> }[] => {
-  const out: { props?: Record<string, unknown> }[] = [];
+const allNodes = (root: unknown): TestNode[] => {
+  const out: TestNode[] = [];
   const walk = (n: unknown): void => {
     if (!n || typeof n !== 'object') return;
-    const rec = n as { props?: Record<string, unknown>; children?: unknown[] };
+    const rec = n as TestNode;
     out.push(rec);
     if (Array.isArray(rec.children)) rec.children.forEach(walk);
   };
@@ -19,24 +43,64 @@ const allNodes = (root: unknown): { props?: Record<string, unknown> }[] => {
   return out;
 };
 
-/** Flattened style of the specular border gradient (locations [0, 0.38, 1]). */
-const gradientStyleOf = (root: unknown): Record<string, unknown> | undefined => {
-  const node = allNodes(root).find(
-    (n) => JSON.stringify(n.props?.locations) === JSON.stringify([0, 0.38, 1]),
-  );
-  if (!node) return undefined;
-  return (StyleSheet.flatten(node.props?.style as never) as Record<string, unknown>) ?? {};
+/** First node in the tree matching the predicate. */
+const findNode = (root: unknown, predicate: (n: TestNode) => boolean): TestNode | undefined =>
+  allNodes(root).find(predicate);
+
+/** Flattened style of one node ({} when absent). */
+const flatStyle = (node: TestNode | undefined): Record<string, unknown> =>
+  (StyleSheet.flatten(node?.props?.style as never) as Record<string, unknown>) ?? {};
+
+/**
+ * The specular border gradient of one card: the direct child of the card's
+ * outer View whose host type is the expo-linear-gradient native view.
+ * Located by component type, never by gradient colors/locations values —
+ * changing the specular stops must not silently unfind it.
+ */
+const borderGradientOf = (cardNode: TestNode | undefined): TestNode | undefined => {
+  if (!cardNode || !Array.isArray(cardNode.children)) return undefined;
+  return cardNode.children.find(
+    (c) =>
+      typeof c === 'object' &&
+      c !== null &&
+      (c as TestNode).type === 'ViewManagerAdapter_ExpoLinearGradient',
+  ) as TestNode | undefined;
 };
 
-/** Flattened style of the inner content View (L2 face background). */
-const innerStyleOf = (root: unknown): Record<string, unknown> | undefined => {
-  const node = allNodes(root).find(
-    (n) =>
-      (StyleSheet.flatten(n.props?.style as never) as Record<string, unknown>)
-        ?.backgroundColor === DARK_THEME.surface.l2,
-  );
-  if (!node) return undefined;
-  return (StyleSheet.flatten(node.props?.style as never) as Record<string, unknown>) ?? {};
+/** The inner content View: the border gradient's only child. */
+const innerViewOf = (cardNode: TestNode | undefined): TestNode | undefined => {
+  const gradient = borderGradientOf(cardNode);
+  if (!gradient || !Array.isArray(gradient.children)) return undefined;
+  const first = gradient.children[0];
+  return typeof first === 'object' && first !== null ? (first as TestNode) : undefined;
+};
+
+/**
+ * Assert the ghost-slab flex chain on one rendered GlassCard, found by
+ * testID in the tree: outer keeps its minHeight (+ flex when stretched),
+ * and both the border gradient and the inner View carry flex:1, so the
+ * chain outer → gradient → inner fills the outer height with no dead zone.
+ */
+const expectGhostSlabChain = (
+  tree: unknown,
+  cardTestID: string,
+  expected: { minHeight: number; outerFlex?: number },
+): void => {
+  const card = findNode(tree, (n) => n.props?.testID === cardTestID);
+  expect(card).toBeDefined();
+  const outer = flatStyle(card);
+  expect(outer.minHeight).toBe(expected.minHeight);
+  if (expected.outerFlex === undefined) {
+    expect(outer.flex).toBeUndefined();
+  } else {
+    expect(outer.flex).toBe(expected.outerFlex);
+  }
+  const gradient = borderGradientOf(card);
+  expect(gradient).toBeDefined();
+  expect(flatStyle(gradient).flex).toBe(1);
+  const inner = innerViewOf(card);
+  expect(inner).toBeDefined();
+  expect(flatStyle(inner).flex).toBe(1);
 };
 
 describe('GlassSurface (P2, ui.md §6)', () => {
@@ -180,51 +244,31 @@ describe('GlassSurface (P2, ui.md §6)', () => {
         <Text>no flex</Text>
       </GlassSurface>,
     );
-    const tree = view.toJSON() as unknown as Record<string, unknown>;
-    const nodes: { props?: Record<string, unknown> }[] = [];
-    const walk = (n: unknown): void => {
-      if (!n || typeof n !== 'object') return;
-      const rec = n as { props?: Record<string, unknown>; children?: unknown[] };
-      nodes.push(rec);
-      if (Array.isArray(rec.children)) rec.children.forEach(walk);
-    };
-    walk(tree);
-    const flat = (s: unknown): Record<string, unknown> =>
-      (StyleSheet.flatten(s as never) as Record<string, unknown>) ?? {};
-    const inner = nodes
-      .map((n) => flat(n.props?.style))
-      .find((s) => s.backgroundColor === DARK_THEME.surface.l2);
+    const tree = view.toJSON() as unknown as TestNode;
+    const inner = innerViewOf(tree);
     expect(inner).toBeDefined();
-    expect(inner?.width).toBe('100%');
-    expect(inner?.flex).toBeUndefined();
-    expect(inner?.overflow).toBe('hidden');
-    // 135° 镜面描边必须带 locations [0, 0.38, 1]（§五.2）
-    const gradient = nodes.find(
-      (n) => JSON.stringify(n.props?.locations) === JSON.stringify([0, 0.38, 1]),
-    );
-    expect(gradient).toBeDefined();
+    const innerStyle = flatStyle(inner);
+    expect(innerStyle.width).toBe('100%');
+    expect(innerStyle.flex).toBeUndefined();
+    expect(innerStyle.overflow).toBe('hidden');
+    // 135° 镜面描边必须存在（§五.2）；按原生组件类型定位，不依赖
+    // locations [0, 0.38, 1] 的字面值。
+    expect(borderGradientOf(tree)).toBeDefined();
     // 外层只承载阴影，绝不能带 overflow:'hidden'（否则 iOS 裁掉阴影）
-    const outerStyle = flat(view.getByTestId('surface-noflex').props.style);
+    const outerStyle = StyleSheet.flatten(
+      view.getByTestId('surface-noflex').props.style as never,
+    ) as Record<string, unknown>;
     expect(outerStyle.overflow).not.toBe('hidden');
     expect(outerStyle.shadowOpacity).toBe(DARK_THEME.shadow.card.shadowOpacity);
   });
 
   it('fillHeight adds flex:1 to the inner View, GlassCard passes it through', async () => {
     const innerFlexOf = (root: unknown): unknown => {
-      const inners: Record<string, unknown>[] = [];
-      const walk = (n: unknown): void => {
-        if (!n || typeof n !== 'object') return;
-        const rec = n as { props?: { style?: unknown }; children?: unknown[] };
-        const s = rec.props?.style;
-        if (s) {
-          const f = StyleSheet.flatten(s as never) as Record<string, unknown>;
-          if (f?.backgroundColor === DARK_THEME.surface.l2) inners.push(f);
-        }
-        if (Array.isArray(rec.children)) rec.children.forEach(walk);
-      };
-      walk(root);
+      const inners = allNodes(root).filter(
+        (n) => flatStyle(n).backgroundColor === DARK_THEME.surface.l2,
+      );
       expect(inners).toHaveLength(1);
-      return inners[0]?.flex;
+      return flatStyle(inners[0]).flex;
     };
 
     const fillView = await render(
@@ -252,7 +296,7 @@ describe('GlassSurface (P2, ui.md §6)', () => {
     expect(cardView.getByText('card fill')).toBeTruthy();
   });
 
-  it('fillHeight also gives flex:1 to the specular border gradient (A 路鬼影)', async () => {
+  it('fillHeight also gives flex:1 to the specular border gradient (home tile ghost slab)', async () => {
     // 只有内层 flex:1 不够：描边层自身高度仍由内容决定（70），内层在
     // 高度不确定的描边层里伸不开，外层 minHeight 撑出的死区依旧存在。
     // fillHeight 时描边层也要 flex:1，链路 外层→描边→内层 才能逐级撑满。
@@ -261,21 +305,25 @@ describe('GlassSurface (P2, ui.md §6)', () => {
         <Text>fill</Text>
       </GlassSurface>,
     );
-    expect(gradientStyleOf(fillView.toJSON())?.flex).toBe(1);
+    expect(flatStyle(borderGradientOf(fillView.toJSON() as unknown as TestNode)).flex).toBe(1);
 
     const noFillView = await render(
       <GlassSurface theme={DARK_THEME} level={2}>
         <Text>nofill</Text>
       </GlassSurface>,
     );
-    expect(gradientStyleOf(noFillView.toJSON())?.flex).toBeUndefined();
+    expect(
+      flatStyle(borderGradientOf(noFillView.toJSON() as unknown as TestNode)).flex,
+    ).toBeUndefined();
   });
 
-  it('quickTile: outer keeps minHeight 104 + flex:1, gradient + inner fill (A 路)', async () => {
-    // 复刻首页九宫格结构（row + wrap + 48.6% Pressable）与 quickTile
-    // 样式。几何尺寸由真机 Yoga（yoga-layout 3.2.1）实测：基线
-    // 外层 104 / 描边 70 / 内层 68（34dp 死区）；修复后
+  it('quickTile: outer keeps minHeight 104 + flex:1, gradient + inner fill (home tile ghost slab)', async () => {
+    // 首页九宫格结构（row + wrap + 48.6% Pressable）与 quickTile 样式的
+    // 组件级复刻：断言样式链。几何尺寸由真机 Yoga（yoga-layout 3.2.1）
+    // 实测：基线 外层 104 / 描边 70 / 内层 68（34dp 死区）；修复后
     // 104 / 104 / 102，无死区。Jest 不算布局，这里断言样式链。
+    // 生产首页的同一断言见下面 'production HomeScreen' 一节，那里渲染
+    // 真实的 HomeScreen。
     const view = await render(
       <ThemeProvider>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
@@ -301,19 +349,16 @@ describe('GlassSurface (P2, ui.md §6)', () => {
       </ThemeProvider>,
     );
     const tree = view.toJSON();
-    const outerStyle = StyleSheet.flatten(
-      view.getByTestId('quick-tile').props.style as never,
-    ) as Record<string, unknown>;
-    // minHeight 与 flex:1 落在外层（布局类），padding 落在内层（内容类）
-    expect(outerStyle.minHeight).toBe(104);
-    expect(outerStyle.flex).toBe(1);
+    expectGhostSlabChain(tree, 'quick-tile', { minHeight: 104, outerFlex: 1 });
+    // padding 落在内层（内容类），不在外层
+    const outerStyle = flatStyle(
+      findNode(tree, (n) => n.props?.testID === 'quick-tile'),
+    );
     expect(outerStyle.paddingHorizontal).toBeUndefined();
-    expect(innerStyleOf(tree)?.flex).toBe(1);
-    expect(gradientStyleOf(tree)?.flex).toBe(1);
     expect(view.getByText('tile')).toBeTruthy();
   });
 
-  it('Hero: outer keeps minHeight 186, gradient + inner fill (A 路)', async () => {
+  it('Hero: outer keeps minHeight 186, gradient + inner fill (Hero ghost slab)', async () => {
     // Hero 与功能卡同一根因（外层 minHeight 大于内层内容），不同数字：
     // 基线 外层 186 / 描边 155 / 内层 153（31dp 死区）；修复后
     // 186 / 186 / 184。Hero 无 Pressable 包裹，不用外层 flex:1。
@@ -330,14 +375,26 @@ describe('GlassSurface (P2, ui.md §6)', () => {
         </GlassCard>
       </ThemeProvider>,
     );
-    const tree = view.toJSON();
-    const outerStyle = StyleSheet.flatten(
-      view.getByTestId('hero-card').props.style as never,
-    ) as Record<string, unknown>;
-    expect(outerStyle.minHeight).toBe(186);
-    expect(outerStyle.flex).toBeUndefined();
-    expect(innerStyleOf(tree)?.flex).toBe(1);
-    expect(gradientStyleOf(tree)?.flex).toBe(1);
+    expectGhostSlabChain(view.toJSON(), 'hero-card', { minHeight: 186 });
     expect(view.getByText('hero')).toBeTruthy();
+  });
+
+  it('production HomeScreen: quickTile + Hero cards keep the flex chain (home tile ghost slab)', async () => {
+    // 断言生产链路：渲染真实的 HomeScreen——真实的 quickTile / Hero
+    // GlassCard 配置与真实样式，而不是手写复刻。index.tsx 里拿掉
+    // fillHeight、或 quickTile 丢掉 flex:1/minHeight，这个测试就会红。
+    const view = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <HomeScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+    const tree = view.toJSON();
+    for (const title of ['玩偶灯语', '情感胶囊', '私密日记', '沉浸房间']) {
+      expectGhostSlabChain(tree, `home-quick-tile-${title}`, { minHeight: 104, outerFlex: 1 });
+    }
+    expectGhostSlabChain(tree, 'home-hero-card', { minHeight: 186 });
+    expect(view.getByText('现在就做')).toBeTruthy();
   });
 });

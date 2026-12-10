@@ -21,8 +21,9 @@ interface GlassSurfaceProps {
    * 第二轮打磨 §二：内层内容 View 默认不再加 flex:1（曾导致探索/我的页
    * L2/L3 卡片在 Yoga 下 flexBasis:0 塌陷成 2px 细线）；仅显式传
    * fillHeight={true} 时才加 flex:1 撑满父级高度。
-   * A 路（首页鬼影）：fillHeight 为 true 时，中间的 LinearGradient
-   * 描边层也加 flex:1——否则描边层高度只由内容决定（70），内层
+   * 首页功能卡鬼影（home tile ghost slab）：fillHeight 为 true 时，
+   * 中间的 LinearGradient 描边层也加 flex:1——否则描边层高度只由
+   * 内容决定（70），内层
    * flex:1 在高度不确定的描边层里伸不开，外层 minHeight 撑出的
    * 34dp 死区就会在原生上露出来。只在外层已有确定高度
    * （minHeight / 被父级拉伸）时才可传 fillHeight，否则仍会塌陷。
@@ -97,8 +98,9 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
         style={{
           borderRadius: radius,
           padding: borderWidth,
-          // A 路：fillHeight 时描边层也 flex:1 撑满外层，否则内层
-          // flex:1 在高度不确定的描边层里伸不开（见上 fillHeight 注释）。
+          // 首页功能卡鬼影：fillHeight 时描边层也 flex:1 撑满外层，
+          // 否则内层 flex:1 在高度不确定的描边层里伸不开
+          // （见上 fillHeight 注释）。
           ...(fillHeight ? { flex: 1 } : null),
         }}
       >

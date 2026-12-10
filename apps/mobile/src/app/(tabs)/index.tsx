@@ -299,11 +299,12 @@ export default function HomeScreen() {
         <GlassCard
           variant="primary"
           level={3}
-          // A 路：与 quickTile 同一根因——外层 minHeight:186 大于内层
-          // 内容 153，底部 31dp 死区在原生上露成鬼影；fillHeight 让
-          // 描边层与内层逐级撑满外层（Hero 无 Pressable 包裹，不用
-          // 外层 flex:1）。
+          // Hero 鬼影（Hero ghost slab）：与 quickTile 同一根因——外层
+          // minHeight:186 大于内层内容 153，底部 31dp 死区在原生上露成
+          // 鬼影；fillHeight 让描边层与内层逐级撑满外层（Hero 无
+          // Pressable 包裹，不用外层 flex:1）。
           fillHeight
+          testID="home-hero-card"
           style={[styles.hero, compact && styles.heroCompact]}
         >
           <SoftRadialGlow
@@ -549,6 +550,7 @@ export default function HomeScreen() {
                 variant="tile"
                 level={2}
                 fillHeight
+                testID={`home-quick-tile-${entry.title}`}
                 innerOverlay={
                   !isDark ? (
                     <View
@@ -1247,10 +1249,10 @@ const styles = StyleSheet.create({
   },
   quickTile: {
     width: '100%',
-    // A 路：外层 flex:1 让卡片填满被九宫格行拉伸后的 Pressable
-    //（同行有更高卡时行高拉长 Pressable，外层不跟会留空隙）；
-    // 配合 fillHeight，描边层与内层沿外层→描边→内层逐级撑满，
-    // 消掉外层 minHeight:104 与内层内容 68 之间的 34dp 死区。
+    // 首页功能卡鬼影（home tile ghost slab）：外层 flex:1 让卡片填满
+    // 被九宫格行拉伸后的 Pressable（同行有更高卡时行高拉长 Pressable，
+    // 外层不跟会留空隙）；配合 fillHeight，描边层与内层沿外层→描边→
+    // 内层逐级撑满，消掉外层 minHeight:104 与内层内容 68 之间的 34dp 死区。
     flex: 1,
     minHeight: 104,
     paddingHorizontal: spacing.x3,
