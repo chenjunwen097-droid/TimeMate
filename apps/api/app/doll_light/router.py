@@ -1,9 +1,11 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, status
 
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.doll_light.schemas import (
+    DollMissEventResponse,
+    DollMissPendingResponse,
     MyDollLightResponse,
     PartnerDollLightResponse,
     UpdateDollBindingRequest,
@@ -18,7 +20,14 @@ router = APIRouter(prefix="/doll-light", tags=["doll-light"])
 
 def _service(request: Request, session: SessionDependency) -> DollLightService:
     clock = getattr(request.app.state, "doll_light_clock", None)
-    return DollLightService(session, clock or (lambda: datetime.now(UTC)))
+    # State/miss changes ride the existing messages /live channel via the
+    # shared couple broker; no second WebSocket connection.
+    broker = getattr(request.app.state, "realtime_broker", None)
+    return DollLightService(
+        session,
+        clock or (lambda: datetime.now(UTC)),
+        publish=None if broker is None else broker.publish,
+    )
 
 
 @router.get("/me", response_model=MyDollLightResponse)
@@ -92,3 +101,35 @@ def get_partner_doll_light(
     request: Request,
 ) -> PartnerDollLightResponse:
     return _service(request, session).get_partner(user_id=user.id)
+
+
+@router.post(
+    "/miss",
+    response_model=DollMissEventResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def send_doll_miss(
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> DollMissEventResponse:
+    return _service(request, session).send_miss(user_id=user.id)
+
+
+@router.get("/miss/pending", response_model=DollMissPendingResponse)
+def pending_doll_miss(
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> DollMissPendingResponse:
+    return _service(request, session).pending_miss(user_id=user.id)
+
+
+@router.post("/miss/{miss_id}/ack", response_model=DollMissEventResponse)
+def ack_doll_miss(
+    miss_id: str,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> DollMissEventResponse:
+    return _service(request, session).ack_miss(user_id=user.id, miss_id=miss_id)

@@ -1,16 +1,19 @@
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.doll_light.schemas import (
+    DollMissEventResponse,
+    DollMissPendingResponse,
     MyDollLightResponse,
     PartnerDollLightResponse,
     UpdateDollBindingRequest,
 )
 from app.errors import APIError
-from app.models import CoupleMember, DollBinding, DollLightState
+from app.models import CoupleMember, DollBinding, DollLightState, DollMissEvent
 
 # Freshness windows from the hardware manual (spec doll-light-v5):
 # activity states heartbeat every 60s and go lost after 600s of silence;
@@ -18,26 +21,39 @@ from app.models import CoupleMember, DollBinding, DollLightState
 ACTIVITY_FRESHNESS = timedelta(seconds=600)
 PRESLEEP_FRESHNESS = timedelta(seconds=690)
 SLEEP_FRESHNESS = timedelta(hours=14)
+# An unacknowledged miss (live or stored) expires after 24h.
+MISS_EXPIRY = timedelta(hours=24)
 DEFAULT_BRIGHTNESS_PERCENT = 68
+
+# Publishes a realtime event to a couple's existing /live channel:
+# publish(couple_id, {"type": "doll_light", "data": {...}}).
+PublishEvent = Callable[[str, dict[str, Any]], None]
 
 
 class DollLightService:
-    def __init__(self, session: Session, clock: Callable[[], datetime]) -> None:
+    def __init__(
+        self,
+        session: Session,
+        clock: Callable[[], datetime],
+        publish: PublishEvent | None = None,
+    ) -> None:
         self.session = session
         self.clock = clock
+        self.publish = publish
 
     def get_me(self, *, user_id: str) -> MyDollLightResponse:
         self._require_membership(user_id)
         return self._my_response(user_id)
 
     def update_state(self, *, user_id: str, state: str) -> MyDollLightResponse:
-        self._require_membership(user_id)
+        membership = self._require_membership(user_id)
         now = self._now()
         row = self._state_row(user_id, now)
         row.state = state
         row.updated_at = now
         row.heartbeat_at = now
         self.session.commit()
+        self._publish_state(membership.couple_id, user_id, kind="state")
         return self._my_response(user_id)
 
     def heartbeat(self, *, user_id: str) -> MyDollLightResponse:
@@ -49,12 +65,13 @@ class DollLightService:
         return self._my_response(user_id)
 
     def update_dnd(self, *, user_id: str, dnd_enabled: bool) -> MyDollLightResponse:
-        self._require_membership(user_id)
+        membership = self._require_membership(user_id)
         now = self._now()
         row = self._state_row(user_id, now)
         row.dnd_enabled = dnd_enabled
         row.updated_at = now
         self.session.commit()
+        self._publish_state(membership.couple_id, user_id, kind="dnd")
         return self._my_response(user_id)
 
     def update_brightness(
@@ -77,7 +94,7 @@ class DollLightService:
         user_id: str,
         payload: UpdateDollBindingRequest,
     ) -> MyDollLightResponse:
-        self._require_membership(user_id)
+        membership = self._require_membership(user_id)
         now = self._now()
         binding = self.session.get(DollBinding, user_id)
         if binding is None:
@@ -94,6 +111,7 @@ class DollLightService:
             binding.bound_at = None
             binding.device_label = None
         self.session.commit()
+        self._publish_state(membership.couple_id, user_id, kind="binding")
         return self._my_response(user_id)
 
     def get_partner(self, *, user_id: str) -> PartnerDollLightResponse:
@@ -127,6 +145,150 @@ class DollLightService:
             heartbeat_at=(
                 None if row is None or row.heartbeat_at is None else self._as_utc(row.heartbeat_at)
             ),
+        )
+
+    def send_miss(self, *, user_id: str) -> DollMissEventResponse:
+        membership = self._require_membership(user_id)
+        partner = self._partner_membership(membership, user_id)
+        partner_row = None if partner is None else self.session.get(DollLightState, partner.user_id)
+        # 守夜寄存: a miss never lights the partner up during dnd, and it
+        # never writes the state table or changes effective state.
+        status = "stored" if partner_row is not None and partner_row.dnd_enabled else "live"
+        event = DollMissEvent(
+            sender_user_id=user_id,
+            couple_id=membership.couple_id,
+            status=status,
+            created_at=self._now(),
+            acknowledged_at=None,
+        )
+        self.session.add(event)
+        self.session.commit()
+        response = self._miss_response(event)
+        self._publish(
+            membership.couple_id,
+            {
+                "kind": "miss",
+                "id": response.id,
+                "status": response.status,
+                "sender_user_id": response.sender_user_id,
+                "created_at": self._iso(response.created_at),
+            },
+        )
+        return response
+
+    def pending_miss(self, *, user_id: str) -> DollMissPendingResponse:
+        membership = self._require_membership(user_id)
+        now = self._now()
+        rows = list(
+            self.session.scalars(
+                select(DollMissEvent)
+                .where(
+                    DollMissEvent.couple_id == membership.couple_id,
+                    DollMissEvent.sender_user_id != user_id,
+                    DollMissEvent.acknowledged_at.is_(None),
+                    DollMissEvent.status != "expired",
+                )
+                .order_by(DollMissEvent.created_at)
+            )
+        )
+        pending = []
+        expired_any = False
+        for row in rows:
+            if now - self._as_utc(row.created_at) > MISS_EXPIRY:
+                row.status = "expired"
+                expired_any = True
+            else:
+                pending.append(row)
+        if expired_any:
+            self.session.commit()
+        return DollMissPendingResponse(items=[self._miss_response(row) for row in pending])
+
+    def ack_miss(self, *, user_id: str, miss_id: str) -> DollMissEventResponse:
+        membership = self._require_membership(user_id)
+        event = self.session.get(DollMissEvent, miss_id)
+        # Only the receiver may ack: own, other-couple, and unknown ids all
+        # read as not found.
+        if (
+            event is None
+            or event.couple_id != membership.couple_id
+            or event.sender_user_id == user_id
+        ):
+            raise APIError(404, "miss_event_not_found", "Miss event was not found")
+        if event.acknowledged_at is not None:
+            return self._miss_response(event)
+        now = self._now()
+        if event.status == "expired" or now - self._as_utc(event.created_at) > MISS_EXPIRY:
+            if event.status != "expired":
+                event.status = "expired"
+                self.session.commit()
+            raise APIError(404, "miss_event_not_found", "Miss event was not found")
+        event.acknowledged_at = now
+        self.session.commit()
+        response = self._miss_response(event)
+        self._publish(
+            membership.couple_id,
+            {
+                "kind": "miss_ack",
+                "id": response.id,
+                "status": response.status,
+                "sender_user_id": response.sender_user_id,
+                "acknowledged_by": user_id,
+                "acknowledged_at": self._iso(now),
+            },
+        )
+        return response
+
+    def _partner_membership(
+        self,
+        membership: CoupleMember,
+        user_id: str,
+    ) -> CoupleMember | None:
+        return self.session.scalar(
+            select(CoupleMember).where(
+                CoupleMember.couple_id == membership.couple_id,
+                CoupleMember.user_id != user_id,
+            )
+        )
+
+    def _miss_response(self, event: DollMissEvent) -> DollMissEventResponse:
+        return DollMissEventResponse(
+            id=event.id,
+            sender_user_id=event.sender_user_id,
+            status=event.status,
+            created_at=self._as_utc(event.created_at),
+            acknowledged_at=(
+                None if event.acknowledged_at is None else self._as_utc(event.acknowledged_at)
+            ),
+        )
+
+    def _publish(self, couple_id: str, data: dict[str, Any]) -> None:
+        # Reuses the messages /live channel: the broker forwards every
+        # queued event, so no second connection or broker change is needed.
+        if self.publish is not None:
+            self.publish(couple_id, {"type": "doll_light", "data": data})
+
+    def _publish_state(self, couple_id: str, user_id: str, *, kind: str) -> None:
+        if self.publish is None:
+            return
+        row = self.session.get(DollLightState, user_id)
+        binding = self.session.get(DollBinding, user_id)
+        bound = binding is not None and binding.bound
+        updated_at = None if row is None else self._as_utc(row.updated_at)
+        self._publish(
+            couple_id,
+            {
+                "kind": kind,
+                "user_id": user_id,
+                "state": None if row is None else row.state,
+                "effective_state": self._effective_state(
+                    bound=bound,
+                    row=row,
+                    now=self._now(),
+                ),
+                "dnd_enabled": False if row is None else row.dnd_enabled,
+                "bound": bound,
+                "updated_at": None if updated_at is None else self._iso(updated_at),
+            },
         )
 
     def _effective_state(
@@ -194,6 +356,10 @@ class DollLightService:
 
     def _now(self) -> datetime:
         return self._as_utc(self.clock())
+
+    @staticmethod
+    def _iso(value: datetime) -> str:
+        return value.isoformat().replace("+00:00", "Z")
 
     @staticmethod
     def _as_utc(value: datetime) -> datetime:

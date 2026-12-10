@@ -144,21 +144,26 @@ async def live_messages(websocket: WebSocket, couple_id: str) -> None:
         await websocket.close(code=4403)
         return
 
-    await websocket.accept(subprotocol=accepted_protocol)
     broker: CoupleEventBroker = websocket.app.state.realtime_broker
+    # Subscribe before accept so events published in the window between the
+    # client seeing the connection open and the handler resuming (message
+    # and doll_light alike) are queued instead of dropped.
     token, queue = broker.subscribe(couple_id, asyncio.get_running_loop())
-    sender = asyncio.create_task(_forward_events(websocket, queue))
     try:
-        while True:
-            payload = await websocket.receive_text()
-            if payload == "ping":
-                await websocket.send_json({"type": "pong"})
-    except WebSocketDisconnect:
-        return
+        await websocket.accept(subprotocol=accepted_protocol)
+        sender = asyncio.create_task(_forward_events(websocket, queue))
+        try:
+            while True:
+                payload = await websocket.receive_text()
+                if payload == "ping":
+                    await websocket.send_json({"type": "pong"})
+        except WebSocketDisconnect:
+            return
+        finally:
+            sender.cancel()
+            with suppress(asyncio.CancelledError):
+                await sender
     finally:
-        sender.cancel()
-        with suppress(asyncio.CancelledError):
-            await sender
         broker.unsubscribe(couple_id, token)
 
 

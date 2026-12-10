@@ -30,7 +30,7 @@ def headers(tokens: dict) -> dict[str, str]:
     return {"Authorization": f"Bearer {tokens['access_token']}"}
 
 
-def pair_users(client: TestClient, first: dict, second: dict) -> None:
+def pair_users(client: TestClient, first: dict, second: dict) -> dict:
     invitation = client.post("/api/v1/couples/invitations", headers=headers(first))
     assert invitation.status_code == 201
     paired = client.post(
@@ -39,6 +39,7 @@ def pair_users(client: TestClient, first: dict, second: dict) -> None:
         json={"code": invitation.json()["code"]},
     )
     assert paired.status_code == 201
+    return paired.json()
 
 
 class Clock:
@@ -89,6 +90,28 @@ def partner_view(client: TestClient, tokens: dict) -> dict:
     response = client.get(f"{BASE}/partner", headers=headers(tokens))
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def set_dnd(client: TestClient, tokens: dict, enabled: bool) -> dict:
+    response = client.put(
+        f"{BASE}/me/dnd",
+        headers=headers(tokens),
+        json={"dnd_enabled": enabled},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def send_miss(client: TestClient, tokens: dict) -> dict:
+    response = client.post(f"{BASE}/miss", headers=headers(tokens))
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def pending_miss(client: TestClient, tokens: dict) -> list[dict]:
+    response = client.get(f"{BASE}/miss/pending", headers=headers(tokens))
+    assert response.status_code == 200, response.text
+    return response.json()["items"]
 
 
 def test_state_round_trip_and_defaults(doll_runtime) -> None:
@@ -295,6 +318,9 @@ def test_unpaired_user_gets_explicit_error(auth_runtime) -> None:
         ("put", f"{BASE}/me/dnd", {"dnd_enabled": True}),
         ("put", f"{BASE}/me/brightness", {"brightness_percent": 50}),
         ("put", f"{BASE}/me/binding", {"bound": True}),
+        ("post", f"{BASE}/miss", None),
+        ("get", f"{BASE}/miss/pending", None),
+        ("post", f"{BASE}/miss/some-id/ack", None),
     ]
     for method, path, body in calls:
         response = client.request(method, path, headers=headers(solo), json=body)
@@ -306,6 +332,9 @@ def test_unauthenticated_is_rejected(doll_runtime) -> None:
     client, _alice, _bob, _clock = doll_runtime
     assert client.get(f"{BASE}/me").status_code == 401
     assert client.get(f"{BASE}/partner").status_code == 401
+    assert client.post(f"{BASE}/miss").status_code == 401
+    assert client.get(f"{BASE}/miss/pending").status_code == 401
+    assert client.post(f"{BASE}/miss/some-id/ack").status_code == 401
 
 
 def test_cannot_write_partner_state(doll_runtime) -> None:
@@ -390,3 +419,209 @@ def test_migration_0021_upgrades_and_downgrades(tmp_path) -> None:
         inspector = sa_inspect(connection)
         tables = set(inspector.get_table_names())
         assert not ({"doll_light_states", "doll_bindings", "doll_miss_events"} & tables)
+
+
+def test_miss_live_receipt_pending_and_ack_flow(doll_runtime) -> None:
+    client, alice, bob, clock = doll_runtime
+
+    receipt = send_miss(client, alice)
+    assert receipt["status"] == "live"
+    assert receipt["sender_user_id"] == alice["user"]["id"]
+    assert receipt["created_at"] == "2026-12-11T22:00:00Z"
+    assert receipt["acknowledged_at"] is None
+    assert receipt["id"]
+
+    # Pending is the receiver's view: the sender never sees their own miss.
+    assert pending_miss(client, alice) == []
+    pending = pending_miss(client, bob)
+    assert [item["id"] for item in pending] == [receipt["id"]]
+    assert pending[0]["status"] == "live"
+
+    acked = client.post(f"{BASE}/miss/{receipt['id']}/ack", headers=headers(bob))
+    assert acked.status_code == 200, acked.text
+    assert acked.json()["id"] == receipt["id"]
+    assert acked.json()["acknowledged_at"] == "2026-12-11T22:00:00Z"
+    assert pending_miss(client, bob) == []
+
+    # Re-acking is idempotent and keeps the first acknowledgement time.
+    clock.advance(hours=1)
+    again = client.post(f"{BASE}/miss/{receipt['id']}/ack", headers=headers(bob))
+    assert again.status_code == 200
+    assert again.json()["acknowledged_at"] == "2026-12-11T22:00:00Z"
+
+
+def test_miss_is_stored_while_partner_in_dnd(doll_runtime) -> None:
+    client, alice, bob, _clock = doll_runtime
+    set_dnd(client, bob, True)
+
+    receipt = send_miss(client, alice)
+    assert receipt["status"] == "stored"
+    pending = pending_miss(client, bob)
+    assert [(item["id"], item["status"]) for item in pending] == [(receipt["id"], "stored")]
+
+    set_dnd(client, bob, False)
+    assert send_miss(client, alice)["status"] == "live"
+
+
+def test_miss_does_not_write_state_or_change_effective_state(doll_runtime) -> None:
+    client, alice, bob, clock = doll_runtime
+    bind(client, bob)
+    set_state(client, bob, "home")
+    clock.advance(minutes=5)
+
+    send_miss(client, alice)
+
+    partner = partner_view(client, alice)
+    assert partner["effective_state"] == "home"
+    assert partner["state"] == "home"
+    assert partner["updated_at"] == "2026-12-11T22:00:00Z"
+    # Neither side gains or touches a state row by sending/receiving a miss.
+    mine = client.get(f"{BASE}/me", headers=headers(alice)).json()
+    assert mine["state"] is None
+    assert mine["updated_at"] is None
+    bobs = client.get(f"{BASE}/me", headers=headers(bob)).json()
+    assert bobs["updated_at"] == "2026-12-11T22:00:00Z"
+
+
+def test_miss_expires_after_24h_unacknowledged(doll_runtime) -> None:
+    client, alice, bob, clock = doll_runtime
+    receipt = send_miss(client, alice)
+
+    clock.advance(hours=24)
+    assert [item["id"] for item in pending_miss(client, bob)] == [receipt["id"]]
+
+    clock.advance(seconds=1)
+    assert pending_miss(client, bob) == []
+    acked = client.post(f"{BASE}/miss/{receipt['id']}/ack", headers=headers(bob))
+    assert acked.status_code == 404
+    assert acked.json()["error"]["code"] == "miss_event_not_found"
+
+
+def test_expired_miss_status_is_persisted(auth_runtime) -> None:
+    from app.models import DollMissEvent
+
+    client, session_factory = auth_runtime
+    clock = Clock()
+    client.app.state.doll_light_clock = clock
+    alice = register(client, "alice@example.com")
+    bob = register(client, "bob@example.com")
+    pair_users(client, alice, bob)
+    receipt = send_miss(client, alice)
+
+    clock.advance(hours=24, seconds=1)
+    assert pending_miss(client, bob) == []
+
+    with session_factory() as session:
+        row = session.get(DollMissEvent, receipt["id"])
+        assert row is not None
+        assert row.status == "expired"
+        assert row.acknowledged_at is None
+
+
+def test_only_receiver_can_ack_a_miss(doll_runtime) -> None:
+    client, alice, bob, _clock = doll_runtime
+    receipt = send_miss(client, alice)
+
+    own = client.post(f"{BASE}/miss/{receipt['id']}/ack", headers=headers(alice))
+    assert own.status_code == 404
+    assert own.json()["error"]["code"] == "miss_event_not_found"
+
+    charlie = register(client, "charlie@example.com")
+    dave = register(client, "dave@example.com")
+    pair_users(client, charlie, dave)
+    outsider = client.post(f"{BASE}/miss/{receipt['id']}/ack", headers=headers(charlie))
+    assert outsider.status_code == 404
+    assert outsider.json()["error"]["code"] == "miss_event_not_found"
+
+    missing = client.post(f"{BASE}/miss/no-such-id/ack", headers=headers(bob))
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "miss_event_not_found"
+
+    # Failed attempts leave the event pending for the real receiver.
+    assert [item["id"] for item in pending_miss(client, bob)] == [receipt["id"]]
+    acked = client.post(f"{BASE}/miss/{receipt['id']}/ack", headers=headers(bob))
+    assert acked.status_code == 200
+
+
+def wait_for_doll_light_event(websocket, attempts: int = 100) -> dict:
+    # Broker delivery lags ping/pong round-trips by a few turns under
+    # TestClient, and the lag grows over a sequence of events, so allow
+    # many pings before declaring the event missing.
+    for _attempt in range(attempts):
+        websocket.send_text("ping")
+        while True:
+            event = websocket.receive_json()
+            if event["type"] == "doll_light":
+                return event
+            assert event["type"] == "pong"
+            break
+    raise AssertionError("Did not receive a doll_light event")
+
+
+def test_state_and_miss_changes_push_doll_light_events_over_live(doll_runtime) -> None:
+    client, alice, bob, _clock = doll_runtime
+    bind(client, alice)
+    couple = client.get("/api/v1/couples/me", headers=headers(alice))
+    assert couple.status_code == 200, couple.text
+    live_path = f"/api/v1/messages/live/{couple.json()['id']}"
+
+    with client.websocket_connect(live_path, headers=headers(bob)) as bob_live:
+        set_state(client, alice, "home")
+        event = wait_for_doll_light_event(bob_live)
+        assert event["data"] == {
+            "kind": "state",
+            "user_id": alice["user"]["id"],
+            "state": "home",
+            "effective_state": "home",
+            "dnd_enabled": False,
+            "bound": True,
+            "updated_at": "2026-12-11T22:00:00Z",
+        }
+
+        set_dnd(client, alice, True)
+        event = wait_for_doll_light_event(bob_live)
+        assert event["data"]["kind"] == "dnd"
+        assert event["data"]["user_id"] == alice["user"]["id"]
+        assert event["data"]["dnd_enabled"] is True
+        assert event["data"]["state"] == "home"
+
+        receipt = send_miss(client, alice)
+        event = wait_for_doll_light_event(bob_live)
+        assert event["data"] == {
+            "kind": "miss",
+            "id": receipt["id"],
+            "status": "live",
+            "sender_user_id": alice["user"]["id"],
+            "created_at": "2026-12-11T22:00:00Z",
+        }
+
+        acked = client.post(f"{BASE}/miss/{receipt['id']}/ack", headers=headers(bob))
+        assert acked.status_code == 200
+        event = wait_for_doll_light_event(bob_live)
+        assert event["data"] == {
+            "kind": "miss_ack",
+            "id": receipt["id"],
+            "status": "live",
+            "sender_user_id": alice["user"]["id"],
+            "acknowledged_by": bob["user"]["id"],
+            "acknowledged_at": "2026-12-11T22:00:00Z",
+        }
+
+        # A stored miss is still pushed (status distinguishes it) so the
+        # receiver can refresh pending without lighting up.
+        set_dnd(client, bob, True)
+        event = wait_for_doll_light_event(bob_live)
+        assert event["data"]["kind"] == "dnd"
+        assert event["data"]["user_id"] == bob["user"]["id"]
+        stored = send_miss(client, alice)
+        assert stored["status"] == "stored"
+        event = wait_for_doll_light_event(bob_live)
+        assert event["data"]["kind"] == "miss"
+        assert event["data"]["status"] == "stored"
+        assert event["data"]["id"] == stored["id"]
+
+        bind(client, alice, bound=False)
+        event = wait_for_doll_light_event(bob_live)
+        assert event["data"]["kind"] == "binding"
+        assert event["data"]["bound"] is False
+        assert event["data"]["effective_state"] == "lost"
