@@ -35,8 +35,8 @@ import {
   ConfirmDialog,
   Screen,
 } from '@/components/AppChrome';
-import { CapsuleArtifact } from '@/components/Illustrations';
 import { BackButton } from '@/components/ui/BackButton';
+import { BreathingFeatheredAsset } from '@/components/ui/BreathingFeatheredAsset';
 import {
   composerBottomPadding,
   useKeyboardMetrics,
@@ -98,6 +98,9 @@ import {
 } from './useVoicePlayback';
 import { MediaPermissionError } from './attachments';
 import type { LocalMediaAsset, UploadedAttachment } from './attachments';
+
+const ARTIFACT_CAPSULE_LIGHT = require('../../assets/home/artifact-capsule-light.png');
+const ARTIFACT_CAPSULE_DARK = require('../../assets/home/artifact-capsule-dark.png');
 
 function createListSimultaneousGesture(handlers: {
   onBegin: () => void;
@@ -2763,16 +2766,24 @@ export function ConversationScreen({
                 </Pressable>
               </View>
 
-              <CapsuleArtifact
-                compact
-                sealed={false}
-                opened
-                durationLabel={
-                  Number(unsealingCapsule.metadata?.duration_ms ?? 0) > 0
-                    ? `${Math.max(1, Math.round(Number(unsealingCapsule.metadata?.duration_ms ?? 0) / 1000))}″ 真实语音`
-                    : undefined
-                }
-              />
+              {/* v4 fixup2：拆封胶囊与首页同款发光资产（透明底 normal），128dp。 */}
+              <View style={{ alignItems: 'center' }}>
+                <BreathingFeatheredAsset
+                  accessibilityLabel="已开启的情感胶囊"
+                  source={isDark ? ARTIFACT_CAPSULE_DARK : ARTIFACT_CAPSULE_LIGHT}
+                  size={128}
+                  resizeMode="contain"
+                  blendMode="normal"
+                  glowColor="#FFC270"
+                  glowOpacity={0.45}
+                  breathing
+                />
+                {Number(unsealingCapsule.metadata?.duration_ms ?? 0) > 0 ? (
+                  <Text style={{ color: themeColors.inkSoft, fontSize: 12 }}>
+                    {`${Math.max(1, Math.round(Number(unsealingCapsule.metadata?.duration_ms ?? 0) / 1000))}″ 真实语音`}
+                  </Text>
+                ) : null}
+              </View>
 
               {typeof unsealingCapsule.metadata?.url === 'string' ? (
                 <Pressable

@@ -10,7 +10,7 @@ import {
   Screen,
   SecondaryButton,
 } from '@/components/AppChrome';
-import { CapsuleArtifact } from '@/components/Illustrations';
+import { BreathingFeatheredAsset } from '@/components/ui/BreathingFeatheredAsset';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { usePrototype } from '@/prototype/PrototypeContext';
@@ -18,8 +18,11 @@ import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
 import type { TimeMateTheme } from '@/theme/themeTokens';
 
+const ARTIFACT_CAPSULE_LIGHT = require('../../../assets/home/artifact-capsule-light.png');
+const ARTIFACT_CAPSULE_DARK = require('../../../assets/home/artifact-capsule-dark.png');
+
 export default function CapsuleResultScreen() {
-  const { colors: themeColors, theme } = useTheme();
+  const { colors: themeColors, isDark, theme } = useTheme();
   const styles = useMemo(() => createStyles(themeColors, theme), [themeColors, theme]);
   const {
     capsuleResult,
@@ -157,12 +160,21 @@ export default function CapsuleResultScreen() {
             style={({ pressed }) => [pressed && styles.pressed]}
           >
             <GlassCard variant="primary" level={3} style={styles.sealedBox}>
-              <CapsuleArtifact
-                sealed
-                opened={false}
-                durationLabel={showVoiceTag ? `${voiceSeconds}″ 真实语音` : undefined}
-                hintText="轻点试拆封"
+              {/* v4 fixup2：封存胶囊与首页同款发光资产（透明底 normal），160dp。 */}
+              <BreathingFeatheredAsset
+                accessibilityLabel="封存的情感胶囊"
+                source={isDark ? ARTIFACT_CAPSULE_DARK : ARTIFACT_CAPSULE_LIGHT}
+                size={160}
+                resizeMode="contain"
+                blendMode="normal"
+                glowColor="#FFC270"
+                glowOpacity={0.4}
+                breathing
               />
+              {showVoiceTag ? (
+                <Text style={styles.sealedDesc}>{`${voiceSeconds}″ 真实语音`}</Text>
+              ) : null}
+              <Text style={styles.sealedDesc}>轻点试拆封</Text>
               <Text style={styles.sealedTitle}>TA 收到的就是这枚封存胶囊</Text>
               <Text style={styles.sealedDesc}>
                 {'对话界面不露出正文\n保留亲手开启的仪式感'}
