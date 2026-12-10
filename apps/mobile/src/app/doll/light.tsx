@@ -174,16 +174,22 @@ function DollStateDot({
 
 export default function DollLightScreen() {
   const { isDark, colors, theme } = useTheme();
-  const { snapshot, syncing, setMyPresence, setBrightness, sendPatWarmth } =
-    useDoll();
-  // 本票本地行为先行（接后端在票05）：真状态保持选中、守夜是本地
-  // 覆盖开关、想念是 8s 事件；snapshot 接口形状不变。
-  const [baseState, setBaseState] = useState<DollPresenceState>(() =>
-    DOLL_PRESENCE_META[snapshot.myPresence].kind === 'state'
-      ? snapshot.myPresence
-      : 'home',
-  );
-  const [dndOn, setDndOn] = useState(snapshot.myPresence === 'dnd');
+  const {
+    snapshot,
+    syncing,
+    setMyPresence,
+    setDnd,
+    setBrightness,
+    sendMiss,
+    sendPatWarmth,
+    refresh,
+  } = useDoll();
+  // 票05 真同步：真状态保持选中并写后端、守夜是覆盖开关写后端、
+  // 想念是 8s 事件发后端；访客/降级时同一套 UI 走本地预览。
+  // 选中态直接派生自 snapshot（回填/WS/乐观写都经 transport 回流），
+  // 不再维护一份本地副本，避免两处状态漂移。
+  const baseState: DollPresenceState = snapshot.myState ?? 'home';
+  const dndOn = snapshot.myDnd;
   const [missActive, setMissActive] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   // 亮度本地 state：拖动时只更新这里（大爱心+灯点实时联动），松手/节流后才同步硬件。
@@ -191,6 +197,7 @@ export default function DollLightScreen() {
     snapshot.device.brightnessPercent,
   );
   const slidingRef = useRef(false);
+  const lastIncomingMissIdRef = useRef<string | null>(null);
   const lastPatAtRef = useRef(0);
   const missTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -274,9 +281,16 @@ export default function DollLightScreen() {
     }
   }, [snapshot.device.brightnessPercent, brightnessShared]);
 
+  // 进灯语页拉一次 me+partner+pending（WS/轮询之外的主动刷新）。
+  useEffect(() => {
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const incomingMissActive = Boolean(snapshot.incomingMiss) && !dndOn;
   const displayState: DollPresenceState = dndOn
     ? 'dnd'
-    : missActive
+    : missActive || incomingMissActive
       ? 'miss'
       : baseState;
   const displayMeta = DOLL_PRESENCE_META[displayState];
@@ -295,13 +309,11 @@ export default function DollLightScreen() {
   };
 
   /**
-   * 想念事件本地光效：双脉亮起、不保持选中，8s 后回原状态。
-   * 想念卡与轻拍传暖共用（后端事件接线在票05）。
+   * 想念事件光效：双脉亮起、不保持选中，8s 后回原状态。
+   * 想念卡、轻拍传暖、收到对方想念共用同一呈现。
    */
-  const startMissEvent = () => {
-    if (missTimerRef.current) clearTimeout(missTimerRef.current);
+  const startMissProgress = () => {
     cancelAnimation(missProgress);
-    setMissActive(true);
     if (process.env.JEST_WORKER_ID) {
       setSharedValue(missProgress, 0.1);
     } else {
@@ -311,6 +323,12 @@ export default function DollLightScreen() {
         easing: Easing.linear,
       }));
     }
+  };
+
+  const startMissEvent = () => {
+    if (missTimerRef.current) clearTimeout(missTimerRef.current);
+    setMissActive(true);
+    startMissProgress();
     missTimerRef.current = setTimeout(() => {
       missTimerRef.current = null;
       setSharedValue(missProgress, -1);
@@ -318,28 +336,62 @@ export default function DollLightScreen() {
     }, DOLL_MISS_EVENT_DURATION_MS);
   };
 
+  // 收到对方想念（live，或守夜寄存后 pending 呈现）：大爱心双脉 8s。
+  // stored 且自己守夜中时 transport 不呈现，这里不会触发。
+  useEffect(() => {
+    const incoming = snapshot.incomingMiss;
+    if (!incoming || incoming.id === lastIncomingMissIdRef.current) return;
+    lastIncomingMissIdRef.current = incoming.id;
+    // 只启动双脉进度动画；呈现态由 snapshot.incomingMiss 派生，
+    // transport 8s 后清空 incomingMiss 即回状态色。
+    if (!dndOn) startMissProgress();
+    // startMissEvent/dndOn 以触发时刻为准，不入依赖避免重复呈现。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot.incomingMiss]);
+
+  const missReceiptFeedback = (
+    receipt: { status: 'live' | 'stored' } | null,
+    localText: string,
+  ): string =>
+    receipt?.status === 'live'
+      ? '想念已送达，TA 收到了'
+      : receipt?.status === 'stored'
+        ? 'TA 守夜中，明早会看到'
+        : localText;
+
   const handlePressState = (state: DollPresenceState) => {
     if (!isDollPresencePressable(state)) return;
     if (state === 'dnd') {
-      // 守夜是覆盖开关：不改真状态，关掉后回原状态。
-      setDndOn((on) => !on);
-      setFeedback(dndOn ? '守夜已关，灯语恢复' : '守夜已开，玩偶灯光全黑');
+      // 守夜是覆盖开关：不改真状态，关掉后回原状态；登录态写后端。
+      const next = !dndOn;
+      void setDnd(next);
+      setFeedback(next ? '守夜已开，玩偶灯光全黑' : '守夜已关，灯语恢复');
       return;
     }
     if (state === 'miss') {
-      startMissEvent();
+      if (!dndOn) startMissEvent();
       setFeedback('想念已亮起，8 秒后回到原状态');
+      void sendMiss().then((receipt) => {
+        setFeedback(
+          missReceiptFeedback(receipt, '想念已亮起，8 秒后回到原状态'),
+        );
+      });
       return;
     }
     clearMissEvent();
-    setBaseState(state);
+    // 选状态即写后端（访客/未配对降级时 transport 走本地）。
+    void setMyPresence(state);
     setFeedback(null);
   };
 
   const handleSync = async () => {
-    // 只同步真状态；守夜/想念的后端接线在票05。
     await setMyPresence(baseState);
-    setFeedback(`已将「${baseMeta.label}」灯语同步到玩偶`);
+    await refresh();
+    setFeedback(
+      snapshot.mode === 'remote' && !snapshot.degraded
+        ? `已将「${baseMeta.label}」灯语同步到玩偶`
+        : `已在本机预览「${baseMeta.label}」灯语`,
+    );
   };
 
   const handlePatWarmth = async () => {
@@ -357,12 +409,17 @@ export default function DollLightScreen() {
         easing: Easing.linear,
       }));
     }
-    // 轻拍同时触发想念事件本地光效（大爱心藕粉双脉主显示）；
-    // 守夜中不亮起（寄存语义，后端接线在票05）。
+    // 轻拍同时触发想念事件光效（大爱心藕粉双脉主显示）；
+    // 自己守夜中不亮起。事件与想念卡同一通道，只发一次。
     if (!dndOn) startMissEvent();
-    // 硬件事件只发一次：散光与 sendPatWarmth 一一对应。
-    await sendPatWarmth();
-    setFeedback('已轻拍传暖，TA 的玩偶正在呼吸微光');
+    const receipt = await sendPatWarmth();
+    setFeedback(
+      receipt?.status === 'live'
+        ? '已轻拍传暖，TA 收到了'
+        : receipt?.status === 'stored'
+          ? '已轻拍传暖，TA 守夜中，明早会看到'
+          : '已轻拍传暖，TA 的玩偶正在呼吸微光',
+    );
   };
 
   const handleBrightnessChange = (value: number) => {
@@ -390,9 +447,25 @@ export default function DollLightScreen() {
               },
             ]}
           >
-            <View style={[styles.onlineDot, { backgroundColor: theme.semantic.activeText }]} />
+            <View
+              style={[
+                styles.onlineDot,
+                {
+                  backgroundColor:
+                    snapshot.mode === 'remote' && snapshot.bound
+                      ? theme.semantic.activeText
+                      : theme.dollLights.lost,
+                },
+              ]}
+            />
             <Text style={[styles.onlineText, { color: theme.semantic.activeText }]}>
-              {snapshot.device.online ? `在线 ${snapshot.device.batteryPercent}%` : '离线'}
+              {snapshot.mode === 'local'
+                ? '本地预览'
+                : snapshot.degraded
+                  ? '未配对 · 本地'
+                  : snapshot.bound
+                    ? '已绑定'
+                    : '未绑定'}
             </Text>
           </View>
         }
@@ -438,7 +511,7 @@ export default function DollLightScreen() {
             // 但只有真状态保持选中、守夜以开关 checked 表达。
             const highlighted =
               selected ||
-              (item.state === 'miss' && missActive) ||
+              (item.state === 'miss' && (missActive || incomingMissActive)) ||
               (item.state === 'dnd' && dndOn) ||
               (item.kind === 'system' && snapshot.myPresence === item.state);
             const stateColor = theme.dollLights[item.state];
@@ -546,12 +619,12 @@ export default function DollLightScreen() {
         />
       </GlassCard>
 
-      {feedback ? (
+      {incomingMissActive || feedback ? (
         <Text
           accessibilityLiveRegion="polite"
           style={[styles.feedback, { color: theme.text.accent }]}
         >
-          {feedback}
+          {incomingMissActive ? 'TA 想念你，灯语双脉亮起' : feedback}
         </Text>
       ) : null}
 

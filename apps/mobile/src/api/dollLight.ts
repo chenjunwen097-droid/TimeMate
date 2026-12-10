@@ -1,0 +1,669 @@
+import { AppState, Platform } from 'react-native';
+
+import {
+  deriveDollPresence,
+  DOLL_MISS_EVENT_DURATION_MS,
+  type DollEffectiveState,
+  type DollMissReceipt,
+  type DollPendingMiss,
+  type DollPresenceState,
+  type DollSnapshot,
+  type DollTransport,
+  type DollTrueState,
+} from '@/doll/protocol';
+
+import { apiBaseUrl, type AuthenticatedRequest } from './client';
+import { getCurrentCouple } from './couples';
+
+/**
+ * doll-light-v5 票05：后端 /api/v1/doll-light 真实 transport。
+ * 登录态选状态/守夜/亮度写后端，拉 me+partner 回填；想念/轻拍发
+ * miss 事件按 live/stored 回执；WS 复用 messages/live 通道收
+ * doll_light 事件即时刷新，断开 30s 轮询兜底，前台 60s heartbeat。
+ * 未配对 403 降级本地（对方失联、不报错刷屏，轮询尝试恢复）。
+ */
+
+export interface MyDollLightResponse {
+  state: DollTrueState | null;
+  dnd_enabled: boolean;
+  brightness_percent: number;
+  bound: boolean;
+  bound_at: string | null;
+  device_label: string | null;
+  updated_at: string | null;
+  heartbeat_at: string | null;
+}
+
+export interface PartnerDollLightResponse {
+  effective_state: DollEffectiveState;
+  state: DollTrueState | null;
+  bound: boolean;
+  dnd_enabled: boolean;
+  updated_at: string | null;
+  heartbeat_at: string | null;
+}
+
+export interface DollMissEventResponse {
+  id: string;
+  sender_user_id: string;
+  status: 'live' | 'stored' | 'expired';
+  created_at: string;
+  acknowledged_at: string | null;
+}
+
+const BASE = '/api/v1/doll-light';
+
+export function getMyDollLight(request: AuthenticatedRequest) {
+  return request<MyDollLightResponse>(`${BASE}/me`);
+}
+export function updateMyDollLightState(
+  request: AuthenticatedRequest,
+  state: DollTrueState,
+) {
+  return request<MyDollLightResponse>(`${BASE}/me/state`, {
+    method: 'PUT',
+    body: JSON.stringify({ state }),
+  });
+}
+export function heartbeatMyDollLight(request: AuthenticatedRequest) {
+  return request<MyDollLightResponse>(`${BASE}/me/heartbeat`, { method: 'POST' });
+}
+export function updateMyDollLightDnd(request: AuthenticatedRequest, enabled: boolean) {
+  return request<MyDollLightResponse>(`${BASE}/me/dnd`, {
+    method: 'PUT',
+    body: JSON.stringify({ dnd_enabled: enabled }),
+  });
+}
+export function updateMyDollLightBrightness(
+  request: AuthenticatedRequest,
+  brightnessPercent: number,
+) {
+  return request<MyDollLightResponse>(`${BASE}/me/brightness`, {
+    method: 'PUT',
+    body: JSON.stringify({ brightness_percent: brightnessPercent }),
+  });
+}
+export function updateMyDollBinding(
+  request: AuthenticatedRequest,
+  bound: boolean,
+  deviceLabel?: string,
+) {
+  return request<MyDollLightResponse>(`${BASE}/me/binding`, {
+    method: 'PUT',
+    body: JSON.stringify(
+      deviceLabel === undefined ? { bound } : { bound, device_label: deviceLabel },
+    ),
+  });
+}
+export function getPartnerDollLight(request: AuthenticatedRequest) {
+  return request<PartnerDollLightResponse>(`${BASE}/partner`);
+}
+export function sendDollMiss(request: AuthenticatedRequest) {
+  return request<DollMissEventResponse>(`${BASE}/miss`, { method: 'POST' });
+}
+export function getPendingDollMiss(request: AuthenticatedRequest) {
+  return request<{ items: DollMissEventResponse[] }>(`${BASE}/miss/pending`);
+}
+export function ackDollMiss(request: AuthenticatedRequest, missId: string) {
+  return request<DollMissEventResponse>(
+    `${BASE}/miss/${encodeURIComponent(missId)}/ack`,
+    { method: 'POST' },
+  );
+}
+
+export interface DollLightWsEvent {
+  kind: 'state' | 'dnd' | 'binding' | 'miss' | 'miss_ack';
+  user_id?: string;
+  sender_user_id?: string;
+  id?: string;
+  status?: 'live' | 'stored' | 'expired';
+  state?: DollTrueState | null;
+  effective_state?: DollEffectiveState;
+  dnd_enabled?: boolean;
+  bound?: boolean;
+}
+
+export function parseDollLightWsEvent(data: string): DollLightWsEvent | null {
+  try {
+    const parsed = JSON.parse(data) as { type?: string; data?: DollLightWsEvent };
+    if (parsed.type !== 'doll_light' || !parsed.data?.kind) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+interface SocketLike {
+  addEventListener: (
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: { data?: string }) => void,
+  ) => void;
+  send?: (data: string) => void;
+  close: () => void;
+}
+
+export type DollSocketFactory = (
+  url: string,
+  protocols?: string | string[],
+  options?: { headers: Record<string, string> },
+) => SocketLike;
+
+export interface RemoteDollTransportOptions {
+  request: AuthenticatedRequest;
+  accessToken: string;
+  userId: string;
+  apiBaseUrl?: string;
+  platform?: string;
+  socketFactory?: DollSocketFactory;
+  pollIntervalMs?: number;
+  heartbeatIntervalMs?: number;
+  missDurationMs?: number;
+  reconnectDelayMs?: number;
+  isForeground?: () => boolean;
+}
+
+const PLAYBACK_AUTH_TTL_MS = 5 * 60 * 1000;
+const TRUE_STATES: readonly string[] = ['home', 'out', 'presleep', 'sleep'];
+
+function initialRemoteSnapshot(): DollSnapshot {
+  return deriveDollPresence({
+    myPresence: 'idle',
+    partnerPresence: 'lost',
+    myState: null,
+    myDnd: false,
+    partnerEffective: 'lost',
+    partnerDnd: false,
+    partnerBound: false,
+    bound: false,
+    deviceLabel: null,
+    pendingMiss: [],
+    incomingMiss: null,
+    lastMissReceipt: null,
+    mode: 'remote',
+    degraded: false,
+    device: {
+      paired: false,
+      online: false,
+      batteryPercent: 0,
+      brightnessPercent: 68,
+      firmwareVersion: '',
+      protocolVersion: '1.0.0',
+    },
+    activePlaybackAuth: null,
+    lastWarmPatAt: null,
+  });
+}
+
+/** Node/Jest 环境下不让 transport 定时器拖住进程；RN 无 unref 时跳过。 */
+function unrefTimer<T>(timer: T): T {
+  const candidate = timer as { unref?: () => void };
+  if (candidate && typeof candidate.unref === 'function') candidate.unref();
+  return timer;
+}
+
+function errorStatus(error: unknown): number | null {
+  if (error && typeof error === 'object' && 'status' in error) {
+    const status = (error as { status?: unknown }).status;
+    return typeof status === 'number' ? status : null;
+  }
+  return null;
+}
+
+export function createRemoteDollTransport(
+  options: RemoteDollTransportOptions,
+): DollTransport {
+  const {
+    request,
+    accessToken,
+    userId,
+    apiBaseUrl: baseUrl = apiBaseUrl,
+    platform = Platform.OS,
+    pollIntervalMs = 30_000,
+    heartbeatIntervalMs = 60_000,
+    missDurationMs = DOLL_MISS_EVENT_DURATION_MS,
+    reconnectDelayMs = 1200,
+    isForeground = () => AppState.currentState !== 'background',
+  } = options;
+  const socketFactory: DollSocketFactory | null =
+    options.socketFactory ??
+    (typeof globalThis.WebSocket === 'function'
+      ? (url, protocols, opts) =>
+          new (globalThis.WebSocket as unknown as new (
+            u: string,
+            p?: string | string[] | null,
+            o?: { headers: Record<string, string> },
+          ) => SocketLike)(url, protocols ?? null, opts)
+      : null);
+
+  let snapshot = initialRemoteSnapshot();
+  const listeners = new Set<(s: DollSnapshot) => void>();
+  let coupleId: string | null = null;
+  let socket: SocketLike | null = null;
+  let socketOpen = false;
+  let started = false;
+  let disposed = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let missTimer: ReturnType<typeof setTimeout> | null = null;
+  let refreshInFlight: Promise<DollSnapshot> | null = null;
+  // 降级期间的本地改动，恢复后推回后端。
+  let localDirty = false;
+
+  const emit = () => {
+    snapshot = deriveDollPresence(snapshot);
+    for (const listener of listeners) listener(snapshot);
+    return snapshot;
+  };
+
+  const applyMe = (me: MyDollLightResponse) => {
+    snapshot = {
+      ...snapshot,
+      myState: me.state,
+      myDnd: me.dnd_enabled,
+      bound: me.bound,
+      deviceLabel: me.device_label,
+      device: {
+        ...snapshot.device,
+        paired: me.bound,
+        online: me.bound,
+        brightnessPercent: me.brightness_percent,
+      },
+    };
+  };
+
+  const applyPartner = (partner: PartnerDollLightResponse) => {
+    snapshot = {
+      ...snapshot,
+      partnerEffective: partner.effective_state,
+      partnerDnd: partner.dnd_enabled,
+      partnerBound: partner.bound,
+    };
+  };
+
+  const presentMiss = (id: string) => {
+    if (missTimer) clearTimeout(missTimer);
+    snapshot = { ...snapshot, incomingMiss: { id, receivedAtMs: Date.now() } };
+    emit();
+    missTimer = unrefTimer(setTimeout(() => {
+      missTimer = null;
+      snapshot = { ...snapshot, incomingMiss: null };
+      emit();
+    }, missDurationMs));
+  };
+
+  const ackQuietly = (id: string) => {
+    void ackDollMiss(request, id).catch(() => undefined);
+  };
+
+  /**
+   * pending 处理：live 立即呈现+ack；stored 仅在自己不在守夜时
+   * 呈现+ack（明早看到），守夜中保留未 ack 不亮灯。
+   */
+  const applyPending = (items: DollMissEventResponse[], presentStored = true) => {
+    const pending: DollPendingMiss[] = items
+      .filter((i) => i.status === 'live' || i.status === 'stored')
+      .map((i) => ({
+        id: i.id,
+        senderUserId: i.sender_user_id,
+        status: i.status as 'live' | 'stored',
+        createdAt: i.created_at,
+      }));
+    snapshot = { ...snapshot, pendingMiss: pending };
+    const presentable = pending.find(
+      (i) => i.status === 'live' || (presentStored && !snapshot.myDnd),
+    );
+    if (presentable && snapshot.incomingMiss?.id !== presentable.id) {
+      presentMiss(presentable.id);
+      ackQuietly(presentable.id);
+      snapshot = {
+        ...snapshot,
+        pendingMiss: pending.filter((i) => i.id !== presentable.id),
+      };
+    }
+  };
+
+  const enterDegraded = () => {
+    snapshot = {
+      ...snapshot,
+      degraded: true,
+      partnerEffective: 'lost',
+      partnerDnd: false,
+      partnerBound: false,
+      incomingMiss: null,
+    };
+    emit();
+  };
+
+  const refresh = async (): Promise<DollSnapshot> => {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = (async () => {
+      try {
+        const [me, partner, pending] = await Promise.all([
+          getMyDollLight(request),
+          getPartnerDollLight(request),
+          getPendingDollMiss(request),
+        ]);
+        const wasDegraded = snapshot.degraded;
+        snapshot = { ...snapshot, degraded: false };
+        if (wasDegraded && localDirty) {
+          // 降级期间本地选的状态/守夜/亮度推回后端，再以回执为准。
+          localDirty = false;
+          if (snapshot.myState) {
+            applyMe(await updateMyDollLightState(request, snapshot.myState));
+          }
+          applyMe(await updateMyDollLightDnd(request, snapshot.myDnd));
+          applyMe(
+            await updateMyDollLightBrightness(
+              request,
+              snapshot.device.brightnessPercent,
+            ),
+          );
+        } else {
+          applyMe(me);
+        }
+        applyPartner(partner);
+        applyPending(pending.items);
+        emit();
+        if (!coupleId) void resolveCoupleAndConnect();
+        return snapshot;
+      } catch (error) {
+        if (errorStatus(error) === 403) {
+          enterDegraded();
+          return snapshot;
+        }
+        // 网络等瞬时错误保留上次快照，轮询兜底重试，不刷屏。
+        return snapshot;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+    return refreshInFlight;
+  };
+
+  const heartbeat = async () => {
+    if (snapshot.degraded || !isForeground()) return;
+    try {
+      applyMe(await heartbeatMyDollLight(request));
+      emit();
+    } catch (error) {
+      if (errorStatus(error) === 403) enterDegraded();
+    }
+  };
+
+  const ensurePolling = () => {
+    if (pollTimer || disposed) return;
+    pollTimer = unrefTimer(setInterval(() => {
+      if (!socketOpen || snapshot.degraded) void refresh();
+    }, pollIntervalMs));
+  };
+
+  const connectSocket = () => {
+    if (!started || !socketFactory || !coupleId || disposed || socket) return;
+    const wsBase = baseUrl
+      .replace(/^https:/, 'wss:')
+      .replace(/^http:/, 'ws:')
+      .replace(/\/+$/, '');
+    const url = `${wsBase}/api/v1/messages/live/${encodeURIComponent(coupleId)}`;
+    const isWeb = platform === 'web';
+    let active: SocketLike;
+    try {
+      active = socketFactory(
+        url,
+        isWeb ? ['timemate', `access-token.${accessToken}`] : undefined,
+        isWeb ? undefined : { headers: { Authorization: `Bearer ${accessToken}` } },
+      );
+    } catch {
+      ensurePolling();
+      return;
+    }
+    socket = active;
+    active.addEventListener('open', () => {
+      if (socket !== active) return;
+      socketOpen = true;
+      reconnectAttempt = 0;
+      void refresh();
+    });
+    active.addEventListener('message', (event) => {
+      if (typeof event.data !== 'string') return;
+      const parsed = parseDollLightWsEvent(event.data);
+      if (parsed) handleWsEvent(parsed);
+    });
+    active.addEventListener('error', () => {
+      if (socket === active) active.close();
+    });
+    active.addEventListener('close', () => {
+      if (socket !== active) return;
+      socket = null;
+      socketOpen = false;
+      ensurePolling();
+      if (!disposed && started) {
+        const delay = Math.min(reconnectDelayMs * 2 ** reconnectAttempt, 15_000);
+        reconnectAttempt += 1;
+        reconnectTimer = unrefTimer(setTimeout(() => {
+          reconnectTimer = null;
+          connectSocket();
+        }, delay));
+      }
+    });
+  };
+
+  const resolveCoupleAndConnect = async () => {
+    if (coupleId) {
+      connectSocket();
+      return;
+    }
+    try {
+      const couple = await getCurrentCouple(request);
+      coupleId = couple.id;
+      connectSocket();
+    } catch {
+      // 未配对/瞬时失败：轮询兜底，refresh 成功后会再试。
+      ensurePolling();
+    }
+  };
+
+  const handleWsEvent = (event: DollLightWsEvent) => {
+    if (event.kind === 'miss') {
+      // 自己发的回声不亮灯；stored 不亮灯只刷新 pending。
+      if (!event.id || event.sender_user_id === userId) return;
+      if (event.status === 'stored') {
+        void getPendingDollMiss(request)
+          .then((pending) => {
+            applyPending(pending.items, false);
+            emit();
+          })
+          .catch(() => undefined);
+        return;
+      }
+      if (event.status === 'live') {
+        presentMiss(event.id);
+        ackQuietly(event.id);
+      }
+      return;
+    }
+    if (event.kind === 'miss_ack') return;
+    // state/dnd/binding：事件含操作者自己，按 user_id 区分对方/自己。
+    if (event.user_id === userId) {
+      snapshot = {
+        ...snapshot,
+        myState: event.state ?? snapshot.myState,
+        myDnd: event.dnd_enabled ?? snapshot.myDnd,
+        bound: event.bound ?? snapshot.bound,
+        device: {
+          ...snapshot.device,
+          paired: event.bound ?? snapshot.bound,
+          online: event.bound ?? snapshot.bound,
+        },
+      };
+    } else {
+      snapshot = {
+        ...snapshot,
+        partnerEffective: event.effective_state ?? snapshot.partnerEffective,
+        partnerDnd: event.dnd_enabled ?? snapshot.partnerDnd,
+        partnerBound: event.bound ?? snapshot.partnerBound,
+      };
+    }
+    emit();
+  };
+
+  const start = () => {
+    if (started || disposed) return;
+    started = true;
+    ensurePolling();
+    heartbeatTimer = unrefTimer(setInterval(() => void heartbeat(), heartbeatIntervalMs));
+    void refresh().then(() => heartbeat());
+  };
+
+  const stop = () => {
+    disposed = true;
+    started = false;
+    if (pollTimer) clearInterval(pollTimer);
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    if (missTimer) clearTimeout(missTimer);
+    pollTimer = heartbeatTimer = null;
+    reconnectTimer = missTimer = null;
+    socket?.close();
+    socket = null;
+    socketOpen = false;
+  };
+
+  /** 写操作统一入口：降级本地；403 转降级；其他错误保留乐观值待轮询纠正。 */
+  const write = async (
+    optimistic: () => void,
+    remote: () => Promise<MyDollLightResponse>,
+  ): Promise<DollSnapshot> => {
+    optimistic();
+    emit();
+    if (snapshot.degraded) {
+      localDirty = true;
+      return snapshot;
+    }
+    try {
+      applyMe(await remote());
+    } catch (error) {
+      if (errorStatus(error) === 403) {
+        localDirty = true;
+        enterDegraded();
+        return snapshot;
+      }
+      localDirty = true;
+    }
+    return emit();
+  };
+
+  const sendMiss = async (): Promise<{
+    snapshot: DollSnapshot;
+    receipt: DollMissReceipt | null;
+  }> => {
+    if (snapshot.degraded) {
+      // 降级本地：只播本地光效语义（receipt null），不打后端。
+      snapshot = { ...snapshot, lastWarmPatAt: Date.now() };
+      return { snapshot: emit(), receipt: null };
+    }
+    try {
+      const event = await sendDollMiss(request);
+      const receipt: DollMissReceipt = {
+        id: event.id,
+        status: event.status === 'stored' ? 'stored' : 'live',
+      };
+      snapshot = {
+        ...snapshot,
+        lastMissReceipt: receipt,
+        lastWarmPatAt: Date.now(),
+      };
+      return { snapshot: emit(), receipt };
+    } catch (error) {
+      if (errorStatus(error) === 403) enterDegraded();
+      snapshot = { ...snapshot, lastWarmPatAt: Date.now() };
+      return { snapshot: emit(), receipt: null };
+    }
+  };
+
+  return {
+    async getSnapshot() {
+      // 定时器/WS 生命周期归 subscribe 所有（Provider 挂载即订阅）；
+      // 单独 getSnapshot 只拉一次，不留悬空定时器。
+      return refresh();
+    },
+    async setMyPresence(next: DollPresenceState) {
+      if (TRUE_STATES.includes(next)) {
+        const state = next as DollTrueState;
+        return write(
+          () => {
+            snapshot = { ...snapshot, myState: state };
+          },
+          () => updateMyDollLightState(request, state),
+        );
+      }
+      if (next === 'dnd') {
+        return write(
+          () => {
+            snapshot = { ...snapshot, myDnd: !snapshot.myDnd };
+          },
+          () => updateMyDollLightDnd(request, snapshot.myDnd),
+        );
+      }
+      if (next === 'miss') {
+        return (await sendMiss()).snapshot;
+      }
+      return snapshot;
+    },
+    async setDnd(enabled: boolean) {
+      const result = await write(
+        () => {
+          snapshot = { ...snapshot, myDnd: enabled };
+        },
+        () => updateMyDollLightDnd(request, enabled),
+      );
+      // 关守夜后拉 pending：寄存的 stored 想念此时呈现并 ack。
+      if (!enabled && !snapshot.degraded) return refresh();
+      return result;
+    },
+    async setBrightness(brightnessPercent: number) {
+      const clamped = Math.max(10, Math.min(100, Math.round(brightnessPercent)));
+      return write(
+        () => {
+          snapshot = {
+            ...snapshot,
+            device: { ...snapshot.device, brightnessPercent: clamped },
+          };
+        },
+        () => updateMyDollLightBrightness(request, clamped),
+      );
+    },
+    async setBinding(bound: boolean, deviceLabel?: string) {
+      return write(
+        () => {
+          snapshot = {
+            ...snapshot,
+            bound,
+            device: { ...snapshot.device, paired: bound, online: bound },
+          };
+        },
+        () => updateMyDollBinding(request, bound, deviceLabel),
+      );
+    },
+    sendMiss,
+    async sendPatWarmth() {
+      return (await sendMiss()).snapshot;
+    },
+    async authorizeDollPlayback(capsuleId: string) {
+      const auth = { capsuleId, expiresAtMs: Date.now() + PLAYBACK_AUTH_TTL_MS };
+      snapshot = { ...snapshot, activePlaybackAuth: auth };
+      emit();
+      return auth;
+    },
+    refresh,
+    subscribe(listener) {
+      listeners.add(listener);
+      start();
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) stop();
+      };
+    },
+  };
+}

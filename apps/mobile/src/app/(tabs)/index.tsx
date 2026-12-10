@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { type Href, router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  AccessibilityInfo,
   Image,
   type ImageSourcePropType,
   Modal,
@@ -29,7 +30,23 @@ import { BreathingFeatheredAsset } from '@/components/ui/BreathingFeatheredAsset
 import { GlassCard } from '@/components/ui/GlassCard';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { TimeMateBrandMark } from '@/components/TimeMateBrandMark';
+import Reanimated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+
+import { breathGainAt, missPulseGainAt } from '@/doll/DollBigHeart';
 import { useDoll } from '@/doll/DollProvider';
+import {
+  DOLL_MISS_EVENT_DURATION_MS,
+  DOLL_UNIFIED_BREATH_PERIOD_SECONDS,
+  type DollPresenceState,
+} from '@/doll/protocol';
 import { resolveEmotion } from '@/prototype/fixtures';
 import type { Emotion, StatusCard } from '@/prototype/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
@@ -105,6 +122,160 @@ export const quickEntries: readonly {
   },
 ];
 
+
+/** 把 #RRGGBB 灯语色转成带透明度的同色，用于胶囊灯点散光层。 */
+function pillHexWithAlpha(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return hex;
+  const value = match[1];
+  const r = Number.parseInt(value.slice(0, 2), 16);
+  const g = Number.parseInt(value.slice(2, 4), 16);
+  const b = Number.parseInt(value.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function setPillSharedValue(shared: SharedValue<number>, next: number): void {
+  shared.value = next;
+}
+
+/**
+ * 首页胶囊灯点（票05）：与灯语页同一口径——统一 4s 呼吸时钟
+ * （同起始相位 0.45、下限 0.15 由 breathGainAt 保证），守夜黑点
+ * 无光，失联灰，想念事件走双脉波形 8s 后回状态色。
+ */
+function DollPillDot({
+  state,
+  color,
+  coreBorderColor,
+}: {
+  state: DollPresenceState;
+  color: string;
+  coreBorderColor: string;
+}) {
+  const breath = useSharedValue(0.45);
+  const missProgress = useSharedValue(-1);
+
+  useEffect(() => {
+    if (process.env.JEST_WORKER_ID) {
+      setPillSharedValue(breath, 0.5);
+      return undefined;
+    }
+    let cancelled = false;
+    const startLoop = () => {
+      if (cancelled) return;
+      setPillSharedValue(
+        breath,
+        withRepeat(
+          withTiming(1, {
+            duration: (DOLL_UNIFIED_BREATH_PERIOD_SECONDS * 1000) / 2,
+            easing: Easing.inOut(Easing.cubic),
+          }),
+          -1,
+          true,
+        ),
+      );
+    };
+    if (Platform.OS === 'web') {
+      const reduced =
+        typeof globalThis.window !== 'undefined' &&
+        typeof globalThis.window.matchMedia === 'function' &&
+        globalThis.window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduced) {
+        setPillSharedValue(breath, 0.5);
+        return undefined;
+      }
+      startLoop();
+      return () => {
+        cancelled = true;
+        cancelAnimation(breath);
+      };
+    }
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((reduced) => {
+        if (reduced) {
+          setPillSharedValue(breath, 0.5);
+          return;
+        }
+        startLoop();
+      })
+      .catch(() => startLoop());
+    return () => {
+      cancelled = true;
+      cancelAnimation(breath);
+    };
+  }, [breath]);
+
+  useEffect(() => {
+    if (state !== 'miss') {
+      cancelAnimation(missProgress);
+      setPillSharedValue(missProgress, -1);
+      return undefined;
+    }
+    if (process.env.JEST_WORKER_ID) {
+      setPillSharedValue(missProgress, 0.1);
+      return undefined;
+    }
+    setPillSharedValue(missProgress, 0);
+    setPillSharedValue(
+      missProgress,
+      withTiming(1, { duration: DOLL_MISS_EVENT_DURATION_MS, easing: Easing.linear }),
+    );
+    return () => cancelAnimation(missProgress);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  const glowStyle = useAnimatedStyle(() => {
+    const gain =
+      state === 'dnd'
+        ? 0
+        : state === 'miss' && missProgress.value >= 0
+          ? missPulseGainAt(missProgress.value * DOLL_MISS_EVENT_DURATION_MS)
+          : breathGainAt(breath.value);
+    return {
+      opacity: 0.65 * gain,
+      transform: [{ scale: 0.85 + 0.35 * gain }],
+    };
+  });
+  const coreStyle = useAnimatedStyle(() => {
+    const gain =
+      state === 'dnd'
+        ? 0
+        : state === 'miss' && missProgress.value >= 0
+          ? missPulseGainAt(missProgress.value * DOLL_MISS_EVENT_DURATION_MS)
+          : breathGainAt(breath.value);
+    return {
+      opacity: state === 'dnd' ? 1 : Math.min(1, 0.35 + 0.65 * gain),
+      transform: [{ scale: 0.92 + 0.16 * gain }],
+    };
+  });
+
+  return (
+    <View style={styles.dollLedWrap}>
+      <Reanimated.View
+        testID="doll-pill-glow"
+        pointerEvents="none"
+        style={[
+          styles.dollLedGlow,
+          { backgroundColor: pillHexWithAlpha(color, 0.4), shadowColor: color },
+          glowStyle,
+        ]}
+      />
+      <Reanimated.View
+        testID="doll-pill-dot"
+        pointerEvents="none"
+        style={[
+          styles.dollLedDot,
+          {
+            backgroundColor: color,
+            borderColor: state === 'dnd' ? coreBorderColor : 'transparent',
+          },
+          coreStyle,
+        ]}
+      />
+    </View>
+  );
+}
+
 export default function HomeScreen() {
   const { isDark, colors: themeColors, theme } = useTheme();
   const { partnerMeta } = useDoll();
@@ -177,27 +348,11 @@ export default function HomeScreen() {
               pressed && styles.pressed,
             ]}
           >
-            <View style={styles.dollLedWrap}>
-              <SoftRadialGlow
-                size={20}
-                color="rgba(255, 208, 120, 0.78)"
-                midColor="rgba(231, 174, 100, 0.30)"
-                minOpacity={0.65}
-                maxOpacity={1}
-                durationMs={2400}
-              />
-              <View
-                style={[
-                  styles.dollLedDot,
-                  { backgroundColor: theme.dollLights[partnerMeta.state] },
-                  Platform.OS === 'web'
-                    ? ({
-                        boxShadow: '0 0 10px 3px rgba(246, 198, 108, 0.78)',
-                      } as unknown as ViewStyle)
-                    : undefined,
-                ]}
-              />
-            </View>
+            <DollPillDot
+              state={partnerMeta.state}
+              color={theme.dollLights[partnerMeta.state]}
+              coreBorderColor={theme.border.subtle}
+            />
             <Text
               numberOfLines={1}
               style={[
@@ -899,11 +1054,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  dollLedGlow: {
+    position: 'absolute',
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    shadowOpacity: 0.8,
+    shadowRadius: 7,
+    shadowOffset: { width: 0, height: 0 },
+  },
   dollLedDot: {
     position: 'absolute',
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    borderWidth: 1,
   },
   dollOnlineText: {
     fontFamily: fonts.body,

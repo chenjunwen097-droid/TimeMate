@@ -72,7 +72,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
   home: {
     state: 'home',
     label: '在家',
-    shortLabel: 'TA 在家 · 暖灯',
+    shortLabel: 'TA 在家',
     kind: 'state',
     breathingCurve: 'u^2.2',
     matrix: HEART_MATRIX_5X5,
@@ -80,7 +80,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
   out: {
     state: 'out',
     label: '出门',
-    shortLabel: 'TA 出门 · 微光',
+    shortLabel: 'TA 出门',
     kind: 'state',
     breathingCurve: 'u^2.2',
     matrix: HEART_MATRIX_5X5,
@@ -88,7 +88,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
   presleep: {
     state: 'presleep',
     label: '睡前',
-    shortLabel: 'TA 睡前 · 烛光',
+    shortLabel: 'TA 睡前',
     kind: 'state',
     breathingCurve: 'u^2.2',
     matrix: HEART_MATRIX_5X5,
@@ -96,7 +96,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
   sleep: {
     state: 'sleep',
     label: '入睡',
-    shortLabel: 'TA 入睡 · 月光',
+    shortLabel: 'TA 入睡',
     kind: 'state',
     breathingCurve: 'u^2.2',
     matrix: HEART_MATRIX_5X5,
@@ -104,7 +104,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
   miss: {
     state: 'miss',
     label: '想念',
-    shortLabel: 'TA 想念 · 暖灯',
+    shortLabel: 'TA 想念',
     kind: 'event',
     breathingCurve: 'u^2.2',
     matrix: HEART_MATRIX_5X5,
@@ -166,12 +166,81 @@ export interface DollPlaybackAuthorization {
   expiresAtMs: number;
 }
 
+/** 4 个真状态（后端 state 枚举；想念是事件、失联/待配对是系统态、守夜是覆盖开关）。 */
+export type DollTrueState = 'home' | 'out' | 'presleep' | 'sleep';
+
+/** 对方有效状态（服务端保鲜判定，含系统态，不含守夜/想念显示层）。 */
+export type DollEffectiveState = DollTrueState | 'lost' | 'idle';
+
+export interface DollPendingMiss {
+  id: string;
+  senderUserId: string;
+  status: 'live' | 'stored';
+  createdAt: string;
+}
+
+export interface DollMissReceipt {
+  id: string | null;
+  status: 'live' | 'stored';
+}
+
+export interface DollIncomingMiss {
+  id: string;
+  receivedAtMs: number;
+}
+
 export interface DollSnapshot {
+  /**
+   * 兼容派生字段：myDnd ? 'dnd' : (myState ?? 'idle')，
+   * 本地预览点想念时短暂为 'miss'。新代码优先读 myState/myDnd。
+   */
   myPresence: DollPresenceState;
+  /**
+   * 兼容派生字段（首页胶囊显示态）：incomingMiss ? 'miss'
+   * : partnerDnd ? 'dnd' : partnerEffective。
+   */
   partnerPresence: DollPresenceState;
+  /** 我的真状态；从未设置/未回填为 null。 */
+  myState: DollTrueState | null;
+  myDnd: boolean;
+  partnerEffective: DollEffectiveState;
+  partnerDnd: boolean;
+  partnerBound: boolean;
+  /** 我的玩偶绑定（后端 binding；本地/访客为 false）。 */
+  bound: boolean;
+  deviceLabel: string | null;
+  pendingMiss: DollPendingMiss[];
+  /** 正在双脉呈现的对方想念（8s 后 transport 清空回状态色）。 */
+  incomingMiss: DollIncomingMiss | null;
+  lastMissReceipt: DollMissReceipt | null;
+  /** local=访客/未登录本地预览；remote=登录态后端真同步。 */
+  mode: 'local' | 'remote';
+  /** 未配对 403 等降级本地（对方失联、不报错刷屏，轮询恢复）。 */
+  degraded: boolean;
   device: DollDeviceStatus;
   activePlaybackAuth: DollPlaybackAuthorization | null;
   lastWarmPatAt: number | null;
+}
+
+/** 由 snapshot 派生兼容显示态，transport 每次变更后统一调用。 */
+export function deriveDollPresence(snapshot: DollSnapshot): DollSnapshot {
+  return {
+    ...snapshot,
+    myPresence:
+      snapshot.myPresence === 'miss' && snapshot.mode === 'local'
+        ? 'miss'
+        : snapshot.myDnd
+          ? 'dnd'
+          : (snapshot.myState ?? 'idle'),
+    // 失联（未绑定/过期）优先于守夜：没连玩偶时守夜无从谈起，显示灰失联。
+    partnerPresence: snapshot.incomingMiss
+      ? 'miss'
+      : snapshot.partnerEffective === 'lost'
+        ? 'lost'
+        : snapshot.partnerDnd
+          ? 'dnd'
+          : snapshot.partnerEffective,
+  };
 }
 
 export interface DollTransport {
@@ -180,4 +249,17 @@ export interface DollTransport {
   setBrightness: (brightnessPercent: number) => Promise<DollSnapshot>;
   sendPatWarmth: () => Promise<DollSnapshot>;
   authorizeDollPlayback: (capsuleId: string) => Promise<DollPlaybackAuthorization>;
+  /** 守夜开关（远程写后端，本地只改本地态）。 */
+  setDnd?: (enabled: boolean) => Promise<DollSnapshot>;
+  /** 发想念事件；本地预览 receipt 为 null（不发后端）。 */
+  sendMiss?: () => Promise<{
+    snapshot: DollSnapshot;
+    receipt: DollMissReceipt | null;
+  }>;
+  /** 手动绑定/解绑（票06 连接页用；远程写后端）。 */
+  setBinding?: (bound: boolean, deviceLabel?: string) => Promise<DollSnapshot>;
+  /** 拉 me+partner+pending 回填（远程）；本地直接返回当前快照。 */
+  refresh?: () => Promise<DollSnapshot>;
+  /** 订阅异步变更（WS/轮询/想念到期）；返回退订函数。 */
+  subscribe?: (listener: (snapshot: DollSnapshot) => void) => () => void;
 }
