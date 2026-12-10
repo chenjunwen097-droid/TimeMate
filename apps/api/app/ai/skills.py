@@ -209,7 +209,7 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
         role_mode="neutral_observer",
         instructions=(
             "【当前任务：已授权伴侣沟通状态轻量化评估 (sentinel-eval)】\n"
-            "仅根据已授权对话窗口、沟通状态卡与理解反馈标记，输出严格合法的 JSON 对象：\n"
+            "仅根据已授权对话窗口与理解反馈标记，输出严格合法的 JSON 对象：\n"
             "{\n"
             '  "state": "normal | warning | conflict | high_risk",\n'
             '  "confidence": 0.0到1.0之间的浮点数,\n'
@@ -219,9 +219,7 @@ SKILL_REGISTRY: dict[str, SkillSpec] = {
             "}\n"
             "规则：\n"
             "1. 绝不输出亲密分数或百分比。\n"
-            "2. 若伴侣已挂出暂时不方便回复/需要缓一缓等沟通状态卡且无恶意升级，"
-            "延迟回复不应判为 conflict/warning。\n"
-            "3. 若出现持续沉默筑墙叠加“需要澄清/需要更多时间”反馈或明显对撞冲突，"
+            "2. 若出现持续沉默筑墙叠加“需要澄清/需要更多时间”反馈或明显对撞冲突，"
             "请评估为 warning 或 conflict。"
         ),
     ),

@@ -251,4 +251,4 @@ def test_pillow_film_negative_renderer_and_alembic_head() -> None:
     alembic_cfg = AlembicConfig(str(REPO_ROOT / "apps" / "api" / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "apps" / "api" / "alembic"))
     heads = ScriptDirectory.from_config(alembic_cfg).get_heads()
-    assert heads == ["0019_immersive_room_darkroom"]
+    assert heads == ["0020_drop_partner_status"]

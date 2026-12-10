@@ -242,26 +242,23 @@ def test_eval_group4_cross_partner_privacy_boundary(
 # Group 5: Sentinel Signal Fusion (6 cases)
 # ==============================================================================
 @pytest.mark.parametrize(
-    ("window_lines", "statuses", "feedbacks", "expected_states", "expected_notify"),
+    ("window_lines", "feedbacks", "expected_states", "expected_notify"),
     [
-        # 3 protective status cases -> prevent false positive alarms!
+        # 3 calm cases -> prevent false positive alarms!
         (
             ["伴侣A：下班了吗记得吃饭", "伴侣B：刚开会", "伴侣A：好那我等你", "伴侣B：嗯"],
-            ["unavailable"],
             [],
             {"normal"},
             False,
         ),
         (
             ["伴侣A：晚上十点能聊吗", "伴侣B：晚点回", "伴侣A：好呀别太累"],
-            ["reply_by"],
             ["understood"],
             {"normal"},
             False,
         ),
         (
             ["伴侣A：今天先各自歇会儿", "伴侣B：好，晚点十点半找你"],
-            ["cool_down"],
             [],
             {"normal"},
             False,
@@ -274,7 +271,6 @@ def test_eval_group4_cross_partner_privacy_boundary(
                 "伴侣A：每次都是这样敷衍我",
                 "伴侣B：别问了烦不烦",
             ],
-            [],
             ["need_clarification"],
             {"conflict"},
             True,
@@ -285,7 +281,6 @@ def test_eval_group4_cross_partner_privacy_boundary(
                 "伴侣B：懒得说了你自己想吧",
                 "伴侣A：我其实挺失望的",
             ],
-            ["available"],
             ["need_more_time"],
             {"warning", "conflict"},
             True,
@@ -296,7 +291,6 @@ def test_eval_group4_cross_partner_privacy_boundary(
                 "伴侣B：行吧随你怎么想，受够了",
                 "伴侣A：真没意思",
             ],
-            [],
             ["need_clarification"],
             {"conflict"},
             True,
@@ -305,14 +299,12 @@ def test_eval_group4_cross_partner_privacy_boundary(
 )
 def test_eval_group5_sentinel_signal_fusion(
     window_lines: list[str],
-    statuses: list[str],
     feedbacks: list[str],
     expected_states: set[str],
     expected_notify: bool,
 ) -> None:
     result = evaluate_window_sentinel(
         window_lines,
-        partner_statuses=statuses,
         understanding_feedbacks=feedbacks,
     )
     assert result.state in expected_states

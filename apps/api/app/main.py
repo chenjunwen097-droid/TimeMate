@@ -23,7 +23,6 @@ from app.mamai.router import router as mamai_router
 from app.media.router import router as media_router
 from app.messages.router import router as messages_router
 from app.monitoring.router import router as monitoring_router
-from app.partner_status.router import router as partner_status_router
 from app.private_vent.router import router as private_vent_router
 from app.providers.speech_to_text import (
     SpeechToTextProvider,
@@ -69,7 +68,6 @@ def create_app(
     app.state.session_factory = build_session_factory(engine)
     app.state.realtime_broker = CoupleEventBroker()
     app.state.room_presence = RoomPresenceTracker()
-    app.state.partner_status_clock = lambda: datetime.now(UTC)
     app.state.status_card_clock = lambda: datetime.now(UTC)
     app.state.memory_clock = lambda: datetime.now(UTC)
     app.state.mamai_clock = lambda: datetime.now(UTC)
@@ -119,7 +117,6 @@ def create_app(
     app.include_router(messages_router, prefix="/api/v1")
     app.include_router(media_router, prefix="/api/v1")
     app.include_router(common_memories_router, prefix="/api/v1")
-    app.include_router(partner_status_router, prefix="/api/v1")
     app.include_router(status_cards_router, prefix="/api/v1")
     app.include_router(private_vent_router, prefix="/api/v1")
     app.include_router(response_guidance_router, prefix="/api/v1")

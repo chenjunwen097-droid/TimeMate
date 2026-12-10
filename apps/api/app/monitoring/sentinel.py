@@ -75,13 +75,6 @@ _TENSION_CUES = (
     "不想聊",
 )
 
-_STATUS_LABELS = {
-    "available": "现在可以聊",
-    "cool_down": "需要缓一缓",
-    "unavailable": "暂时不方便回复",
-    "reply_by": "会在指定时间回复",
-}
-
 _FEEDBACK_LABELS = {
     "understood": "已理解",
     "need_clarification": "需要澄清",
@@ -274,17 +267,11 @@ def evaluate_window_sentinel(
     window_lines: Sequence[str],
     *,
     previous_summary: str | None = None,
-    partner_statuses: Sequence[str] = (),
     understanding_feedbacks: Sequence[str] = (),
     router: AIProviderRouter | None = None,
 ) -> SentinelEvaluation:
     if router is not None and router.has_live_provider:
         context_lines: list[str] = []
-        if partner_statuses:
-            readable_statuses = [
-                _STATUS_LABELS.get(kind, kind) for kind in partner_statuses if kind
-            ]
-            context_lines.append(f"当前伴侣沟通状态卡：{'、'.join(readable_statuses)}")
         if understanding_feedbacks:
             readable_fb = [_FEEDBACK_LABELS.get(fb, fb) for fb in understanding_feedbacks if fb]
             context_lines.append(f"近期理解反馈标记：{'、'.join(readable_fb)}")
@@ -311,7 +298,6 @@ def evaluate_window_sentinel(
 
     return _deterministic_sentinel_eval(
         window_lines,
-        partner_statuses=partner_statuses,
         understanding_feedbacks=understanding_feedbacks,
     )
 
@@ -319,35 +305,20 @@ def evaluate_window_sentinel(
 def _deterministic_sentinel_eval(
     window_lines: Sequence[str],
     *,
-    partner_statuses: Sequence[str] = (),
     understanding_feedbacks: Sequence[str] = (),
 ) -> SentinelEvaluation:
     joined = "\n".join(window_lines)
     tension_hits = sum(joined.count(cue) for cue in _TENSION_CUES)
-    has_protective_status = any(
-        kind in {"unavailable", "reply_by", "cool_down"} for kind in partner_statuses
-    )
     has_clarification_need = any(
         fb in {"need_clarification", "need_more_time", "needs_clarification", "needs_more_time"}
         for fb in understanding_feedbacks
     )
 
     signals: list[str] = []
-    if has_protective_status:
-        signals.append("伴侣状态卡已说明当前回复节奏")
     if has_clarification_need:
         signals.append("消息收到需要澄清或需要时间反馈")
     if tension_hits > 0:
         signals.append("对话中出现回避或情绪紧绷措辞")
-
-    if has_protective_status and not has_clarification_need and tension_hits < 2:
-        return SentinelEvaluation(
-            state="normal",
-            confidence=0.88,
-            signals=signals or ["伴侣状态卡解释了回复节奏"],
-            rolling_summary="近期对话节奏正常，状态卡已提前同步当前可用性，未见明显冲突升级。",
-            should_notify=False,
-        )
 
     if tension_hits >= 3 or (tension_hits >= 2 and has_clarification_need):
         return SentinelEvaluation(

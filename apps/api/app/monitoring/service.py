@@ -19,7 +19,6 @@ from app.models import (
     Couple,
     CoupleMember,
     Message,
-    PartnerCommunicationStatus,
     RelationshipEvaluation,
     UnderstandingFeedback,
 )
@@ -131,12 +130,6 @@ class MonitoringService:
         if not window.sufficient or window.window_start_at is None or window.window_end_at is None:
             return None
 
-        active_statuses = self.session.scalars(
-            select(PartnerCommunicationStatus).where(
-                PartnerCommunicationStatus.couple_id == couple.id,
-                PartnerCommunicationStatus.expires_at > now,
-            )
-        ).all()
         feedbacks = (
             self.session.scalars(
                 select(UnderstandingFeedback).where(
@@ -155,7 +148,6 @@ class MonitoringService:
         sentinel_result = evaluate_window_sentinel(
             window.transcript_lines,
             previous_summary=l3_summary,
-            partner_statuses=[item.kind for item in active_statuses],
             understanding_feedbacks=[item.state for item in feedbacks],
             router=self.harness.router,
         )

@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from app.db import Base
 from app.models import (
@@ -113,8 +113,6 @@ def test_two_user_journey_enforces_private_vent_and_communication_boundaries(
     alice = register(client, "alice@example.com")
     bob = register(client, "bob@example.com")
     couple = pair_users(client, alice, bob)
-    now = datetime(2026, 11, 15, 10, 0, tzinfo=UTC)
-    client.app.state.partner_status_clock = lambda: now
     storage = JourneyStorage()
     speech = JourneySpeech()
     client.app.state.private_audio_storage = storage
@@ -169,12 +167,6 @@ def test_two_user_journey_enforces_private_vent_and_communication_boundaries(
         )
         assert checked.status_code == 200
 
-        status = client.put(
-            "/api/v1/partner-status",
-            headers=headers(alice),
-            json={"kind": "unavailable"},
-        )
-        assert status.status_code == 200
         feedback = client.put(
             f"/api/v1/messages/{received['id']}/understanding-feedback",
             headers=headers(alice),
@@ -196,18 +188,6 @@ def test_two_user_journey_enforces_private_vent_and_communication_boundaries(
         )
         assert sender_message.json()["understanding_feedback"]["state"] == ("need_clarification")
 
-        statuses = client.get("/api/v1/partner-status", headers=headers(bob))
-        assert statuses.status_code == 200
-        assert statuses.json()["partner"]["kind"] == "unavailable"
-        assert PRIVATE_TEXT not in statuses.text
-        assert PRIVATE_TRANSCRIPT not in statuses.text
-
-        now = now + timedelta(hours=8)
-        expired_status = client.get(
-            "/api/v1/partner-status",
-            headers=headers(bob),
-        )
-        assert expired_status.json()["partner"] is None
         assert pending_events(bob_live) == []
 
         sent_public = send_message(
