@@ -24,8 +24,8 @@ describe('v4 fixup3 灯语文案与顺序', () => {
       '入睡',
       '想念',
       '失联',
-      '空闲',
-      '勿扰',
+      '待配对',
+      '守夜',
     ]);
     for (const label of labels) expect(label).not.toMatch(/[a-z]/i);
   });

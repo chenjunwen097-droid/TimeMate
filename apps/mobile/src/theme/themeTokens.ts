@@ -107,10 +107,15 @@ export interface TimeMateTheme {
     rule: string;
     border: string;
   };
+  /**
+   * doll-light-v5 票03：说明书灯色表（深浅共用，硬件灯色与模式无关），
+   * 是 App 内灯色唯一真源。守夜全黑 #000000。
+   */
   dollLights: Record<DollLightState, string>;
   /**
-   * 第二轮打磨 §六：玩偶灯语各状态呼吸时长（秒），与 dollLights 一一对应，
-   * 供灯语路（light.tsx）引用；灯语路不改 themeTokens.ts。
+   * doll-light-v5 票03：App 内呼吸周期统一 4s（8 灯点/大爱心共用同一
+   * 时钟同步闪烁，下限 0.15 见 protocol 常量）；守夜无光、想念双脉
+   * 事件波形是 UI 层例外，本表仍统一填 4。硬件固件按说明书各态周期。
    */
   dollBreathDurations: Record<DollLightState, number>;
   shadow: {
@@ -225,25 +230,26 @@ export const DARK_THEME: TimeMateTheme = {
     locations: [0, 0.55, 1],
   },
   dollLights: {
-    // §六新表：灯色与模式无关（硬件灯色），深浅共用同一张表
+    // v5 票03 说明书色表：灯色与模式无关，深浅共用同一张表
     home: '#FFB067',
     out: '#6FCB9A',
     presleep: '#7C9FD6',
-    sleep: '#E09652',
+    sleep: '#FFB067',
     miss: '#FF9AB0',
-    lost: '#8E95A0',
-    idle: '#E5C38A',
-    dnd: '#A67C96',
+    lost: '#585858',
+    idle: '#FFB067',
+    dnd: '#000000',
   },
   dollBreathDurations: {
-    home: 5.5,
-    out: 4.2,
-    presleep: 6.5,
-    sleep: 8.0,
-    miss: 4.5,
-    lost: 6.0,
-    idle: 5.5,
-    dnd: 7.0,
+    // v5 票03：App 内统一周期 4s 同步闪烁（例外波形见上方字段注释）
+    home: 4,
+    out: 4,
+    presleep: 4,
+    sleep: 4,
+    miss: 4,
+    lost: 4,
+    idle: 4,
+    dnd: 4,
   },
   shadow: {
     card: {
@@ -357,25 +363,26 @@ export const LIGHT_THEME: TimeMateTheme = {
     locations: [0, 0.55, 1],
   },
   dollLights: {
-    // §六新表：灯色与模式无关（硬件灯色），深浅共用同一张表
+    // v5 票03 说明书色表：灯色与模式无关，深浅共用同一张表
     home: '#FFB067',
     out: '#6FCB9A',
     presleep: '#7C9FD6',
-    sleep: '#E09652',
+    sleep: '#FFB067',
     miss: '#FF9AB0',
-    lost: '#8E95A0',
-    idle: '#E5C38A',
-    dnd: '#A67C96',
+    lost: '#585858',
+    idle: '#FFB067',
+    dnd: '#000000',
   },
   dollBreathDurations: {
-    home: 5.5,
-    out: 4.2,
-    presleep: 6.5,
-    sleep: 8.0,
-    miss: 4.5,
-    lost: 6.0,
-    idle: 5.5,
-    dnd: 7.0,
+    // v5 票03：App 内统一周期 4s 同步闪烁（例外波形见上方字段注释）
+    home: 4,
+    out: 4,
+    presleep: 4,
+    sleep: 4,
+    miss: 4,
+    lost: 4,
+    idle: 4,
+    dnd: 4,
   },
   shadow: {
     card: {

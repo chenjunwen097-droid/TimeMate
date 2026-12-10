@@ -22,16 +22,16 @@ const metrics = {
   insets: { top: 44, left: 0, right: 0, bottom: 34 },
 };
 
-/** 规格 8 态色值（独立真源：spec.md 大爱心条目）。 */
+/** 说明书 8 态色值（v5 票03 独立真源：spec 修正表）。 */
 const SPEC_COLORS: Record<string, string> = {
   '在家': '#FFB067',
   '出门': '#6FCB9A',
   '睡前': '#7C9FD6',
-  '入睡': '#E09652',
+  '入睡': '#FFB067',
   '想念': '#FF9AB0',
-  '失联': '#8E95A0',
-  '空闲': '#E5C38A',
-  '勿扰': '#A67C96',
+  '失联': '#585858',
+  '待配对': '#FFB067',
+  '守夜': '#000000',
 };
 
 function flattenStyle(style: unknown): Record<string, unknown> {
@@ -88,16 +88,32 @@ describe('玩偶灯语大爱心（v4 票07）', () => {
     ).toBe(true);
   });
 
-  it('8 态切换只换大爱心发光色，色值与规格一致', async () => {
+  it('真状态/想念/守夜切换大爱心色，失联/待配对不可选（v5 票03）', async () => {
     const view = await renderScreen();
-    for (const [label, hex] of Object.entries(SPEC_COLORS)) {
+    const rippleColor = () =>
+      flattenStyle(view.getByTestId('heart-ripple').props.style).borderColor;
+    // 系统态不可选：点按不改大爱心（初始在家）。
+    for (const label of ['失联', '待配对']) {
+      await fireEvent.press(view.getByLabelText(label));
+      expect(rippleColor()).toBe(SPEC_COLORS['在家']);
+    }
+    // 4 真状态可选并保持。
+    for (const label of ['在家', '出门', '睡前', '入睡']) {
       await fireEvent.press(view.getByLabelText(label));
       // 光波环描边色 = 大爱心当前状态色（与心体/Halo 渐变同源 color）。
-      const rippleStyle = flattenStyle(
-        view.getByTestId('heart-ripple').props.style,
-      );
-      expect(rippleStyle.borderColor).toBe(hex);
+      expect(rippleColor()).toBe(SPEC_COLORS[label]);
     }
+    // 守夜是开关：开启全黑，关回入睡。
+    await fireEvent.press(view.getByLabelText('守夜'));
+    expect(rippleColor()).toBe(SPEC_COLORS['守夜']);
+    await fireEvent.press(view.getByLabelText('守夜'));
+    expect(rippleColor()).toBe(SPEC_COLORS['入睡']);
+    // 想念是事件：亮藕粉但不保持选中（8s 回原状态在票03 测试验）。
+    await fireEvent.press(view.getByLabelText('想念'));
+    expect(rippleColor()).toBe(SPEC_COLORS['想念']);
+    expect(
+      view.getByLabelText('想念').props.accessibilityState?.selected,
+    ).toBe(false);
   });
 
   it('轻拍大爱心触发传暖反馈', async () => {

@@ -3,31 +3,31 @@ import { DARK_THEME, LIGHT_THEME } from '@/theme/themeTokens';
 // 第二轮打磨（timemate_ui__1.md §五/§六）新增/更新的 token 断言。
 // 灯语路（light.tsx）只读这些字段，不改 themeTokens.ts。
 describe('themeTokens round-2 (§五/§六)', () => {
-  it('dollLights matches the §六 table in both modes (hardware lamp color)', () => {
+  it('dollLights matches the manual table in both modes (v5 票03)', () => {
     const expected = {
       home: '#FFB067',
       out: '#6FCB9A',
       presleep: '#7C9FD6',
-      sleep: '#E09652',
+      sleep: '#FFB067',
       miss: '#FF9AB0',
-      lost: '#8E95A0',
-      idle: '#E5C38A',
-      dnd: '#A67C96',
+      lost: '#585858',
+      idle: '#FFB067',
+      dnd: '#000000',
     };
     expect(DARK_THEME.dollLights).toEqual(expected);
     expect(LIGHT_THEME.dollLights).toEqual(expected);
   });
 
-  it('dollBreathDurations matches the §六 breathing table (seconds)', () => {
+  it('dollBreathDurations unified 4s in both modes (v5 票03)', () => {
     const expected = {
-      home: 5.5,
-      out: 4.2,
-      presleep: 6.5,
-      sleep: 8.0,
-      miss: 4.5,
-      lost: 6.0,
-      idle: 5.5,
-      dnd: 7.0,
+      home: 4,
+      out: 4,
+      presleep: 4,
+      sleep: 4,
+      miss: 4,
+      lost: 4,
+      idle: 4,
+      dnd: 4,
     };
     expect(DARK_THEME.dollBreathDurations).toEqual(expected);
     expect(LIGHT_THEME.dollBreathDurations).toEqual(expected);
