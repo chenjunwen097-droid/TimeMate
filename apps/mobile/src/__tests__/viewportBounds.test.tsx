@@ -153,6 +153,12 @@ describe('Viewport bounds across non-chat and non-memories screens', () => {
     expect(verticalScrollViewCount(screen.toJSON())).toBe(0);
   });
 
+  it('状态卡片页标题下无副标题小字（票09）', async () => {
+    const screen = await renderInsidePhoneWindow(<EmotionCardScreen />);
+    expect(screen.getByText('状态卡片')).toBeTruthy();
+    expect(screen.queryByText('所见即所得 · 贴在桌角的 48 小时拍立得')).toBeNull();
+  });
+
   it('keeps CommonMemoriesScreen and DiaryScreen vertically scrollable', async () => {
     const memories = await renderInsidePhoneWindow(<CommonMemoriesScreen />);
     expect(verticalScrollViewCount(memories.toJSON())).toBeGreaterThanOrEqual(1);

@@ -35,28 +35,25 @@ import {
   SEA_QUOTAS,
   type CapsuleBottle,
 } from '@/components/emotion/capsuleSea';
-import { CapsuleArtifact } from '@/components/Illustrations';
-import { BreathingAmberAura } from '@/components/LivingAmberGlow';
 import {
   composerBottomPadding,
   manualKeyboardPadding,
   useKeyboardMetrics,
 } from '@/components/keyboardOverlap';
-import { GlassCard } from '@/components/ui/GlassCard';
+import { BreathingFeatheredAsset } from '@/components/ui/BreathingFeatheredAsset';
 import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { createExpoVoiceRecorder } from '@/privateVent/recorder';
-import { resolveEmotion } from '@/prototype/fixtures';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { createSpeechToTextTransport } from '@/speechToText/transport';
 import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
 import type { TimeMateTheme } from '@/theme/themeTokens';
-import type { EmotionKey } from '@/prototype/types';
 
 const RECORD_HOLD_MS = 60;
 
-/** 录音抽屉里的心情贴纸选择（仅随本次封存展示；发送接口不携带情绪字段，见报告）。 */
-const STICKER_KEYS: EmotionKey[] = ['missing', 'joy', 'calm', 'cozy', 'tired', 'sad'];
+// v4-08：弹窗居中用首页同款胶囊资产（深色 lighten / 浅色 multiply 融底）。
+const ARTIFACT_CAPSULE_LIGHT = require('../../../assets/home/artifact-capsule-light.png');
+const ARTIFACT_CAPSULE_DARK = require('../../../assets/home/artifact-capsule-dark.png');
 
 export function resolveCapsuleVoiceCancel(dy: number): boolean {
   return dy <= -45;
@@ -79,7 +76,6 @@ export default function CapsuleScreen() {
     capsuleInput,
     setCapsuleInput,
     capsuleVoiceReady,
-    capsuleVoiceDurationMs,
     capsuleVoiceAudio,
     setCapsuleVoiceTranscript,
     setCapsuleResult,
@@ -96,12 +92,10 @@ export default function CapsuleScreen() {
   );
   const { player: voicePlayer, status: voiceStatus } = useVoicePlayback();
   const { authorizeDollPlayback } = useDoll();
-  const [loadedPreviewUri, setLoadedPreviewUri] = useState<string | null>(null);
   const [voiceStage, setVoiceStage] = useState<'idle' | 'recording' | 'transcribing'>('idle');
   const [voiceArmed, setVoiceArmed] = useState(false);
   const [cancelZone, setCancelZone] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [recordingMetering, setRecordingMetering] = useState(-45);
   const [voiceError, setVoiceError] = useState<string | null>(null);
 
   // ---- 漂流瓶海状态 ----
@@ -115,7 +109,6 @@ export default function CapsuleScreen() {
   const [toast, setToast] = useState<string | null>(null);
   const [dollBusy, setDollBusy] = useState(false);
   const [loadedBottleUri, setLoadedBottleUri] = useState<string | null>(null);
-  const [stickerKey, setStickerKey] = useState<EmotionKey>('missing');
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -235,7 +228,6 @@ export default function CapsuleScreen() {
     recordingRef.current = true;
     startedAtRef.current = Date.now();
     setRecordingSeconds(0);
-    setRecordingMetering(-45);
     setVoiceStage('recording');
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
@@ -243,9 +235,6 @@ export default function CapsuleScreen() {
       const status = recorder.getStatus?.();
       const elapsed = status?.duration_ms ?? Date.now() - startedAtRef.current;
       setRecordingSeconds(Math.max(0, Math.floor(elapsed / 1000)));
-      if (typeof status?.metering === 'number') {
-        setRecordingMetering(status.metering);
-      }
     }, 200);
     return true;
   }, [auth, recorder, voicePlayer]);
@@ -260,7 +249,6 @@ export default function CapsuleScreen() {
       setCancelZone(false);
       cancelZoneRef.current = false;
       setRecordingSeconds(0);
-      setRecordingMetering(-45);
 
       if (shouldCancel) {
         await recorder.cancel().catch(() => undefined);
@@ -305,7 +293,6 @@ export default function CapsuleScreen() {
         } else {
           kept = true;
           const prevUri = capsuleVoiceAudio?.uri;
-          setLoadedPreviewUri(null);
           setCapsuleVoiceTranscript(transcript, effectiveDurationMs, {
             uri: audio.uri,
             contentType: audio.content_type,
@@ -397,26 +384,9 @@ export default function CapsuleScreen() {
     void finishRecording(true);
   };
 
-  const toggleVoicePreview = () => {
-    if (!capsuleVoiceAudio?.uri) return;
-    if (voiceStatus.playing && loadedPreviewUri === capsuleVoiceAudio.uri) {
-      voicePlayer.pause();
-      return;
-    }
-    if (loadedPreviewUri !== capsuleVoiceAudio.uri || voiceStatus.didJustFinish) {
-      voicePlayer.replace(capsuleVoiceAudio.uri);
-      setLoadedPreviewUri(capsuleVoiceAudio.uri);
-    }
-    voicePlayer.play();
-  };
-
   const confirmedText = capsuleVoiceReady ? capsuleInput.trim() : '';
   const canGenerate =
     capsuleVoiceReady && confirmedText.length > 0 && voiceStage === 'idle';
-  const durationSeconds = capsuleVoiceDurationMs
-    ? Math.max(1, Math.round(capsuleVoiceDurationMs / 1000))
-    : null;
-  const normalizedLevel = Math.max(0.08, Math.min(1, (recordingMetering + 60) / 60));
 
   // 按住录音时的脉冲扩散波纹（ui.md §8）：手指导通期间循环扩散。
   const [holdRipple] = useState(() => new Animated.Value(0));
@@ -435,32 +405,6 @@ export default function CapsuleScreen() {
     return () => loop.stop();
   }, [voiceArmed, voiceStage, holdRipple]);
 
-  // 长按蓄力光环（简化版视觉反馈）：录音开始后 3 秒内光环由琥珀渐变为珊瑚红。
-  // 录音仍按既有 60ms 起录，不以 3 秒为门槛；光环只是视觉反馈。
-  const [chargeAnim] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    if (process.env.JEST_WORKER_ID) return undefined;
-    if (voiceStage !== 'recording') {
-      chargeAnim.setValue(0);
-      return undefined;
-    }
-    chargeAnim.setValue(0);
-    const anim = Animated.timing(chargeAnim, {
-      toValue: 1,
-      duration: 3000,
-      useNativeDriver: false,
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [voiceStage, chargeAnim]);
-  const chargeColor = chargeAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['#FFB864', '#E07A6B'],
-  });
-  const chargeWidth = chargeAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
-  });
 
   const renderBottleRow = (items: CapsuleBottle[], floating: boolean, scale: number) => (
     <View style={styles.bottleRow}>
@@ -710,6 +654,7 @@ export default function CapsuleScreen() {
               onPress={() => setDrawerOpen(true)}
               style={({ pressed }) => [
                 styles.sealButton,
+                { backgroundColor: theme.accent.cta[1] },
                 theme.shadow.ctaBloom,
                 pressed && styles.capsuleCtaPressed,
               ]}
@@ -718,8 +663,9 @@ export default function CapsuleScreen() {
                 colors={theme.accent.cta}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
-                style={StyleSheet.absoluteFill}
+                style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
               />
+              <View pointerEvents="none" style={styles.ctaTopHighlight} />
               <Ionicons name="mic-outline" size={18} color={theme.text.onCta} />
               <Text style={[styles.sealButtonText, { color: theme.text.onCta }]}>
                 封存一枚新胶囊
@@ -731,373 +677,236 @@ export default function CapsuleScreen() {
           </View>
 
           {drawerOpen ? (
-            <View style={styles.drawerOverlay}>
+            <View style={styles.modalOverlay}>
               <Pressable
                 accessibilityLabel="关闭录音抽屉"
                 onPress={closeDrawer}
                 style={StyleSheet.absoluteFill}
               >
-                <View style={styles.drawerBackdrop} />
+                <View testID="capsule-modal-backdrop" style={styles.modalBackdrop} />
               </Pressable>
               <View
+                testID="capsule-modal"
                 style={[
-                  styles.drawerSheet,
-                  { backgroundColor: theme.surface.l1, borderTopColor: theme.border.subtle },
+                  styles.modalSheet,
+                  {
+                    // 偏离规格 0.96 → 不透明同色：截图验收证实 0.96 仍透出
+                    // 底层高对比标题鬼影，不透明才彻底不透字（遮罩仍 0.45）。
+                    backgroundColor: isDark
+                      ? 'rgb(34,24,16)'
+                      : 'rgb(255,249,242)',
+                    borderColor: theme.border.subtle,
+                  },
+                  keyboardMetrics.visible && styles.modalSheetKeyboard,
                 ]}
               >
-                <ScrollView
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={styles.drawerContent}
-                >
-                  <View style={styles.drawerHandle} />
-                  <View style={styles.drawerHeader}>
-                    <Text style={[styles.drawerTitle, { color: theme.text.primary }]}>
-                      封存一枚新胶囊
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="关闭录音抽屉"
-                      onPress={closeDrawer}
-                      style={styles.drawerClose}
-                    >
-                      <Ionicons name="close" size={18} color={theme.text.secondary} />
-                    </Pressable>
+                <View style={styles.modalHeader}>
+                  <Text style={[styles.modalTitle, { color: theme.text.primary }]}>
+                    封存一枚新胶囊
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="关闭录音抽屉"
+                    onPress={closeDrawer}
+                    style={styles.modalClose}
+                  >
+                    <Ionicons name="close" size={18} color={theme.text.secondary} />
+                  </Pressable>
+                </View>
+
+                {!keyboardMetrics.visible ? (
+                  <View style={styles.modalIcon}>
+                    <BreathingFeatheredAsset
+                      accessibilityLabel="情感胶囊图标"
+                      source={isDark ? ARTIFACT_CAPSULE_DARK : ARTIFACT_CAPSULE_LIGHT}
+                      size={88}
+                      resizeMode="contain"
+                      blendMode={isDark ? 'lighten' : 'multiply'}
+                      glowColor="#FFC270"
+                      glowOpacity={
+                        voiceArmed || voiceStage === 'recording'
+                          ? 0.48
+                          : voiceStage === 'transcribing'
+                            ? 0.4
+                            : capsuleVoiceReady
+                              ? 0.58
+                              : 0.22
+                      }
+                      breathing
+                    />
                   </View>
+                ) : null}
 
-                  <View style={styles.stickerRow}>
-                    <Text style={[styles.stickerLabel, { color: theme.text.secondary }]}>
-                      本次心情贴纸
-                    </Text>
-                    {STICKER_KEYS.map((key) => {
-                      const emotion = resolveEmotion(key);
-                      const active = stickerKey === key;
-                      return (
-                        <Pressable
-                          key={key}
-                          accessibilityRole="button"
-                          accessibilityLabel={`心情贴纸${emotion.label}`}
-                          accessibilityState={{ selected: active }}
-                          onPress={() => setStickerKey(key)}
-                          style={[
-                            styles.stickerChip,
-                            { backgroundColor: active ? emotion.tint : theme.surface.nested },
-                            active && { borderColor: emotion.color },
-                          ]}
-                        >
-                          <Text style={[styles.stickerChipText, { color: emotion.color }]}>
-                            {emotion.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                {voiceError ? (
+                  <Text accessibilityRole="alert" style={styles.voiceError}>
+                    {voiceError}
+                  </Text>
+                ) : (
+                  <Text style={[styles.modalStatus, { color: theme.text.secondary }]}>
+                    {voiceStage === 'recording'
+                      ? cancelZone
+                        ? '松开取消本次录音'
+                        : `正在录音 ${recordingSeconds} 秒，松开保存并转写`
+                      : voiceStage === 'transcribing'
+                        ? '正在整理声音与文字…'
+                        : capsuleVoiceReady
+                          ? '语音已转成文字'
+                          : '先录一段语音给我'}
+                  </Text>
+                )}
 
-                  {!keyboardMetrics.visible ? (
-                    <View style={styles.artifactStage}>
-                      <BreathingAmberAura
-                        size={230}
-                        color={theme.semantic.sealBg}
-                        midColor={theme.semantic.sealBg}
-                        minOpacity={0.5}
-                        maxOpacity={0.9}
-                        durationMs={3200}
-                        style={styles.artifactSealHalo}
-                      />
-                      <View style={styles.artifactDisc}>
-                        <LinearGradient
-                          colors={theme.surface.l3Gradient}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 1 }}
-                          style={StyleSheet.absoluteFill}
-                        />
-                        <CapsuleArtifact
-                          compact
-                          sealed={!capsuleVoiceReady}
-                          opened={capsuleVoiceReady}
-                          durationLabel={durationSeconds ? `${durationSeconds}″ 真实语音` : undefined}
-                          hintText={capsuleVoiceReady ? '语音已封入' : '等待封入声音'}
-                        />
-                      </View>
-                    </View>
-                  ) : null}
+                <TextInput
+                  accessibilityLabel="情感胶囊输入"
+                  editable={capsuleVoiceReady && voiceStage === 'idle'}
+                  multiline
+                  value={capsuleVoiceReady ? capsuleInput : ''}
+                  onChangeText={(next) => {
+                    if (!capsuleVoiceReady) return;
+                    setCapsuleInput(next);
+                  }}
+                  placeholder={
+                    capsuleVoiceReady
+                      ? '确认或微调想放进胶囊的话…'
+                      : '按住下方语音按钮录音并转写后，文字会出现在这里'
+                  }
+                  placeholderTextColor={themeColors.inkSoft}
+                  style={[
+                    dynamicShared.input,
+                    styles.input,
+                    !capsuleVoiceReady && styles.inputLocked,
+                  ]}
+                />
 
-                  <GlassCard
-                    variant="secondary"
-                    level={1}
+                <View style={styles.modalActions}>
+                  <View
+                    accessibilityLabel="语音输入情感胶囊"
+                    accessibilityRole="button"
+                    onStartShouldSetResponder={() => voiceStage !== 'transcribing'}
+                    onMoveShouldSetResponder={() => voiceStage !== 'transcribing'}
+                    onResponderTerminationRequest={() => false}
+                    onResponderGrant={handleVoiceGrant}
+                    onResponderMove={handleVoiceMove}
+                    onResponderRelease={handleVoiceRelease}
+                    onResponderTerminate={handleVoiceTerminate}
                     style={[
-                      styles.voiceNotice,
-                      capsuleVoiceReady && styles.voiceNoticeReady,
-                      voiceStage === 'recording' && styles.voiceNoticeRecording,
+                      styles.voiceHoldBar,
+                      (voiceArmed || voiceStage === 'recording' || voiceStage === 'transcribing') &&
+                        styles.voiceHoldBarActive,
+                      cancelZone && styles.voiceHoldBarCancel,
                     ]}
                   >
-                    <View style={styles.voiceNoticeIcon}>
-                      {voiceStage === 'transcribing' ? (
-                        <ActivityIndicator size="small" color={theme.text.accent} />
-                      ) : (
-                        <Ionicons
-                          name={voiceStage === 'recording' ? 'mic' : 'mic-outline'}
-                          size={19}
-                          color={voiceStage === 'recording' ? themeColors.danger : theme.text.accent}
-                        />
-                      )}
-                    </View>
-                    <View style={styles.voiceNoticeCopy}>
-                      <Text style={styles.voiceNoticeTitle}>
-                        {voiceStage === 'recording'
-                          ? `正在录音 ${recordingSeconds} 秒`
-                          : voiceStage === 'transcribing'
-                            ? '正在整理声音与文字…'
-                            : capsuleVoiceReady
-                              ? '语音已转成文字'
-                              : '先录一段语音给我'}
-                      </Text>
-                      <Text numberOfLines={2} style={styles.voiceNoticeBody}>
-                        {voiceStage === 'recording'
-                          ? cancelZone
-                            ? '松开手指即可取消本次录音'
-                            : '松开底部语音按钮保存声音并转文字，上滑取消'
-                          : voiceStage === 'transcribing'
-                            ? '请稍候，正在整理原声与文字'
-                            : capsuleVoiceReady
-                              ? '可试听原声或微调文字\n对方拆封后即可同时听见与看见'
-                              : '按住下方按钮录音\n录下的声音才能封进情感胶囊'}
-                      </Text>
-                    </View>
-                    {capsuleVoiceReady && capsuleVoiceAudio?.uri && voiceStage === 'idle' ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          voiceStatus.playing && loadedPreviewUri === capsuleVoiceAudio.uri
-                            ? '暂停试听胶囊语音'
-                            : '试听胶囊语音'
-                        }
-                        onPress={toggleVoicePreview}
-                        style={styles.playPill}
-                      >
-                        <Ionicons
-                          name={
-                            voiceStatus.playing && loadedPreviewUri === capsuleVoiceAudio.uri
-                              ? 'pause'
-                              : 'play'
-                          }
-                          size={15}
-                          color={theme.text.onCta}
-                        />
-                      </Pressable>
+                    {(voiceArmed || voiceStage === 'recording') && !cancelZone ? (
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          styles.voiceHoldRipple,
+                          {
+                            opacity: holdRipple.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0.55, 0],
+                            }),
+                            transform: [
+                              {
+                                scale: holdRipple.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [1, 1.1],
+                                }),
+                              },
+                            ],
+                          },
+                        ]}
+                      />
                     ) : null}
-                  </GlassCard>
-
-                  {voiceError ? (
-                    <Text accessibilityRole="alert" style={styles.voiceError}>
-                      {voiceError}
-                    </Text>
-                  ) : null}
-
-                  <TextInput
-                    accessibilityLabel="情感胶囊输入"
-                    editable={capsuleVoiceReady && voiceStage === 'idle'}
-                    multiline
-                    value={capsuleVoiceReady ? capsuleInput : ''}
-                    onChangeText={(next) => {
-                      if (!capsuleVoiceReady) return;
-                      setCapsuleInput(next);
-                    }}
-                    placeholder={
-                      capsuleVoiceReady
-                        ? '确认或微调想放进胶囊的话…'
-                        : '按住下方语音按钮录音并转写后，文字会出现在这里'
-                    }
-                    placeholderTextColor={themeColors.inkSoft}
-                    style={[
-                      dynamicShared.input,
-                      styles.input,
-                      !capsuleVoiceReady && styles.inputLocked,
-                    ]}
-                  />
-
-                  {(voiceArmed || voiceStage === 'recording') && !cancelZone ? (
-                    <View style={styles.chargeBar}>
-                      <View style={styles.chargeTrack}>
-                        <Animated.View
-                          style={[styles.chargeFill, { width: chargeWidth, backgroundColor: chargeColor }]}
-                        />
-                      </View>
-                      <Text style={[styles.chargeHint, { color: theme.text.secondary }]}>
-                        长按蓄力中，琥珀光环正转为珊瑚红
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  {voiceStage === 'recording' || voiceArmed ? (
-                    <View accessibilityLabel="正在录音" style={styles.recordingOverlay}>
+                    {(voiceArmed || voiceStage === 'recording') && !cancelZone ? (
                       <LinearGradient
-                        colors={
-                          cancelZone
-                            ? ['rgba(224,122,122,0)', 'rgba(224,122,122,0.22)', 'rgba(163,66,85,0.92)']
-                            : ['rgba(221,161,94,0)', 'rgba(221,161,94,0.22)', 'rgba(148,96,46,0.94)']
-                        }
-                        locations={[0, 0.5, 1]}
-                        style={StyleSheet.absoluteFill}
+                        colors={theme.accent.cta}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={[StyleSheet.absoluteFill, { borderRadius: radius.medium }]}
                       />
-                      <View
-                        style={[
-                          styles.recordingBubble,
-                          cancelZone && styles.recordingBubbleCancel,
-                        ]}
-                      >
-                        <View style={styles.waveform}>
-                          {[0.5, 0.85, 0.65, 1, 0.72, 0.9, 0.58, 0.8, 0.62, 0.92].map(
-                            (height, index) => (
-                              <View
-                                key={index}
-                                style={[
-                                  styles.waveBar,
-                                  { height: 6 + 22 * height * normalizedLevel },
-                                ]}
-                              />
-                            ),
-                          )}
-                        </View>
-                        <Text style={styles.recordingDuration}>{recordingSeconds}″</Text>
-                      </View>
-                      <Text style={styles.recordingHint}>
-                        {cancelZone ? '松开取消' : '松开保存原声并转文字，上移取消'}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  <View style={styles.bottomDock}>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={!canGenerate}
-                      onPress={() => {
-                        if (!canGenerate) return;
-                        voicePlayer.pause();
-                        setCapsuleResult(confirmedText);
-                        setDrawerOpen(false);
-                        router.push('/emotion/capsule-result');
-                      }}
-                      style={({ pressed }) => [
-                        styles.capsuleCta,
-                        {
-                          backgroundColor: canGenerate ? 'transparent' : theme.accent.ctaDisabledBg,
-                        },
-                        canGenerate && theme.shadow.ctaBloom,
-                        pressed && canGenerate && styles.capsuleCtaPressed,
-                      ]}
-                    >
-                      {canGenerate ? (
-                        <LinearGradient
-                          colors={theme.accent.cta}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 0 }}
-                          style={StyleSheet.absoluteFill}
-                        />
-                      ) : null}
+                    ) : null}
+                    {voiceStage === 'transcribing' ? (
+                      <ActivityIndicator size="small" color={theme.accent.outlineBtnText} />
+                    ) : (
                       <Ionicons
-                        name="sparkles-outline"
+                        name={cancelZone ? 'close-circle' : 'mic'}
                         size={18}
-                        color={canGenerate ? theme.text.onCta : theme.accent.ctaDisabledText}
+                        color={
+                          voiceArmed || voiceStage === 'recording'
+                            ? theme.text.onCta
+                            : theme.accent.outlineBtnText
+                        }
                       />
-                      <Text
-                        style={[
-                          styles.capsuleCtaText,
-                          { color: canGenerate ? theme.text.onCta : theme.accent.ctaDisabledText },
-                        ]}
-                      >
-                        {canGenerate ? '整理成情感胶囊' : '先录制语音'}
-                      </Text>
-                    </Pressable>
-
-                    <View
-                      accessibilityLabel="语音输入情感胶囊"
-                      accessibilityRole="button"
-                      onStartShouldSetResponder={() => voiceStage !== 'transcribing'}
-                      onMoveShouldSetResponder={() => voiceStage !== 'transcribing'}
-                      onResponderTerminationRequest={() => false}
-                      onResponderGrant={handleVoiceGrant}
-                      onResponderMove={handleVoiceMove}
-                      onResponderRelease={handleVoiceRelease}
-                      onResponderTerminate={handleVoiceTerminate}
+                    )}
+                    <Text
                       style={[
-                        styles.voiceHoldBar,
-                        (voiceArmed || voiceStage === 'recording' || voiceStage === 'transcribing') &&
-                          styles.voiceHoldBarActive,
-                        cancelZone && styles.voiceHoldBarCancel,
+                        styles.voiceHoldText,
+                        (voiceArmed ||
+                          voiceStage === 'recording' ||
+                          voiceStage === 'transcribing') &&
+                          styles.voiceHoldTextActive,
                       ]}
                     >
-                      {(voiceArmed || voiceStage === 'recording') && !cancelZone ? (
-                        <Animated.View
-                          pointerEvents="none"
-                          style={[
-                            styles.voiceHoldRipple,
-                            {
-                              opacity: holdRipple.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [0.55, 0],
-                              }),
-                              transform: [
-                                {
-                                  scale: holdRipple.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [1, 1.1],
-                                  }),
-                                },
-                              ],
-                            },
-                          ]}
-                        />
-                      ) : null}
-                      {(voiceArmed || voiceStage === 'recording') && !cancelZone ? (
-                        <LinearGradient
-                          colors={theme.accent.cta}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 0 }}
-                          style={[StyleSheet.absoluteFill, { borderRadius: radius.medium }]}
-                        />
-                      ) : null}
-                      {voiceStage === 'transcribing' ? (
-                        <ActivityIndicator size="small" color={theme.accent.outlineBtnText} />
-                      ) : (
-                        <Ionicons
-                          name={cancelZone ? 'close-circle' : 'mic'}
-                          size={18}
-                          color={
-                            voiceArmed || voiceStage === 'recording'
-                              ? theme.text.onCta
-                              : theme.accent.outlineBtnText
-                          }
-                        />
-                      )}
-                      <Text
-                        style={[
-                          styles.voiceHoldText,
-                          (voiceArmed ||
-                            voiceStage === 'recording' ||
-                            voiceStage === 'transcribing') &&
-                            styles.voiceHoldTextActive,
-                        ]}
-                      >
-                        {voiceStage === 'transcribing'
-                          ? '正在识别…'
-                          : voiceStage === 'recording'
-                            ? cancelZone
-                              ? '松开 取消'
-                              : '松开 确认'
-                            : voiceArmed
-                              ? '准备录音…'
-                              : capsuleVoiceReady
-                                ? '按住 重新录音'
-                                : '按住 说话'}
-                      </Text>
-                    </View>
-
-                    <Text style={styles.disclaimer}>
-                      发送后界面默认隐藏正文，保留拆封惊喜
+                      {voiceStage === 'transcribing'
+                        ? '正在识别…'
+                        : voiceStage === 'recording'
+                          ? cancelZone
+                            ? '松开 取消'
+                            : '松开 确认'
+                          : voiceArmed
+                            ? '准备录音…'
+                            : capsuleVoiceReady
+                              ? '按住 重新录音'
+                              : '按住 说话'}
                     </Text>
                   </View>
-                </ScrollView>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !canGenerate }}
+                    disabled={!canGenerate}
+                    onPress={() => {
+                      if (!canGenerate) return;
+                      voicePlayer.pause();
+                      setCapsuleResult(confirmedText);
+                      setDrawerOpen(false);
+                      router.push('/emotion/capsule-result');
+                    }}
+                    style={({ pressed }) => [
+                      styles.capsuleCta,
+                      {
+                        backgroundColor: canGenerate ? theme.accent.cta[1] : theme.accent.ctaDisabledBg,
+                      },
+                      canGenerate && theme.shadow.ctaBloom,
+                      pressed && canGenerate && styles.capsuleCtaPressed,
+                    ]}
+                  >
+                    {canGenerate ? (
+                      <LinearGradient
+                        colors={theme.accent.cta}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
+                      />
+                    ) : null}
+                    {canGenerate ? (
+                      <View pointerEvents="none" style={styles.ctaTopHighlight} />
+                    ) : null}
+                    <Ionicons
+                      name="sparkles-outline"
+                      size={18}
+                      color={canGenerate ? theme.text.onCta : theme.accent.ctaDisabledText}
+                    />
+                    <Text
+                      style={[
+                        styles.capsuleCtaText,
+                        { color: canGenerate ? theme.text.onCta : theme.accent.ctaDisabledText },
+                      ]}
+                    >
+                      封存胶囊
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
           ) : null}
@@ -1298,7 +1107,7 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    overflow: 'hidden',
+    // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom）。
   },
   sealButtonText: {
     fontFamily: fonts.body,
@@ -1333,50 +1142,45 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     fontWeight: '700',
     textAlign: 'center',
   },
-  drawerOverlay: {
+  modalOverlay: {
     position: 'absolute',
     left: 0,
     right: 0,
     top: 0,
     bottom: 0,
     zIndex: 20,
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
   },
-  drawerBackdrop: {
+  modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10,6,3,0.5)',
+    backgroundColor: 'rgba(0,0,0,0.45)',
   },
-  drawerSheet: {
-    maxHeight: '86%',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
+  modalSheet: {
+    height: '48%',
+    minHeight: 392,
+    marginHorizontal: 16,
+    borderRadius: 24,
+    borderWidth: 1,
+    padding: spacing.x4,
+    gap: spacing.x2 + 2,
+    justifyContent: 'center',
     overflow: 'hidden',
   },
-  drawerContent: {
-    paddingHorizontal: spacing.x5,
-    paddingTop: spacing.x2,
-    paddingBottom: spacing.x4,
-    gap: spacing.x3,
+  modalSheetKeyboard: {
+    height: undefined,
+    minHeight: 0,
   },
-  drawerHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: theme.border.subtle,
-    alignSelf: 'center',
-  },
-  drawerHeader: {
+  modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  drawerTitle: {
+  modalTitle: {
     fontFamily: fonts.display,
     fontSize: 17,
     fontWeight: '700',
   },
-  drawerClose: {
+  modalClose: {
     width: 34,
     height: 34,
     borderRadius: 17,
@@ -1384,130 +1188,23 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     justifyContent: 'center',
     backgroundColor: theme.surface.nested,
   },
-  stickerRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  modalIcon: {
     alignItems: 'center',
-    gap: spacing.x2,
+    justifyContent: 'center',
   },
-  stickerLabel: {
+  modalStatus: {
     fontFamily: fonts.body,
     fontSize: 12,
-    fontWeight: '700',
-  },
-  stickerChip: {
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    paddingHorizontal: spacing.x3,
-    paddingVertical: 6,
-  },
-  stickerChipText: {
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  chargeBar: {
-    gap: 6,
-  },
-  chargeTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: theme.surface.nested,
-    overflow: 'hidden',
-  },
-  chargeFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  chargeHint: {
-    fontFamily: fonts.body,
-    fontSize: 11,
     textAlign: 'center',
-  },
-  bodyContent: {
-    paddingHorizontal: spacing.x5,
-    paddingTop: spacing.x3,
-    paddingBottom: spacing.x3,
-    gap: spacing.x3,
-  },
-  artifactStage: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 2,
-    position: 'relative',
-  },
-  artifactSealHalo: {
-    position: 'absolute',
-    top: -11,
-    left: '50%',
-    marginLeft: -115,
-  },
-  artifactDisc: {
-    width: 208,
-    height: 208,
-    borderRadius: 104,
-    borderWidth: 1,
-    borderColor: theme.border.specular[0],
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  voiceNotice: {
-    padding: spacing.x3,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x3,
-  },
-  voiceNoticeReady: {
-    borderColor: colors.amber,
-    backgroundColor: colors.amberSoft,
-  },
-  voiceNoticeRecording: {
-    borderColor: colors.danger,
-    backgroundColor: 'rgba(224, 122, 122, 0.14)',
   },
   voiceError: {
     color: colors.danger,
     fontFamily: fonts.body,
-    fontSize: 11,
+    fontSize: 12,
     textAlign: 'center',
   },
-  voiceNoticeIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: theme.surface.nested,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  voiceNoticeCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  voiceNoticeTitle: {
-    color: theme.text.primary,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  voiceNoticeBody: {
-    color: theme.text.secondary,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  playPill: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: theme.accent.cta[1],
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   input: {
-    flex: 1,
-    minHeight: 88,
+    height: 114,
     textAlignVertical: 'top',
     paddingTop: spacing.x3,
     backgroundColor: theme.surface.nested,
@@ -1518,68 +1215,29 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     opacity: 0.65,
     backgroundColor: theme.surface.l1,
   },
-  recordingOverlay: {
-    paddingHorizontal: spacing.x5,
-    paddingVertical: spacing.x4,
-    alignItems: 'center',
-    gap: spacing.x2,
-    overflow: 'hidden',
-  },
-  recordingBubble: {
-    minWidth: 220,
-    minHeight: 54,
-    borderRadius: 20,
-    paddingHorizontal: spacing.x4,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.amber,
+  modalActions: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x3,
-  },
-  recordingBubbleCancel: {
-    backgroundColor: colors.danger,
-    borderColor: colors.danger,
-  },
-  waveform: {
-    flex: 1,
-    height: 30,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  waveBar: {
-    width: 3,
-    borderRadius: 2,
-    backgroundColor: colors.amberBright,
-  },
-  recordingDuration: {
-    minWidth: 32,
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 14,
-    fontWeight: '700',
-    textAlign: 'right',
-  },
-  recordingHint: {
-    color: colors.ink,
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  bottomDock: {
-    paddingTop: spacing.x3,
-    gap: spacing.x2,
+    gap: spacing.x2 + 2,
   },
   capsuleCta: {
+    flex: 1,
     minHeight: 50,
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    overflow: 'hidden',
+    // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom）。
+  },
+  // v4 fixup（票03遗留）：CTA 顶部 1px 奶白内高光（同 AppChrome PrimaryButton）。
+  ctaTopHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 14,
+    right: 14,
+    height: 1,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   capsuleCtaText: {
     fontFamily: fonts.body,
@@ -1592,7 +1250,8 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     transform: [{ scale: 0.985 }],
   },
   voiceHoldBar: {
-    minHeight: 48,
+    flex: 1.15,
+    minHeight: 50,
     borderRadius: radius.medium,
     backgroundColor: theme.accent.outlineBtnBg,
     borderWidth: 1,
@@ -1630,11 +1289,5 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   },
   voiceHoldTextActive: {
     color: theme.text.onCta,
-  },
-  disclaimer: {
-    color: theme.text.secondary,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    textAlign: 'center',
   },
 });

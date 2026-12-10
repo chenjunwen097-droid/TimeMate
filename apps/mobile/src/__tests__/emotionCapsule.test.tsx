@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { Pressable, Text } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import CapsuleScreen, { resolveCapsuleVoiceCancel } from '@/app/emotion/capsule';
@@ -64,12 +64,12 @@ describe('Emotion Capsule', () => {
     expect(screen.getByLabelText('语音输入情感胶囊')).toBeTruthy();
     expect(screen.getByText('按住 说话')).toBeTruthy();
     expect(screen.getByLabelText('情感胶囊输入').props.editable).toBe(false);
-    expect(screen.getByText('先录制语音')).toBeTruthy();
+    expect(screen.getByText('封存胶囊')).toBeTruthy();
 
     await fireEvent.changeText(screen.getByLabelText('情感胶囊输入'), '尝试跳过录音');
     expect(screen.getByLabelText('情感胶囊输入').props.value).toBe('');
 
-    await fireEvent.press(screen.getByText('先录制语音'));
+    await fireEvent.press(screen.getByText('封存胶囊'));
     expect(router.push).not.toHaveBeenCalledWith('/emotion/capsule-result');
   });
 
@@ -104,13 +104,108 @@ describe('Emotion Capsule', () => {
     await fireEvent.press(screen.getByLabelText('模拟语音转写'));
     expect(screen.getByText('语音已转成文字')).toBeTruthy();
     expect(screen.getByLabelText('情感胶囊输入').props.editable).toBe(true);
-    expect(screen.getByText('整理成情感胶囊')).toBeTruthy();
+    expect(screen.getByText('封存胶囊')).toBeTruthy();
 
     await fireEvent.changeText(
       screen.getByLabelText('情感胶囊输入'),
       '确认并微调后的胶囊文字。',
     );
-    await fireEvent.press(screen.getByText('整理成情感胶囊'));
+    await fireEvent.press(screen.getByText('封存胶囊'));
+    expect(router.push).toHaveBeenCalledWith('/emotion/capsule-result');
+  });
+
+
+  it('v4-08: compact opaque modal, 88dp home capsule icon, no sticker/disc/guide extras', async () => {
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <CapsuleScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+    await fireEvent.press(screen.getByText('封存一枚新胶囊'));
+
+    // 删除项：贴纸行 / 圆盘舞台 / 引导卡文案 / 试听与免责等冗余元素
+    expect(screen.queryByText('本次心情贴纸')).toBeNull();
+    expect(screen.queryByLabelText(/心情贴纸/)).toBeNull();
+    expect(screen.queryByText('等待封入声音')).toBeNull();
+    expect(screen.queryByText('语音已封入')).toBeNull();
+    expect(screen.queryByText(/按住下方按钮录音/)).toBeNull();
+    expect(screen.queryByLabelText(/试听胶囊语音/)).toBeNull();
+    expect(screen.queryByText('发送后界面默认隐藏正文，保留拆封惊喜')).toBeNull();
+
+    // 紧凑浮层：左右边距 16、高度 44%–50%、遮罩 0.45。
+    // 背景偏离规格 0.96 → 不透明同色：截图验收证实 0.96 仍透出底层
+    // 高对比标题鬼影（4% 泄漏在深底/奶白底上可读），不透明才彻底不透字。
+    const sheet = StyleSheet.flatten(screen.getByTestId('capsule-modal').props.style);
+    expect(sheet.marginHorizontal).toBe(16);
+    const heightPct = Number.parseFloat(String(sheet.height));
+    expect(heightPct).toBeGreaterThanOrEqual(44);
+    expect(heightPct).toBeLessThanOrEqual(50);
+    expect(['rgb(34,24,16)', 'rgb(255,249,242)']).toContain(sheet.backgroundColor);
+    const backdrop = StyleSheet.flatten(
+      screen.getByTestId('capsule-modal-backdrop').props.style,
+    );
+    expect(backdrop.backgroundColor).toBe('rgba(0,0,0,0.45)');
+
+    // 居中 88dp 首页同款胶囊图标，深色 lighten / 浅色 multiply 融底
+    const icon = StyleSheet.flatten(screen.getByLabelText('情感胶囊图标').props.style);
+    expect(icon.width).toBe(88);
+    expect(icon.height).toBe(88);
+    expect(['lighten', 'multiply']).toContain(icon.mixBlendMode);
+
+    // 只剩转写输入框（108–120dp）+ 按住说话 / 封存
+    const input = StyleSheet.flatten(screen.getByLabelText('情感胶囊输入').props.style);
+    expect(input.height).toBeGreaterThanOrEqual(108);
+    expect(input.height).toBeLessThanOrEqual(120);
+    expect(screen.getByText('按住 说话')).toBeTruthy();
+    expect(screen.getByText('封存胶囊')).toBeTruthy();
+  });
+
+  it('v4-08: re-record overwrites transcript; deleting all blocks sealing but can type back', async () => {
+    function OverwriteHarness() {
+      const { setCapsuleVoiceTranscript } = usePrototype();
+      return (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="模拟转写一"
+            onPress={() => setCapsuleVoiceTranscript('第一段转写。', 5_000)}
+          >
+            <Text>模拟转写一</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="模拟转写二"
+            onPress={() => setCapsuleVoiceTranscript('重录后的转写。', 6_000)}
+          >
+            <Text>模拟转写二</Text>
+          </Pressable>
+          <CapsuleScreen />
+        </>
+      );
+    }
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <OverwriteHarness />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+    await fireEvent.press(screen.getByText('封存一枚新胶囊'));
+    await fireEvent.press(screen.getByLabelText('模拟转写一'));
+    expect(screen.getByLabelText('情感胶囊输入').props.value).toBe('第一段转写。');
+    expect(screen.getByText('按住 重新录音')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('模拟转写二'));
+    expect(screen.getByLabelText('情感胶囊输入').props.value).toBe('重录后的转写。');
+
+    await fireEvent.changeText(screen.getByLabelText('情感胶囊输入'), '');
+    await fireEvent.press(screen.getByText('封存胶囊'));
+    expect(router.push).not.toHaveBeenCalledWith('/emotion/capsule-result');
+
+    await fireEvent.changeText(screen.getByLabelText('情感胶囊输入'), '打回来的文字。');
+    await fireEvent.press(screen.getByText('封存胶囊'));
     expect(router.push).toHaveBeenCalledWith('/emotion/capsule-result');
   });
 

@@ -113,10 +113,7 @@ export default function EmotionCardScreen() {
         ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <PageHeader
-          title="状态卡片"
-          subtitle="所见即所得 · 贴在桌角的 48 小时拍立得"
-        />
+        <PageHeader title="状态卡片" />
 
         <View style={styles.polaroid}>
           <View style={styles.tape} />
