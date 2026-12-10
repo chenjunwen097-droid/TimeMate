@@ -193,7 +193,7 @@ describe('MessageComposer send key ctaBloom (ui-polish-v4 fixup #03)', () => {
 const SELF_DRAWN_CTAS: { file: string; highlights: number; carrierStyles: string[] }[] = [
   { file: 'src/app/doll/light.tsx', highlights: 1, carrierStyles: ['syncCta'] },
   { file: 'src/app/emotion/capsule.tsx', highlights: 2, carrierStyles: ['sealButton', 'capsuleCta'] },
-  { file: 'src/app/emotion/capsule-result.tsx', highlights: 1, carrierStyles: ['sendCta'] },
+  // 规格明文胶囊结果页不动，故不在自绘 CTA 清单内（v4 code-review fixup）。
   { file: 'src/app/emotion/diary.tsx', highlights: 1, carrierStyles: ['emptyCta'] },
   { file: 'src/app/emotion/diary-editor.tsx', highlights: 1, carrierStyles: ['saveCta'] },
   {
@@ -221,10 +221,13 @@ describe('self-drawn primary CTAs highlight (ui-polish-v4 fixup #03)', () => {
 });
 
 describe('root stage background (ui-polish-v4 fixup #01)', () => {
-  it('_layout rootStage/loading use splash #160F09, not colors.desk', () => {
+  it('_layout rootStage/loading use DARK_THEME token like LaunchSplashOverlay, not a literal', () => {
     const source = readMobileFile('src/app/_layout.tsx');
     expect(source).not.toContain('backgroundColor: colors.desk');
-    const unified = source.match(/backgroundColor: '#160F09'/g) ?? [];
+    // 与 LaunchSplashOverlay 同一 token 来源，不再硬编码底色字面量。
+    expect(source).toContain("import { DARK_THEME } from '@/theme/themeTokens';");
+    expect(source).not.toContain('#160F09');
+    const unified = source.match(/backgroundColor: DARK_THEME\.bg\.baseGradient\[0\]/g) ?? [];
     expect(unified.length).toBeGreaterThanOrEqual(2);
   });
 });

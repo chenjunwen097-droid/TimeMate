@@ -21,6 +21,7 @@ import { PrototypeProvider } from '@/prototype/PrototypeContext';
 import type { CapsuleVoiceAudio } from '@/prototype/types';
 import { colors, fonts, spacing } from '@/theme';
 import { ThemeProvider, useTheme } from '@/theme/ThemeContext';
+import { DARK_THEME } from '@/theme/themeTokens';
 
 if (Platform.OS !== 'web' && !process.env.JEST_WORKER_ID) {
   SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -233,16 +234,16 @@ function RootNavigator({
 const styles = StyleSheet.create({
   rootStage: {
     flex: 1,
-    // v4 fixup（票01遗留）：与 Splash 统一底色 #160F09（原 colors.desk
-    // #1B140F 冷启动过渡会跳一档色）。
-    backgroundColor: '#160F09',
+    // v4 fixup（票01遗留）：与 LaunchSplashOverlay 同一 token 来源
+    // （baseGradient 起点），原 colors.desk 冷启动过渡会跳一档色。
+    backgroundColor: DARK_THEME.bg.baseGradient[0],
   },
   loading: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    backgroundColor: '#160F09',
+    backgroundColor: DARK_THEME.bg.baseGradient[0],
   },
   loadingMark: {
     width: 52,
