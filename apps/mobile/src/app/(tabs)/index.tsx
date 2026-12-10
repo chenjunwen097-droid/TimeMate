@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as ExpoRouter from 'expo-router';
 import { type Href, router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  AccessibilityInfo,
   Image,
   type ImageSourcePropType,
   Modal,
@@ -35,16 +35,15 @@ import Reanimated, {
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { useDollBreathClock } from '@/doll/breathClock';
 import { breathGainAt, missPulseGainAt } from '@/doll/DollBigHeart';
 import { useDoll } from '@/doll/DollProvider';
 import {
   DOLL_MISS_EVENT_DURATION_MS,
-  DOLL_UNIFIED_BREATH_PERIOD_SECONDS,
   type DollPresenceState,
 } from '@/doll/protocol';
 import { resolveEmotion } from '@/prototype/fixtures';
@@ -123,6 +122,18 @@ export const quickEntries: readonly {
 ];
 
 
+/**
+ * 进页/聚焦刷新（同 diary 先例）：Jest 的 expo-router mock 没有
+ * useFocusEffect 时退回 mount effect，真机走聚焦回调。
+ */
+function useFallbackFocusEffect(effect: () => void) {
+  useEffect(effect, [effect]);
+}
+
+const useOptionalFocusEffect: (effect: () => void) => void =
+  (ExpoRouter as { useFocusEffect?: (effect: () => void) => void })
+    .useFocusEffect ?? useFallbackFocusEffect;
+
 /** 把 #RRGGBB 灯语色转成带透明度的同色，用于胶囊灯点散光层。 */
 function pillHexWithAlpha(hex: string, alpha: number): string {
   const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
@@ -139,8 +150,8 @@ function setPillSharedValue(shared: SharedValue<number>, next: number): void {
 }
 
 /**
- * 首页胶囊灯点（票05）：与灯语页同一口径——统一 4s 呼吸时钟
- * （同起始相位 0.45、下限 0.15 由 breathGainAt 保证），守夜黑点
+ * 首页胶囊灯点（票05/07）：与灯语页字面共用全局呼吸时钟单例
+ * （统一 4s 同相位、下限 0.15 由 breathGainAt 保证），守夜黑点
  * 无光，失联灰，想念事件走双脉波形 8s 后回状态色。
  */
 function DollPillDot({
@@ -152,58 +163,8 @@ function DollPillDot({
   color: string;
   coreBorderColor: string;
 }) {
-  const breath = useSharedValue(0.45);
+  const breath = useDollBreathClock();
   const missProgress = useSharedValue(-1);
-
-  useEffect(() => {
-    if (process.env.JEST_WORKER_ID) {
-      setPillSharedValue(breath, 0.5);
-      return undefined;
-    }
-    let cancelled = false;
-    const startLoop = () => {
-      if (cancelled) return;
-      setPillSharedValue(
-        breath,
-        withRepeat(
-          withTiming(1, {
-            duration: (DOLL_UNIFIED_BREATH_PERIOD_SECONDS * 1000) / 2,
-            easing: Easing.inOut(Easing.cubic),
-          }),
-          -1,
-          true,
-        ),
-      );
-    };
-    if (Platform.OS === 'web') {
-      const reduced =
-        typeof globalThis.window !== 'undefined' &&
-        typeof globalThis.window.matchMedia === 'function' &&
-        globalThis.window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduced) {
-        setPillSharedValue(breath, 0.5);
-        return undefined;
-      }
-      startLoop();
-      return () => {
-        cancelled = true;
-        cancelAnimation(breath);
-      };
-    }
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((reduced) => {
-        if (reduced) {
-          setPillSharedValue(breath, 0.5);
-          return;
-        }
-        startLoop();
-      })
-      .catch(() => startLoop());
-    return () => {
-      cancelled = true;
-      cancelAnimation(breath);
-    };
-  }, [breath]);
 
   useEffect(() => {
     if (state !== 'miss') {
@@ -278,7 +239,13 @@ function DollPillDot({
 
 export default function HomeScreen() {
   const { isDark, colors: themeColors, theme } = useTheme();
-  const { partnerMeta } = useDoll();
+  const { partnerMeta, refresh } = useDoll();
+  // 进首页/聚焦拉一次 partner（WS 正常也拉），过期状态不长期停留。
+  useOptionalFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh]),
+  );
   const {
     currentStatusCard,
     partnerStatusCard,

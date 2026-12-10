@@ -196,8 +196,8 @@ export interface DollSnapshot {
    */
   myPresence: DollPresenceState;
   /**
-   * 兼容派生字段（首页胶囊显示态）：incomingMiss ? 'miss'
-   * : partnerDnd ? 'dnd' : partnerEffective。
+   * 兼容派生字段（首页胶囊显示态，spec 优先级）：想念呈现期最高，
+   * 其次对方守夜，高于状态显示（含 lost），最后 partnerEffective。
    */
   partnerPresence: DollPresenceState;
   /** 我的真状态；从未设置/未回填为 null。 */
@@ -232,14 +232,12 @@ export function deriveDollPresence(snapshot: DollSnapshot): DollSnapshot {
         : snapshot.myDnd
           ? 'dnd'
           : (snapshot.myState ?? 'idle'),
-    // 失联（未绑定/过期）优先于守夜：没连玩偶时守夜无从谈起，显示灰失联。
+    // spec 优先级：对方守夜 > 状态显示（含 lost）；想念呈现期仍最高。
     partnerPresence: snapshot.incomingMiss
       ? 'miss'
-      : snapshot.partnerEffective === 'lost'
-        ? 'lost'
-        : snapshot.partnerDnd
-          ? 'dnd'
-          : snapshot.partnerEffective,
+      : snapshot.partnerDnd
+        ? 'dnd'
+        : snapshot.partnerEffective,
   };
 }
 
@@ -247,7 +245,11 @@ export interface DollTransport {
   getSnapshot: () => Promise<DollSnapshot>;
   setMyPresence: (state: DollPresenceState) => Promise<DollSnapshot>;
   setBrightness: (brightnessPercent: number) => Promise<DollSnapshot>;
-  sendPatWarmth: () => Promise<DollSnapshot>;
+  /** 轻拍与想念同一通道：返回本次 receipt（失败/降级为 null，不串旧）。 */
+  sendPatWarmth: () => Promise<{
+    snapshot: DollSnapshot;
+    receipt: DollMissReceipt | null;
+  }>;
   authorizeDollPlayback: (capsuleId: string) => Promise<DollPlaybackAuthorization>;
   /** 守夜开关（远程写后端，本地只改本地态）。 */
   setDnd?: (enabled: boolean) => Promise<DollSnapshot>;

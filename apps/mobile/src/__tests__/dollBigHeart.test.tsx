@@ -191,9 +191,11 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
     expect(heart).not.toMatch(/withRepeat/);
   });
 
-  it('同一呼吸时钟：页面只建一个 breath，大爱心与灯点字面共用同一值', () => {
+  it('同一呼吸时钟：全局 breathClock 单例，大爱心与灯点字面共用同一值', () => {
     const light = readFileSync(join(__dirname, '../app/doll/light.tsx'), 'utf8');
-    expect(light.match(/const breath = useSharedValue/g)).toHaveLength(1);
+    // 票07：页面不自建时钟，取全局共享单例（与首页胶囊同一值同相位）。
+    expect(light).not.toMatch(/const breath = useSharedValue/);
+    expect(light).toMatch(/const breath = useDollBreathClock\(\)/);
     // 灯点（map 内一处）+ 大爱心（一处）都传 breath={breath}。
     expect(light.match(/breath=\{breath\}/g)?.length).toBeGreaterThanOrEqual(2);
     expect(light.match(/missProgress=\{missProgress\}/g)?.length).toBeGreaterThanOrEqual(2);
@@ -281,5 +283,24 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
     const after = flattenStyle(view.getByTestId('heart-body').props.style)
       .opacity as number;
     expect(after).toBeGreaterThan(before);
+  });
+});
+
+describe('票07 大爱心边缘羽化加强', () => {
+  it('渐变末端更早透明、描边晕开更宽更淡、投影更散，守夜轮廓保留', () => {
+    const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
+    // 心体径向渐变：78% 处已降到 0.45 以下、90% 近透明、末端 0。
+    expect(heart).toMatch(/offset="78%"[^>]*stopOpacity=\{0\.45\}/);
+    expect(heart).toMatch(/offset="90%"[^>]*stopOpacity=\{0\.12\}/);
+    // 羽化描边：更宽（18/9）更淡（0.14/0.2），不再是 11/5 的 faint 轮廓。
+    expect(heart).toMatch(/strokeWidth=\{18\}[\s\S]*?strokeOpacity=\{0\.14\}/);
+    expect(heart).toMatch(/strokeWidth=\{9\}[\s\S]*?strokeOpacity=\{0\.2\}/);
+    expect(heart).not.toMatch(/strokeWidth=\{11\}/);
+    // 非守夜描边不用深色混边（深色暗边来源），守夜轮廓仍单独保留。
+    expect(heart).not.toMatch(/outlineEnd = range === 'blackout' \? '#3A2A1E' : deepEdge/);
+    expect(heart).toMatch(/heart-outline/);
+    // 投影更散更淡，不勾边。
+    expect(heart).toMatch(/shadowOpacity: 0\.28/);
+    expect(heart).toMatch(/shadowRadius: 24/);
   });
 });

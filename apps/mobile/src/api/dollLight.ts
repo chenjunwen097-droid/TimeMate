@@ -248,8 +248,9 @@ export function createRemoteDollTransport(
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let missTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshInFlight: Promise<DollSnapshot> | null = null;
-  // 降级期间的本地改动，恢复后推回后端。
-  let localDirty = false;
+  // 本地改动字段：降级期间的改动恢复后全量推回；非降级写失败只
+  // 回推 binding，其余以服务端为准（不全量覆盖另一端的改动）。
+  const dirtyFields = new Set<'state' | 'dnd' | 'brightness' | 'binding'>();
 
   const emit = () => {
     snapshot = deriveDollPresence(snapshot);
@@ -282,6 +283,11 @@ export function createRemoteDollTransport(
     };
   };
 
+  const ackQuietly = (id: string) => {
+    void ackDollMiss(request, id).catch(() => undefined);
+  };
+
+  /** 呈现一条想念（双脉 missDurationMs），到期后逐条呈现下一条。 */
   const presentMiss = (id: string) => {
     if (missTimer) clearTimeout(missTimer);
     snapshot = { ...snapshot, incomingMiss: { id, receivedAtMs: Date.now() } };
@@ -289,21 +295,36 @@ export function createRemoteDollTransport(
     missTimer = unrefTimer(setTimeout(() => {
       missTimer = null;
       snapshot = { ...snapshot, incomingMiss: null };
-      emit();
+      // 多条 pending 逐条呈现：本条 ack 已发，继续下一条；自己已
+      // 开守夜则寄存剩余，不亮灯不 ack。
+      const next = snapshot.myDnd ? undefined : snapshot.pendingMiss[0];
+      if (next) {
+        snapshot = {
+          ...snapshot,
+          pendingMiss: snapshot.pendingMiss.filter((i) => i.id !== next.id),
+        };
+        presentMiss(next.id);
+        ackQuietly(next.id);
+      } else {
+        emit();
+      }
     }, missDurationMs));
   };
 
-  const ackQuietly = (id: string) => {
-    void ackDollMiss(request, id).catch(() => undefined);
-  };
-
   /**
-   * pending 处理：live 立即呈现+ack；stored 仅在自己不在守夜时
-   * 呈现+ack（明早看到），守夜中保留未 ack 不亮灯。
+   * pending 处理（寄存语义）：自己守夜中一律不亮灯不 ack（live 也
+   * 寄存），关守夜后呈现；正在呈现一条时其余排队逐条呈现。
+   * stored 仅在 presentStored（refresh/关守夜拉取）时呈现，WS
+   * stored 事件只登记 pending 不亮灯。
    */
   const applyPending = (items: DollMissEventResponse[], presentStored = true) => {
+    const presentingId = snapshot.incomingMiss?.id;
     const pending: DollPendingMiss[] = items
-      .filter((i) => i.status === 'live' || i.status === 'stored')
+      .filter(
+        (i) =>
+          (i.status === 'live' || i.status === 'stored') &&
+          i.id !== presentingId,
+      )
       .map((i) => ({
         id: i.id,
         senderUserId: i.sender_user_id,
@@ -311,17 +332,28 @@ export function createRemoteDollTransport(
         createdAt: i.created_at,
       }));
     snapshot = { ...snapshot, pendingMiss: pending };
+    if (snapshot.myDnd || snapshot.incomingMiss) return;
     const presentable = pending.find(
-      (i) => i.status === 'live' || (presentStored && !snapshot.myDnd),
+      (i) => i.status === 'live' || presentStored,
     );
-    if (presentable && snapshot.incomingMiss?.id !== presentable.id) {
-      presentMiss(presentable.id);
-      ackQuietly(presentable.id);
+    if (presentable) {
       snapshot = {
         ...snapshot,
         pendingMiss: pending.filter((i) => i.id !== presentable.id),
       };
+      presentMiss(presentable.id);
+      ackQuietly(presentable.id);
     }
+  };
+
+  /** 拉 pending 并按寄存语义处理（WS 事件/关守夜共用）。 */
+  const pullPending = (presentStored = true) => {
+    void getPendingDollMiss(request)
+      .then((pending) => {
+        applyPending(pending.items, presentStored);
+        emit();
+      })
+      .catch(() => undefined);
   };
 
   const enterDegraded = () => {
@@ -345,12 +377,12 @@ export function createRemoteDollTransport(
           getPartnerDollLight(request),
           getPendingDollMiss(request),
         ]);
+        // wasDegraded 门控（票07）：只有降级恢复才全量回推本地改动
+        // （状态/守夜/亮度/绑定，含票06 绑定暂存）；非降级写失败不
+        // 全量回推覆盖服务端，只回推 binding，其余字段以服务端为准。
+        const wasDegraded = snapshot.degraded;
         snapshot = { ...snapshot, degraded: false };
-        if (localDirty) {
-          // 降级/写失败期间的本地改动（状态/守夜/亮度/绑定）推回
-          // 后端再以回执为准；票06 绑定暂存靠这里在配对恢复后同步，
-          // 否则 applyMe(me) 会把本机绑定冲掉。
-          localDirty = false;
+        if (wasDegraded && dirtyFields.size > 0) {
           const local = {
             state: snapshot.myState,
             dnd: snapshot.myDnd,
@@ -372,8 +404,24 @@ export function createRemoteDollTransport(
               local.deviceLabel ?? undefined,
             ),
           );
+          dirtyFields.clear();
+        } else if (dirtyFields.has('binding')) {
+          const localBinding = {
+            bound: snapshot.bound,
+            deviceLabel: snapshot.deviceLabel,
+          };
+          applyMe(me);
+          applyMe(
+            await updateMyDollBinding(
+              request,
+              localBinding.bound,
+              localBinding.deviceLabel ?? undefined,
+            ),
+          );
+          dirtyFields.clear();
         } else {
           applyMe(me);
+          dirtyFields.clear();
         }
         applyPartner(partner);
         applyPending(pending.items);
@@ -481,15 +529,16 @@ export function createRemoteDollTransport(
       // 自己发的回声不亮灯；stored 不亮灯只刷新 pending。
       if (!event.id || event.sender_user_id === userId) return;
       if (event.status === 'stored') {
-        void getPendingDollMiss(request)
-          .then((pending) => {
-            applyPending(pending.items, false);
-            emit();
-          })
-          .catch(() => undefined);
+        pullPending(false);
         return;
       }
       if (event.status === 'live') {
+        // 自己守夜中或正在呈现另一条：寄存/排队，不亮灯不 ack，
+        // 拉 pending 登记，关守夜/上一条呈现完再逐条呈现。
+        if (snapshot.myDnd || snapshot.incomingMiss) {
+          pullPending(false);
+          return;
+        }
         presentMiss(event.id);
         ackQuietly(event.id);
       }
@@ -518,6 +567,15 @@ export function createRemoteDollTransport(
       };
     }
     emit();
+    // 自己在另一端关守夜：拉 pending，寄存的想念此时呈现并 ack。
+    if (
+      event.kind === 'dnd' &&
+      event.user_id === userId &&
+      event.dnd_enabled === false &&
+      !snapshot.degraded
+    ) {
+      pullPending();
+    }
   };
 
   const start = () => {
@@ -542,26 +600,30 @@ export function createRemoteDollTransport(
     socketOpen = false;
   };
 
-  /** 写操作统一入口：降级本地；403 转降级；其他错误保留乐观值待轮询纠正。 */
+  /**
+   * 写操作统一入口：降级本地暂存；403 转降级；其他错误保留乐观值，
+   * refresh 时按 wasDegraded 门控决定回推范围（见 refresh）。
+   */
   const write = async (
+    field: 'state' | 'dnd' | 'brightness' | 'binding',
     optimistic: () => void,
     remote: () => Promise<MyDollLightResponse>,
   ): Promise<DollSnapshot> => {
     optimistic();
     emit();
     if (snapshot.degraded) {
-      localDirty = true;
+      dirtyFields.add(field);
       return snapshot;
     }
     try {
       applyMe(await remote());
+      dirtyFields.delete(field);
     } catch (error) {
+      dirtyFields.add(field);
       if (errorStatus(error) === 403) {
-        localDirty = true;
         enterDegraded();
         return snapshot;
       }
-      localDirty = true;
     }
     return emit();
   };
@@ -571,8 +633,13 @@ export function createRemoteDollTransport(
     receipt: DollMissReceipt | null;
   }> => {
     if (snapshot.degraded) {
-      // 降级本地：只播本地光效语义（receipt null），不打后端。
-      snapshot = { ...snapshot, lastWarmPatAt: Date.now() };
+      // 降级本地：只播本地光效语义（receipt null），不打后端，
+      // 并清旧回执，文案不串旧。
+      snapshot = {
+        ...snapshot,
+        lastWarmPatAt: Date.now(),
+        lastMissReceipt: null,
+      };
       return { snapshot: emit(), receipt: null };
     }
     try {
@@ -589,7 +656,12 @@ export function createRemoteDollTransport(
       return { snapshot: emit(), receipt };
     } catch (error) {
       if (errorStatus(error) === 403) enterDegraded();
-      snapshot = { ...snapshot, lastWarmPatAt: Date.now() };
+      // 失败（含单人 couple 409 partner_missing）清旧回执，本次 null。
+      snapshot = {
+        ...snapshot,
+        lastWarmPatAt: Date.now(),
+        lastMissReceipt: null,
+      };
       return { snapshot: emit(), receipt: null };
     }
   };
@@ -603,16 +675,14 @@ export function createRemoteDollTransport(
     async setMyPresence(next: DollPresenceState) {
       if (TRUE_STATES.includes(next)) {
         const state = next as DollTrueState;
-        return write(
-          () => {
+        return write('state', () => {
             snapshot = { ...snapshot, myState: state };
           },
           () => updateMyDollLightState(request, state),
         );
       }
       if (next === 'dnd') {
-        return write(
-          () => {
+        return write('dnd', () => {
             snapshot = { ...snapshot, myDnd: !snapshot.myDnd };
           },
           () => updateMyDollLightDnd(request, snapshot.myDnd),
@@ -624,8 +694,7 @@ export function createRemoteDollTransport(
       return snapshot;
     },
     async setDnd(enabled: boolean) {
-      const result = await write(
-        () => {
+      const result = await write('dnd', () => {
           snapshot = { ...snapshot, myDnd: enabled };
         },
         () => updateMyDollLightDnd(request, enabled),
@@ -636,8 +705,7 @@ export function createRemoteDollTransport(
     },
     async setBrightness(brightnessPercent: number) {
       const clamped = Math.max(10, Math.min(100, Math.round(brightnessPercent)));
-      return write(
-        () => {
+      return write('brightness', () => {
           snapshot = {
             ...snapshot,
             device: { ...snapshot.device, brightnessPercent: clamped },
@@ -647,8 +715,7 @@ export function createRemoteDollTransport(
       );
     },
     async setBinding(bound: boolean, deviceLabel?: string) {
-      return write(
-        () => {
+      return write('binding', () => {
           snapshot = {
             ...snapshot,
             bound,
@@ -662,7 +729,7 @@ export function createRemoteDollTransport(
     },
     sendMiss,
     async sendPatWarmth() {
-      return (await sendMiss()).snapshot;
+      return sendMiss();
     },
     async authorizeDollPlayback(capsuleId: string) {
       const auth = { capsuleId, expiresAtMs: Date.now() + PLAYBACK_AUTH_TTL_MS };

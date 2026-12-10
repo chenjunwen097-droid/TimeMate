@@ -39,6 +39,8 @@ const GLOWING_HEART_PATH = 'src/components/doll/glowingHeart.ts';
 const GLOWING_HEART_TSX_PATH = 'src/components/doll/GlowingHeart.tsx';
 const BIG_HEART_PATH = 'src/doll/DollBigHeart.tsx';
 const LIGHT_PATH = 'src/app/doll/light.tsx';
+const HOME_PATH = 'src/app/(tabs)/index.tsx';
+const BREATH_CLOCK_PATH = 'src/doll/breathClock.ts';
 
 /**
  * 从源码中抽出顶层函数定义：名字 → 函数体起始后的源码。
@@ -428,6 +430,49 @@ describe('灯语 worklet 传递调用链（issue 03）', () => {
       }
     }
     expect([...called]).toContain('dollDotGainAt');
+    expect(
+      [...called].filter((name) => !isWorklet(merged.get(name) ?? '')),
+    ).toEqual([]);
+  });
+});
+
+describe('票07 全局呼吸时钟守卫', () => {
+  it('breathClock 是共享单例：makeMutable + 统一 4s 半周期往返', () => {
+    const clock = readSource(BREATH_CLOCK_PATH);
+    expect(clock).toMatch(/makeMutable/);
+    expect(clock).toMatch(/dollBreathSharedValue/);
+    expect(clock).toMatch(/useDollBreathClock/);
+    expect(clock).toMatch(/DOLL_UNIFIED_BREATH_PERIOD_SECONDS/);
+    expect(clock).toMatch(/withRepeat/);
+    // 减动效处理保持。
+    expect(clock).toMatch(/prefers-reduced-motion/);
+    expect(clock).toMatch(/isReduceMotionEnabled/);
+  });
+
+  it('灯语页与首页胶囊字面共用同一 breath，不再各自建时钟', () => {
+    for (const path of [LIGHT_PATH, HOME_PATH]) {
+      const source = readSource(path);
+      expect(source).toMatch(/useDollBreathClock/);
+      expect(source).not.toMatch(/const breath = useSharedValue/);
+    }
+  });
+
+  it('首页胶囊 useAnimatedStyle 调用的波形函数都带 worklet 标记', () => {
+    const heartFunctions = parseFunctions(readSource(BIG_HEART_PATH));
+    const homeSource = readSource(HOME_PATH);
+    const homeFunctions = parseFunctions(homeSource);
+    const merged = new Map([...heartFunctions, ...homeFunctions]);
+    const bodies = extractAnimatedStyleBodies(homeSource);
+    expect(bodies.length).toBeGreaterThanOrEqual(2);
+    const called = new Set<string>();
+    for (const body of bodies) {
+      for (const match of body.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) {
+        if (merged.has(match[1])) called.add(match[1]);
+      }
+    }
+    expect([...called]).toEqual(
+      expect.arrayContaining(['breathGainAt', 'missPulseGainAt']),
+    );
     expect(
       [...called].filter((name) => !isWorklet(merged.get(name) ?? '')),
     ).toEqual([]);

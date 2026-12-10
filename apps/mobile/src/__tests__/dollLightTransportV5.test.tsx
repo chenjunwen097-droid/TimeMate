@@ -190,12 +190,14 @@ function transportFor(
   server: ReturnType<typeof createMockServer>,
   userId: string,
   sockets: FakeSocket[] = [],
+  extra: { missDurationMs?: number } = {},
 ) {
   return createRemoteDollTransport({
     request: server.requestFor(userId) as never,
     accessToken: `token-${userId}`,
     userId,
     platform: 'ios',
+    ...extra,
     socketFactory: (url, protocols, options) => {
       const socket = new FakeSocket(url, protocols, options);
       sockets.push(socket);
@@ -250,7 +252,8 @@ describe('票05 transport 契约（mock server 双账号）', () => {
     await a.setBinding?.(false);
     const bSnap2 = await b.refresh?.();
     expect(bSnap2?.partnerEffective).toBe('lost');
-    expect(bSnap2?.partnerPresence).toBe('lost');
+    // 票07 spec 优先级：对方守夜 > 状态显示（含 lost），胶囊仍显守夜。
+    expect(bSnap2?.partnerPresence).toBe('dnd');
   });
 
   it('想念回执 live/stored；轻拍同通道', async () => {
@@ -261,7 +264,9 @@ describe('票05 transport 契约（mock server 双账号）', () => {
     expect(live?.receipt?.status).toBe('live');
     server.users['user-b'].dnd = true;
     const stored = await a.sendPatWarmth();
-    expect(stored.lastMissReceipt?.status).toBe('stored');
+    // 票07：轻拍返回本次 receipt，不靠 lastMissReceipt 猜。
+    expect(stored.receipt?.status).toBe('stored');
+    expect(stored.snapshot.lastMissReceipt?.status).toBe('stored');
     expect(server.missEvents).toHaveLength(2);
   });
 
@@ -670,5 +675,227 @@ describe('票05 灯语页回执文案', () => {
     await waitFor(() =>
       expect(view.getByText(/TA 守夜中，明早会看到/)).toBeTruthy(),
     );
+  });
+});
+
+describe('票07 review fixup', () => {
+  it('胶囊优先级：想念呈现期最高，其次对方守夜，高于 lost 状态', async () => {
+    const dndLost = createMockDollTransport({
+      partnerEffective: 'lost',
+      partnerDnd: true,
+    });
+    expect((await dndLost.getSnapshot()).partnerPresence).toBe('dnd');
+    const missDnd = createMockDollTransport({
+      partnerEffective: 'lost',
+      partnerDnd: true,
+      incomingMiss: { id: 'm-7', receivedAtMs: Date.now() },
+    });
+    expect((await missDnd.getSnapshot()).partnerPresence).toBe('miss');
+  });
+
+  it('myState=null 不假装在家：无卡选中、待配对高亮、大爱心 idle、同步不写 home', async () => {
+    const base = createMockDollTransport({ myState: null, mode: 'remote' });
+    const setMyPresence = jest.fn(async (s: never) => base.setMyPresence(s));
+    const transport = { ...base, setMyPresence };
+    const view = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <ThemeProvider>
+          <DollProvider transport={transport as never}>
+            <DollLightScreen />
+          </DollProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    );
+    await waitFor(() => expect(view.getByText('待配对')).toBeTruthy());
+    for (const label of ['在家', '出门', '睡前', '入睡']) {
+      expect(
+        view.getByLabelText(label).props.accessibilityState?.selected,
+      ).toBe(false);
+    }
+    const idleStyle = StyleSheet.flatten(
+      view.getByLabelText('待配对').props.style,
+    ) as { borderColor?: unknown };
+    expect(idleStyle.borderColor).toBe('#FFB067');
+    const heartStyle = StyleSheet.flatten(
+      view.getByTestId('heart-body').props.style,
+    ) as { shadowColor?: unknown };
+    // 大爱心按 idle 呈现（暖琥珀，同 home 色但选中态/同步不冒充 home）。
+    expect(heartStyle.shadowColor).toBe('#FFB067');
+    await fireEvent.press(view.getByText('同步灯语到我的玩偶'));
+    await waitFor(() => expect(view.getByText(/先选/)).toBeTruthy());
+    expect(setMyPresence).not.toHaveBeenCalled();
+  });
+
+  it('轻拍/想念回执不串旧：失败与降级都清 lastMissReceipt 并返回 null', async () => {
+    const server = createMockServer();
+    const inner = server.requestFor('user-a');
+    let failMiss = false;
+    const request = jest.fn(async (path: string, init: RequestInit = {}) => {
+      if (failMiss && path === '/api/v1/doll-light/miss') {
+        throw Object.assign(new Error('boom'), { status: 500 });
+      }
+      return inner(path, init);
+    });
+    const a = createRemoteDollTransport({
+      request: request as never,
+      accessToken: 't',
+      userId: 'user-a',
+      platform: 'ios',
+      socketFactory: () => {
+        throw new Error('no ws in this test');
+      },
+    });
+    await a.getSnapshot();
+    const live = await a.sendMiss?.();
+    expect(live?.receipt?.status).toBe('live');
+    failMiss = true;
+    const failed = await a.sendPatWarmth();
+    expect(failed.receipt).toBeNull();
+    expect(failed.snapshot.lastMissReceipt).toBeNull();
+
+    failMiss = false;
+    const liveAgain = await a.sendMiss?.();
+    expect(liveAgain?.receipt?.status).toBe('live');
+    server.setPaired(false);
+    await a.refresh?.();
+    const degraded = await a.sendMiss?.();
+    expect(degraded?.receipt).toBeNull();
+    expect(degraded?.snapshot.lastMissReceipt).toBeNull();
+  });
+
+  it('自己守夜中 pending live 不亮不 ack；WS 自己关守夜逐条呈现 ack', async () => {
+    const server = createMockServer();
+    server.users['user-b'].dnd = true;
+    for (const id of ['miss-live-7a', 'miss-live-7b']) {
+      server.missEvents.push({
+        id,
+        sender_user_id: 'user-a',
+        status: 'live',
+        created_at: '2026-12-11T01:00:00Z',
+        acknowledged_at: null,
+      });
+    }
+    const sockets: FakeSocket[] = [];
+    const b = transportFor(server, 'user-b', sockets, { missDurationMs: 60 });
+    const seen: DollSnapshot[] = [];
+    const unsubscribe = b.subscribe?.((s) => seen.push(s));
+    try {
+      const snap = await b.getSnapshot();
+      expect(snap.incomingMiss).toBeNull();
+      expect(snap.pendingMiss.map((m) => m.id)).toEqual([
+        'miss-live-7a',
+        'miss-live-7b',
+      ]);
+      expect(server.missEvents.every((e) => !e.acknowledged_at)).toBe(true);
+      await waitFor(() => expect(sockets).toHaveLength(1));
+      sockets[0].open();
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(seen.at(-1)?.incomingMiss).toBeNull();
+
+      // 自己在另一端关守夜：WS dnd 事件触发 pending 拉取并呈现。
+      server.users['user-b'].dnd = false;
+      sockets[0].message({
+        type: 'doll_light',
+        data: {
+          kind: 'dnd',
+          user_id: 'user-b',
+          state: 'out',
+          effective_state: 'out',
+          dnd_enabled: false,
+          bound: true,
+        },
+      });
+      await waitFor(() =>
+        expect(seen.at(-1)?.incomingMiss?.id).toBe('miss-live-7a'),
+      );
+      // 第一条呈现完自动逐条呈现第二条并 ack。
+      await waitFor(() =>
+        expect(seen.at(-1)?.incomingMiss?.id).toBe('miss-live-7b'),
+      );
+      await waitFor(() =>
+        expect(server.missEvents.every((e) => e.acknowledged_at)).toBe(true),
+      );
+      await waitFor(() => expect(seen.at(-1)?.incomingMiss).toBeNull());
+      expect(seen.at(-1)?.pendingMiss).toEqual([]);
+    } finally {
+      unsubscribe?.();
+    }
+  });
+
+  it('首页进页 refresh 拉 partner（WS 正常也不等事件）', async () => {
+    const base = createMockDollTransport({ partnerEffective: 'home' });
+    const refresh = jest.fn(async () => base.refresh!());
+    const transport = { ...base, refresh };
+    const view = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <ThemeProvider>
+          <DollProvider transport={transport}>
+            <PrototypeProvider useFixtureStatusCards={false}>
+              <HomeScreen />
+            </PrototypeProvider>
+          </DollProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    );
+    await waitFor(() => expect(view.getByText('TA 在家')).toBeTruthy());
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+
+  it('recovery 门控：非降级写失败不全量回推；binding 失败只回推 binding', async () => {
+    const server = createMockServer();
+    const inner = server.requestFor('user-a');
+    let failPath: string | null = null;
+    const request = jest.fn(async (path: string, init: RequestInit = {}) => {
+      if (failPath === path && (init.method ?? 'GET') === 'PUT') {
+        throw Object.assign(new Error('boom'), { status: 500 });
+      }
+      return inner(path, init);
+    });
+    const a = createRemoteDollTransport({
+      request: request as never,
+      accessToken: 't',
+      userId: 'user-a',
+      platform: 'ios',
+      socketFactory: () => {
+        throw new Error('no ws in this test');
+      },
+    });
+    await a.getSnapshot();
+
+    // 状态写失败（非降级）；期间服务端被另一端改成 sleep/守夜/90%。
+    failPath = '/api/v1/doll-light/me/state';
+    await a.setMyPresence('out');
+    server.users['user-a'].state = 'sleep';
+    server.users['user-a'].dnd = true;
+    server.users['user-a'].brightness = 90;
+    failPath = null;
+    request.mockClear();
+    const recovered = await a.refresh?.();
+    const puts = request.mock.calls.filter(
+      (c) => ((c[1] as RequestInit | undefined)?.method ?? 'GET') === 'PUT',
+    );
+    expect(puts).toEqual([]);
+    expect(recovered?.myState).toBe('sleep');
+    expect(recovered?.myDnd).toBe(true);
+    expect(recovered?.device.brightnessPercent).toBe(90);
+
+    // binding 写失败：refresh 只回推 binding，不覆盖服务端其余字段。
+    failPath = '/api/v1/doll-light/me/binding';
+    await a.setBinding?.(false);
+    server.users['user-a'].state = 'presleep';
+    failPath = null;
+    request.mockClear();
+    const afterBinding = await a.refresh?.();
+    const bindingPuts = request.mock.calls.filter(
+      (c) => ((c[1] as RequestInit | undefined)?.method ?? 'GET') === 'PUT',
+    );
+    expect(bindingPuts.map((c) => c[0])).toEqual([
+      '/api/v1/doll-light/me/binding',
+    ]);
+    expect(server.users['user-a'].bound).toBe(false);
+    expect(afterBinding?.myState).toBe('presleep');
+    expect(afterBinding?.bound).toBe(false);
   });
 });

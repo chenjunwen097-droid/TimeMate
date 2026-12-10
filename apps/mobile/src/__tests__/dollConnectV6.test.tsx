@@ -153,6 +153,9 @@ describe('票06 连接玩偶占位页', () => {
     expect(screen.getByText('未绑定')).toBeTruthy();
     expect(screen.getAllByText(/蓝牙配对即将支持/).length).toBeGreaterThan(0);
     expect(screen.getByText(/不代表已通过蓝牙连接/)).toBeTruthy();
+    // 票07 孤行：副标题与卡副文缩短，不再拖出孤字行。
+    expect(screen.getAllByText('蓝牙配对即将支持')).toHaveLength(2);
+    expect(screen.getByText('绑定后对方才能看到你的灯语')).toBeTruthy();
 
     await fireEvent.press(screen.getByText('手动绑定'));
     await waitFor(() => expect(setBinding).toHaveBeenCalledWith(true, undefined));

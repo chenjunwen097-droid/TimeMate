@@ -67,19 +67,20 @@ export default function DollConnectScreen() {
   }
 
   const statusText = isGuest ? '登录后绑定' : bound ? '已绑定' : '未绑定';
+  // 副文缩短防孤字行（票07）：细节在下方说明卡。
   const statusBody = isGuest
-    ? '登录后即可绑定玩偶，访客模式下不会连接后端'
+    ? '登录后即可绑定玩偶'
     : bound
       ? deviceLabel
-        ? `${deviceLabel} · 占位期手动绑定`
-        : '占位期手动绑定 · 暂无设备名称'
-      : '绑定后对方才能看到你的灯语状态，未绑定时对方显示失联';
+        ? `${deviceLabel} · 手动绑定`
+        : '占位期手动绑定'
+      : '绑定后对方才能看到你的灯语';
 
   return (
     <Screen silkBackdrop style={styles.screen}>
       <PageHeader
         title="连接玩偶"
-        subtitle="蓝牙配对即将支持 · 先手动绑定同步状态"
+        subtitle="蓝牙配对即将支持"
       />
 
       <GlassCard variant="secondary" level={2}>
@@ -116,14 +117,12 @@ export default function DollConnectScreen() {
         <View style={styles.note}>
           <Text style={styles.noteTitle}>蓝牙配对即将支持</Text>
           <Text style={styles.noteBody}>
-            真实玩偶的蓝牙配对还在路上。现在的手动绑定只是占位期的联调开关，
-            不代表已通过蓝牙连接玩偶硬件；绑定状态会存到后端，
-            对方首页的灯语胶囊会立刻按绑定与否显示你的状态或失联。
+            手动绑定只是占位联调开关，不代表已通过蓝牙连接玩偶；
+            绑定存后端，对方胶囊随之显示状态或失联。
           </Text>
           {!isGuest && degraded ? (
             <Text style={styles.degradedBody}>
-              你尚未与伴侣配对：绑定状态暂存本机，配对后会自动同步到后端，
-              对方届时才能看到你的灯语状态。
+              尚未与伴侣配对：绑定暂存本机，配对后会自动同步。
             </Text>
           ) : null}
         </View>

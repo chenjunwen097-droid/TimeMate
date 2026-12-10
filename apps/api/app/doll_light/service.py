@@ -150,7 +150,11 @@ class DollLightService:
     def send_miss(self, *, user_id: str) -> DollMissEventResponse:
         membership = self._require_membership(user_id)
         partner = self._partner_membership(membership, user_id)
-        partner_row = None if partner is None else self.session.get(DollLightState, partner.user_id)
+        if partner is None:
+            # Single-member couple: nobody can receive the miss, so an
+            # explicit conflict beats a fake "live" receipt.
+            raise APIError(409, "partner_missing", "Partner is missing")
+        partner_row = self.session.get(DollLightState, partner.user_id)
         # 守夜寄存: a miss never lights the partner up during dnd, and it
         # never writes the state table or changes effective state.
         status = "stored" if partner_row is not None and partner_row.dnd_enabled else "live"

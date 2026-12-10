@@ -143,8 +143,9 @@ describe('票03 契约层：命名 / 顺序 / 删小字与旧色表', () => {
     const dotStart = light.indexOf('function dollDotGainAt(');
     expect(dotStart).toBeGreaterThanOrEqual(0);
     expect(light.slice(dotStart, dotStart + 400)).toContain("'worklet';");
-    // 8 灯点共用同一呼吸时钟：页面只建一个 breath shared value。
-    expect(light.match(/const breath = useSharedValue/g)).toHaveLength(1);
+    // 票07：8 灯点共用全局呼吸时钟单例，页面不自建 breath。
+    expect(light).not.toMatch(/const breath = useSharedValue/);
+    expect(light.match(/const breath = useDollBreathClock\(\)/g)).toHaveLength(1);
   });
 
   it('统一呼吸常量：周期 4s、下限 0.15、想念事件 8s', () => {

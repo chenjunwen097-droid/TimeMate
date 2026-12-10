@@ -82,12 +82,14 @@ export function createMockDollTransport(
   };
 
   const setDnd = async (enabled: boolean) => {
-    state = { ...state, myDnd: enabled, myPresence: enabled ? 'dnd' : 'home' };
+    // 关守夜回真状态（无真状态为 idle），不假装在家。
+    state = { ...state, myDnd: enabled };
     return emit();
   };
   const sendMiss = async () => {
-    // 本地预览：只播本地光效（页面处理），不发后端，receipt 为 null。
-    state = { ...state, lastWarmPatAt: Date.now() };
+    // 本地预览：只播本地光效（页面处理），不发后端，receipt 为 null，
+    // 且清掉旧回执，文案不串旧。
+    state = { ...state, lastWarmPatAt: Date.now(), lastMissReceipt: null };
     return { snapshot: emit(), receipt: null };
   };
 
@@ -129,7 +131,7 @@ export function createMockDollTransport(
       return emit();
     },
     async sendPatWarmth() {
-      return (await sendMiss()).snapshot;
+      return sendMiss();
     },
     async authorizeDollPlayback(capsuleId) {
       const auth: DollPlaybackAuthorization = {
@@ -276,11 +278,10 @@ export function DollProvider({
     async (enabled: boolean) => {
       if (activeTransport.setDnd) {
         setSnapshot(await activeTransport.setDnd(enabled));
-      } else {
-        setSnapshot(
-          await activeTransport.setMyPresence(enabled ? 'dnd' : 'home'),
-        );
+      } else if (enabled) {
+        setSnapshot(await activeTransport.setMyPresence('dnd'));
       }
+      // 无 setDnd 的 transport 关守夜不写 home 冒充真状态，直接无操作。
     },
     [activeTransport, setSnapshot],
   );
@@ -300,8 +301,9 @@ export function DollProvider({
         setSnapshot(result.snapshot);
         return result.receipt;
       }
-      setSnapshot(await activeTransport.sendPatWarmth());
-      return null;
+      const result = await activeTransport.sendPatWarmth();
+      setSnapshot(result.snapshot);
+      return result.receipt;
     } finally {
       setSyncing(false);
     }
@@ -310,9 +312,10 @@ export function DollProvider({
   const sendPatWarmth = useCallback(async () => {
     setSyncing(true);
     try {
-      const updated = await activeTransport.sendPatWarmth();
-      setSnapshot(updated);
-      return updated.mode === 'remote' ? updated.lastMissReceipt : null;
+      // 只认本次 receipt，失败/降级为 null，不读 lastMissReceipt 串旧。
+      const result = await activeTransport.sendPatWarmth();
+      setSnapshot(result.snapshot);
+      return result.receipt;
     } finally {
       setSyncing(false);
     }

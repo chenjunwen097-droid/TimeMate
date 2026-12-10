@@ -1,20 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState } from 'react';
-import {
-  AccessibilityInfo,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Reanimated, {
   Easing,
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
@@ -22,6 +14,7 @@ import Reanimated, {
 import { PageHeader, Screen, SectionTitle } from '@/components/AppChrome';
 import { BrightnessSlider } from '@/components/doll/BrightnessSlider';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { useDollBreathClock } from '@/doll/breathClock';
 import {
   DollBigHeart,
   PAT_SCATTER_DURATION_MS,
@@ -33,7 +26,6 @@ import {
   DOLL_MISS_EVENT_DURATION_MS,
   DOLL_PRESENCE_LIST,
   DOLL_PRESENCE_META,
-  DOLL_UNIFIED_BREATH_PERIOD_SECONDS,
   isDollPresencePressable,
   type DollPresenceState,
 } from '@/doll/protocol';
@@ -188,7 +180,9 @@ export default function DollLightScreen() {
   // 想念是 8s 事件发后端；访客/降级时同一套 UI 走本地预览。
   // 选中态直接派生自 snapshot（回填/WS/乐观写都经 transport 回流），
   // 不再维护一份本地副本，避免两处状态漂移。
-  const baseState: DollPresenceState = snapshot.myState ?? 'home';
+  // 无真状态（从未设置）不假装在家：无卡选中、待配对高亮、
+  // 大爱心按 idle 呈现，同步按钮提示先选状态（不写 home）。
+  const baseState = snapshot.myState;
   const dndOn = snapshot.myDnd;
   const [missActive, setMissActive] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -201,64 +195,15 @@ export default function DollLightScreen() {
   const lastPatAtRef = useRef(0);
   const missTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 全页共用呼吸时钟：统一周期 4s（半周期往返），与大爱心同起始
-  // 相位（0.45）同 easing，8 灯点同步闪烁。
-  const breath = useSharedValue(0.45);
+  // 全局呼吸时钟单例：8 灯点、大爱心、首页胶囊字面同一 shared
+  // value，同周期 4s 同相位同步闪烁（减动效在 breathClock 处理）。
+  const breath = useDollBreathClock();
   const missProgress = useSharedValue(-1);
   // 轻拍散光进度 0–1，-1 表示未进行（大爱心三层散光拖尾）。
   const patProgress = useSharedValue(-1);
   const brightnessShared = useSharedValue(
     snapshot.device.brightnessPercent / 100,
   );
-
-  useEffect(() => {
-    if (process.env.JEST_WORKER_ID) {
-      setSharedValue(breath, 0.5);
-      return undefined;
-    }
-    let cancelled = false;
-    const startLoop = () => {
-      if (cancelled) return;
-      setSharedValue(breath, withRepeat(
-        withTiming(1, {
-          duration: (DOLL_UNIFIED_BREATH_PERIOD_SECONDS * 1000) / 2,
-          easing: Easing.inOut(Easing.cubic),
-        }),
-        -1,
-        true,
-      ));
-    };
-    if (Platform.OS === 'web') {
-      const reduced =
-        typeof globalThis.window !== 'undefined' &&
-        typeof globalThis.window.matchMedia === 'function' &&
-        globalThis.window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduced) {
-        setSharedValue(breath, 0.5);
-        return undefined;
-      }
-      startLoop();
-      return () => {
-        cancelled = true;
-        cancelAnimation(breath);
-      };
-    }
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((reduced) => {
-        if (reduced) {
-          setSharedValue(breath, 0.5);
-          return;
-        }
-        startLoop();
-      })
-      .catch(() => {
-        startLoop();
-      });
-    return () => {
-      cancelled = true;
-      cancelAnimation(breath);
-    };
-  }, [breath]);
 
   // 卸载时清想念计时与事件动画，避免悬空 setState。空依赖：shared
   // value 身份在真实 Reanimated 中稳定；若以 missProgress 为依赖，
@@ -292,9 +237,9 @@ export default function DollLightScreen() {
     ? 'dnd'
     : missActive || incomingMissActive
       ? 'miss'
-      : baseState;
+      : (baseState ?? 'idle');
   const displayMeta = DOLL_PRESENCE_META[displayState];
-  const baseMeta = DOLL_PRESENCE_META[baseState];
+  const baseMeta = baseState ? DOLL_PRESENCE_META[baseState] : null;
   // 灯色直读 theme 说明书表；呼吸统一 4s 同一时钟，不再有各态周期。
   const lightColor = theme.dollLights[displayState];
 
@@ -385,6 +330,10 @@ export default function DollLightScreen() {
   };
 
   const handleSync = async () => {
+    if (!baseState || !baseMeta) {
+      setFeedback('先选一个状态，再同步到玩偶');
+      return;
+    }
     await setMyPresence(baseState);
     await refresh();
     setFeedback(
@@ -506,14 +455,16 @@ export default function DollLightScreen() {
         <View style={styles.stateGrid}>
           {DOLL_PRESENCE_LIST.map((item) => {
             const pressable = isDollPresencePressable(item.state);
-            const selected = item.kind === 'state' && item.state === baseState;
+            const selected =
+              item.kind === 'state' && baseState !== null && item.state === baseState;
             // 想念事件进行中/守夜开启/系统态与本机实际状态一致时高亮，
             // 但只有真状态保持选中、守夜以开关 checked 表达。
             const highlighted =
               selected ||
               (item.state === 'miss' && (missActive || incomingMissActive)) ||
               (item.state === 'dnd' && dndOn) ||
-              (item.kind === 'system' && snapshot.myPresence === item.state);
+              (item.kind === 'system' && snapshot.myPresence === item.state) ||
+              (item.state === 'idle' && baseState === null);
             const stateColor = theme.dollLights[item.state];
             return (
               <Pressable

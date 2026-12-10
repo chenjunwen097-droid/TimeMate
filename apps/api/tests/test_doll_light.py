@@ -328,6 +328,26 @@ def test_unpaired_user_gets_explicit_error(auth_runtime) -> None:
         assert response.json()["error"]["code"] == "not_couple_member"
 
 
+def test_miss_in_single_member_couple_is_explicit_error(auth_runtime) -> None:
+    # 票07: couple 里只有自己（对方成员已不在）时不许假 live 回执。
+    from app.models import Couple, CoupleMember
+
+    client, session_factory = auth_runtime
+    solo = register(client, "single@example.com")
+    with session_factory() as session:
+        couple = Couple()
+        session.add(couple)
+        session.flush()
+        session.add(CoupleMember(user_id=solo["user"]["id"], couple_id=couple.id))
+        session.commit()
+
+    response = client.post(f"{BASE}/miss", headers=headers(solo))
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "partner_missing"
+    # 不落事件：pending 仍为空。
+    assert pending_miss(client, solo) == []
+
+
 def test_unauthenticated_is_rejected(doll_runtime) -> None:
     client, _alice, _bob, _clock = doll_runtime
     assert client.get(f"{BASE}/me").status_code == 401

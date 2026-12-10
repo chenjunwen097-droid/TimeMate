@@ -305,10 +305,10 @@ function HeartFace({
   });
 
   const brightCore = mixColor(color, '#FFF3E0', 0.55);
-  const deepEdge = mixColor(color, '#3A1E12', 0.38);
+  // 羽化描边同色晕开，不混深色（深色暗边/浅色白边来源，票07）；
   // 守夜轮廓渐变：暖灰描边晕到透明，黑体之上只留一圈渐变轮廓。
   const outlineStart = range === 'blackout' ? '#8A6A4A' : color;
-  const outlineEnd = range === 'blackout' ? '#3A2A1E' : deepEdge;
+  const outlineEnd = range === 'blackout' ? '#3A2A1E' : color;
 
   return (
     <Reanimated.View
@@ -322,32 +322,44 @@ function HeartFace({
     >
       <Svg width={HEART_SIZE} height={HEART_SIZE} viewBox="0 0 200 200">
         <Defs>
+          {/* 末端更早透明：78% 已降到 0.45、90% 近透明，融入背景。 */}
           <RadialGradient id={bodyId} cx="38%" cy="28%" r="78%">
             <Stop offset="0%" stopColor={brightCore} stopOpacity={1} />
-            <Stop offset="42%" stopColor={color} stopOpacity={1} />
-            <Stop offset="78%" stopColor={color} stopOpacity={0.82} />
+            <Stop offset="38%" stopColor={color} stopOpacity={1} />
+            <Stop offset="60%" stopColor={color} stopOpacity={0.72} />
+            <Stop offset="78%" stopColor={color} stopOpacity={0.45} />
+            <Stop offset="90%" stopColor={color} stopOpacity={0.12} />
             <Stop offset="100%" stopColor={color} stopOpacity={0} />
           </RadialGradient>
           <LinearGradient id={edgeId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <Stop offset="0%" stopColor={outlineStart} stopOpacity={0.55} />
-            <Stop offset="55%" stopColor={outlineEnd} stopOpacity={0.28} />
+            <Stop
+              offset="0%"
+              stopColor={outlineStart}
+              stopOpacity={range === 'blackout' ? 0.8 : 0.32}
+            />
+            <Stop
+              offset="55%"
+              stopColor={outlineEnd}
+              stopOpacity={range === 'blackout' ? 0.5 : 0.14}
+            />
             <Stop offset="100%" stopColor={outlineEnd} stopOpacity={0} />
           </LinearGradient>
         </Defs>
         {/* 羽化外晕：宽渐变描边先晕开，心体边界不落硬线。 */}
+        {/* 描边晕开更宽更淡（18/9），深浅都不显轮廓线。 */}
         <Path
           d={HEART_PATH}
           fill="none"
           stroke={`url(#${edgeId})`}
-          strokeWidth={11}
-          strokeOpacity={0.35}
+          strokeWidth={18}
+          strokeOpacity={0.14}
         />
         <Path
           d={HEART_PATH}
           fill="none"
           stroke={`url(#${edgeId})`}
-          strokeWidth={5}
-          strokeOpacity={0.5}
+          strokeWidth={9}
+          strokeOpacity={0.2}
         />
         {/* 心体：径向渐变末端透明，边界渐变羽化。 */}
         <Path d={HEART_PATH} fill={`url(#${bodyId})`} />
@@ -574,8 +586,8 @@ const styles = StyleSheet.create({
     height: HEART_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOpacity: 0.55,
-    shadowRadius: 18,
+    shadowOpacity: 0.28,
+    shadowRadius: 24,
     shadowOffset: { width: 0, height: 0 },
   },
   emberCluster: {
