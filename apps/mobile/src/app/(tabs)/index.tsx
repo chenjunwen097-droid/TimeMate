@@ -106,7 +106,7 @@ export const quickEntries: readonly {
 ];
 
 export default function HomeScreen() {
-  const { isDark, colors: themeColors } = useTheme();
+  const { isDark, colors: themeColors, theme } = useTheme();
   const { partnerMeta } = useDoll();
   const {
     currentStatusCard,
@@ -189,7 +189,7 @@ export default function HomeScreen() {
               <View
                 style={[
                   styles.dollLedDot,
-                  { backgroundColor: partnerMeta.ledColor },
+                  { backgroundColor: theme.dollLights[partnerMeta.state] },
                   Platform.OS === 'web'
                     ? ({
                         boxShadow: '0 0 10px 3px rgba(246, 198, 108, 0.78)',
@@ -228,8 +228,8 @@ export default function HomeScreen() {
                       : styles.bellDarkNativeShadow,
                   ]
                 : {
-                    // v4 fixup2：浅色暖金边 + 轻暖金投影，与深色金边同语言、适配浅底。
-                    backgroundColor: '#FFFDF9',
+                    // v4 fixup2/3：浅色暖金边 + 轻暖金投影，底色淡淡浅主题色。
+                    backgroundColor: '#FCEFD9',
                     borderWidth: 1,
                     borderColor: 'rgba(217, 164, 65, 0.55)',
                     shadowColor: '#D9A441',

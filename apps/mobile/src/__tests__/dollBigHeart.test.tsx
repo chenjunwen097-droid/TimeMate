@@ -24,14 +24,14 @@ const metrics = {
 
 /** 规格 8 态色值（独立真源：spec.md 大爱心条目）。 */
 const SPEC_COLORS: Record<string, string> = {
-  '在家 home': '#FFB067',
-  '出门 out': '#6FCB9A',
-  '睡前 presleep': '#7C9FD6',
-  '入睡 sleep': '#E09652',
-  '想念 miss': '#FF9AB0',
-  '失联 lost': '#8E95A0',
-  '空闲 idle': '#E5C38A',
-  '勿扰 dnd': '#A67C96',
+  '在家': '#FFB067',
+  '出门': '#6FCB9A',
+  '睡前': '#7C9FD6',
+  '入睡': '#E09652',
+  '想念': '#FF9AB0',
+  '失联': '#8E95A0',
+  '空闲': '#E5C38A',
+  '勿扰': '#A67C96',
 };
 
 function flattenStyle(style: unknown): Record<string, unknown> {

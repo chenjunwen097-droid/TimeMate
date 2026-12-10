@@ -108,7 +108,7 @@ export function TimeMateBrandMark({
           borderColor: goldBorder
             ? 'rgba(217, 164, 65, 0.55)'
             : colors.glassHighlight,
-          backgroundColor: '#FFFDF9',
+          backgroundColor: goldBorder ? '#FCEFD9' : '#FFFDF9',
           shadowColor: goldBorder ? '#D9A441' : '#8B653B',
           shadowOpacity: goldBorder ? 0.22 : 0.12,
           shadowRadius: 8,

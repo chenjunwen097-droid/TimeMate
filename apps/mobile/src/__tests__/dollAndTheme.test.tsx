@@ -142,8 +142,8 @@ describe('ThemeProvider & DollProvider & HomeScreen UI', () => {
     );
 
     expect(view.getByText('玩偶灯语')).toBeTruthy();
-    expect(view.getByText('在家 home')).toBeTruthy();
-    expect(view.getByText('想念 miss')).toBeTruthy();
+    expect(view.getByText('在家')).toBeTruthy();
+    expect(view.getByText('想念')).toBeTruthy();
     expect(view.getByText('同步灯语到我的玩偶')).toBeTruthy();
   });
 });
