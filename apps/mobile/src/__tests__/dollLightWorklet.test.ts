@@ -36,25 +36,44 @@ function readSource(relativePath: string): string {
 const HEART_MATRIX_PATH = 'src/components/doll/heartMatrix.ts';
 const HEART_MATRIX_TSX_PATH = 'src/components/doll/HeartMatrix.tsx';
 
-/** 从源码中抽出顶层 `function name(...)` 定义：名字 → 函数体起始后的源码。 */
+/**
+ * 从源码中抽出顶层函数定义：名字 → 函数体起始后的源码。
+ * 认三种写法：`function name(` 声明、`const name = (...) =>` 与
+ * `const name = x =>` 箭头函数 helper（后者未来出现在 worklet 调用
+ * 链里时 BFS 必须看得见）。三种写法的匹配按源码位置合并排序，
+ * 函数体截到下一个定义的起始处。
+ */
 function parseFunctions(source: string): Map<string, string> {
-  const definition = /(?:export\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g;
-  const matches = [...source.matchAll(definition)];
+  const patterns = [
+    /(?:export\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g,
+    /(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?\([^)]*\)\s*(?::[^\n=>]+)?=>/g,
+    /(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?[A-Za-z_$][\w$]*\s*=>/g,
+  ];
+  type Hit = { name: string; index: number; end: number };
+  const hits: Hit[] = [];
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) {
+      hits.push({
+        name: match[1],
+        index: match.index ?? 0,
+        end: (match.index ?? 0) + match[0].length,
+      });
+    }
+  }
+  hits.sort((a, b) => a.index - b.index);
   const functions = new Map<string, string>();
-  matches.forEach((match, index) => {
-    const name = match[1];
-    const bodyStart = (match.index ?? 0) + match[0].length;
+  hits.forEach((hit, index) => {
+    if (functions.has(hit.name)) return;
     const bodyEnd =
-      index + 1 < matches.length
-        ? (matches[index + 1].index ?? source.length)
-        : source.length;
-    functions.set(name, source.slice(bodyStart, bodyEnd));
+      index + 1 < hits.length ? hits[index + 1].index : source.length;
+    functions.set(hit.name, source.slice(hit.end, bodyEnd));
   });
   return functions;
 }
 
 function isWorklet(body: string): boolean {
-  return /['"]worklet['"]\s*;/.test(body);
+  // 'worklet' 标记后分号可有可无（ASI）；只认字符串字面量本身。
+  return /['"]worklet['"]\s*;?/.test(body);
 }
 
 /** 函数体内调用的本地同模块函数名（排除 Math/Number 等外部调用）。 */
@@ -72,27 +91,117 @@ function localCallees(
 
 /**
  * 提取 `useAnimatedStyle(() => { ... })` 回调体：按花括号配对取，不依赖
- * 正则跨行匹配，避免回调内嵌套对象字面量时截断。
+ * 正则跨行匹配，避免回调内嵌套对象字面量时截断。扫描时跳过字符串
+ * （单/双引号、模板字面量含 ${} 插值）、行注释与块注释里的花括号，
+ * 否则回调里写个 '}' 字符串或注释就会提前截断。
+ * 已知局限：正则字面量里的花括号不跳过——当前三个回调里没有正则，
+ * 出现时本测试会显式失败（bodies 数量断言），不要静默通过。
  */
 function extractAnimatedStyleBodies(source: string): string[] {
   const bodies: string[] = [];
-  const marker = 'useAnimatedStyle(() => {';
-  let searchFrom = 0;
-  for (;;) {
-    const start = source.indexOf(marker, searchFrom);
-    if (start < 0) break;
+  const marker = /useAnimatedStyle\s*\(\s*\(\s*\)\s*=>\s*\{/g;
+  for (const match of source.matchAll(marker)) {
+    const bodyStart = (match.index ?? 0) + match[0].length;
     let depth = 1;
-    let i = start + marker.length;
-    for (; i < source.length; i += 1) {
+    let i = bodyStart;
+    // 扫描器状态：code | 单引号 | 双引号 | 模板字面量 | 行注释 | 块注释。
+    // tplStack 记每次进入 ${} 插值时的花括号深度，插值闭合时回到模板。
+    let mode: 'code' | 'sq' | 'dq' | 'tpl' | 'line' | 'block' = 'code';
+    const tplStack: number[] = [];
+    while (i < source.length) {
       const ch = source[i];
-      if (ch === '{') depth += 1;
-      else if (ch === '}') {
+      const next = source[i + 1];
+      if (mode === 'line') {
+        if (ch === '\n') mode = 'code';
+        i += 1;
+        continue;
+      }
+      if (mode === 'block') {
+        if (ch === '*' && next === '/') {
+          mode = 'code';
+          i += 2;
+          continue;
+        }
+        i += 1;
+        continue;
+      }
+      if (mode === 'sq' || mode === 'dq') {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if ((mode === 'sq' && ch === "'") || (mode === 'dq' && ch === '"')) {
+          mode = 'code';
+        }
+        i += 1;
+        continue;
+      }
+      if (mode === 'tpl') {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === '`') {
+          mode = 'code';
+          i += 1;
+          continue;
+        }
+        if (ch === '$' && next === '{') {
+          tplStack.push(depth);
+          mode = 'code';
+          i += 2;
+          continue;
+        }
+        i += 1;
+        continue;
+      }
+      // mode === 'code'
+      if (ch === '/' && next === '/') {
+        mode = 'line';
+        i += 2;
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        mode = 'block';
+        i += 2;
+        continue;
+      }
+      if (ch === "'") {
+        mode = 'sq';
+        i += 1;
+        continue;
+      }
+      if (ch === '"') {
+        mode = 'dq';
+        i += 1;
+        continue;
+      }
+      if (ch === '`') {
+        mode = 'tpl';
+        i += 1;
+        continue;
+      }
+      if (ch === '{') {
+        depth += 1;
+        i += 1;
+        continue;
+      }
+      if (ch === '}') {
+        if (tplStack.length > 0 && depth === tplStack[tplStack.length - 1]) {
+          // 闭合一个 ${} 插值：回到模板字面量，深度不变。
+          tplStack.pop();
+          mode = 'tpl';
+          i += 1;
+          continue;
+        }
         depth -= 1;
         if (depth === 0) break;
+        i += 1;
+        continue;
       }
+      i += 1;
     }
-    bodies.push(source.slice(start + marker.length, i));
-    searchFrom = i + 1;
+    bodies.push(source.slice(bodyStart, i));
   }
   return bodies;
 }
@@ -144,6 +253,21 @@ describe('灯语 worklet 传递调用链（issue 03）', () => {
     expect(localCallees(functions.get('mixHex') ?? '', names)).toEqual(
       expect.arrayContaining(['parseHexColor']),
     );
+  });
+
+  it('解析器没有漏掉任何顶层函数式 helper（箭头函数也在内）', () => {
+    // 大声失败的守卫：若以后有人加了箭头函数 helper 而 parseFunctions
+    // 的写法没认出来，本测试显式失败，而不是让 BFS 静默漏掉一条边。
+    // 只看行首（顶层）的 const 赋值，RHS 以 ( 、标识符 => 或 function 开头；
+    // 对象 / 数字 / 字符串常量（RHS 以 { / 数字 / 引号开头）不在内。
+    const declared = new Set<string>();
+    const arrowDecl =
+      /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=\n]|=(?=>))+)?=\s*(?:async\s+)?(?:\(|[A-Za-z_$][\w$]*\s*=>|function\b)/gm;
+    for (const match of source.matchAll(arrowDecl)) {
+      declared.add(match[1]);
+    }
+    const unparsed = [...declared].filter((name) => !names.has(name));
+    expect(unparsed).toEqual([]);
   });
 
   it('每个 worklet 传递调用的函数都带 worklet 标记', () => {

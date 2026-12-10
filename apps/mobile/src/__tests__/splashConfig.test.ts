@@ -15,9 +15,9 @@ describe('issue 05: native splash background matches JS launch overlay', () => {
   it('JS launch overlay uses the dark desk color (not the light one, not system-following)', () => {
     // LaunchSplashOverlay.tsx:136 与 _layout.tsx 的 rootStage/loading 都用静态 colors.desk；
     // colors 是 darkColors 的别名（theme.ts），与 ThemeContext 的用户主题无关。
-    expect(colors.desk).toBe('#1B140F');
+    // 这里不断言字面量：desk 色的唯一事实来源是 themeTokens，改 token 时
+    // 测试不应该跟着改；真正的不变量是下个测试的“插件值等于 darkColors.desk”。
     expect(colors.desk).toBe(darkColors.desk);
-    expect(colors.desk).not.toBe('#FBF7F0');
   });
 
   it('expo-splash-screen plugin backgroundColor equals the dark desk color', () => {

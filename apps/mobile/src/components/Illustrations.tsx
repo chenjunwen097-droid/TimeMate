@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { colors, fonts } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
-import { LIGHT_THEME } from '../theme/themeTokens';
+import { type TimeMateTheme } from '../theme/themeTokens';
 
 export function RelationshipOrbs({ compact = false }: { compact?: boolean }) {
   const scale = compact ? 0.82 : 1;
@@ -203,25 +203,29 @@ const MEMORIES_ART_DARK: MemoriesArtPalette = {
 
 /**
  * 浅色版（issue 02）：暖纸 / 米白卡面 + 暖金描边，与浅色玻璃卡协调。
- * 取自 LIGHT_THEME：前卡起色 paper.bg、太阳与描边 border.selected；
+ * 前卡起色 paper.bg、太阳与描边 border.selected 取自当前主题（调用方
+ * 从 useTheme 的 theme 传进来），与界面其余部分走同一份主题；不要从
+ * 静态 LIGHT_THEME 读，否则两处一旦分叉，插画就和界面其他部分漂移。
  * 后 / 中卡与前卡终色为同系暖纸色（surface.nested 与 sectionBar 之间），
  * 线条用深暖棕，保证在浅底上有对比。
  */
-const MEMORIES_ART_LIGHT: MemoriesArtPalette = {
-  glow: 'rgba(221, 161, 94, 0.20)',
-  back: '#E3CDA6',
-  middle: '#F0E2C8',
-  front: [LIGHT_THEME.paper.bg, '#F6E7CE'],
-  border: 'rgba(217, 155, 82, 0.40)',
-  frontBorder: 'rgba(217, 155, 82, 0.60)',
-  frame: 'rgba(217, 155, 82, 0.16)',
-  sun: LIGHT_THEME.border.selected,
-  line: 'rgba(140, 83, 25, 0.55)',
-};
+function memoriesArtLight(theme: TimeMateTheme): MemoriesArtPalette {
+  return {
+    glow: 'rgba(221, 161, 94, 0.20)',
+    back: '#E3CDA6',
+    middle: '#F0E2C8',
+    front: [theme.paper.bg, '#F6E7CE'],
+    border: 'rgba(217, 155, 82, 0.40)',
+    frontBorder: 'rgba(217, 155, 82, 0.60)',
+    frame: 'rgba(217, 155, 82, 0.16)',
+    sun: theme.border.selected,
+    line: 'rgba(140, 83, 25, 0.55)',
+  };
+}
 
 export function CommonMemoriesArt() {
-  const { isDark } = useTheme();
-  const art = isDark ? MEMORIES_ART_DARK : MEMORIES_ART_LIGHT;
+  const { isDark, theme } = useTheme();
+  const art = isDark ? MEMORIES_ART_DARK : memoriesArtLight(theme);
   return (
     <View style={styles.memoriesArtWrap}>
       <View style={[styles.memoriesArtGlow, { backgroundColor: art.glow }]} />
