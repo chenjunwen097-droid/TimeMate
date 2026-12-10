@@ -708,8 +708,9 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
       fontSize: 10,
     },
     // L2 卡的内层容器：padding/gap 落在这里（见守护卡/偏好卡处的注释）。
+    // 禁止加 flex:1：它是 GlassSurface 内层自适应高度 column 容器的直接子级，
+    // Yoga 下 flexBasis:0 会把卡片压塌（与 profile.tsx 的 .profile 同款问题）。
     insightCard: {
-      flex: 1,
       padding: spacing.x3,
       gap: spacing.x2,
     },

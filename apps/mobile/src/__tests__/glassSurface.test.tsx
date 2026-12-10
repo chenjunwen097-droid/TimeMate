@@ -1,10 +1,43 @@
 import { render } from '@testing-library/react-native';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { GlassCard } from '@/components/ui/GlassCard';
 import { GlassSurface } from '@/components/ui/GlassSurface';
 import { ThemeProvider } from '@/theme/ThemeContext';
 import { DARK_THEME, LIGHT_THEME } from '@/theme/themeTokens';
+
+/** Walk a rendered host tree, collecting every node. */
+const allNodes = (root: unknown): { props?: Record<string, unknown> }[] => {
+  const out: { props?: Record<string, unknown> }[] = [];
+  const walk = (n: unknown): void => {
+    if (!n || typeof n !== 'object') return;
+    const rec = n as { props?: Record<string, unknown>; children?: unknown[] };
+    out.push(rec);
+    if (Array.isArray(rec.children)) rec.children.forEach(walk);
+  };
+  walk(root);
+  return out;
+};
+
+/** Flattened style of the specular border gradient (locations [0, 0.38, 1]). */
+const gradientStyleOf = (root: unknown): Record<string, unknown> | undefined => {
+  const node = allNodes(root).find(
+    (n) => JSON.stringify(n.props?.locations) === JSON.stringify([0, 0.38, 1]),
+  );
+  if (!node) return undefined;
+  return (StyleSheet.flatten(node.props?.style as never) as Record<string, unknown>) ?? {};
+};
+
+/** Flattened style of the inner content View (L2 face background). */
+const innerStyleOf = (root: unknown): Record<string, unknown> | undefined => {
+  const node = allNodes(root).find(
+    (n) =>
+      (StyleSheet.flatten(n.props?.style as never) as Record<string, unknown>)
+        ?.backgroundColor === DARK_THEME.surface.l2,
+  );
+  if (!node) return undefined;
+  return (StyleSheet.flatten(node.props?.style as never) as Record<string, unknown>) ?? {};
+};
 
 describe('GlassSurface (P2, ui.md §6)', () => {
   it('renders L1/L2/L3 children in both themes', async () => {
@@ -217,5 +250,94 @@ describe('GlassSurface (P2, ui.md §6)', () => {
     );
     expect(innerFlexOf(cardView.toJSON())).toBe(1);
     expect(cardView.getByText('card fill')).toBeTruthy();
+  });
+
+  it('fillHeight also gives flex:1 to the specular border gradient (A 路鬼影)', async () => {
+    // 只有内层 flex:1 不够：描边层自身高度仍由内容决定（70），内层在
+    // 高度不确定的描边层里伸不开，外层 minHeight 撑出的死区依旧存在。
+    // fillHeight 时描边层也要 flex:1，链路 外层→描边→内层 才能逐级撑满。
+    const fillView = await render(
+      <GlassSurface theme={DARK_THEME} level={2} fillHeight>
+        <Text>fill</Text>
+      </GlassSurface>,
+    );
+    expect(gradientStyleOf(fillView.toJSON())?.flex).toBe(1);
+
+    const noFillView = await render(
+      <GlassSurface theme={DARK_THEME} level={2}>
+        <Text>nofill</Text>
+      </GlassSurface>,
+    );
+    expect(gradientStyleOf(noFillView.toJSON())?.flex).toBeUndefined();
+  });
+
+  it('quickTile: outer keeps minHeight 104 + flex:1, gradient + inner fill (A 路)', async () => {
+    // 复刻首页九宫格结构（row + wrap + 48.6% Pressable）与 quickTile
+    // 样式。几何尺寸由真机 Yoga（yoga-layout 3.2.1）实测：基线
+    // 外层 104 / 描边 70 / 内层 68（34dp 死区）；修复后
+    // 104 / 104 / 102，无死区。Jest 不算布局，这里断言样式链。
+    const view = await render(
+      <ThemeProvider>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+          <Pressable style={{ width: '48.6%' }}>
+            <GlassCard
+              variant="tile"
+              level={2}
+              fillHeight
+              testID="quick-tile"
+              style={{
+                width: '100%',
+                flex: 1,
+                minHeight: 104,
+                paddingHorizontal: 12,
+                paddingVertical: 12,
+                justifyContent: 'space-between',
+              }}
+            >
+              <Text>tile</Text>
+            </GlassCard>
+          </Pressable>
+        </View>
+      </ThemeProvider>,
+    );
+    const tree = view.toJSON();
+    const outerStyle = StyleSheet.flatten(
+      view.getByTestId('quick-tile').props.style as never,
+    ) as Record<string, unknown>;
+    // minHeight 与 flex:1 落在外层（布局类），padding 落在内层（内容类）
+    expect(outerStyle.minHeight).toBe(104);
+    expect(outerStyle.flex).toBe(1);
+    expect(outerStyle.paddingHorizontal).toBeUndefined();
+    expect(innerStyleOf(tree)?.flex).toBe(1);
+    expect(gradientStyleOf(tree)?.flex).toBe(1);
+    expect(view.getByText('tile')).toBeTruthy();
+  });
+
+  it('Hero: outer keeps minHeight 186, gradient + inner fill (A 路)', async () => {
+    // Hero 与功能卡同一根因（外层 minHeight 大于内层内容），不同数字：
+    // 基线 外层 186 / 描边 155 / 内层 153（31dp 死区）；修复后
+    // 186 / 186 / 184。Hero 无 Pressable 包裹，不用外层 flex:1。
+    const view = await render(
+      <ThemeProvider>
+        <GlassCard
+          variant="primary"
+          level={3}
+          fillHeight
+          testID="hero-card"
+          style={{ minHeight: 186, paddingHorizontal: 20, paddingVertical: 16 }}
+        >
+          <Text>hero</Text>
+        </GlassCard>
+      </ThemeProvider>,
+    );
+    const tree = view.toJSON();
+    const outerStyle = StyleSheet.flatten(
+      view.getByTestId('hero-card').props.style as never,
+    ) as Record<string, unknown>;
+    expect(outerStyle.minHeight).toBe(186);
+    expect(outerStyle.flex).toBeUndefined();
+    expect(innerStyleOf(tree)?.flex).toBe(1);
+    expect(gradientStyleOf(tree)?.flex).toBe(1);
+    expect(view.getByText('hero')).toBeTruthy();
   });
 });

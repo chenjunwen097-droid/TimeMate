@@ -168,7 +168,7 @@ export default function ProfileScreen() {
                 外观主题 · {isDark ? '深夜暖灯' : '晨光暖白'}
               </Text>
               <Text style={styles.settingBody}>
-                轻点切换深浅双模式凝态玻璃与暖琥珀微光
+                轻点切换深浅模式与暖琥珀微光
               </Text>
             </View>
             <Ionicons name="swap-horizontal" size={18} color={themeColors.amberAccentText} />
@@ -263,8 +263,11 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
       ...typeScale.display,
     },
     // 顶部个人卡的内层容器：row 布局 + padding 落在这里（见卡片处注释）。
+    // 注意：这里不能写 flex:1——父级是 GlassSurface 内层自适应高度的
+    // column 容器，Yoga 下 flexBasis:0 会把卡片压塌成一条缝（真机约
+    // 30dp，头像裁一半；Web 用 CSS 不塌所以预览看不出）。横向撑满
+    // 由文字列 profileCopy 的 flex:1 负责，容器本身靠内容定高。
     profile: {
-      flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.x3,
