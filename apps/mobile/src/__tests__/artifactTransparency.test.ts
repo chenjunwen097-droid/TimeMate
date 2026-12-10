@@ -116,10 +116,14 @@ describe('v4 fixup B：图标资产透明底', () => {
     expect(capsule).not.toContain("'multiply'");
   });
 
-  it('弹窗胶囊 120dp，占位两行', () => {
+  it('弹窗胶囊 120dp，占位两行覆盖层垂直居中', () => {
     const capsule = readSource('src/app/emotion/capsule.tsx');
     expect(capsule).toContain('size={120}');
-    expect(capsule).toContain('按住下方语音按钮录音并转写后，\\n文字会出现在这里');
+    // 占位文字走覆盖层（不依赖 TextInput placeholder 渲染，Web 会吞 paddingTop 贴顶）
+    expect(capsule).toContain('inputPlaceholderOverlay');
+    expect(capsule).toContain('按住下方语音按钮录音并转写后，');
+    expect(capsule).toContain('文字会出现在这里');
+    expect(capsule).not.toContain('inputPlaceholderCentered');
   });
 
   it('大爱心无玻璃高光椭圆与小白点', () => {

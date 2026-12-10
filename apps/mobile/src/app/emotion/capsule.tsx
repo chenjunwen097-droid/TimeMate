@@ -755,28 +755,34 @@ export default function CapsuleScreen() {
                   </Text>
                 )}
 
-                <TextInput
-                  accessibilityLabel="情感胶囊输入"
-                  editable={capsuleVoiceReady && voiceStage === 'idle'}
-                  multiline
-                  value={capsuleVoiceReady ? capsuleInput : ''}
-                  onChangeText={(next) => {
-                    if (!capsuleVoiceReady) return;
-                    setCapsuleInput(next);
-                  }}
-                  placeholder={
-                    capsuleVoiceReady
-                      ? '确认或微调想放进胶囊的话…'
-                      : '按住下方语音按钮录音并转写后，\n文字会出现在这里'
-                  }
-                  placeholderTextColor={themeColors.inkSoft}
-                  style={[
-                    dynamicShared.input,
-                    styles.input,
-                    !capsuleVoiceReady && styles.inputLocked,
-                    !capsuleVoiceReady && styles.inputPlaceholderCentered,
-                  ]}
-                />
+                <View style={styles.inputWrap}>
+                  <TextInput
+                    accessibilityLabel="情感胶囊输入"
+                    editable={capsuleVoiceReady && voiceStage === 'idle'}
+                    multiline
+                    value={capsuleVoiceReady ? capsuleInput : ''}
+                    onChangeText={(next) => {
+                      if (!capsuleVoiceReady) return;
+                      setCapsuleInput(next);
+                    }}
+                    placeholder={capsuleVoiceReady ? '确认或微调想放进胶囊的话…' : undefined}
+                    placeholderTextColor={themeColors.inkSoft}
+                    style={[
+                      dynamicShared.input,
+                      styles.input,
+                      !capsuleVoiceReady && styles.inputLocked,
+                    ]}
+                  />
+                  {!capsuleVoiceReady ? (
+                    <View pointerEvents="none" style={styles.inputPlaceholderOverlay}>
+                      <Text
+                        style={[styles.inputPlaceholderText, { color: themeColors.inkSoft }]}
+                      >
+                        {'按住下方语音按钮录音并转写后，\n文字会出现在这里'}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
 
                 <View style={styles.modalActions}>
                   <View
@@ -1217,12 +1223,28 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     opacity: 0.65,
     backgroundColor: theme.surface.l1,
   },
-  // v4 fixup B：未转写时占位两行居中；转写后正文恢复左对齐编辑。
-  inputPlaceholderCentered: {
+  // v4 fixup B 续：未转写占位两行走覆盖层水平+垂直居中，不依赖
+  // TextInput placeholder 渲染（RN Web 会吞 paddingTop，实测占位贴顶）；
+  // 转写后覆盖层消失，正文恢复左对齐编辑。
+  inputWrap: {
+    position: 'relative',
+  },
+  inputPlaceholderOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.x4,
+  },
+  inputPlaceholderText: {
+    opacity: 0.65,
+    fontFamily: fonts.body,
+    fontSize: 15,
+    lineHeight: 23,
     textAlign: 'center',
-    // 输入框高 114、两行约 46：paddingTop 垂直居中（不用 textAlignVertical，
-    // RN Web 会因此吞掉 paddingTop，实测占位贴顶）。
-    paddingTop: 32,
   },
   modalActions: {
     flexDirection: 'row',
