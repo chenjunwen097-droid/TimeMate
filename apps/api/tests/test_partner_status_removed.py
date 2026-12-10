@@ -88,10 +88,10 @@ def test_drop_partner_status_migration_upgrades_and_downgrades(tmp_path) -> None
     alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "apps" / "api" / "alembic"))
     script = ScriptDirectory.from_config(alembic_cfg)
     heads = script.get_heads()
-    assert heads == ["0020_drop_partner_status"]
+    assert heads == ["0021_doll_light_tables"]
     revision = script.get_revision(heads[0])
     assert revision is not None
-    assert revision.down_revision == "0019_immersive_room_darkroom"
+    assert revision.down_revision == "0020_drop_partner_status"
 
     create_migration = _load_migration("0006_create_partner_communication_status.py")
     drop_migration = _load_migration("0020_drop_partner_communication_status.py")

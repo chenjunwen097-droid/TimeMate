@@ -18,6 +18,7 @@ from app.couples.router import router as couples_router
 from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.diaries.router import router as diaries_router
+from app.doll_light.router import router as doll_light_router
 from app.errors import register_exception_handlers
 from app.mamai.router import router as mamai_router
 from app.media.router import router as media_router
@@ -126,6 +127,7 @@ def create_app(
     app.include_router(monitoring_router, prefix="/api/v1")
     app.include_router(diaries_router, prefix="/api/v1")
     app.include_router(room_router, prefix="/api/v1")
+    app.include_router(doll_light_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:
