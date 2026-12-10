@@ -6,7 +6,14 @@ import { useTheme } from '@/theme/ThemeContext';
 const DARK_ICON = require('../../assets/icon.png');
 const LIGHT_DOLLS_CUTOUT = require('../../assets/images/twin-dolls-cutout.png');
 
-export function TimeMateBrandMark({ size = 44 }: { size?: number }) {
+export function TimeMateBrandMark({
+  size = 44,
+  goldBorder = false,
+}: {
+  size?: number;
+  /** 浅色模式暖金边（首页顶部用）；默认关，登录/配对页不变。深色不受影响。 */
+  goldBorder?: boolean;
+}) {
   const { isDark, colors } = useTheme();
   const cornerRadius = Math.round((14 / 44) * size);
   const lightImgW = Math.round((34 / 44) * size);
@@ -98,12 +105,14 @@ export function TimeMateBrandMark({ size = 44 }: { size?: number }) {
           width: size,
           height: size,
           borderRadius: cornerRadius,
-          borderColor: colors.glassHighlight,
+          borderColor: goldBorder
+            ? 'rgba(217, 164, 65, 0.55)'
+            : colors.glassHighlight,
           backgroundColor: '#FFFDF9',
-          shadowColor: '#8B653B',
-          shadowOpacity: 0.12,
+          shadowColor: goldBorder ? '#D9A441' : '#8B653B',
+          shadowOpacity: goldBorder ? 0.22 : 0.12,
           shadowRadius: 8,
-          shadowOffset: { width: 0, height: 3 },
+          shadowOffset: { width: 0, height: goldBorder ? 2 : 3 },
           elevation: 3,
         },
       ]}

@@ -149,7 +149,7 @@ export default function HomeScreen() {
     >
       <View style={styles.brandRow}>
         <View style={styles.brand}>
-          <TimeMateBrandMark size={44} />
+          <TimeMateBrandMark size={44} goldBorder />
           <View>
             <Text style={[styles.brandName, { color: themeColors.ink }]}>
               TimeMate
@@ -228,13 +228,14 @@ export default function HomeScreen() {
                       : styles.bellDarkNativeShadow,
                   ]
                 : {
+                    // v4 fixup2：浅色暖金边 + 轻暖金投影，与深色金边同语言、适配浅底。
                     backgroundColor: '#FFFDF9',
                     borderWidth: 1,
-                    borderColor: themeColors.glassHighlight,
-                    shadowColor: '#8B653B',
-                    shadowOpacity: 0.12,
+                    borderColor: 'rgba(217, 164, 65, 0.55)',
+                    shadowColor: '#D9A441',
+                    shadowOpacity: 0.22,
                     shadowRadius: 8,
-                    shadowOffset: { width: 0, height: 3 },
+                    shadowOffset: { width: 0, height: 2 },
                     elevation: 3,
                   },
               pressed && styles.pressed,
@@ -502,6 +503,7 @@ export default function HomeScreen() {
               <GlassCard
                 variant="secondary"
                 level={2}
+                fillHeight
                 style={[
                   styles.statusEmpty,
                   compact && styles.statusEmptyCompact,
