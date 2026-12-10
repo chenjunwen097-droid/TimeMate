@@ -32,7 +32,6 @@ import Reanimated, {
 import Svg, {
   Defs,
   Ellipse,
-  LinearGradient as SvgLinearGradient,
   Path,
   RadialGradient,
   Stop,
@@ -96,7 +95,6 @@ export function GlowingHeart({
   const uid = useId().replace(/[^A-Za-z0-9]/g, '');
   const haloId = `heartHalo-${uid}`;
   const bodyId = `heartBody-${uid}`;
-  const glassId = `heartGlass-${uid}`;
 
   // 缓慢呼吸循环：半周期 = 呼吸时长 / 2，往返构成完整呼吸。
   useEffect(() => {
@@ -231,7 +229,7 @@ export function GlowingHeart({
         style={[styles.ripple, { borderColor: color }, rippleStyle]}
       />
 
-      {/* 第二层饱和心体 + 第三层左上玻璃高光 */}
+      {/* 第二层饱和心体（v4 fixup B：删玻璃高光椭圆，心体渐变自带光泽） */}
       <Reanimated.View
         testID="heart-body"
         pointerEvents="none"
@@ -244,10 +242,6 @@ export function GlowingHeart({
               <Stop offset="42%" stopColor={color} />
               <Stop offset="100%" stopColor={deepEdge} />
             </RadialGradient>
-            <SvgLinearGradient id={glassId} x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.75} />
-              <Stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
-            </SvgLinearGradient>
           </Defs>
           <Path
             d={HEART_PATH}
@@ -255,18 +249,6 @@ export function GlowingHeart({
             stroke="rgba(255, 255, 255, 0.35)"
             strokeWidth={1.5}
           />
-          {/* 左上玻璃高光（心尖底部内反射已删：未裁剪椭圆溢出收尖
-              轮廓，截图呈灰褐横椭圆污渍） */}
-          <Ellipse
-            testID="heart-glass-highlight"
-            cx={70}
-            cy={60}
-            rx={34}
-            ry={17}
-            fill={`url(#${glassId})`}
-            transform="rotate(-28 70 60)"
-          />
-          <Ellipse cx={56} cy={48} rx={7} ry={4.5} fill="#FFFFFF" opacity={0.85} />
         </Svg>
       </Reanimated.View>
     </Pressable>

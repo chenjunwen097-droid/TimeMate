@@ -41,8 +41,9 @@ const HERO_SCENE_LIGHT = require('../../../assets/home/hero-scene-light.png');
 // P2：未抠图原图裁切（512×512，见 .scratch/ui-polish/p0-p1.md）。
 // V2：深色三张实体图（小熊/日记本/台灯）已外围连通域软羽化去底
 // （RGBA，底色透明，五官完整；原图备份见 .scratch/ui-polish-v2/
-// asset-backup/），深色用 normal；情感胶囊深色仍为均匀深底 RGB，
-// 用 lighten 融底；浅色四张为纯白底 RGB，用 multiply 融底。
+// asset-backup/）。v4 fixup B：深色胶囊与浅色四张同样转透明底
+// RGBA（原图备份 .scratch/ui-polish-v4/asset-backup/），深浅统一
+// normal 渲染，不再靠混合模式融底（Web 端混合不生效露方形鬼影）。
 // 旧的硬阈值抠图 PNG/WebP 已删除。
 const ARTIFACT_DOLL_BEAR_LAMP = require('../../../assets/home/artifact-doll-bear-lamp-light.png');
 const ARTIFACT_DOLL_BEAR_LAMP_DARK = require('../../../assets/home/artifact-doll-bear-lamp-dark.png');
@@ -63,11 +64,6 @@ export const quickEntries: readonly {
   /** timemate_agent.md 推荐的深色光晕透明度（四项均为 0.22）。 */
   glowOpacity: number;
   breathing: boolean;
-  /**
-   * V2：深色模式下三个不透明实体图标（小熊/日记本/台灯）已外围羽化去底，
-   * 用 normal 保留五官；半透明玻璃发光体情感胶囊保留 lighten。
-   */
-  blendDark: 'normal' | 'lighten';
 }[] = [
   {
     title: '玩偶灯语',
@@ -78,7 +74,6 @@ export const quickEntries: readonly {
     glowColor: '#FFAE52',
     glowOpacity: 0.22,
     breathing: true,
-    blendDark: 'normal',
   },
   {
     title: '情感胶囊',
@@ -89,7 +84,6 @@ export const quickEntries: readonly {
     glowColor: '#FFC270',
     glowOpacity: 0.22,
     breathing: true,
-    blendDark: 'lighten',
   },
   {
     title: '私密日记',
@@ -99,7 +93,6 @@ export const quickEntries: readonly {
     glowColor: '#FF9E44',
     glowOpacity: 0.22,
     breathing: true,
-    blendDark: 'normal',
   },
   {
     title: '沉浸房间',
@@ -109,7 +102,6 @@ export const quickEntries: readonly {
     glowColor: '#FFB864',
     glowOpacity: 0.22,
     breathing: true,
-    blendDark: 'normal',
   },
 ];
 
@@ -623,11 +615,10 @@ export default function HomeScreen() {
                     source={isDark ? entry.artifactDark : entry.artifactLight}
                     size={compact ? 60 : 72}
                     resizeMode="contain"
-                    // V2：深色三张实体图已羽化去底（normal 保五官），仅胶囊
-                    // 保留 lighten；浅色纯白底仍用 multiply 融底，不动。
+                    // v4 fixup B：八张资产均为透明底，深浅统一 normal。
                     // 尺寸保持 72（60 紧凑），agent.md 的 88–94 会超出
                     // 104 高的卡片，与标题重叠，故不采用。
-                    blendMode={isDark ? entry.blendDark : 'multiply'}
+                    blendMode="normal"
                     glowColor={isDark || entry.badge ? entry.glowColor : undefined}
                     glowOpacity={isDark ? entry.glowOpacity : 0.2}
                     breathing={entry.breathing}

@@ -141,18 +141,18 @@ describe('Emotion Capsule', () => {
     expect(sheet.marginHorizontal).toBe(16);
     const heightPct = Number.parseFloat(String(sheet.height));
     expect(heightPct).toBeGreaterThanOrEqual(44);
-    expect(heightPct).toBeLessThanOrEqual(50);
+    expect(heightPct).toBeLessThanOrEqual(54);
     expect(['rgb(34,24,16)', 'rgb(255,249,242)']).toContain(sheet.backgroundColor);
     const backdrop = StyleSheet.flatten(
       screen.getByTestId('capsule-modal-backdrop').props.style,
     );
     expect(backdrop.backgroundColor).toBe('rgba(0,0,0,0.45)');
 
-    // 居中 88dp 首页同款胶囊图标，深色 lighten / 浅色 multiply 融底
+    // v4 fixup B：居中 120dp 首页同款胶囊图标，透明底 normal 渲染
     const icon = StyleSheet.flatten(screen.getByLabelText('情感胶囊图标').props.style);
-    expect(icon.width).toBe(88);
-    expect(icon.height).toBe(88);
-    expect(['lighten', 'multiply']).toContain(icon.mixBlendMode);
+    expect(icon.width).toBe(120);
+    expect(icon.height).toBe(120);
+    expect(icon.mixBlendMode ?? 'normal').toBe('normal');
 
     // 只剩转写输入框（108–120dp）+ 按住说话 / 封存
     const input = StyleSheet.flatten(screen.getByLabelText('情感胶囊输入').props.style);

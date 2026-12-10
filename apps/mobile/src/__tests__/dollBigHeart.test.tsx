@@ -54,7 +54,7 @@ async function renderScreen() {
 }
 
 describe('玩偶灯语大爱心（v4 票07）', () => {
-  it('无技术副标题、无 5×5 点阵，单颗大爱心三层光效居中', async () => {
+  it('无技术副标题、无 5×5 点阵，单颗大爱心光效居中', async () => {
     const view = await renderScreen();
     expect(view.getByText('玩偶灯语')).toBeTruthy();
     expect(view.queryByText(/WS2812/)).toBeNull();
@@ -63,10 +63,10 @@ describe('玩偶灯语大爱心（v4 票07）', () => {
     expect(view.getByTestId('doll-glowing-heart')).toBeTruthy();
     expect(view.getByTestId('heart-halo')).toBeTruthy();
     expect(view.getByTestId('heart-body')).toBeTruthy();
-    expect(view.getByTestId('heart-glass-highlight')).toBeTruthy();
+    expect(view.queryByTestId('heart-glass-highlight')).toBeNull();
     expect(view.getByTestId('heart-ripple')).toBeTruthy();
-    // 心尖内底部不得有横椭圆内反射：未裁剪的椭圆溢出收尖的心尖轮廓，
-    // 截图里呈灰褐污渍。左上玻璃高光（cy 48/60）保留，Halo（cy 118）保留。
+    // v4 fixup B：左上玻璃高光椭圆与小白点已删（截图呈两个白色圈圈）；
+    // 心尖底部不得有横椭圆内反射。只剩 Halo 椭圆（cy 118）。
     type JsonNode = {
       props?: Record<string, unknown>;
       children?: (JsonNode | string)[] | null;
@@ -78,10 +78,14 @@ describe('玩偶灯语大爱心（v4 票07）', () => {
     };
     const ellipses: JsonNode[] = [];
     collectEllipses(view.toJSON() as JsonNode | null, ellipses);
-    const bottomEllipses = ellipses.filter(
-      (node) => Number(node.props?.cy) >= 130,
+    // 只剩 Halo 类椭圆（cy>=118），左上高光（cy 48/60）与心尖底部椭圆均无。
+    const numericEllipses = ellipses.filter(
+      (node) => typeof node.props?.cy === 'number',
     );
-    expect(bottomEllipses).toHaveLength(0);
+    expect(numericEllipses.length).toBeGreaterThan(0);
+    expect(
+      numericEllipses.every((node) => Number(node.props?.cy) >= 118),
+    ).toBe(true);
   });
 
   it('8 态切换只换大爱心发光色，色值与规格一致', async () => {

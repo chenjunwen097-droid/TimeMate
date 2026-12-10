@@ -51,7 +51,7 @@ import type { TimeMateTheme } from '@/theme/themeTokens';
 
 const RECORD_HOLD_MS = 60;
 
-// v4-08：弹窗居中用首页同款胶囊资产（深色 lighten / 浅色 multiply 融底）。
+// v4-08：弹窗居中用首页同款胶囊资产；v4 fixup B 资产已转透明底，normal 渲染。
 const ARTIFACT_CAPSULE_LIGHT = require('../../../assets/home/artifact-capsule-light.png');
 const ARTIFACT_CAPSULE_DARK = require('../../../assets/home/artifact-capsule-dark.png');
 
@@ -719,9 +719,9 @@ export default function CapsuleScreen() {
                     <BreathingFeatheredAsset
                       accessibilityLabel="情感胶囊图标"
                       source={isDark ? ARTIFACT_CAPSULE_DARK : ARTIFACT_CAPSULE_LIGHT}
-                      size={88}
+                      size={120}
                       resizeMode="contain"
-                      blendMode={isDark ? 'lighten' : 'multiply'}
+                      blendMode="normal"
                       glowColor="#FFC270"
                       glowOpacity={
                         voiceArmed || voiceStage === 'recording'
@@ -767,13 +767,14 @@ export default function CapsuleScreen() {
                   placeholder={
                     capsuleVoiceReady
                       ? '确认或微调想放进胶囊的话…'
-                      : '按住下方语音按钮录音并转写后，文字会出现在这里'
+                      : '按住下方语音按钮录音并转写后，\n文字会出现在这里'
                   }
                   placeholderTextColor={themeColors.inkSoft}
                   style={[
                     dynamicShared.input,
                     styles.input,
                     !capsuleVoiceReady && styles.inputLocked,
+                    !capsuleVoiceReady && styles.inputPlaceholderCentered,
                   ]}
                 />
 
@@ -1156,8 +1157,9 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
   modalSheet: {
-    height: '48%',
-    minHeight: 392,
+    // v4 fixup B：胶囊图标 88→120dp，高度同步放宽避免挤压。
+    height: '52%',
+    minHeight: 424,
     marginHorizontal: 16,
     borderRadius: 24,
     borderWidth: 1,
@@ -1214,6 +1216,13 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   inputLocked: {
     opacity: 0.65,
     backgroundColor: theme.surface.l1,
+  },
+  // v4 fixup B：未转写时占位两行居中；转写后正文恢复左对齐编辑。
+  inputPlaceholderCentered: {
+    textAlign: 'center',
+    // 输入框高 114、两行约 46：paddingTop 垂直居中（不用 textAlignVertical，
+    // RN Web 会因此吞掉 paddingTop，实测占位贴顶）。
+    paddingTop: 32,
   },
   modalActions: {
     flexDirection: 'row',
