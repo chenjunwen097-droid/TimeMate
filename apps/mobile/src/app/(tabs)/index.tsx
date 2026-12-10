@@ -53,14 +53,14 @@ const ARTIFACT_DIARY_DARK = require('../../../assets/home/artifact-diary-dark.pn
 const ARTIFACT_ROOM_LAMP_3D = require('../../../assets/home/artifact-room-lamp-light.png');
 const ARTIFACT_ROOM_LAMP_DARK = require('../../../assets/home/artifact-room-lamp-dark.png');
 
-const quickEntries: readonly {
+export const quickEntries: readonly {
   title: string;
   badge?: string;
   route: Href;
   artifactLight: ImageSourcePropType;
   artifactDark: ImageSourcePropType;
   glowColor: string;
-  /** timemate_agent.md 推荐的深色光晕透明度（小熊/胶囊/台灯 0.22，日记 0.18）。 */
+  /** timemate_agent.md 推荐的深色光晕透明度（四项均为 0.22）。 */
   glowOpacity: number;
   breathing: boolean;
   /**
@@ -97,8 +97,8 @@ const quickEntries: readonly {
     artifactLight: ARTIFACT_DIARY_3D,
     artifactDark: ARTIFACT_DIARY_DARK,
     glowColor: '#FF9E44',
-    glowOpacity: 0.18,
-    breathing: false,
+    glowOpacity: 0.22,
+    breathing: true,
     blendDark: 'normal',
   },
   {

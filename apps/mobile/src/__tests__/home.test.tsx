@@ -4,7 +4,7 @@ import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import ExploreScreen from '@/app/(tabs)/explore';
-import HomeScreen from '@/app/(tabs)/index';
+import HomeScreen, { quickEntries } from '@/app/(tabs)/index';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 import { colors } from '@/theme';
 
@@ -381,6 +381,29 @@ describe('Home', () => {
 
     await fireEvent.press(screen.getByText('沉浸房间'));
     expect(router.push).toHaveBeenCalledWith('/room');
+  });
+
+  it('gives the private diary the same breathing glow as the other three quick entries', () => {
+    // Issue 04: diary was breathing:false / glowOpacity 0.18 while the
+    // other three quick entries are breathing:true / 0.22. The entries are
+    // the single source of truth — Home passes breathing and (in dark mode)
+    // glowOpacity straight through to BreathingFeatheredAsset — so assert
+    // the production data, not a restyled copy of it. The glow values are
+    // only visible through the web gradient on native, so no host-tree
+    // query in Jest can observe glowOpacity; the export seam is the honest
+    // one (same convention as resolveCapsuleVoiceCancel in capsule.tsx).
+    const diary = quickEntries.find((entry) => entry.title === '私密日记');
+    expect(diary).toBeDefined();
+    expect(diary!.breathing).toBe(true);
+    expect(diary!.glowOpacity).toBe(0.22);
+
+    // The other three quick entries must stay untouched.
+    for (const title of ['玩偶灯语', '情感胶囊', '沉浸房间']) {
+      const entry = quickEntries.find((e) => e.title === title);
+      expect(entry).toBeDefined();
+      expect(entry!.breathing).toBe(true);
+      expect(entry!.glowOpacity).toBe(0.22);
+    }
   });
 
   it('shows only Immersive Room and Common Memories on Explore screen', async () => {

@@ -3,6 +3,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { colors, fonts } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
+import { LIGHT_THEME } from '../theme/themeTokens';
 
 export function RelationshipOrbs({ compact = false }: { compact?: boolean }) {
   const scale = compact ? 0.82 : 1;
@@ -174,21 +176,88 @@ export function ImmersiveRoomMiniArtifact() {
   );
 }
 
+type MemoriesArtPalette = {
+  glow: string;
+  back: string;
+  middle: string;
+  front: [string, string];
+  border: string;
+  frontBorder: string;
+  frame: string;
+  sun: string;
+  line: string;
+};
+
+/** 深色版：沿用原写死值，一律不动。 */
+const MEMORIES_ART_DARK: MemoriesArtPalette = {
+  glow: 'rgba(221, 161, 94, 0.18)',
+  back: '#352721',
+  middle: '#28303B',
+  front: ['#3A2D23', '#231C17'],
+  border: 'rgba(233, 185, 127, 0.32)',
+  frontBorder: 'rgba(233, 185, 127, 0.55)',
+  frame: 'rgba(221, 161, 94, 0.16)',
+  sun: '#E9B97F',
+  line: 'rgba(242, 235, 225, 0.55)',
+};
+
+/**
+ * 浅色版（issue 02）：暖纸 / 米白卡面 + 暖金描边，与浅色玻璃卡协调。
+ * 取自 LIGHT_THEME：前卡起色 paper.bg、太阳与描边 border.selected；
+ * 后 / 中卡与前卡终色为同系暖纸色（surface.nested 与 sectionBar 之间），
+ * 线条用深暖棕，保证在浅底上有对比。
+ */
+const MEMORIES_ART_LIGHT: MemoriesArtPalette = {
+  glow: 'rgba(221, 161, 94, 0.20)',
+  back: '#E3CDA6',
+  middle: '#F0E2C8',
+  front: [LIGHT_THEME.paper.bg, '#F6E7CE'],
+  border: 'rgba(217, 155, 82, 0.40)',
+  frontBorder: 'rgba(217, 155, 82, 0.60)',
+  frame: 'rgba(217, 155, 82, 0.16)',
+  sun: LIGHT_THEME.border.selected,
+  line: 'rgba(140, 83, 25, 0.55)',
+};
+
 export function CommonMemoriesArt() {
+  const { isDark } = useTheme();
+  const art = isDark ? MEMORIES_ART_DARK : MEMORIES_ART_LIGHT;
   return (
     <View style={styles.memoriesArtWrap}>
-      <View style={styles.memoriesArtGlow} />
-      <View style={[styles.memoriesArtCard, styles.memoriesArtCardBack]} />
-      <View style={[styles.memoriesArtCard, styles.memoriesArtCardMiddle]} />
+      <View style={[styles.memoriesArtGlow, { backgroundColor: art.glow }]} />
+      <View
+        style={[
+          styles.memoriesArtCard,
+          styles.memoriesArtCardBack,
+          { backgroundColor: art.back, borderColor: art.border },
+        ]}
+      />
+      <View
+        style={[
+          styles.memoriesArtCard,
+          styles.memoriesArtCardMiddle,
+          { backgroundColor: art.middle, borderColor: art.border },
+        ]}
+      />
       <LinearGradient
-        colors={['#3A2D23', '#231C17']}
-        style={[styles.memoriesArtCard, styles.memoriesArtCardFront]}
+        colors={art.front}
+        style={[
+          styles.memoriesArtCard,
+          styles.memoriesArtCardFront,
+          { borderColor: art.frontBorder },
+        ]}
       >
-        <View style={styles.memoriesArtFrame}>
-          <View style={styles.memoriesArtSun} />
+        <View style={[styles.memoriesArtFrame, { backgroundColor: art.frame }]}>
+          <View style={[styles.memoriesArtSun, { backgroundColor: art.sun }]} />
         </View>
-        <View style={styles.memoriesArtLine} />
-        <View style={[styles.memoriesArtLine, styles.memoriesArtLineShort]} />
+        <View style={[styles.memoriesArtLine, { backgroundColor: art.line }]} />
+        <View
+          style={[
+            styles.memoriesArtLine,
+            styles.memoriesArtLineShort,
+            { backgroundColor: art.line },
+          ]}
+        />
       </LinearGradient>
     </View>
   );

@@ -98,6 +98,7 @@ export function isMatrixRowSymmetric(matrix: readonly number[]): boolean {
 
 /** 亮度钳制到 10–100 并取整。 */
 export function clampBrightnessPercent(value: number): number {
+  'worklet';
   if (!Number.isFinite(value)) return BRIGHTNESS_DEFAULT;
   return Math.max(
     BRIGHTNESS_MIN,
@@ -106,10 +107,12 @@ export function clampBrightnessPercent(value: number): number {
 }
 
 function easeOutCubic(t: number): number {
+  'worklet';
   return 1 - (1 - t) * (1 - t) * (1 - t);
 }
 
 function easeInOutCubic(t: number): number {
+  'worklet';
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) * (-2 * t + 2) * (-2 * t + 2) / 2;
 }
 
@@ -205,6 +208,7 @@ export function haloOpacityFor(
 
 /** 把 #RRGGBB 或 rgba(r, g, b, a) 解析为 [r, g, b]，非法输入返回 null。 */
 export function parseHexColor(hex: string): [number, number, number] | null {
+  'worklet';
   const hexMatch = /^#([0-9a-f]{6})$/i.exec(hex.trim());
   if (hexMatch) {
     const value = hexMatch[1];
