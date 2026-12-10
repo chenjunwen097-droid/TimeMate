@@ -9,10 +9,13 @@ import Reanimated, {
 } from 'react-native-reanimated';
 
 import { colors, fonts, spacing } from '@/theme';
+import { DARK_THEME } from '@/theme/themeTokens';
 
 export const MIN_LAUNCH_SPLASH_MS = 1100;
 const EXIT_DURATION_MS = 280;
-const APP_ICON = require('../../assets/icon.png');
+// 与原生 expo-splash-screen 同一张透明底 Logo（四角 Alpha=0）；
+// 不透明 icon.png 会在底色上闪现黑色方框（UI v4 票 01）。
+const SPLASH_LOGO = require('../../assets/splash-icon.png');
 const GLOW_ASSET = require('../../assets/images/splash-warm-glow.png');
 
 export function LaunchSplashOverlay({
@@ -119,7 +122,7 @@ export function LaunchSplashOverlay({
           style={[styles.diffusedGlow, glowAnimatedStyle]}
         />
         <Reanimated.View style={[styles.iconFrame, iconAnimatedStyle]}>
-          <Image source={APP_ICON} style={styles.iconImage} resizeMode="cover" />
+          <Image source={SPLASH_LOGO} style={styles.iconImage} resizeMode="contain" />
         </Reanimated.View>
         <View style={styles.wordmarkWrap}>
           <Text style={styles.title}>TimeMate</Text>
@@ -133,7 +136,8 @@ const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 999,
-    backgroundColor: colors.desk,
+    // 与原生 splash 底色统一 #160F09（baseGradient 起点），放弃浅色启动页。
+    backgroundColor: DARK_THEME.bg.baseGradient[0],
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -146,19 +150,11 @@ const styles = StyleSheet.create({
     width: 340,
     height: 340,
   },
+  // 透明底 Logo 直接落在底色上，不再套卡片框（框底色即黑方框来源之一）。
+  // 120 与原生 imageWidth 一致，原生→JS 过渡时 Logo 尺寸不跳变。
   iconFrame: {
     width: 120,
     height: 120,
-    borderRadius: 28,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.36)',
-    backgroundColor: colors.surface,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.45,
-    shadowRadius: 24,
-    elevation: 12,
   },
   iconImage: {
     width: '100%',

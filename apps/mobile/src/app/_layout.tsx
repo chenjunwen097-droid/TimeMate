@@ -233,14 +233,16 @@ function RootNavigator({
 const styles = StyleSheet.create({
   rootStage: {
     flex: 1,
-    backgroundColor: colors.desk,
+    // v4 fixup（票01遗留）：与 Splash 统一底色 #160F09（原 colors.desk
+    // #1B140F 冷启动过渡会跳一档色）。
+    backgroundColor: '#160F09',
   },
   loading: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    backgroundColor: colors.desk,
+    backgroundColor: '#160F09',
   },
   loadingMark: {
     width: 52,
