@@ -51,10 +51,10 @@ import {
 } from '@/messages/messageCache';
 import type { RealtimeMessage } from '@/messages/transport';
 import type { PrivateVentTransport, VoiceRecorder } from '@/privateVent/types';
-import { useOptionalPrototype } from '@/prototype/PrototypeContext';
 import type { SpeechToTextTransport } from '@/speechToText/types';
-import { colors, fonts, radius, spacing } from '@/theme';
-import { DARK_THEME } from '@/theme/themeTokens';
+import { fonts, spacing, type ThemeColors } from '@/theme';
+import { useTheme } from '@/theme/ThemeContext';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 
 type SheetView = 'chat' | 'preferences';
 
@@ -153,6 +153,11 @@ function MaMaiSheetContent({
   composerModeRef,
 }: MaMaiSheetContentProps) {
   const insets = useSafeAreaInsets();
+  const { colors: themeColors, theme } = useTheme();
+  const styles = useMemo(
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
+  );
   const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const {
     composerShiftStyle,
@@ -161,8 +166,6 @@ function MaMaiSheetContent({
     onListContentSizeChange,
     reportItemHeight,
   } = useSmartKeyboardListShift(imeHeight, undefined, insets.bottom);
-  const prototype = useOptionalPrototype();
-  const partnerStatus = prototype?.partnerStatus;
 
   const [view, setView] = useState<SheetView>('chat');
   const [messages, setMessages] = useState<MaMaiApiMessage[]>(() =>
@@ -253,12 +256,11 @@ function MaMaiSheetContent({
     () =>
       pickDynamicMaMaiPrompts({
         hasQuotedMessage: Boolean(selectedMessage),
-        partnerStatusKind: partnerStatus?.kind ?? null,
         partnerName,
         serverPrompts,
         variantIndex: promptVariant,
       }),
-    [partnerName, partnerStatus?.kind, promptVariant, selectedMessage, serverPrompts],
+    [partnerName, promptVariant, selectedMessage, serverPrompts],
   );
 
   const handleClose = useCallback(() => {
@@ -667,7 +669,7 @@ function MaMaiSheetContent({
                   onPress={() => void handleNewTopic()}
                   style={({ pressed }) => [styles.headerPill, pressed && styles.pressed]}
                 >
-                  <Ionicons name="refresh-outline" size={14} color={colors.amberBright} />
+                  <Ionicons name="refresh-outline" size={14} color={themeColors.amberBright} />
                   <Text style={styles.headerPillText}>新话题</Text>
                 </Pressable>
               ) : null}
@@ -690,7 +692,7 @@ function MaMaiSheetContent({
                   <Ionicons
                     name={view === 'preferences' ? 'chatbubble-outline' : 'shield-checkmark-outline'}
                     size={14}
-                    color={view === 'preferences' ? colors.amberOn : colors.amberBright}
+                    color={view === 'preferences' ? themeColors.amberOn : themeColors.amberBright}
                   />
                   <Text
                     style={[
@@ -708,7 +710,7 @@ function MaMaiSheetContent({
                 onPress={handleClose}
                 style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}
               >
-                <Ionicons name="close" size={19} color={colors.inkSoft} />
+                <Ionicons name="close" size={19} color={themeColors.inkSoft} />
               </Pressable>
             </View>
           </View>
@@ -774,7 +776,7 @@ function MaMaiSheetContent({
                           ) : (
                             <ActivityIndicator
                               size="small"
-                              color={colors.amberBright}
+                              color={themeColors.amberBright}
                             />
                           )}
                         </View>
@@ -794,7 +796,7 @@ function MaMaiSheetContent({
                   <>
                     {loadingHistory ? (
                       <View style={styles.loadingRow}>
-                        <ActivityIndicator size="small" color={colors.amber} />
+                        <ActivityIndicator size="small" color={themeColors.amber} />
                         <Text style={styles.loadingText}>正在点亮私密记录…</Text>
                       </View>
                     ) : null}
@@ -832,7 +834,7 @@ function MaMaiSheetContent({
                           <Ionicons
                             name={isStateCard ? 'pulse-outline' : 'heart-outline'}
                             size={15}
-                            color={colors.amberBright}
+                            color={themeColors.amberBright}
                           />
                           <Text style={styles.systemCardTitle}>
                             {isStateCard ? '关系沟通状态卡片' : '安全支持提示'}
@@ -850,7 +852,7 @@ function MaMaiSheetContent({
                             style={styles.fillComposerButton}
                           >
                             {analyzingMessageId === item.id ? (
-                              <ActivityIndicator size="small" color={colors.amberOn} />
+                              <ActivityIndicator size="small" color={themeColors.amberOn} />
                             ) : (
                               <Text style={styles.fillComposerText}>请麦麦帮我梳理</Text>
                             )}
@@ -979,7 +981,7 @@ function MaMaiSheetContent({
                               <Ionicons
                                 name="return-down-back-outline"
                                 size={14}
-                                color={colors.amberOn}
+                                color={themeColors.amberOn}
                               />
                               <Text style={styles.fillComposerText}>填入聊天输入框</Text>
                             </Pressable>
@@ -998,7 +1000,7 @@ function MaMaiSheetContent({
                   <Ionicons
                     name="chatbox-ellipses-outline"
                     size={14}
-                    color={colors.amberBright}
+                    color={themeColors.amberBright}
                   />
                   <Text numberOfLines={2} style={styles.anchorText}>
                     围绕这句聊：{previewOfMessage(selectedMessage)}
@@ -1009,7 +1011,7 @@ function MaMaiSheetContent({
                       accessibilityLabel="取消引用消息"
                       onPress={onClearSelectedMessage}
                     >
-                      <Ionicons name="close-circle" size={16} color={colors.inkSoft} />
+                      <Ionicons name="close-circle" size={16} color={themeColors.inkSoft} />
                     </Pressable>
                   ) : null}
                 </View>
@@ -1054,7 +1056,7 @@ function MaMaiSheetContent({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors, theme: TimeMateTheme) => StyleSheet.create({
   modalRoot: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -1067,26 +1069,27 @@ const styles = StyleSheet.create({
     height: '84%',
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
-    backgroundColor: colors.glassSurfaceStrong,
+    // v4 fixup（票06同规）：浮层近不透明暖面走 bubbleOther（深 0.88 与旧面同
+    // 不透明度、浅 0.92），边走 border.subtle，深浅同步。
+    backgroundColor: theme.surface.bubbleOther,
     borderTopWidth: 1,
-    borderColor: colors.warmBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: theme.border.subtle,
     paddingTop: spacing.x2,
     paddingHorizontal: spacing.x4,
   },
   composerDock: {
-    // P5：输入栏上方仅留 0.5px 极细暖色分割线。底色由 sheet 本身的
-    // glassSurfaceStrong（深色 0.88）提供，与 MessageComposer 透明根容器
+    // 输入栏上方仅留 0.5px 极细分割线。底色由 sheet 本身的
+    // bubbleOther（深 0.88 / 浅 0.92）提供，与 MessageComposer 透明根容器
     // 叠加后仍在 spec 85%–92% 融合区间内，故此处不再另铺底色。
     borderTopWidth: 0.5,
-    borderTopColor: 'rgba(255, 218, 170, 0.14)',
+    borderTopColor: theme.border.subtle,
   },
   handle: {
     alignSelf: 'center',
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(242, 235, 225, 0.22)',
+    backgroundColor: theme.text.muted,
     marginBottom: spacing.x3,
   },
   header: {
@@ -1096,7 +1099,7 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
     paddingBottom: spacing.x2,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
+    borderBottomColor: theme.border.subtle,
   },
   identity: {
     flexDirection: 'row',
@@ -1130,10 +1133,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x2,
     paddingVertical: 6,
     borderRadius: 12,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: theme.border.subtle,
   },
   headerPillActive: {
     backgroundColor: colors.amber,
@@ -1154,10 +1156,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.glassSurface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: theme.border.subtle,
   },
   pressed: {
     opacity: 0.78,
@@ -1197,10 +1198,9 @@ const styles = StyleSheet.create({
   openerCard: {
     padding: spacing.x4,
     borderRadius: 16,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: theme.border.subtle,
   },
   openerText: {
     color: colors.inkSoft,
@@ -1217,7 +1217,7 @@ const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.warmBorder,
+    backgroundColor: theme.border.subtle,
   },
   dividerText: {
     color: colors.inkSoft,
@@ -1262,20 +1262,17 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   userBubble: {
-    // P5：我方气泡与私聊页同规。注意：本文件样式表是静态深色
-    //（`colors = darkColors`，整个 Sheet 不跟随浅色模式，属既有结构
-    // 限制，见报告），故直接取 DARK_THEME 的 token 值；顶部高光边删除。
-    backgroundColor: DARK_THEME.surface.bubbleSelf,
+    // v4 fixup：我方气泡与票06规格一致走 bubbleSelf token，深浅同步。
+    backgroundColor: theme.surface.bubbleSelf,
     borderWidth: 1,
-    borderColor: DARK_THEME.border.bubbleSelf,
+    borderColor: theme.border.bubbleSelf,
     borderBottomRightRadius: 6,
   },
   assistantBubble: {
-    // P5：对方/麦麦气泡与私聊页同规（DARK_THEME，原因同上）；
-    // 顶部高光边删除，改用均匀细边。
-    backgroundColor: DARK_THEME.surface.bubbleOther,
+    // v4 fixup：对方/麦麦气泡与票06规格一致走 bubbleOther token，深浅同步。
+    backgroundColor: theme.surface.bubbleOther,
     borderWidth: 1,
-    borderColor: DARK_THEME.border.subtle,
+    borderColor: theme.border.subtle,
     borderBottomLeftRadius: 6,
   },
   bubbleQuote: {
@@ -1297,9 +1294,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.x2,
     padding: spacing.x3,
     borderRadius: 12,
-    backgroundColor: colors.surfaceRaised,
+    // v4 fixup：气泡内建议子卡走 nested（与麦麦页同名样式同规）
+    backgroundColor: theme.surface.nested,
     borderWidth: 1,
-    borderColor: colors.warmBorder,
+    borderColor: theme.border.subtle,
     gap: spacing.x2,
   },
   draftCalloutText: {
@@ -1331,9 +1329,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.x3,
     paddingVertical: spacing.x2,
     borderRadius: 12,
-    backgroundColor: colors.surface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.28)',
+    borderColor: theme.border.bubbleSelf,
     marginBottom: spacing.x2,
   },
   anchorText: {
@@ -1351,9 +1349,9 @@ const styles = StyleSheet.create({
   systemCard: {
     padding: spacing.x3,
     borderRadius: 16,
-    backgroundColor: colors.surface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.35)',
+    borderColor: theme.border.bubbleSelf,
     gap: spacing.x2,
   },
   systemCardHead: {
@@ -1371,7 +1369,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.x2,
     gap: spacing.x2,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopColor: theme.border.subtle,
   },
   analysisSummary: {
     color: colors.ink,
@@ -1385,5 +1383,4 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 12,
     lineHeight: 18,
-  },
-});
+  },});

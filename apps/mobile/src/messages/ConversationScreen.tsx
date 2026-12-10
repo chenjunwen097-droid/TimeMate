@@ -86,15 +86,8 @@ import type {
   VoiceRecorder,
 } from '@/privateVent/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
-import type { CommunicationStatusKind } from '@/prototype/types';
 import type { ResponseGuidanceTransport } from '@/responseGuidance/types';
 import type { SpeechToTextTransport } from '@/speechToText/types';
-import type {
-  PartnerStatus,
-  PartnerStatusCollection,
-  PartnerStatusKind,
-  PartnerStatusTransport,
-} from '@/status/types';
 import { fonts, radius, spacing, ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
 import type { TimeMateTheme } from '@/theme/themeTokens';
@@ -125,56 +118,11 @@ function createListSimultaneousGesture(handlers: {
   return Gesture.Simultaneous(nativeListGesture, verticalPan);
 }
 
-const statusOptions: {
-  kind: PartnerStatusKind;
-  prototypeKind: CommunicationStatusKind;
-  title: string;
-  body: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  prototypeExpiry: string;
-}[] = [
-  {
-    kind: 'available',
-    prototypeKind: 'available',
-    title: '现在可以聊',
-    body: '默认 8 小时后自动结束',
-    icon: 'chatbubble-outline',
-    prototypeExpiry: '今天 23:45',
-  },
-  {
-    kind: 'cool_down',
-    prototypeKind: 'coolDown',
-    title: '需要缓一缓',
-    body: '给情绪一点空间',
-    icon: 'leaf-outline',
-    prototypeExpiry: '今天 23:45',
-  },
-  {
-    kind: 'unavailable',
-    prototypeKind: 'unavailable',
-    title: '暂时不方便回复',
-    body: '不是冷淡，只是现在没空',
-    icon: 'time-outline',
-    prototypeExpiry: '明天 03:45',
-  },
-  {
-    kind: 'reply_by',
-    prototypeKind: 'replyBy',
-    title: '会在指定时间回复',
-    body: '最多可选择未来 24 小时',
-    icon: 'alarm-outline',
-    prototypeExpiry: '今天 21:30',
-  },
-];
-
 interface ConversationScreenProps {
   transport: ConversationTransport;
   guidanceTransport?: ResponseGuidanceTransport;
-  statusTransport?: PartnerStatusTransport;
   mamaiTransport?: MaMaiTransport;
   privateVentTransport?: PrivateVentTransport;
-  now?: () => Date;
-  statusRefreshMs?: number;
   currentUserId: string;
   currentUserAvatarKey?: AvatarKey;
   currentUserAvatarUrl?: string | null;
@@ -233,48 +181,6 @@ function newLocalId(): string {
   return `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function activePartnerCommunicationStatus(
-  status: PartnerStatus | null,
-  now: Date,
-): PartnerStatus | null {
-  if (!status) return null;
-  const expiresAt = new Date(status.expires_at);
-  if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= now.getTime()) {
-    return null;
-  }
-  return status;
-}
-
-function partnerStatusLabel(kind: PartnerStatus['kind']): string {
-  if (kind === 'available') return '现在可以聊';
-  if (kind === 'cool_down') return '需要缓一缓';
-  if (kind === 'unavailable') return '暂时不方便回复';
-  return '会在指定时间回复';
-}
-
-function formatPartnerStatusExpiry(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const hours = date.getHours().toString().padStart(2, '0');
-  const minutes = date.getMinutes().toString().padStart(2, '0');
-  return `${date.getMonth() + 1}月${date.getDate()}日 ${hours}:${minutes}`;
-}
-
-function canExtendPartnerStatus(status: PartnerStatus, now: Date): boolean {
-  const latestAllowed = new Date(status.created_at).getTime() + 24 * 60 * 60 * 1000;
-  return (
-    !Number.isNaN(latestAllowed) &&
-    latestAllowed > now.getTime() &&
-    latestAllowed > new Date(status.expires_at).getTime()
-  );
-}
-
-function partnerStatusExtension(status: PartnerStatus, now: Date): string {
-  const desired = now.getTime() + 8 * 60 * 60 * 1000;
-  const latestAllowed = new Date(status.created_at).getTime() + 24 * 60 * 60 * 1000;
-  return new Date(Math.min(desired, latestAllowed)).toISOString();
-}
-
 function getTimestampMs(): number {
   return Date.now();
 }
@@ -312,99 +218,11 @@ function mergeServerMessages(
   );
 }
 
-const ConversationStatusStrip = memo(function ConversationStatusStrip({
-  hasStatusTransport,
-  remoteStatuses,
-  partnerName,
-  prototypeExpiresAt,
-  now,
-  statusRefreshMs,
-  onOpenSheet,
-}: {
-  hasStatusTransport: boolean;
-  remoteStatuses: PartnerStatusCollection | null;
-  partnerName: string;
-  prototypeExpiresAt: string;
-  now: () => Date;
-  statusRefreshMs: number;
-  onOpenSheet: () => void;
-}) {
-  const { colors: themeColors, isDark, theme } = useTheme();
-  const styles = useMemo(
-    () => createStyles(themeColors, isDark, theme),
-    [themeColors, isDark, theme],
-  );
-  const [, setStatusClockTick] = useState(0);
-
-  useEffect(() => {
-    if (!hasStatusTransport) return undefined;
-    const timer = setInterval(
-      () => setStatusClockTick((tick) => tick + 1),
-      statusRefreshMs,
-    );
-    return () => clearInterval(timer);
-  }, [hasStatusTransport, statusRefreshMs]);
-
-  const currentTime = now();
-  const activePartnerStatus = activePartnerCommunicationStatus(
-    remoteStatuses?.partner ?? null,
-    currentTime,
-  );
-  const activeOwnStatus = activePartnerCommunicationStatus(
-    remoteStatuses?.mine ?? null,
-    currentTime,
-  );
-  const remotePartnerStatusText =
-    activePartnerStatus === null
-      ? null
-      : `${partnerName}：${partnerStatusLabel(activePartnerStatus.kind)} · ${formatPartnerStatusExpiry(activePartnerStatus.expires_at)} 结束`;
-  const remoteOwnStatusText =
-    activeOwnStatus === null
-      ? null
-      : `你：${partnerStatusLabel(activeOwnStatus.kind)} · ${formatPartnerStatusExpiry(activeOwnStatus.expires_at)} 结束`;
-
-  return (
-    <View style={styles.statusStrip}>
-      <View style={styles.statusCopy}>
-        <Ionicons name="alarm-outline" size={16} color={theme.text.accent} />
-        <View style={styles.statusTextBlock}>
-          {hasStatusTransport ? (
-            remotePartnerStatusText || remoteOwnStatusText ? (
-              <>
-                {remotePartnerStatusText ? (
-                  <Text style={styles.statusText}>{remotePartnerStatusText}</Text>
-                ) : null}
-                {remoteOwnStatusText ? (
-                  <Text style={styles.statusText}>{remoteOwnStatusText}</Text>
-                ) : null}
-              </>
-            ) : (
-              <Text style={styles.statusText}>当前没有设置沟通状态</Text>
-            )
-          ) : (
-            <Text style={styles.statusText}>
-              {prototypeExpiresAt === '未设置'
-                ? '当前没有设置沟通状态'
-                : `会在 ${prototypeExpiresAt} 前回复`}
-            </Text>
-          )}
-        </View>
-      </View>
-      <Pressable accessibilityRole="button" onPress={onOpenSheet}>
-        <Text style={styles.statusAction}>调整</Text>
-      </Pressable>
-    </View>
-  );
-});
-
 export function ConversationScreen({
   transport,
   guidanceTransport: _guidanceTransport,
-  statusTransport,
   mamaiTransport,
   privateVentTransport: _privateVentTransport,
-  now = () => new Date(),
-  statusRefreshMs = 30_000,
   currentUserId,
   currentUserAvatarKey,
   currentUserAvatarUrl,
@@ -424,9 +242,6 @@ export function ConversationScreen({
   const {
     composerDraft,
     setComposerDraft,
-    partnerStatus,
-    setPartnerStatus,
-    clearPartnerStatus,
     refreshCommonMemories,
   } = usePrototype();
   const cacheKey = buildPartnerCacheKey(currentUserId, partnerName);
@@ -491,9 +306,6 @@ export function ConversationScreen({
     scrollToEnd: (options?: { animated?: boolean }) => void;
     scrollTo?: (options: { y?: number; animated?: boolean }) => void;
   } | null>(null);
-  const [statusSheet, setStatusSheet] = useState(false);
-  const [showReplyTimes, setShowReplyTimes] = useState(false);
-  const [statusError, setStatusError] = useState<string | null>(null);
   const [messageSheet, setMessageSheet] = useState<RealtimeMessage | null>(null);
   const [popoverAnchor, setPopoverAnchor] = useState<{
     x: number;
@@ -585,14 +397,6 @@ export function ConversationScreen({
     }
     setUnsealingCapsuleId(null);
   };
-  const [remoteStatuses, setRemoteStatuses] =
-    useState<PartnerStatusCollection | null>(null);
-  const currentTime = now();
-  const activeOwnStatus = activePartnerCommunicationStatus(
-    remoteStatuses?.mine ?? null,
-    currentTime,
-  );
-
   const loadMessages = useCallback(async () => {
     try {
       const page = await transport.loadPage();
@@ -623,32 +427,6 @@ export function ConversationScreen({
       void loadMessages();
     });
   }, [loadMessages]);
-
-  useEffect(() => {
-    if (!statusTransport) return undefined;
-    let active = true;
-    const run = () => {
-      void statusTransport
-        .load()
-        .then((statuses) => {
-          if (active) setRemoteStatuses(statuses);
-        })
-        .catch(() => {
-          if (active) setRemoteStatuses(null);
-        });
-    };
-    if (process.env.JEST_WORKER_ID) {
-      run();
-      return () => {
-        active = false;
-      };
-    }
-    const cancelSchedule = scheduleAfterTransition(run);
-    return () => {
-      active = false;
-      cancelSchedule();
-    };
-  }, [statusTransport]);
 
   useEffect(() => {
     if (process.env.JEST_WORKER_ID) {
@@ -903,44 +681,6 @@ export function ConversationScreen({
     setMessageSheet(null);
     setMessageActionError(null);
     setComposerFocusSignal((v) => v + 1);
-  };
-
-  const updatePartnerStatus = async (
-    kind: PartnerStatusKind,
-    expiresAt?: string,
-  ) => {
-    if (!statusTransport) return;
-    setStatusError(null);
-    try {
-      const updated = await statusTransport.set(kind, expiresAt);
-      setRemoteStatuses((current) => ({
-        mine: updated,
-        partner: current?.partner ?? null,
-      }));
-      setStatusSheet(false);
-      setShowReplyTimes(false);
-    } catch {
-      setStatusError('状态暂时没有保存成功，可以再试一次。');
-    }
-  };
-
-  const clearCurrentPartnerStatus = async () => {
-    if (!statusTransport) {
-      clearPartnerStatus();
-      setStatusSheet(false);
-      return;
-    }
-    setStatusError(null);
-    try {
-      await statusTransport.clear();
-      setRemoteStatuses((current) => ({
-        mine: null,
-        partner: current?.partner ?? null,
-      }));
-      setStatusSheet(false);
-    } catch {
-      setStatusError('状态暂时没有清除成功，可以再试一次。');
-    }
   };
 
   const pinScrollToBottom = useCallback((animated = false) => {
@@ -1451,11 +1191,6 @@ export function ConversationScreen({
   const handleAlbum = useCallback(() => void pickAlbumRef.current(), []);
   const handleCamera = useCallback(() => setCameraVisible(true), []);
   const handleFile = useCallback(() => void pickFileRef.current(), []);
-  const handleStatus = useCallback(() => {
-    setStatusError(null);
-    setShowReplyTimes(false);
-    setStatusSheet(true);
-  }, [setShowReplyTimes, setStatusSheet]);
   const { height: imeHeight, progress: imeProgress } = useRealtimeKeyboardState();
   const panelOffset = useSharedValue(0);
   const {
@@ -1849,7 +1584,6 @@ export function ConversationScreen({
         <VoicePlaybackBridge onChange={handleVoicePlaybackChange} />
       ) : null}
       <View style={styles.flex}>
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.chatDimVeil]} />
         <View style={styles.topChrome}>
           <View style={styles.header}>
             {/* P5：返回按钮收敛为共享 BackButton（38×38 L1 静谧玻璃）。 */}
@@ -1887,15 +1621,6 @@ export function ConversationScreen({
             </Pressable>
           </View>
 
-          <ConversationStatusStrip
-            hasStatusTransport={Boolean(statusTransport)}
-            remoteStatuses={remoteStatuses}
-            partnerName={partnerName}
-            prototypeExpiresAt={partnerStatus.expiresAt}
-            now={now}
-            statusRefreshMs={statusRefreshMs}
-            onOpenSheet={handleStatus}
-          />
           {isReconnecting ? (
             <View accessibilityRole="alert" style={styles.reconnectNotice}>
               <Ionicons name="cloud-offline-outline" size={14} color={themeColors.inkSoft} />
@@ -2020,7 +1745,7 @@ export function ConversationScreen({
                             />
                             <Text style={styles.emptyTitle}>你们已连接彼此</Text>
                             <Text style={styles.emptyBody}>
-                              发一句你好，或者在上方设置你此刻的沟通状态吧
+                              发一句你好吧
                             </Text>
                           </View>
                         ) : null}
@@ -2512,7 +2237,6 @@ export function ConversationScreen({
           onAlbum={handleAlbum}
           onCamera={handleCamera}
           onFile={handleFile}
-          onStatus={handleStatus}
           onBilateral={handleInitiateBilateral}
         />
 
@@ -2599,7 +2323,6 @@ export function ConversationScreen({
             onAlbum={handleAlbum}
             onCamera={handleCamera}
             onFile={handleFile}
-            onStatus={handleStatus}
             onBilateral={handleInitiateBilateral}
             recording={recordingVoice}
             recordingDurationMs={recordingDurationMs}
@@ -2641,114 +2364,6 @@ export function ConversationScreen({
           url={mediaViewer?.url ?? null}
           onClose={() => setMediaViewer(null)}
         />
-      ) : null}
-
-      {statusSheet ? (
-      <BottomSheet visible={statusSheet} onClose={() => setStatusSheet(false)} title="现在的沟通状态">
-        <Text style={styles.sheetDescription}>状态会显示具体结束时间，不产生催促提醒</Text>
-        {activeOwnStatus && statusTransport ? (
-          <View style={styles.currentStatusPanel}>
-            <Text style={styles.currentStatusLabel}>你的当前状态</Text>
-            <Text style={styles.currentStatusValue}>
-              {partnerStatusLabel(activeOwnStatus.kind)} ·{' '}
-              {formatPartnerStatusExpiry(activeOwnStatus.expires_at)} 结束
-            </Text>
-            {canExtendPartnerStatus(activeOwnStatus, currentTime) ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() =>
-                  void updatePartnerStatus(
-                    activeOwnStatus.kind,
-                    partnerStatusExtension(activeOwnStatus, currentTime),
-                  )
-                }
-                style={styles.extendStatus}
-              >
-                <Ionicons
-                  name="time-outline"
-                  size={17}
-                  color={themeColors.lavenderDark}
-                />
-                <Text style={styles.extendStatusText}>延长到 8 小时后</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-        {statusOptions.map((option) => (
-          <Pressable
-            key={option.kind}
-            accessibilityRole="button"
-            onPress={() => {
-              if (statusTransport) {
-                if (option.kind === 'reply_by') {
-                  setShowReplyTimes(true);
-                  return;
-                }
-                void updatePartnerStatus(option.kind);
-                return;
-              }
-              setPartnerStatus({
-                kind: option.prototypeKind,
-                expiresAt: option.prototypeExpiry,
-              });
-              setStatusSheet(false);
-            }}
-            style={styles.optionRow}
-          >
-            <View style={styles.optionIcon}>
-              <Ionicons name={option.icon} size={19} color={themeColors.lavenderDark} />
-            </View>
-            <View style={styles.optionCopy}>
-              <Text style={styles.optionTitle}>{option.title}</Text>
-              <Text style={styles.optionBody}>{option.body}</Text>
-            </View>
-          </Pressable>
-        ))}
-        {showReplyTimes && statusTransport ? (
-          <View style={styles.replyTimePanel}>
-            <Text style={styles.replyTimeTitle}>选择回复时间</Text>
-            <Text style={styles.replyTimeHint}>
-              只显示明确时间{'\n'}最多可选择未来 24 小时
-            </Text>
-            <View style={styles.replyTimeOptions}>
-              {[1, 4, 8, 12].map((hours) => (
-                <Pressable
-                  key={hours}
-                  accessibilityRole="button"
-                  onPress={() =>
-                    void updatePartnerStatus(
-                      'reply_by',
-                      new Date(
-                        currentTime.getTime() + hours * 60 * 60 * 1000,
-                      ).toISOString(),
-                    )
-                  }
-                  style={({ pressed }) => [
-                    styles.replyTimeOption,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.replyTimeOptionText}>
-                    {hours} 小时后
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        ) : null}
-        {statusError ? (
-          <Text accessibilityRole="alert" style={styles.statusError}>
-            {statusError}
-          </Text>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => void clearCurrentPartnerStatus()}
-          style={styles.clearStatus}
-        >
-          <Text style={styles.clearStatusText}>清除当前状态</Text>
-        </Pressable>
-      </BottomSheet>
       ) : null}
 
       {Boolean(messageSheet) && pendingMessageDeletion === null ? (
@@ -3319,16 +2934,8 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
   flex: {
     flex: 1,
   },
-  // P4 私聊页 L0 遮光罩：本页没有可缩放的光斑组件（背景是 Screen 的烘焙
-  // silk 图，属共享组件不在本次范围），故在内容层下垫一层画布底色，
-  // 把光斑强度压到 tokens 的设计值：有效光斑 ≈ orbs[0].opacity ×
-  // chatOrbOpacityScale，深色 0.72×0.35≈0.25、浅色 0.85×0.50=0.43，
-  // 约等于 spec 上限（深 ≤0.25 / 浅 ≤0.45，深色多 0.002，属取整误差）；
-  // token 本身未改动。
-  chatDimVeil: {
-    backgroundColor: theme.bg.baseGradient[0],
-    opacity: 1 - theme.bg.orbs[0].opacity * theme.bg.chatOrbOpacityScale,
-  },
+  // 票06：背景为 Screen 的丝绸底图（silkBackdrop），与首页一致、
+  // 全强度呈现；旧 0.35 氛围光遮光罩已按 decisions.md Q6 删除。
   listStage: {
     flex: 1,
     position: 'relative',
@@ -3340,9 +2947,9 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: themeColors.surfaceRaised,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: themeColors.warmBorder,
+    borderColor: theme.border.subtle,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000000',
@@ -3387,9 +2994,8 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
   composerLayer: {
     zIndex: 5,
     // P4：输入栏贴底，背景与页面底色 88% 半透明融合（spec 85%–92%），
-    // 上方仅留 0.5px 极细暖色分割线。注意：内层 MessageComposer 的
-    // root 仍会盖一层 glassSurfaceStrong（该文件不在本次范围），
-    // 分割线与预览区背景由此处保证。
+    // 上方仅留 0.5px 极细暖色分割线。内层 MessageComposer 的 root
+    // 透明（票06 已清旧色面），分割线与预览区背景由此处保证。
     backgroundColor: hexToRgba(theme.bg.baseGradient[1], 0.88),
     borderTopWidth: 0.5,
     borderTopColor: theme.border.subtle,
@@ -3407,9 +3013,9 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: themeColors.glassSurface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
   },
   mamaiUnreadDot: {
     position: 'absolute',
@@ -3420,7 +3026,7 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     borderRadius: 5,
     backgroundColor: themeColors.danger,
     borderWidth: 1.5,
-    borderColor: themeColors.desk,
+    borderColor: theme.bg.baseGradient[0],
   },
   partnerIdentity: {
     flexDirection: 'row',
@@ -3460,86 +3066,14 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     fontSize: 10,
     lineHeight: 14,
   },
-  statusStrip: {
-    // P4：沟通状态提示条归入 L1 静谧层（theme.surface.l1 + 细边），无亮斑。
-    marginHorizontal: spacing.x5,
-    minHeight: 42,
-    borderRadius: 14,
-    paddingHorizontal: spacing.x3,
-    backgroundColor: theme.surface.l1,
-    borderWidth: 1,
-    borderColor: theme.border.subtle,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  statusCopy: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x2,
-  },
-  statusTextBlock: {
-    flex: 1,
-    gap: 1,
-  },
-  statusText: {
-    color: themeColors.ink,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  statusAction: {
-    // P4：「调整」用品牌强调色 theme.text.accent。
-    color: theme.text.accent,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  currentStatusPanel: {
-    borderRadius: radius.medium,
-    backgroundColor: themeColors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: themeColors.line,
-    padding: spacing.x3,
-    gap: spacing.x2,
-  },
-  currentStatusLabel: {
-    color: themeColors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  currentStatusValue: {
-    color: themeColors.ink,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    lineHeight: 20,
-    fontWeight: '600',
-  },
-  extendStatus: {
-    minHeight: 40,
-    borderRadius: radius.medium,
-    backgroundColor: themeColors.amberSoft,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.x2,
-  },
-  extendStatusText: {
-    color: themeColors.amberAccentText,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
-  },
   reconnectNotice: {
     minHeight: 34,
     marginHorizontal: spacing.x5,
     marginTop: spacing.x2,
     borderRadius: radius.small,
-    backgroundColor: themeColors.surface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: themeColors.line,
+    borderColor: theme.border.subtle,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -3573,9 +3107,9 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
   },
   loadError: {
     borderRadius: radius.medium,
-    backgroundColor: themeColors.surface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: 'rgba(224,122,122,0.35)',
+    borderColor: theme.semantic.dangerMutedBorder,
     padding: spacing.x4,
     alignItems: 'center',
     gap: spacing.x3,
@@ -3835,7 +3369,7 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: themeColors.surface,
+    backgroundColor: theme.surface.nested,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3915,7 +3449,7 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    backgroundColor: themeColors.surface,
+    backgroundColor: theme.surface.nested,
   },
   attachmentFallbackText: {
     color: themeColors.amberAccentText,
@@ -3958,7 +3492,7 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: themeColors.surfaceRaised,
+    backgroundColor: theme.surface.l1,
   },
   failedDeliveryText: {
     color: themeColors.danger,
@@ -3983,7 +3517,7 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    backgroundColor: themeColors.surfaceRaised,
+    backgroundColor: theme.surface.l1,
   },
   pendingVideoText: {
     color: themeColors.ink,
@@ -4011,9 +3545,9 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     paddingHorizontal: spacing.x3,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: themeColors.glassSurfaceStrong,
+    backgroundColor: theme.surface.l2,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
   },
   copyToastText: {
     color: themeColors.ink,
@@ -4026,9 +3560,9 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     marginBottom: spacing.x1,
     minHeight: 48,
     borderRadius: radius.medium,
-    backgroundColor: themeColors.glassSurfaceStrong,
+    backgroundColor: theme.surface.l2,
     borderWidth: 1,
-    borderColor: 'rgba(232,179,115,0.34)',
+    borderColor: theme.border.bubbleSelf,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.x3,
@@ -4039,9 +3573,9 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     marginBottom: spacing.x1,
     minHeight: 48,
     borderRadius: radius.medium,
-    backgroundColor: themeColors.glassSurfaceStrong,
+    backgroundColor: theme.surface.l2,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.x3,
@@ -4081,7 +3615,7 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     alignItems: 'center',
     gap: spacing.x3,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: themeColors.line,
+    borderBottomColor: theme.border.subtle,
   },
   attachmentGrid: {
     flexDirection: 'row',
@@ -4094,9 +3628,9 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     minHeight: 78,
     flexGrow: 1,
     borderRadius: radius.medium,
-    backgroundColor: themeColors.surfaceRaised,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: themeColors.line,
+    borderColor: theme.border.subtle,
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x1,
@@ -4108,7 +3642,7 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: themeColors.surface,
+    backgroundColor: theme.surface.nested,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -4128,7 +3662,7 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     minHeight: 50,
     flexGrow: 1,
     borderRadius: radius.medium,
-    backgroundColor: themeColors.surfaceRaised,
+    backgroundColor: theme.surface.l1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -4207,63 +3741,6 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     fontFamily: fonts.body,
     fontSize: 11,
   },
-  replyTimePanel: {
-    borderRadius: radius.medium,
-    backgroundColor: themeColors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: themeColors.line,
-    padding: spacing.x3,
-    gap: spacing.x2,
-  },
-  replyTimeTitle: {
-    color: themeColors.ink,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  replyTimeHint: {
-    color: themeColors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    lineHeight: 15,
-  },
-  replyTimeOptions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.x2,
-  },
-  replyTimeOption: {
-    minHeight: 40,
-    borderRadius: radius.pill,
-    backgroundColor: themeColors.surface,
-    borderWidth: 1,
-    borderColor: themeColors.warmBorder,
-    paddingHorizontal: spacing.x3,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  replyTimeOptionText: {
-    color: themeColors.amberAccentText,
-    fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  statusError: {
-    color: themeColors.danger,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    textAlign: 'center',
-  },
-  clearStatus: {
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  clearStatusText: {
-    color: themeColors.inkSoft,
-    fontFamily: fonts.body,
-    fontSize: 12,
-  },
   popoverBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(10, 9, 8, 0.24)',
@@ -4271,9 +3748,10 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
   popoverCard: {
     position: 'absolute',
     borderRadius: 14,
-    backgroundColor: isDark ? 'rgba(34, 30, 27, 0.96)' : 'rgba(255, 248, 239, 0.97)',
+    // 票06：浮层菜单需近不透明暖面，走 bubbleOther token（深 0.88/浅 0.92）。
+    backgroundColor: theme.surface.bubbleOther,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
     paddingHorizontal: spacing.x2,
     paddingVertical: spacing.x2,
     gap: spacing.x1,
@@ -4322,16 +3800,17 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
   },
   popoverDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: themeColors.line,
+    backgroundColor: theme.border.subtle,
     marginHorizontal: spacing.x2,
   },
   popoverArrow: {
     position: 'absolute',
     width: 12,
     height: 12,
-    backgroundColor: isDark ? 'rgba(34, 30, 27, 0.96)' : 'rgba(255, 248, 239, 0.97)',
+    // 票06：浮层菜单需近不透明暖面，走 bubbleOther token（深 0.88/浅 0.92）。
+    backgroundColor: theme.surface.bubbleOther,
     transform: [{ rotate: '45deg' }],
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
   },
   popoverArrowTop: {
     top: -6,
@@ -4363,9 +3842,10 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     width: '100%',
     maxHeight: '78%',
     borderRadius: 24,
-    backgroundColor: themeColors.glassSurfaceStrong,
+    // 票06：拆封弹窗近不透明暖面，走 bubbleOther token（深 0.88/浅 0.92）。
+    backgroundColor: theme.surface.bubbleOther,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
     padding: spacing.x5,
     gap: spacing.x3,
   },
@@ -4393,7 +3873,7 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: themeColors.surfaceRaised,
+    backgroundColor: theme.surface.nested,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -4402,9 +3882,9 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
     alignItems: 'center',
     gap: spacing.x3,
     borderRadius: radius.medium,
-    backgroundColor: themeColors.glassSurface,
+    backgroundColor: theme.surface.nested,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
     padding: spacing.x3,
   },
   unsealVoiceCircle: {
@@ -4455,15 +3935,15 @@ function createStyles(themeColors: ThemeColors, isDark: boolean, theme: TimeMate
   voiceTranscriptCard: {
     maxWidth: 236,
     borderRadius: 14,
-    backgroundColor: themeColors.glassSurfaceStrong,
+    backgroundColor: theme.surface.l2,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
+    borderColor: theme.border.subtle,
     paddingHorizontal: spacing.x3,
     paddingVertical: spacing.x2,
     gap: 6,
   },
   voiceTranscriptCardMine: {
-    borderColor: 'rgba(232,179,115,0.34)',
+    borderColor: theme.border.bubbleSelf,
   },
   voiceTranscriptLoading: {
     flexDirection: 'row',

@@ -70,7 +70,6 @@ interface MessageComposerProps {
   onAlbum?: () => void;
   onCamera?: () => void;
   onFile?: () => void;
-  onStatus?: () => void;
   onBilateral?: () => void;
   recording: boolean;
   recordingDurationMs?: number;
@@ -162,7 +161,6 @@ export const MessageComposer = memo(function MessageComposer({
   onAlbum,
   onCamera,
   onFile,
-  onStatus,
   onBilateral,
   recording,
   recordingDurationMs = 0,
@@ -568,17 +566,21 @@ export const MessageComposer = memo(function MessageComposer({
               onPress={onSend}
               style={({ pressed }) => [
                 styles.sendButton,
+                // v4 fixup（票03遗留）：麦麦/聊天发送键补暖金投影；
+                // 中间段实色底作投影载体，渐变自带圆角裁切。
+                { backgroundColor: theme.accent.cta[1] },
+                !primaryDisabled && theme.shadow.ctaBloom,
                 primaryDisabled && styles.sendButtonDisabled,
                 pressed && !primaryDisabled && styles.pressed,
               ]}
             >
-              {/* P5：主 CTA 琥珀金渐变，无外发光投影 */}
               <LinearGradient
                 colors={theme.accent.cta}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
-                style={StyleSheet.absoluteFill}
+                style={[StyleSheet.absoluteFill, { borderRadius: 15 }]}
               />
+              <View pointerEvents="none" style={styles.ctaTopHighlight} />
               {uploading ? (
                 <ActivityIndicator color={theme.text.onCta} size="small" />
               ) : (
@@ -616,7 +618,6 @@ export const MessageComposer = memo(function MessageComposer({
             onAlbum={onAlbum}
             onCamera={onCamera}
             onFile={onFile}
-            onStatus={onStatus}
             onBilateral={onBilateral}
           />
         </Reanimated.View>
@@ -636,7 +637,6 @@ export interface ComposerPanelTrayProps {
   onAlbum?: () => void;
   onCamera?: () => void;
   onFile?: () => void;
-  onStatus?: () => void;
   onBilateral?: () => void;
 }
 
@@ -651,7 +651,6 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
   onAlbum,
   onCamera,
   onFile,
-  onStatus,
   onBilateral,
 }: ComposerPanelTrayProps) {
   const visibleSlot = getVisiblePanelSlot(composerState);
@@ -739,69 +738,49 @@ export const ComposerPanelTray = memo(function ComposerPanelTray({
               { height: panelHeight },
             ]}
           >
-            <View style={styles.addRow}>
-              {[
+            {[
+              [
                 { label: '相册', icon: 'images-outline' as const, action: onAlbum },
                 { label: '拍照', icon: 'camera-outline' as const, action: onCamera },
+              ],
+              [
                 {
                   label: '文件',
                   icon: 'document-attach-outline' as const,
                   action: onFile,
                 },
-              ].map((item) => (
-                <TouchableOpacity
-                  key={item.label}
-                  accessibilityLabel={item.label}
-                  accessibilityRole="button"
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    onClosePanel();
-                    item.action?.();
-                  }}
-                  style={styles.addAction}
-                >
-                  <View style={styles.addIcon}>
-                    <Ionicons
-                      name={item.icon}
-                      size={22}
-                      color={themeColors.amberAccentText}
-                    />
-                  </View>
-                  <Text style={styles.addLabel}>{item.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={styles.addRowSecondary}>
-              {[
-                { label: '沟通状态', icon: 'alarm-outline' as const, action: onStatus },
                 {
                   label: '双边沟通',
                   icon: 'git-compare-outline' as const,
                   action: onBilateral,
                 },
-              ].map((item) => (
-                <TouchableOpacity
-                  key={item.label}
-                  accessibilityLabel={item.label}
-                  accessibilityRole="button"
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    onClosePanel();
-                    item.action?.();
-                  }}
-                  style={styles.addAction}
-                >
-                  <View style={styles.addIcon}>
-                    <Ionicons
-                      name={item.icon}
-                      size={22}
-                      color={themeColors.amberAccentText}
-                    />
-                  </View>
-                  <Text style={styles.addLabel}>{item.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+              ],
+            ].map((row) => (
+              <View key={row[0].label} style={styles.addRow}>
+                {row.map((item) => (
+                  <TouchableOpacity
+                    key={item.label}
+                    accessibilityLabel={item.label}
+                    accessibilityRole="button"
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      onClosePanel();
+                      item.action?.();
+                    }}
+                    style={styles.addAction}
+                  >
+                    <View style={styles.addIcon}>
+                      <Ionicons
+                        name={item.icon}
+                        size={22}
+                        color={themeColors.amberAccentText}
+                      />
+                    </View>
+                    <Text style={styles.addLabel}>{item.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ))}
           </View>
         ) : null}
       </Reanimated.View>
@@ -1120,7 +1099,7 @@ function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
     // P5：根容器透明，不再自带 dock 底色。贴底融合底色 + 0.5px 分割线
     // 由各调用方的 dock 层提供：私聊页 composerLayer（P4 已做 88% 融合）、
     // 麦麦页 composerDock、MaMaiSheet 底部、双边沟通 composerDock。
-    // 旧的 glassSurfaceStrong 会盖掉调用方的融合底色（P4 C 组已指出）。
+    // 旧的强玻璃底色会盖掉调用方的融合底色（P4 C 组已指出，票06 已清）。
     backgroundColor: 'transparent',
   },
   composerShell: {
@@ -1167,9 +1146,9 @@ function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
     width: '100%',
     minHeight: COMPOSER_BAR_HEIGHT,
     borderRadius: 18,
-    backgroundColor: themeColors.surfaceRaised,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: themeColors.warmBorder,
+    borderColor: theme.border.subtle,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1202,8 +1181,18 @@ function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
-    // P5：底色由内层 LinearGradient（theme.accent.cta）提供，无外发光投影。
+    // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom），
+    // 渐变自带 borderRadius 15 裁切。
+  },
+  // v4 fixup（票03遗留）：发送键顶部 1px 奶白内高光。
+  ctaTopHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 8,
+    right: 8,
+    height: 1,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   sendButtonDisabled: {
     opacity: 0.45,
@@ -1223,12 +1212,12 @@ function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
     right: 0,
     bottom: 0,
     zIndex: 4,
-    backgroundColor: themeColors.glassSurfaceStrong,
+    backgroundColor: theme.surface.l2,
   },
   panel: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: themeColors.glassBorder,
-    backgroundColor: themeColors.glassSurfaceStrong,
+    borderTopColor: theme.border.subtle,
+    backgroundColor: theme.surface.l2,
   },
   hiddenPanel: {
     display: 'none',
@@ -1271,24 +1260,16 @@ function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
   addRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.x3,
-  },
-  addRowSecondary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-evenly',
-    gap: spacing.x3,
-    paddingHorizontal: spacing.x4,
+    justifyContent: 'center',
+    gap: 12,
   },
   addAction: {
-    width: '30%',
+    width: '47.5%',
     minHeight: 82,
     borderRadius: 20,
-    backgroundColor: themeColors.glassSurface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: themeColors.glassBorder,
-    borderTopColor: themeColors.glassHighlight,
+    borderColor: theme.border.subtle,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -1325,9 +1306,9 @@ function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
     minHeight: 74,
     borderRadius: 24,
     paddingHorizontal: spacing.x5,
-    backgroundColor: themeColors.surfaceRaised,
+    backgroundColor: theme.surface.l2,
     borderWidth: 1,
-    borderColor: themeColors.amber,
+    borderColor: theme.border.selected,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x4,
@@ -1376,9 +1357,9 @@ function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
     flex: 1,
     minHeight: 48,
     borderRadius: radius.large,
-    backgroundColor: themeColors.surfaceRaised,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: themeColors.line,
+    borderColor: theme.border.subtle,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

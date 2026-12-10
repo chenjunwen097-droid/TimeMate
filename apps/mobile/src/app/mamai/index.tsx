@@ -80,7 +80,6 @@ export default function MaMaiChatScreen() {
     mamaiMessages,
     sendMaMaiMessage,
     markMaMaiRead,
-    partnerStatus,
     transferDraft,
   } = usePrototype();
   const { couple } = useCouple();
@@ -143,12 +142,11 @@ export default function MaMaiChatScreen() {
     () =>
       pickDynamicMaMaiPrompts({
         hasQuotedMessage: false,
-        partnerStatusKind: partnerStatus?.kind ?? null,
         partnerName,
         serverPrompts,
         variantIndex: promptVariant,
       }),
-    [partnerName, partnerStatus?.kind, promptVariant, serverPrompts],
+    [partnerName, promptVariant, serverPrompts],
   );
 
   useEffect(() => {
@@ -493,7 +491,7 @@ export default function MaMaiChatScreen() {
   const isMaMaiInverted = mamaiListItems.length > 0;
 
   return (
-    <Screen scroll={false} padded={false} bottomInset={false}>
+    <Screen scroll={false} padded={false} bottomInset={false} silkBackdrop>
       {recorderReady ? (
         <DeferredMaMaiRecorderMount onRecorder={setVoiceRecorder} />
       ) : null}
@@ -1036,7 +1034,7 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
   dividerLine: {
     flex: 1,
     height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.warmBorder,
+    backgroundColor: theme.border.subtle,
   },
   dividerText: {
     color: colors.inkSoft,
@@ -1063,9 +1061,9 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: colors.mintDark,
+    backgroundColor: theme.semantic.activeText,
     borderWidth: 2,
-    borderColor: colors.desk,
+    borderColor: theme.bg.baseGradient[0],
   },
   name: {
     color: colors.ink,
@@ -1092,7 +1090,7 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
     gap: spacing.x2,
   },
   privateText: {
-    color: colors.amberAccentText,
+    color: theme.text.accent,
     fontFamily: fonts.body,
     fontSize: 11,
   },
@@ -1112,10 +1110,9 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
   openerCard: {
     padding: spacing.x4,
     borderRadius: 16,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderTopColor: colors.glassHighlight,
+    borderColor: theme.border.subtle,
   },
   openerText: {
     color: colors.inkSoft,
@@ -1205,9 +1202,9 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
   systemCard: {
     padding: spacing.x3,
     borderRadius: 16,
-    backgroundColor: colors.surface,
+    backgroundColor: theme.surface.l1,
     borderWidth: 1,
-    borderColor: 'rgba(221, 161, 94, 0.35)',
+    borderColor: theme.border.bubbleSelf,
     gap: spacing.x2,
   },
   systemCardHead: {
@@ -1225,7 +1222,7 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
     paddingTop: spacing.x2,
     gap: spacing.x2,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopColor: theme.border.subtle,
   },
   analysisSummary: {
     color: colors.ink,

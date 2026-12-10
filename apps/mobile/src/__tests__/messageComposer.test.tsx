@@ -18,7 +18,6 @@ function ComposerHarness({
   onAlbum = jest.fn(),
   onCamera = jest.fn(),
   onFile = jest.fn(),
-  onStatus = jest.fn(),
   onBilateral = jest.fn(),
   onVoiceStart = jest.fn(async () => true),
   onVoiceRelease = jest.fn(),
@@ -31,7 +30,6 @@ function ComposerHarness({
   onAlbum?: jest.Mock;
   onCamera?: jest.Mock;
   onFile?: jest.Mock;
-  onStatus?: jest.Mock;
   onBilateral?: jest.Mock;
   onVoiceStart?: jest.Mock;
   onVoiceRelease?: jest.Mock;
@@ -53,7 +51,6 @@ function ComposerHarness({
       onAlbum={onAlbum}
       onCamera={onCamera}
       onFile={onFile}
-      onStatus={onStatus}
       onBilateral={onBilateral}
       recording={false}
       uploading={uploading}
@@ -134,7 +131,6 @@ describe('MessageComposer', () => {
       onAlbum: jest.fn(),
       onCamera: jest.fn(),
       onFile: jest.fn(),
-      onStatus: jest.fn(),
       uploading: false,
     };
     function RecordingHarness() {
@@ -236,7 +232,6 @@ describe('MessageComposer', () => {
           onAlbum={jest.fn()}
           onCamera={jest.fn()}
           onFile={jest.fn()}
-          onStatus={jest.fn()}
           recording={recording}
           uploading={false}
         />
@@ -429,7 +424,6 @@ describe('MessageComposer', () => {
     const onAlbum = jest.fn();
     const onCamera = jest.fn();
     const onFile = jest.fn();
-    const onStatus = jest.fn();
     const onBilateral = jest.fn();
     const focusSpy = jest.spyOn(TextInput.prototype, 'focus');
     const screen = await render(
@@ -437,8 +431,7 @@ describe('MessageComposer', () => {
         onAlbum={onAlbum}
         onCamera={onCamera}
         onFile={onFile}
-        onStatus={onStatus}
-        onBilateral={onBilateral}
+          onBilateral={onBilateral}
       />,
     );
 
@@ -447,8 +440,39 @@ describe('MessageComposer', () => {
     expect(screen.getByText('相册')).toBeTruthy();
     expect(screen.getByText('拍照')).toBeTruthy();
     expect(screen.getByText('文件')).toBeTruthy();
-    expect(screen.getByText('沟通状态')).toBeTruthy();
+    expect(screen.queryByText('沟通状态')).toBeNull();
     expect(screen.getByText('双边沟通')).toBeTruthy();
+    // 四个按钮对称 2×2：等宽 47%–48%、行内 gap 12、居中对齐
+    const toolbarLabels = ['相册', '拍照', '文件', '双边沟通'];
+    const widths = toolbarLabels.map((label) => {
+      const style = StyleSheet.flatten(
+        screen.getByLabelText(label).props.style,
+      ) as { width?: string };
+      return Number.parseFloat(String(style.width));
+    });
+    widths.forEach((width) => {
+      expect(width).toBeGreaterThanOrEqual(47);
+      expect(width).toBeLessThanOrEqual(48);
+    });
+    expect(new Set(widths).size).toBe(1);
+    const rowStyles = toolbarLabels.map(
+      (label) =>
+        StyleSheet.flatten(screen.getByLabelText(label).parent?.props.style) as {
+          gap?: number;
+          justifyContent?: string;
+        },
+    );
+    rowStyles.forEach((rowStyle) => {
+      expect(rowStyle.gap).toBe(12);
+      expect(rowStyle.justifyContent).toBe('center');
+    });
+    // 前两项同行、后两项同行，且两行不同
+    const parents = toolbarLabels.map(
+      (label) => screen.getByLabelText(label).parent,
+    );
+    expect(parents[0]).toBe(parents[1]);
+    expect(parents[2]).toBe(parents[3]);
+    expect(parents[0]).not.toBe(parents[2]);
     expect(screen.queryByText('情感胶囊')).toBeNull();
     // Ensure '+' never turns into '×' (close)
     expect(screen.getByLabelText('更多操作')).toBeTruthy();
@@ -466,14 +490,11 @@ describe('MessageComposer', () => {
     await fireEvent.press(screen.getByLabelText('更多操作'));
     await fireEvent.press(screen.getByText('文件'));
     await fireEvent.press(screen.getByLabelText('更多操作'));
-    await fireEvent.press(screen.getByText('沟通状态'));
-    await fireEvent.press(screen.getByLabelText('更多操作'));
     await fireEvent.press(screen.getByText('双边沟通'));
 
     expect(onAlbum).toHaveBeenCalledTimes(1);
     expect(onCamera).toHaveBeenCalledTimes(1);
     expect(onFile).toHaveBeenCalledTimes(1);
-    expect(onStatus).toHaveBeenCalledTimes(1);
     expect(onBilateral).toHaveBeenCalledTimes(1);
   });
 

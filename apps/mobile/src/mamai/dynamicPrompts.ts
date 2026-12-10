@@ -1,6 +1,5 @@
 export interface DynamicPromptInput {
   hasQuotedMessage?: boolean;
-  partnerStatusKind?: string | null;
   partnerName?: string;
   serverPrompts?: string[] | null;
   variantIndex?: number;
@@ -88,7 +87,6 @@ export function resolveDayPeriod(
 
 export function pickDynamicMaMaiPrompts({
   hasQuotedMessage = false,
-  partnerStatusKind = null,
   serverPrompts = null,
   variantIndex = 0,
   now = new Date(),
@@ -108,12 +106,6 @@ export function pickDynamicMaMaiPrompts({
   } else {
     const poolIdx = variantIndex % periodSets.length;
     chosen = [...periodSets[poolIdx]];
-  }
-
-  if (partnerStatusKind === 'coolDown' && variantIndex % 2 === 0) {
-    chosen[0] = 'TA 现在需要冷静一下，我在等的时候怎么安顿自己的焦虑？';
-  } else if (partnerStatusKind === 'unavailable' && variantIndex % 2 === 0) {
-    chosen[0] = 'TA 这会儿暂时抽不开身，先陪我聊聊别的事情分散一下注意吧';
   }
 
   return chosen.slice(0, 3);

@@ -26,7 +26,6 @@ import {
   initialMessages,
   initialMyStatusCard,
   initialPartnerStatusCard,
-  initialStatus,
 } from './fixtures';
 import type {
   CapsuleVoiceAudio,
@@ -34,7 +33,6 @@ import type {
   EmotionKey,
   MaMaiMessage,
   MemoryEntry,
-  PartnerStatus,
   StatusCard,
 } from './types';
 import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
@@ -83,9 +81,6 @@ interface PrototypeContextValue {
   composerDraft: string;
   setComposerDraft: (value: string) => void;
   sendComposerDraft: () => void;
-  partnerStatus: PartnerStatus;
-  setPartnerStatus: (status: PartnerStatus) => void;
-  clearPartnerStatus: () => void;
   privateInput: string;
   setPrivateInput: (value: string) => void;
   voiceReflection: PrivateReflection | null;
@@ -304,7 +299,6 @@ export function PrototypeProvider({
   const [capsuleSent, setCapsuleSent] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [composerDraft, setComposerDraft] = useState('');
-  const [partnerStatus, setPartnerStatus] = useState<PartnerStatus>(initialStatus);
   const [privateInput, setPrivateInput] = useState('');
   const [voiceReflection, setVoiceReflection] = useState<PrivateReflection | null>(
     null,
@@ -722,10 +716,6 @@ export function PrototypeProvider({
     [memorySync, refreshCommonMemories, statusSync],
   );
 
-  const clearPartnerStatus = useCallback(() => {
-    setPartnerStatus({ kind: 'available', expiresAt: '未设置' });
-  }, []);
-
   const transferDraft = useCallback((draft: string) => {
     setComposerDraft(draft);
   }, []);
@@ -789,9 +779,6 @@ export function PrototypeProvider({
       composerDraft,
       setComposerDraft,
       sendComposerDraft,
-      partnerStatus,
-      setPartnerStatus,
-      clearPartnerStatus,
       privateInput,
       setPrivateInput,
       voiceReflection,
@@ -818,7 +805,6 @@ export function PrototypeProvider({
       capsuleResult,
       capsuleSent,
       cardNote,
-      clearPartnerStatus,
       commonMemories,
       commonMemorySyncState,
       composerDraft,
@@ -831,7 +817,6 @@ export function PrototypeProvider({
       mamaiUnread,
       markMaMaiRead,
       messages,
-      partnerStatus,
       partnerStatusCard,
       primaryTags,
       privateInput,

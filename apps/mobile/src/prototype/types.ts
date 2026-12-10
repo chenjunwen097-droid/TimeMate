@@ -17,12 +17,6 @@ export type EmotionKey =
   | 'other';
 
 export type MessageAuthor = 'me' | 'partner';
-export type CommunicationStatusKind =
-  | 'available'
-  | 'coolDown'
-  | 'unavailable'
-  | 'replyBy';
-
 export interface Emotion {
   key: EmotionKey;
   label: string;
@@ -36,11 +30,6 @@ export interface ChatMessage {
   author: MessageAuthor;
   text: string;
   time: string;
-}
-
-export interface PartnerStatus {
-  kind: CommunicationStatusKind;
-  expiresAt: string;
 }
 
 export interface StatusCard {

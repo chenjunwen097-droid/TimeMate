@@ -15,10 +15,10 @@ import type { TimeMateTheme } from '@/theme/themeTokens';
 const OTHER_OPTION_KEY = '__other__';
 
 export function MaMaiTableView({ table }: { table: MaMaiTableBlock }) {
-  const { isDark, colors: themeColors, theme } = useTheme();
+  const { colors: themeColors, theme } = useTheme();
   const styles = useMemo(
-    () => createStyles(themeColors, isDark, theme),
-    [themeColors, isDark, theme],
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
   );
   if (!table.headers.length || !table.rows.length) return null;
   return (
@@ -76,10 +76,10 @@ export function MaMaiQuestionGroupView({
   disabled?: boolean;
   onSubmitAnswers: (formattedText: string) => void;
 }) {
-  const { isDark, colors: themeColors, theme } = useTheme();
+  const { colors: themeColors, theme } = useTheme();
   const styles = useMemo(
-    () => createStyles(themeColors, isDark, theme),
-    [themeColors, isDark, theme],
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
   );
   const [selectedByQ, setSelectedByQ] = useState<Record<string, string[]>>({});
   const [otherTextByQ, setOtherTextByQ] = useState<Record<string, string>>({});
@@ -282,10 +282,10 @@ export function MaMaiDraftCardsView({
   draftCards: MaMaiDraftCard[];
   onFill: (text: string) => void;
 }) {
-  const { isDark, colors: themeColors, theme } = useTheme();
+  const { colors: themeColors, theme } = useTheme();
   const styles = useMemo(
-    () => createStyles(themeColors, isDark, theme),
-    [themeColors, isDark, theme],
+    () => createStyles(themeColors, theme),
+    [themeColors, theme],
   );
   if (!draftCards.length) return null;
   return (
@@ -327,29 +327,31 @@ export function MaMaiDraftCardsView({
   );
 }
 
-const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme) =>
+const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   StyleSheet.create({
     tableCard: {
       marginTop: spacing.x2,
       borderRadius: 12,
       overflow: 'hidden',
-      backgroundColor: isDark ? 'rgba(26, 22, 19, 0.72)' : 'rgba(255, 250, 244, 0.85)',
+      // v4 fixup（票06同规）：气泡内卡走 nested 凹槽 + border.subtle，深浅同步
+      backgroundColor: theme.surface.nested,
       borderWidth: 1,
-      borderColor: colors.glassBorder,
+      borderColor: theme.border.subtle,
     },
     tableHeaderRow: {
       flexDirection: 'row',
       backgroundColor: colors.amberSoft,
       borderBottomWidth: 1,
-      borderBottomColor: colors.glassBorder,
+      borderBottomColor: theme.border.subtle,
     },
     tableRow: {
       flexDirection: 'row',
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.line,
+      borderBottomColor: theme.border.subtle,
     },
     tableRowAlt: {
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.02)' : 'rgba(217, 154, 78, 0.04)',
+      backgroundColor:
+        theme.mode === 'dark' ? 'rgba(255, 255, 255, 0.02)' : 'rgba(217, 154, 78, 0.04)',
     },
     tableCell: {
       flex: 1.4,
@@ -362,7 +364,7 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
     },
     tableCellBorder: {
       borderLeftWidth: StyleSheet.hairlineWidth,
-      borderLeftColor: colors.line,
+      borderLeftColor: theme.border.subtle,
     },
     tableHeaderText: {
       color: colors.amberAccentText,
@@ -383,9 +385,10 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
     questionGroupCard: {
       marginTop: spacing.x2,
       borderRadius: 14,
-      backgroundColor: isDark ? 'rgba(26, 22, 19, 0.74)' : 'rgba(255, 250, 244, 0.85)',
+      // v4 fixup（票06同规）：气泡内卡走 nested 凹槽 + border.subtle，深浅同步
+      backgroundColor: theme.surface.nested,
       borderWidth: 1,
-      borderColor: colors.glassBorder,
+      borderColor: theme.border.subtle,
       padding: spacing.x3,
       gap: spacing.x3,
     },
@@ -395,7 +398,7 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
     questionBlockDivider: {
       paddingTop: spacing.x2,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.line,
+      borderTopColor: theme.border.subtle,
     },
     questionHeader: {
       flexDirection: 'row',
@@ -433,9 +436,10 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
       paddingHorizontal: spacing.x2,
       paddingVertical: 8,
       borderRadius: 10,
-      backgroundColor: colors.surfaceRaised,
+      // v4 fixup：nested 卡内可点选项抬一层走 L1
+      backgroundColor: theme.surface.l1,
       borderWidth: 1,
-      borderColor: colors.line,
+      borderColor: theme.border.subtle,
     },
     optionRowActive: {
       backgroundColor: colors.amberSoft,
@@ -478,8 +482,9 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
       minHeight: 40,
       borderRadius: 10,
       borderWidth: 1,
-      borderColor: colors.warmBorder,
-      backgroundColor: colors.glassSurfaceStrong,
+      borderColor: theme.border.subtle,
+      // v4 fixup：nested 卡内输入面走 L1（与票06输入框同规）
+      backgroundColor: theme.surface.l1,
       paddingHorizontal: spacing.x3,
       paddingVertical: 8,
       color: colors.ink,

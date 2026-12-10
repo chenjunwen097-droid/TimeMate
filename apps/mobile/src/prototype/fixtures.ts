@@ -4,7 +4,6 @@ import type {
   MaMaiMessage,
   MemoryEntry,
   MessageNotification,
-  PartnerStatus,
   StatusCard,
 } from './types';
 
@@ -55,11 +54,6 @@ export const initialMessages: ChatMessage[] = [
     time: '19:48',
   },
 ];
-
-export const initialStatus: PartnerStatus = {
-  kind: 'replyBy',
-  expiresAt: '今天 21:30',
-};
 
 export const initialMyStatusCard: StatusCard = {
   id: 'status-me-current',

@@ -4,7 +4,6 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import type { Couple } from '@/api/couples';
 import { createMaMaiTransport } from '@/api/mamai';
-import { createPartnerStatusTransport } from '@/api/partnerStatus';
 import { createPrivateVentTransport } from '@/api/privateVent';
 import { createResponseGuidanceTransport } from '@/api/responseGuidance';
 import { useAuth } from '@/auth/AuthContext';
@@ -81,10 +80,6 @@ function LiveConversation({
     () => createResponseGuidanceTransport(request),
     [request],
   );
-  const statusTransport = useMemo(
-    () => createPartnerStatusTransport(request),
-    [request],
-  );
   const mamaiTransport = useMemo(
     () => createMaMaiTransport(request, accessToken),
     [accessToken, request],
@@ -131,7 +126,6 @@ function LiveConversation({
       <ConversationScreen
         transport={transport}
         guidanceTransport={guidanceTransport}
-        statusTransport={statusTransport}
         mamaiTransport={mamaiTransport}
         privateVentTransport={privateVentTransport}
         currentUserId={currentUserId}

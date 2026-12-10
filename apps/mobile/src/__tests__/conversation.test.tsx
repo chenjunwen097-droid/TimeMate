@@ -327,14 +327,17 @@ describe('Couple Conversation', () => {
     );
   });
 
-  it('opens the compact add menu with album, camera, file, and status', async () => {
+  it('opens the compact add menu with album, camera, file, and bilateral, without communication status', async () => {
     const screen = await renderConversation(createTransport());
     await fireEvent.press(screen.getByLabelText('更多操作'));
 
     expect(await screen.findByText('相册')).toBeTruthy();
     expect(screen.getByText('拍照')).toBeTruthy();
     expect(screen.getByText('文件')).toBeTruthy();
-    expect(screen.getByText('沟通状态')).toBeTruthy();
+    expect(screen.queryByText('沟通状态')).toBeNull();
+    expect(screen.getByText('双边沟通')).toBeTruthy();
+    expect(screen.queryByText('当前没有设置沟通状态')).toBeNull();
+    expect(screen.queryByText('调整')).toBeNull();
     expect(screen.queryByText('图片')).toBeNull();
     expect(screen.queryByText('视频')).toBeNull();
     expect(screen.queryByText('表情')).toBeNull();
@@ -951,9 +954,10 @@ describe('Couple Conversation', () => {
     );
 
     expect(await screen.findByText('你们已连接彼此')).toBeTruthy();
+    expect(screen.getByText('发一句你好吧')).toBeTruthy();
     expect(
-      screen.getByText('发一句你好，或者在上方设置你此刻的沟通状态吧'),
-    ).toBeTruthy();
+      screen.queryByText('发一句你好，或者在上方设置你此刻的沟通状态吧'),
+    ).toBeNull();
   });
 
   it('supports inviting and entering bilateral communication with MaMai neutral relay confirmation', async () => {
