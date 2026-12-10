@@ -117,7 +117,8 @@ export default function CapsuleResultScreen() {
       if (typeof router.dismissAll === 'function') {
         router.dismissAll();
       }
-      router.replace('/');
+      // 回流到漂流瓶海：新寄出的胶囊在「我寄出的」里出现。
+      router.replace('/emotion/capsule');
     } catch {
       setSentSnapshot(null);
       setSealedToast(false);

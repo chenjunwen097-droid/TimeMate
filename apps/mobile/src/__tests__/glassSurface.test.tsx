@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react-native';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { GlassCard } from '@/components/ui/GlassCard';
 import { GlassSurface } from '@/components/ui/GlassSurface';
@@ -137,5 +137,85 @@ describe('GlassSurface (P2, ui.md §6)', () => {
     );
     expect(view.getByTestId('card-legacy')).toBeTruthy();
     expect(view.getByText('legacy')).toBeTruthy();
+  });
+
+  it('L2/L3 content View defaults to width 100% without flex:1 (round-2 §二)', async () => {
+    // 旧实现内层默认 flex:1，外部未写死 height 时 Yoga 会 flexBasis:0
+    // 把探索页「沉浸房间」/「共同回忆」与我的页资料卡压成 2px 细线。
+    const view = await render(
+      <GlassSurface theme={DARK_THEME} level={2} testID="surface-noflex">
+        <Text>no flex</Text>
+      </GlassSurface>,
+    );
+    const tree = view.toJSON() as unknown as Record<string, unknown>;
+    const nodes: { props?: Record<string, unknown> }[] = [];
+    const walk = (n: unknown): void => {
+      if (!n || typeof n !== 'object') return;
+      const rec = n as { props?: Record<string, unknown>; children?: unknown[] };
+      nodes.push(rec);
+      if (Array.isArray(rec.children)) rec.children.forEach(walk);
+    };
+    walk(tree);
+    const flat = (s: unknown): Record<string, unknown> =>
+      (StyleSheet.flatten(s as never) as Record<string, unknown>) ?? {};
+    const inner = nodes
+      .map((n) => flat(n.props?.style))
+      .find((s) => s.backgroundColor === DARK_THEME.surface.l2);
+    expect(inner).toBeDefined();
+    expect(inner?.width).toBe('100%');
+    expect(inner?.flex).toBeUndefined();
+    expect(inner?.overflow).toBe('hidden');
+    // 135° 镜面描边必须带 locations [0, 0.38, 1]（§五.2）
+    const gradient = nodes.find(
+      (n) => JSON.stringify(n.props?.locations) === JSON.stringify([0, 0.38, 1]),
+    );
+    expect(gradient).toBeDefined();
+    // 外层只承载阴影，绝不能带 overflow:'hidden'（否则 iOS 裁掉阴影）
+    const outerStyle = flat(view.getByTestId('surface-noflex').props.style);
+    expect(outerStyle.overflow).not.toBe('hidden');
+    expect(outerStyle.shadowOpacity).toBe(DARK_THEME.shadow.card.shadowOpacity);
+  });
+
+  it('fillHeight adds flex:1 to the inner View, GlassCard passes it through', async () => {
+    const innerFlexOf = (root: unknown): unknown => {
+      const inners: Record<string, unknown>[] = [];
+      const walk = (n: unknown): void => {
+        if (!n || typeof n !== 'object') return;
+        const rec = n as { props?: { style?: unknown }; children?: unknown[] };
+        const s = rec.props?.style;
+        if (s) {
+          const f = StyleSheet.flatten(s as never) as Record<string, unknown>;
+          if (f?.backgroundColor === DARK_THEME.surface.l2) inners.push(f);
+        }
+        if (Array.isArray(rec.children)) rec.children.forEach(walk);
+      };
+      walk(root);
+      expect(inners).toHaveLength(1);
+      return inners[0]?.flex;
+    };
+
+    const fillView = await render(
+      <GlassSurface theme={DARK_THEME} level={3} fillHeight>
+        <Text>fill</Text>
+      </GlassSurface>,
+    );
+    expect(innerFlexOf(fillView.toJSON())).toBe(1);
+
+    const noFillView = await render(
+      <GlassSurface theme={DARK_THEME} level={2}>
+        <Text>nofill</Text>
+      </GlassSurface>,
+    );
+    expect(innerFlexOf(noFillView.toJSON())).toBeUndefined();
+
+    const cardView = await render(
+      <ThemeProvider>
+        <GlassCard level={2} fillHeight testID="card-fill">
+          <Text>card fill</Text>
+        </GlassCard>
+      </ThemeProvider>,
+    );
+    expect(innerFlexOf(cardView.toJSON())).toBe(1);
+    expect(cardView.getByText('card fill')).toBeTruthy();
   });
 });

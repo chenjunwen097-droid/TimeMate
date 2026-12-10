@@ -60,7 +60,8 @@ describe('TimeMate prototype', () => {
     await fireEvent.press(screen.getByText('发布状态'));
 
     await waitFor(() => expect(screen.getByText('48 小时后')).toBeTruthy());
-    expect(screen.getByText('回忆 4')).toBeTruthy();
+    // 初始回忆 6 条（3 条原有 + 3 条漂流瓶海演示胶囊）+ 新发布 1 条 = 7。
+    expect(screen.getByText('回忆 7')).toBeTruthy();
   });
 
   it('loads, refreshes, and publishes Status Cards through the shared transport', async () => {

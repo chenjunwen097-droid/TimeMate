@@ -1,6 +1,8 @@
 /**
  * TimeMate 全局 UI 设计规范的主题数据源（P1）。
- * 来源：timemate_ui.md 第五节，逐字落地，未改色值。
+ * 第二轮打磨（timemate_ui__1.md §五/§六）：border.specular 按 §五.2 更新、
+ * dollLights/dollBreathDurations 按 §六新表更新、新增 bg.ambientOrbs /
+ * hero / shadow.row；浅色 surface.l2 提亮至 rgba(255,252,248,0.84)。
  *
  * 与旧 `theme.ts` 的关系（过渡期双轨并行）：
  * - 新规范是唯一事实来源：`DARK_THEME` / `LIGHT_THEME`（`TimeMateTheme`）。
@@ -30,6 +32,12 @@ export interface TimeMateTheme {
   bg: {
     baseGradient: [string, string];
     orbs: { color: string; opacity: number }[];
+    /**
+     * 第二轮打磨 §五.1：全局根背景氛围光球（AmbientBackground.tsx 渲染）。
+     * 与旧 bg.orbs（私聊页气泡光晕用）分开：cx/cy/r 为 0–1 的归一化坐标，
+     * 深色右上/中右/底部拖底，浅色右上/中左/右下。
+     */
+    ambientOrbs: { color: string; opacity: number; cx: number; cy: number; r: number }[];
     chatOrbOpacityScale: number;
   };
   surface: {
@@ -70,9 +78,18 @@ export interface TimeMateTheme {
     outlineBtnBg: string;
     outlineBtnBorder: string;
     outlineBtnText: string;
-    tabActive: [string, string];
+    /** 第二轮打磨 §五.5：Tab 选中胶囊三段琥珀/蜂蜜渐变（原两段，中间段为两端内插）。 */
+    tabActive: [string, string, string];
     sectionBar: [string, string];
     iconGlow: string;
+  };
+  /**
+   * 第二轮打磨 §五.4：深色 Hero 三段空间暖渐变（locations [0, 0.55, 1]），
+   * 供首页（B 路）引用；浅色未另行定义，沿用同模式 l3Gradient 暖色三段。
+   */
+  hero: {
+    gradient: [string, string, string];
+    locations: [number, number, number];
   };
   semantic: {
     activeText: string;
@@ -91,8 +108,21 @@ export interface TimeMateTheme {
     border: string;
   };
   dollLights: Record<DollLightState, string>;
+  /**
+   * 第二轮打磨 §六：玩偶灯语各状态呼吸时长（秒），与 dollLights 一一对应，
+   * 供灯语路（light.tsx）引用；灯语路不改 themeTokens.ts。
+   */
+  dollBreathDurations: Record<DollLightState, number>;
   shadow: {
     card: {
+      shadowColor: string;
+      shadowOpacity: number;
+      shadowRadius: number;
+      shadowOffset: { width: number; height: number };
+      elevation: number;
+    };
+    /** 第二轮打磨 §五.3：列表行暖棕微阴影（浅色 opacity 0.08 / radius 12）。 */
+    row: {
       shadowColor: string;
       shadowOpacity: number;
       shadowRadius: number;
@@ -118,6 +148,12 @@ export const DARK_THEME: TimeMateTheme = {
       { color: '#2B1D12', opacity: 0.60 },
       { color: '#805B37', opacity: 0.40 },
     ],
+    // §五.1 深色：右上 #4A331E(0.78)、中右 #382515(0.65)、底部 TabBar 拖底 #805B37(0.52)
+    ambientOrbs: [
+      { color: '#4A331E', opacity: 0.78, cx: 0.85, cy: 0.10, r: 0.55 },
+      { color: '#382515', opacity: 0.65, cx: 0.90, cy: 0.45, r: 0.45 },
+      { color: '#805B37', opacity: 0.52, cx: 0.50, cy: 1.05, r: 0.60 },
+    ],
     chatOrbOpacityScale: 0.35,
   },
   surface: {
@@ -139,10 +175,11 @@ export const DARK_THEME: TimeMateTheme = {
   },
   border: {
     subtle: 'rgba(255, 218, 170, 0.14)',
+    // §五.2 深色 135° 镜面高光（locations [0, 0.38, 1] 由 GlassSurface 下发）
     specular: [
-      'rgba(224, 200, 176, 0.56)',
-      'rgba(210, 175, 130, 0.20)',
-      'rgba(255, 210, 150, 0.09)',
+      'rgba(240, 216, 184, 0.65)',
+      'rgba(210, 175, 130, 0.18)',
+      'rgba(255, 210, 150, 0.08)',
     ],
     selected: '#E8BC7D',
     bubbleSelf: 'rgba(232, 188, 125, 0.30)',
@@ -162,7 +199,7 @@ export const DARK_THEME: TimeMateTheme = {
     outlineBtnBg: 'rgba(38, 28, 19, 0.75)',
     outlineBtnBorder: '#D9A76A',
     outlineBtnText: '#F5D6A8',
-    tabActive: ['#DDB579', '#DBB071'],
+    tabActive: ['#DDB579', '#DCB275', '#DBB071'],
     sectionBar: ['#E8BC7D', '#B28C5B'],
     iconGlow: '#FFAE52',
   },
@@ -182,15 +219,31 @@ export const DARK_THEME: TimeMateTheme = {
     rule: 'rgba(180, 120, 105, 0.35)',
     border: 'rgba(255, 245, 232, 0.25)',
   },
+  hero: {
+    // §五.4 深色 Hero 三段空间暖渐变，locations [0, 0.55, 1]
+    gradient: ['rgba(72, 52, 34, 0.86)', 'rgba(38, 26, 17, 0.90)', 'rgba(108, 74, 42, 0.78)'],
+    locations: [0, 0.55, 1],
+  },
   dollLights: {
-    home: '#F6CA86',
-    out: '#B8B2AA',
-    presleep: '#D89648',
-    sleep: '#6E85A8',
-    miss: '#F7C678',
-    lost: '#6A7A94',
-    idle: '#6DB39A',
-    dnd: '#B8788E',
+    // §六新表：灯色与模式无关（硬件灯色），深浅共用同一张表
+    home: '#FFB067',
+    out: '#6FCB9A',
+    presleep: '#7C9FD6',
+    sleep: '#E09652',
+    miss: '#FF9AB0',
+    lost: '#8E95A0',
+    idle: '#E5C38A',
+    dnd: '#A67C96',
+  },
+  dollBreathDurations: {
+    home: 5.5,
+    out: 4.2,
+    presleep: 6.5,
+    sleep: 8.0,
+    miss: 4.5,
+    lost: 6.0,
+    idle: 5.5,
+    dnd: 7.0,
   },
   shadow: {
     card: {
@@ -199,6 +252,13 @@ export const DARK_THEME: TimeMateTheme = {
       shadowRadius: 16,
       shadowOffset: { width: 0, height: 10 },
       elevation: 6,
+    },
+    row: {
+      shadowColor: '#000000',
+      shadowOpacity: 0.08,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 2,
     },
     ctaBloom: {
       shadowColor: '#F4C482',
@@ -219,11 +279,18 @@ export const LIGHT_THEME: TimeMateTheme = {
       { color: '#FCECDC', opacity: 0.72 },
       { color: '#F3D2B0', opacity: 0.80 },
     ],
+    // §五.1 浅色：右上 #F9CFA0(0.85)、中左 #FCE3C6(0.65)、右下 #F0C79C(0.82)
+    ambientOrbs: [
+      { color: '#F9CFA0', opacity: 0.85, cx: 0.85, cy: 0.08, r: 0.55 },
+      { color: '#FCE3C6', opacity: 0.65, cx: 0.10, cy: 0.45, r: 0.45 },
+      { color: '#F0C79C', opacity: 0.82, cx: 0.88, cy: 0.95, r: 0.50 },
+    ],
     chatOrbOpacityScale: 0.50,
   },
   surface: {
     l1: 'rgba(255, 249, 242, 0.76)',
-    l2: 'rgba(255, 246, 236, 0.82)',
+    // §五.3 浅色卡片底提亮至 rgba(255,252,248,0.84)
+    l2: 'rgba(255, 252, 248, 0.84)',
     l3Gradient: ['rgba(253, 243, 231, 0.88)', 'rgba(249, 233, 217, 0.80)', 'rgba(251, 227, 200, 0.84)'],
     nested: 'rgba(242, 224, 202, 0.42)',
     cornerGlow: '#FDE6CA',
@@ -240,10 +307,11 @@ export const LIGHT_THEME: TimeMateTheme = {
   },
   border: {
     subtle: 'rgba(215, 180, 140, 0.28)',
+    // §五.2 浅色 135° 镜面高光（locations [0, 0.38, 1] 由 GlassSurface 下发）
     specular: [
-      'rgba(255, 255, 253, 0.96)',
-      'rgba(255, 245, 232, 0.55)',
-      'rgba(235, 205, 175, 0.30)',
+      'rgba(255, 255, 255, 0.98)',
+      'rgba(255, 248, 238, 0.60)',
+      'rgba(230, 198, 165, 0.35)',
     ],
     selected: '#D99B52',
     bubbleSelf: 'rgba(220, 165, 95, 0.35)',
@@ -263,7 +331,7 @@ export const LIGHT_THEME: TimeMateTheme = {
     outlineBtnBg: 'rgba(255, 248, 240, 0.88)',
     outlineBtnBorder: '#D99B52',
     outlineBtnText: '#8C5319',
-    tabActive: ['#F9D18E', '#FADCA9'],
+    tabActive: ['#F9D18E', '#F9D69B', '#FADCA9'],
     sectionBar: ['#F3DDC0', '#E0B781'],
     iconGlow: '#FFCA80',
   },
@@ -283,23 +351,47 @@ export const LIGHT_THEME: TimeMateTheme = {
     rule: 'rgba(210, 145, 125, 0.42)',
     border: 'rgba(220, 195, 170, 0.40)',
   },
+  hero: {
+    // §五.4 只定义了深色 Hero 渐变；浅色沿用同模式 l3Gradient 暖色三段
+    gradient: ['rgba(253, 243, 231, 0.88)', 'rgba(249, 233, 217, 0.80)', 'rgba(251, 227, 200, 0.84)'],
+    locations: [0, 0.55, 1],
+  },
   dollLights: {
-    home: '#DF9A3E',
-    out: '#8F8880',
-    presleep: '#C77B28',
-    sleep: '#4E6B96',
-    miss: '#E39836',
-    lost: '#526482',
-    idle: '#3D9174',
-    dnd: '#9E5A72',
+    // §六新表：灯色与模式无关（硬件灯色），深浅共用同一张表
+    home: '#FFB067',
+    out: '#6FCB9A',
+    presleep: '#7C9FD6',
+    sleep: '#E09652',
+    miss: '#FF9AB0',
+    lost: '#8E95A0',
+    idle: '#E5C38A',
+    dnd: '#A67C96',
+  },
+  dollBreathDurations: {
+    home: 5.5,
+    out: 4.2,
+    presleep: 6.5,
+    sleep: 8.0,
+    miss: 4.5,
+    lost: 6.0,
+    idle: 5.5,
+    dnd: 7.0,
   },
   shadow: {
     card: {
+      // §五.3 浅色卡片暖棕阴影（已合规：#B88450 / 0.12 / 18）
       shadowColor: '#B88450',
       shadowOpacity: 0.12,
       shadowRadius: 18,
       shadowOffset: { width: 0, height: 8 },
       elevation: 3,
+    },
+    row: {
+      shadowColor: '#B88450',
+      shadowOpacity: 0.08,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 2,
     },
     ctaBloom: {
       shadowColor: '#E8A558',

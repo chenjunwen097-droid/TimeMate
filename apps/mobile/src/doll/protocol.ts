@@ -35,6 +35,18 @@ export interface DollPresenceMeta {
   matrix: readonly number[];
 }
 
+/**
+ * 第二轮打磨 §六：统一标准 5×5 对称爱心矩阵（16 颗亮灯 + 9 颗暗灯）。
+ * 8 种状态共用此矩阵，仅灯珠颜色随状态变（颜色见 theme.dollLights）。
+ */
+export const HEART_MATRIX_5X5: readonly number[] = [
+  0, 1, 0, 1, 0,
+  1, 1, 1, 1, 1,
+  1, 1, 1, 1, 1,
+  0, 1, 1, 1, 0,
+  0, 0, 1, 0, 0,
+];
+
 export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
   home: {
     state: 'home',
@@ -43,13 +55,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
     description: '暖灯常亮 · 欢迎靠近',
     ledColor: '#F3CC8E',
     breathingCurve: 'u^2.2',
-    matrix: [
-      0, 0, 1, 0, 0,
-      0, 1, 1, 1, 0,
-      1, 1, 1, 1, 1,
-      0, 1, 0, 1, 0,
-      0, 1, 1, 1, 0,
-    ],
+    matrix: HEART_MATRIX_5X5,
   },
   out: {
     state: 'out',
@@ -58,13 +64,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
     description: '柔白微光 · 离线待机',
     ledColor: '#AEA397',
     breathingCurve: 'u^2.2',
-    matrix: [
-      0, 0, 1, 0, 0,
-      0, 1, 0, 1, 0,
-      1, 0, 1, 0, 1,
-      0, 0, 1, 0, 0,
-      0, 0, 1, 0, 0,
-    ],
+    matrix: HEART_MATRIX_5X5,
   },
   presleep: {
     state: 'presleep',
@@ -73,13 +73,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
     description: '渐暗烛光 · 准备晚安',
     ledColor: '#DDA15E',
     breathingCurve: 'u^2.2',
-    matrix: [
-      0, 0, 1, 0, 0,
-      0, 1, 1, 0, 0,
-      0, 1, 1, 1, 0,
-      0, 1, 1, 1, 0,
-      0, 0, 0, 0, 0,
-    ],
+    matrix: HEART_MATRIX_5X5,
   },
   sleep: {
     state: 'sleep',
@@ -88,13 +82,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
     description: '极暗月光 · 夜间静音',
     ledColor: '#7C93B0',
     breathingCurve: 'u^2.2',
-    matrix: [
-      0, 1, 1, 0, 0,
-      1, 1, 0, 0, 0,
-      1, 1, 0, 0, 0,
-      0, 1, 1, 0, 0,
-      0, 0, 0, 0, 0,
-    ],
+    matrix: HEART_MATRIX_5X5,
   },
   miss: {
     state: 'miss',
@@ -103,13 +91,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
     description: '琥珀心跳 · 正在想你',
     ledColor: '#F3CC8E',
     breathingCurve: 'u^2.2',
-    matrix: [
-      0, 1, 0, 1, 0,
-      1, 1, 1, 1, 1,
-      1, 1, 1, 1, 1,
-      0, 1, 1, 1, 0,
-      0, 0, 1, 0, 0,
-    ],
+    matrix: HEART_MATRIX_5X5,
   },
   lost: {
     state: 'lost',
@@ -118,13 +100,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
     description: '微弱蓝调 · 等待连接',
     ledColor: '#6B84A3',
     breathingCurve: 'u^2.2',
-    matrix: [
-      0, 1, 1, 1, 0,
-      1, 0, 0, 0, 1,
-      0, 0, 1, 1, 0,
-      0, 0, 0, 0, 0,
-      0, 0, 1, 0, 0,
-    ],
+    matrix: HEART_MATRIX_5X5,
   },
   idle: {
     state: 'idle',
@@ -133,13 +109,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
     description: '浅雾呼吸 · 随时可聊',
     ledColor: '#6CA38E',
     breathingCurve: 'u^2.2',
-    matrix: [
-      0, 0, 0, 0, 0,
-      0, 1, 1, 1, 0,
-      0, 1, 1, 1, 0,
-      0, 1, 1, 1, 0,
-      0, 0, 0, 0, 0,
-    ],
+    matrix: HEART_MATRIX_5X5,
   },
   dnd: {
     state: 'dnd',
@@ -148,13 +118,7 @@ export const DOLL_PRESENCE_META: Record<DollPresenceState, DollPresenceMeta> = {
     description: '深紫静默 · 专注休息',
     ledColor: '#C9828D',
     breathingCurve: 'u^2.2',
-    matrix: [
-      0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0,
-      1, 1, 1, 1, 1,
-      0, 0, 0, 0, 0,
-      0, 0, 0, 0, 0,
-    ],
+    matrix: HEART_MATRIX_5X5,
   },
 };
 

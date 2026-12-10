@@ -103,6 +103,11 @@ export interface GlassCardProps extends PropsWithChildren {
    */
   level?: GlassLevel;
   innerOverlay?: ReactNode;
+  /**
+   * 第二轮打磨 §二：透传给 GlassSurface；为 true 时内层内容 View 才加
+   * flex:1（撑满父级高度），默认不加，避免 L2/L3 卡片塌陷。
+   */
+  fillHeight?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
@@ -116,6 +121,7 @@ export function GlassCard({
   showCornerGlow = true,
   level,
   innerOverlay,
+  fillHeight = false,
   style,
   testID,
   children,
@@ -130,6 +136,7 @@ export function GlassCard({
         theme={theme}
         level={level}
         radius={borderRadius}
+        fillHeight={fillHeight}
         style={outerStyle}
         contentStyle={contentStyle}
         testID={testID}

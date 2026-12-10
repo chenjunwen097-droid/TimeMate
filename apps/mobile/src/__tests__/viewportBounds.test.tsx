@@ -111,7 +111,6 @@ describe('Viewport bounds across non-chat and non-memories screens', () => {
   it.each<[string, () => ReactElement]>([
     ['EmotionCardScreen', () => <EmotionCardScreen />],
     ['CardPreviewScreen', () => <CardPreviewScreen />],
-    ['CapsuleScreen', () => <CapsuleScreen />],
     ['CapsuleResultScreen', () => <CapsuleResultScreen />],
     ['TagsScreen', () => <TagsScreen />],
     ['AssetsScreen', () => <AssetsScreen />],
@@ -160,5 +159,11 @@ describe('Viewport bounds across non-chat and non-memories screens', () => {
 
     const diary = await renderInsidePhoneWindow(<DiaryScreen />);
     expect(verticalScrollViewCount(diary.toJSON())).toBeGreaterThanOrEqual(1);
+  });
+
+  it('keeps CapsuleScreen vertically scrollable (drift-bottle sea, timemate_ui.md §七)', async () => {
+    // 三层海景（海面 / 浅滩 / 海底归档）超出单屏，纵向滚动是设计行为，不再套用无滚动约束。
+    const capsule = await renderInsidePhoneWindow(<CapsuleScreen />);
+    expect(verticalScrollViewCount(capsule.toJSON())).toBeGreaterThanOrEqual(1);
   });
 });

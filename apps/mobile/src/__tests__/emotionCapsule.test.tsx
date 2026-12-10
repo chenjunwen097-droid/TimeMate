@@ -54,6 +54,12 @@ describe('Emotion Capsule', () => {
       </SafeAreaProvider>,
     );
 
+    // 漂流瓶海默认展示 TA 寄来的海：演示数据海面 / 浅滩 / 海底各 1 枚。
+    expect(screen.getByText('TA 寄来的海')).toBeTruthy();
+    expect(screen.queryByText('海面很安静，等待下一枚漂来的心事')).toBeNull();
+    expect(screen.getByText('海底归档 · 沉睡着 2 枚旧胶囊')).toBeTruthy();
+
+    await fireEvent.press(screen.getByText('封存一枚新胶囊'));
     expect(screen.getByText('先录一段语音给我')).toBeTruthy();
     expect(screen.getByLabelText('语音输入情感胶囊')).toBeTruthy();
     expect(screen.getByText('按住 说话')).toBeTruthy();
@@ -94,6 +100,7 @@ describe('Emotion Capsule', () => {
       </SafeAreaProvider>,
     );
 
+    await fireEvent.press(screen.getByText('封存一枚新胶囊'));
     await fireEvent.press(screen.getByLabelText('模拟语音转写'));
     expect(screen.getByText('语音已转成文字')).toBeTruthy();
     expect(screen.getByLabelText('情感胶囊输入').props.editable).toBe(true);
@@ -171,9 +178,100 @@ describe('Emotion Capsule', () => {
       '亲爱的，最近我们都有点忙。我还是很想你，也希望忙完以后能好好听听彼此今天发生了什么。',
       9_000,
     );
-    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/emotion/capsule'));
     expect(screen.getByLabelText('胶囊状态').props.children).toBe(
       'false|||null',
     );
+  });
+
+  it('opens the unseal sheet instead of playing aloud, and returns to the shallows', async () => {
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <CapsuleScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.press(screen.getByLabelText('林屿的情感胶囊，42秒，未拆封'));
+    expect(screen.getByText('来自 林屿')).toBeTruthy();
+    expect(screen.getByText(/时长 00:42/)).toBeTruthy();
+    expect(screen.getByText('想念')).toBeTruthy();
+    expect(screen.getByText('在玩偶上听')).toBeTruthy();
+    expect(screen.getByText('在手机上听')).toBeTruthy();
+
+    // 演示胶囊没有原声音频：手机上听只给提示，不外放、不标记已听。
+    await fireEvent.press(screen.getByText('在手机上听'));
+    expect(
+      screen.getByText('这枚胶囊没有可直接播放的原声（演示数据仅含文字）'),
+    ).toBeTruthy();
+    expect(screen.getByText('在玩偶上听')).toBeTruthy();
+
+    await fireEvent.press(screen.getByText('先收起来，稍后再听'));
+    expect(screen.queryByText('在玩偶上听')).toBeNull();
+    // 拆开后退回浅滩：同一枚瓶子变为已拆封未听。
+    expect(screen.getByLabelText('林屿的情感胶囊，42秒，已拆封未听')).toBeTruthy();
+  });
+
+  it('authorizes doll playback for a bottle and shows the toast', async () => {
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <CapsuleScreen />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.press(screen.getByLabelText('林屿的情感胶囊，42秒，未拆封'));
+    await fireEvent.press(screen.getByText('在玩偶上听'));
+    await waitFor(() =>
+      expect(screen.getByText('已授权玩偶播放，5 分钟内有效')).toBeTruthy(),
+    );
+    expect(screen.queryByText('在玩偶上听')).toBeNull();
+  });
+
+  it('shows a newly sent capsule under 我寄出的', async () => {
+    function SendHarness() {
+      const { setCapsuleVoiceTranscript, sendCapsule } = usePrototype();
+      return (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="准备胶囊"
+            onPress={() => setCapsuleVoiceTranscript('这是我刚寄出的胶囊。', 12_000)}
+          >
+            <Text>准备胶囊</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="发送胶囊"
+            onPress={() => void sendCapsule()}
+          >
+            <Text>发送胶囊</Text>
+          </Pressable>
+          <CapsuleScreen />
+        </>
+      );
+    }
+
+    const screen = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <PrototypeProvider>
+          <SendHarness />
+        </PrototypeProvider>
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.press(screen.getByText('我寄出的'));
+    expect(screen.getByText('你还没有寄出胶囊，封存第一枚吧')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('准备胶囊'));
+    await fireEvent.press(screen.getByLabelText('发送胶囊'));
+    await waitFor(() =>
+      expect(screen.getByText('这是我刚寄出的胶囊。')).toBeTruthy(),
+    );
+    // sendCapsule 追加的 memory-capsule-latest 带 media.durationSeconds，
+    // 12_000ms 录音对应 12s（见 PrototypeContext.sendCapsule）。
+    expect(screen.getByText(/00:12 · .* · 已寄出/)).toBeTruthy();
   });
 });

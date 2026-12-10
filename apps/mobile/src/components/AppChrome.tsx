@@ -21,7 +21,7 @@ import {
   manualKeyboardPadding,
   useKeyboardMetrics,
 } from './keyboardOverlap';
-import { AmbientGlowField } from './LivingAmberGlow';
+import { AmbientBackground } from './AmbientBackground';
 import { BackButton } from './ui/BackButton';
 import { colors, fonts, radius, shadow, spacing, typeScale } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
@@ -46,7 +46,7 @@ export function Screen({
   style,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
-  const { isDark, colors: themeColors, gradients } = useTheme();
+  const { isDark, colors: themeColors } = useTheme();
   const keyboardMetrics = useKeyboardMetrics();
   const keyboardPadding = scroll
     ? manualKeyboardPadding(
@@ -65,22 +65,18 @@ export function Screen({
   return (
     <View style={[styles.outer, { backgroundColor: themeColors.desk }]}>
       <SafeAreaView style={styles.surface} edges={['top', 'left', 'right']}>
-        <LinearGradient
-          colors={gradients.backdrop}
-          locations={[0, 0.48, 1]}
-          style={StyleSheet.absoluteFill}
-        />
+        {/* 第二轮打磨 §五.1：全局根背景氛围光（基底 + 3 颗文档色值光团），
+            每屏底层挂载一次；silkBackdrop 的图片仍盖在其上（原有行为不变）。
+            旧的三段 gradients.backdrop + AmbientGlowField（0.45）已移除，
+            避免双重光球叠加过曝。 */}
+        <AmbientBackground />
         {silkBackdrop ? (
           <Image
             source={isDark ? HOME_BG_DARK : HOME_BG_LIGHT}
             resizeMode="cover"
             style={StyleSheet.absoluteFill}
           />
-        ) : (
-          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: 0.45 }]}>
-            <AmbientGlowField />
-          </View>
-        )}
+        ) : null}
         {scroll ? (
           <KeyboardAvoidingView
             style={[styles.surface, { paddingBottom: keyboardPadding }]}
@@ -152,7 +148,7 @@ export function PrimaryButton({
   compact,
   flex,
 }: PrimaryButtonProps) {
-  const { colors: themeColors, gradients } = useTheme();
+  const { colors: themeColors, theme } = useTheme();
   const isInk = tone === 'ink';
   const isPeach = tone === 'peach';
   const fgColor = isInk ? themeColors.ink : themeColors.amberOn;
@@ -164,7 +160,8 @@ export function PrimaryButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.primaryPressable,
-        !isInk && !isPeach && styles.primaryAmberShadow,
+        // 第二轮打磨 §五.5：琥珀 CTA 的暖金 Bloom 投影以 theme.shadow.ctaBloom 为准。
+        !isInk && !isPeach && theme.shadow.ctaBloom,
         flex && styles.flexButton,
         disabled && styles.disabled,
         pressed && !disabled && styles.primaryPressed,
@@ -185,11 +182,17 @@ export function PrimaryButton({
       >
         {!isInk && !isPeach ? (
           <LinearGradient
-            colors={gradients.amberCta}
+            // 第二轮打磨 §五.5：三段琥珀/蜂蜜渐变以新规范 theme.accent.cta 为准
+            //（与灯语/胶囊等处的 CTA 同源；旧 gradients.amberCta 不再用于此处）。
+            colors={theme.accent.cta}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={StyleSheet.absoluteFill}
           />
+        ) : null}
+        {/* 第二轮打磨 §五.5：CTA 顶部 1px 极细暖白内高光。 */}
+        {!isInk && !isPeach ? (
+          <View pointerEvents="none" style={styles.ctaTopHighlight} />
         ) : null}
         {icon ? (
           <Ionicons name={icon} size={compact ? 15 : 18} color={fgColor} />
@@ -652,16 +655,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     overflow: 'hidden',
   },
-  primaryAmberShadow: {
-    shadowColor: '#DDA15E',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.36,
-    shadowRadius: 14,
-    elevation: 6,
-  },
   primaryAmberBorder: {
     borderWidth: 1,
     borderColor: 'rgba(255, 246, 224, 0.34)',
+  },
+  // 第二轮打磨 §五.5：CTA 顶部 1px 暖白内高光（位于渐变之上、文字之下）。
+  ctaTopHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 14,
+    right: 14,
+    height: 1,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   primaryButton: {
     minHeight: 50,

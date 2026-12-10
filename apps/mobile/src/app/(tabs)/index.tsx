@@ -39,7 +39,10 @@ import { useTheme } from '@/theme/ThemeContext';
 const HERO_SCENE_DARK = require('../../../assets/home/hero-scene-dark.png');
 const HERO_SCENE_LIGHT = require('../../../assets/home/hero-scene-light.png');
 // P2：未抠图原图裁切（512×512，见 .scratch/ui-polish/p0-p1.md）。
-// 深色为均匀深底 RGB，用 lighten 融底；浅色为纯白底 RGB，用 multiply 融底。
+// V2：深色三张实体图（小熊/日记本/台灯）已外围连通域软羽化去底
+// （RGBA，底色透明，五官完整；原图备份见 .scratch/ui-polish-v2/
+// asset-backup/），深色用 normal；情感胶囊深色仍为均匀深底 RGB，
+// 用 lighten 融底；浅色四张为纯白底 RGB，用 multiply 融底。
 // 旧的硬阈值抠图 PNG/WebP 已删除。
 const ARTIFACT_DOLL_BEAR_LAMP = require('../../../assets/home/artifact-doll-bear-lamp-light.png');
 const ARTIFACT_DOLL_BEAR_LAMP_DARK = require('../../../assets/home/artifact-doll-bear-lamp-dark.png');
@@ -60,6 +63,11 @@ const quickEntries: readonly {
   /** timemate_agent.md 推荐的深色光晕透明度（小熊/胶囊/台灯 0.22，日记 0.18）。 */
   glowOpacity: number;
   breathing: boolean;
+  /**
+   * V2：深色模式下三个不透明实体图标（小熊/日记本/台灯）已外围羽化去底，
+   * 用 normal 保留五官；半透明玻璃发光体情感胶囊保留 lighten。
+   */
+  blendDark: 'normal' | 'lighten';
 }[] = [
   {
     title: '玩偶灯语',
@@ -70,6 +78,7 @@ const quickEntries: readonly {
     glowColor: '#FFAE52',
     glowOpacity: 0.22,
     breathing: true,
+    blendDark: 'normal',
   },
   {
     title: '情感胶囊',
@@ -80,6 +89,7 @@ const quickEntries: readonly {
     glowColor: '#FFC270',
     glowOpacity: 0.22,
     breathing: true,
+    blendDark: 'lighten',
   },
   {
     title: '私密日记',
@@ -89,6 +99,7 @@ const quickEntries: readonly {
     glowColor: '#FF9E44',
     glowOpacity: 0.18,
     breathing: false,
+    blendDark: 'normal',
   },
   {
     title: '沉浸房间',
@@ -98,6 +109,7 @@ const quickEntries: readonly {
     glowColor: '#FFB864',
     glowOpacity: 0.22,
     breathing: true,
+    blendDark: 'normal',
   },
 ];
 
@@ -349,11 +361,22 @@ export default function HomeScreen() {
               <GlassCard
                 variant="secondary"
                 level={2}
-                style={[styles.statusCard, compact && styles.statusCardCompact]}
+                style={[
+                  styles.statusCard,
+                  // 双人卡半宽：横向内边距 12（而非 16），把宽度让给名字列，
+                  // 否则 3 字名字只剩约 33px 会被截成 2 字；单人卡保持 16。
+                  !isSingleStatusCard && styles.statusCardPair,
+                  compact && styles.statusCardCompact,
+                ]}
               >
                 {isSingleStatusCard ? (
                 <View style={styles.statusCardSingleRow}>
-                  <View style={styles.statusCardMain}>
+                  <View
+                    style={[
+                      styles.statusCardMain,
+                      compact && styles.statusCardMainCompact,
+                    ]}
+                  >
                     <View style={styles.statusCardTop}>
                       <UserAvatar
                         avatarKey={card.ownerAvatarKey}
@@ -410,7 +433,12 @@ export default function HomeScreen() {
               ) : (
                 <>
                   <View style={styles.statusCardPairTop}>
-                    <View style={styles.statusCardPairLead}>
+                    <View
+                      style={[
+                        styles.statusCardPairLead,
+                        compact && styles.statusCardPairLeadCompact,
+                      ]}
+                    >
                       <View style={styles.statusCardTop}>
                         <UserAvatar
                           avatarKey={card.ownerAvatarKey}
@@ -476,7 +504,10 @@ export default function HomeScreen() {
               <GlassCard
                 variant="secondary"
                 level={2}
-                style={styles.statusEmpty}
+                style={[
+                  styles.statusEmpty,
+                  compact && styles.statusEmptyCompact,
+                ]}
               >
                 {/* P4 空态：去掉旧 innerOverlay 的强光渐变/左下光斑，改用柔和均匀的 L2 玻璃底；
                     云朵图标用低饱和暖金（ui.md §4.1）。 */}
@@ -584,14 +615,16 @@ export default function HomeScreen() {
                     source={isDark ? entry.artifactDark : entry.artifactLight}
                     size={compact ? 60 : 72}
                     resizeMode="contain"
-                    // P2 无损融底：深色均匀深底用 lighten（暗底自动隐形），
-                    // 浅色纯白底用 multiply（白底自动隐形），不再用硬阈值抠图。
+                    // V2：深色三张实体图已羽化去底（normal 保五官），仅胶囊
+                    // 保留 lighten；浅色纯白底仍用 multiply 融底，不动。
                     // 尺寸保持 72（60 紧凑），agent.md 的 88–94 会超出
                     // 104 高的卡片，与标题重叠，故不采用。
-                    blendMode={isDark ? 'lighten' : 'multiply'}
+                    blendMode={isDark ? entry.blendDark : 'multiply'}
                     glowColor={isDark || entry.badge ? entry.glowColor : undefined}
                     glowOpacity={isDark ? entry.glowOpacity : 0.2}
                     breathing={entry.breathing}
+                    // V2 双层呼吸错峰：0 / 650 / 1300 / 1950ms。
+                    delayMs={idx * 650}
                   />
                 </View>
               </GlassCard>
@@ -922,6 +955,12 @@ const styles = StyleSheet.create({
   },
   heroCopy: {
     width: '62%',
+    // §五.6 孤字修正：62% 在 390 宽屏上给副标题约 188px，17 字需
+    // 195.5px，第 16 字后断行剩「态」孤字；字号改 12.5 会在
+    // 409–428 宽屏上同样孤字（16 字恰好占满一行）。maxWidth 把文本
+    // 宽锁在 178px（< 16 字 184px），断行恒为 15+2 / 14+3，
+    // 全宽度无孤字；标题 8 字 176px 仍可单行放下。
+    maxWidth: 182,
     paddingRight: 4,
     zIndex: 3,
     gap: spacing.x2,
@@ -992,21 +1031,35 @@ const styles = StyleSheet.create({
     left: -50,
     bottom: -60,
   },
+  // §三：minHeight 120 + 对称内边距 16/14，取代原来贴底的 96/8。
   statusCard: {
-    minHeight: 96,
-    padding: spacing.x2,
-    gap: 6,
+    minHeight: 120,
+    paddingHorizontal: spacing.x4,
+    paddingVertical: 14,
+    gap: 8,
   },
+  // 双人卡半宽：横向内边距 12（而非 16），把宽度让给名字列。
+  statusCardPair: {
+    paddingHorizontal: spacing.x3,
+  },
+  // compact（height<760）：单人内容高约 85 + 上下 10×2 = 105；
+  // 照片同步缩到 76，避免整页在 667 高设备上溢出。
   statusCardCompact: {
-    minHeight: 84,
+    minHeight: 100,
+    paddingVertical: 10,
+    gap: 6,
   },
   statusCardSingleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.x2,
+    justifyContent: 'space-between',
+    gap: spacing.x3,
   },
   statusCardMain: {
     flex: 1,
+    gap: 8,
+  },
+  statusCardMainCompact: {
     gap: 6,
   },
   statusHeartWrap: {
@@ -1020,20 +1073,29 @@ const styles = StyleSheet.create({
   },
   statusCardPairTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 8,
   },
   statusCardPairLead: {
     flex: 1,
-    gap: 5,
+    gap: 8,
+  },
+  statusCardPairLeadCompact: {
+    gap: 6,
   },
   statusEmpty: {
-    minHeight: 86,
+    minHeight: 120,
     paddingHorizontal: spacing.x4,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.x3,
+  },
+  // compact 下空态保持 86：120 会把 667 高设备的第二行功能卡
+  // 顶进悬浮 TabBar 下方（实测约 31px 被遮），空态不需要 120 高。
+  statusEmptyCompact: {
+    minHeight: 86,
   },
   statusEmptyCopy: {
     flex: 1,
@@ -1060,10 +1122,13 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 1,
   },
+  // §三：右侧照片 88×88，borderRadius 14；compact 下等比缩到 76
+  //（单人内容高 85，88 在 compact 下不溢出，但为给整页留出 667 高
+  // 设备的余量仍缩小；双人照片半宽放不下 88，保持 60/52）。
   statusPhotoSingle: {
-    width: 90,
-    height: 90,
-    borderRadius: 16,
+    width: 88,
+    height: 88,
+    borderRadius: 14,
     backgroundColor: colors.surfaceRaised,
   },
   statusPhotoSingleCompact: {

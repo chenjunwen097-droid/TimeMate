@@ -1,9 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PageHeader, Screen, SectionTitle } from '@/components/AppChrome';
+import { BrightnessSlider } from '@/components/doll/BrightnessSlider';
+import { HeartMatrix } from '@/components/doll/HeartMatrix';
+import {
+  resolveBreathSeconds,
+  resolveDollLightColor,
+} from '@/components/doll/heartMatrix';
 import { BreathingAmberAura } from '@/components/LivingAmberGlow';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { useDoll } from '@/doll/DollProvider';
@@ -14,8 +20,6 @@ import {
 } from '@/doll/protocol';
 import { fonts, radius, spacing } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
-
-const BRIGHTNESS_PRESETS = [30, 68, 100] as const;
 
 /** 把 #RRGGBB 灯语色转成带透明度的同色，用于选中态圆点外环光晕。 */
 function hexWithAlpha(hex: string, alpha: number): string {
@@ -32,17 +36,40 @@ function hexWithAlpha(hex: string, alpha: number): string {
 const SELECTED_LIFTED_BG = (isDark: boolean): string =>
   isDark ? 'rgba(88, 62, 34, 0.65)' : '#FCEAD4';
 
+/** 轻拍脉冲总时长（ms）：脉冲未走完时忽略重复轻拍，避免重复发硬件事件。 */
+const PAT_GUARD_MS = 2200;
+
 export default function DollLightScreen() {
   const { isDark, colors, theme } = useTheme();
-  const { snapshot, partnerMeta, syncing, setMyPresence, setBrightness, sendPatWarmth } =
+  const { snapshot, syncing, setMyPresence, setBrightness, sendPatWarmth } =
     useDoll();
   const [selectedState, setSelectedState] = useState<DollPresenceState>(
     snapshot.myPresence,
   );
   const [feedback, setFeedback] = useState<string | null>(null);
+  // 亮度本地 state：拖动时只更新这里（灯阵实时联动），松手/节流后才同步硬件。
+  const [localBrightness, setLocalBrightness] = useState(
+    snapshot.device.brightnessPercent,
+  );
+  const slidingRef = useRef(false);
+  // 轻拍脉冲触发器：递增即触发 HeartMatrix 一次 2200ms 高亮脉冲。
+  const [pulseKey, setPulseKey] = useState(0);
+  const lastPatAtRef = useRef(0);
 
   const selectedMeta = DOLL_PRESENCE_META[selectedState];
-  const activeBrightness = snapshot.device.brightnessPercent;
+  // 灯色与呼吸时长优先读 theme（A 路已按 §六更新），旧表时自动回退 §六常量。
+  const lightColor = resolveDollLightColor(theme.dollLights, selectedState);
+  const breathSeconds = resolveBreathSeconds(
+    theme.dollBreathDurations,
+    selectedState,
+  );
+
+  // 非拖动时跟随硬件快照（例如 setBrightness 返回后），拖动中不覆盖本地值。
+  useEffect(() => {
+    if (!slidingRef.current) {
+      setLocalBrightness(snapshot.device.brightnessPercent);
+    }
+  }, [snapshot.device.brightnessPercent]);
 
   const handleSync = async () => {
     await setMyPresence(selectedState);
@@ -50,8 +77,23 @@ export default function DollLightScreen() {
   };
 
   const handlePatWarmth = async () => {
+    const now = Date.now();
+    if (now - lastPatAtRef.current < PAT_GUARD_MS) return;
+    lastPatAtRef.current = now;
+    setPulseKey((key) => key + 1);
+    // 硬件事件只发一次：视觉脉冲与 sendPatWarmth 一一对应。
     await sendPatWarmth();
     setFeedback('已轻拍传暖，TA 的玩偶正在呼吸微光');
+  };
+
+  const handleBrightnessChange = (value: number) => {
+    slidingRef.current = true;
+    setLocalBrightness(value);
+  };
+
+  const handleBrightnessCommit = (value: number) => {
+    slidingRef.current = false;
+    void setBrightness(value);
   };
 
   return (
@@ -84,67 +126,35 @@ export default function DollLightScreen() {
           style={styles.stageAura}
         />
 
-        <View
-          accessibilityLabel={`5×5 玩偶点阵预览：${selectedMeta.label}`}
-          style={[
-            styles.matrixFrame,
+        <HeartMatrix
+          matrix={selectedMeta.matrix}
+          color={lightColor}
+          breathingSeconds={breathSeconds}
+          brightnessPercent={localBrightness}
+          pulseKey={pulseKey}
+          boardColor={theme.surface.matrixBoard}
+          borderColor={theme.border.subtle}
+          offColor={theme.surface.matrixLedOff}
+          onPress={() => void handlePatWarmth()}
+          accessibilityLabel={`5×5 玩偶点阵预览：${selectedMeta.label}，轻拍传暖`}
+        />
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="轻拍传暖"
+          onPress={() => void handlePatWarmth()}
+          style={({ pressed }) => [
+            styles.patButton,
             {
-              // 深浅双模式都用深咖盘（绝不做纯白盘），暖黄灯珠才看得清。
-              backgroundColor: theme.surface.matrixBoard,
-              borderColor: theme.border.subtle,
+              backgroundColor: colors.amberSoft,
+              borderColor: 'rgba(221, 161, 94, 0.48)',
             },
+            pressed && styles.pressed,
           ]}
         >
-          <View style={styles.matrixGrid}>
-            {selectedMeta.matrix.map((lit, index) => (
-              <View key={index} style={styles.matrixCell}>
-                <View
-                  style={[
-                    styles.matrixLed,
-                    lit
-                      ? {
-                          backgroundColor: theme.dollLights[selectedState],
-                          shadowColor: theme.dollLights[selectedState],
-                          shadowOpacity: 0.85,
-                          shadowRadius: 6,
-                          shadowOffset: { width: 0, height: 0 },
-                        }
-                      : {
-                          backgroundColor: theme.surface.matrixLedOff,
-                        },
-                  ]}
-                />
-              </View>
-            ))}
-          </View>
-        </View>
-
-        <View style={styles.stageFooter}>
-          <View style={styles.stageCopy}>
-            <Text style={[styles.stageTitle, { color: theme.text.primary }]}>
-              {partnerMeta.shortLabel}
-            </Text>
-            <Text style={[styles.stageSubtitle, { color: theme.text.secondary }]}>
-              {selectedMeta.breathingCurve} 慢呼吸 · {selectedMeta.description}
-            </Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="轻拍传暖"
-            onPress={() => void handlePatWarmth()}
-            style={({ pressed }) => [
-              styles.patPill,
-              {
-                backgroundColor: colors.amberSoft,
-                borderColor: 'rgba(221, 161, 94, 0.48)',
-              },
-              pressed && styles.pressed,
-            ]}
-          >
-            <Ionicons name="sparkles" size={13} color={colors.amberAccentText} />
-            <Text style={[styles.patText, { color: colors.amberAccentText }]}>轻拍传暖</Text>
-          </Pressable>
-        </View>
+          <Ionicons name="sparkles" size={13} color={colors.amberAccentText} />
+          <Text style={[styles.patText, { color: colors.amberAccentText }]}>轻拍传暖</Text>
+        </Pressable>
       </GlassCard>
 
       <View style={styles.section}>
@@ -217,42 +227,14 @@ export default function DollLightScreen() {
         <View style={styles.brightnessHead}>
           <Text style={[styles.brightnessLabel, { color: theme.text.primary }]}>灯效亮度</Text>
           <Text style={[styles.brightnessValue, { color: theme.text.accent }]}>
-            {activeBrightness}%
+            {localBrightness}%
           </Text>
         </View>
-        <View style={styles.brightnessRow}>
-          {BRIGHTNESS_PRESETS.map((preset) => {
-            const active = Math.abs(activeBrightness - preset) <= 8;
-            return (
-              <Pressable
-                key={preset}
-                accessibilityRole="button"
-                accessibilityLabel={`亮度 ${preset}%`}
-                onPress={() => void setBrightness(preset)}
-                style={({ pressed }) => [
-                  styles.brightnessChip,
-                  {
-                    backgroundColor: active
-                      ? SELECTED_LIFTED_BG(isDark)
-                      : theme.surface.nested,
-                    borderColor: active ? theme.border.selected : theme.border.subtle,
-                    borderWidth: active ? 1.5 : 1,
-                  },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.brightnessChipText,
-                    { color: active ? theme.text.accent : theme.text.secondary },
-                  ]}
-                >
-                  {preset}%
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <BrightnessSlider
+          value={localBrightness}
+          onChange={handleBrightnessChange}
+          onCommit={handleBrightnessCommit}
+        />
       </GlassCard>
 
       {feedback ? (
@@ -336,64 +318,24 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -12,
   },
-  matrixFrame: {
-    width: 140,
-    height: 140,
-    borderRadius: 22,
-    borderWidth: 1,
-    padding: 15,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  matrixGrid: {
-    width: 110,
-    height: 110,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  matrixCell: {
-    width: 22,
-    height: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  matrixLed: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-  },
-  stageFooter: {
-    width: '100%',
+  patButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.x3,
-  },
-  stageCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  stageTitle: {
-    fontFamily: fonts.display,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  stageSubtitle: {
-    fontFamily: fonts.body,
-    fontSize: 11,
-  },
-  patPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    minHeight: 32,
+    alignSelf: 'center',
+    gap: 5,
+    paddingHorizontal: 16,
+    minHeight: 36,
     borderRadius: radius.pill,
     borderWidth: 1,
+    shadowColor: '#DDA15E',
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
   patText: {
     fontFamily: fonts.body,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
   },
   section: {
@@ -457,22 +399,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   brightnessValue: {
-    fontFamily: fonts.body,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  brightnessRow: {
-    flexDirection: 'row',
-    gap: spacing.x2,
-  },
-  brightnessChip: {
-    flex: 1,
-    minHeight: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brightnessChipText: {
     fontFamily: fonts.body,
     fontSize: 12,
     fontWeight: '700',

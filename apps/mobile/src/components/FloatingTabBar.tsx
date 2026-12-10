@@ -31,8 +31,8 @@ const tabMeta: Record<string, { label: string; icon: keyof typeof Ionicons.glyph
 export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   // P5：L2 药丸磨砂玻璃。选中胶囊渐变用 theme.accent.tabActive
-  //（token 值与 ui.md §3.4 字面值完全一致：深 #DDB579→#DBB071 /
-  // 浅 #F9D18E→#FADCA9，内字 theme.text.onTabActive）。
+  //（第二轮打磨 §五.5：三段琥珀/蜂蜜渐变，中间段为两端内插；
+  // 顶部 1px 暖白内高光 + theme.shadow.ctaBloom 暖金投影，见 slidingPill）。
   const { isDark, colors, theme } = useTheme();
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const hasPositionedRef = useRef(false);
@@ -102,14 +102,17 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarPr
         {tabBarWidth > 0 ? (
           <Reanimated.View
             pointerEvents="none"
-            style={[styles.slidingPill, pillAnimatedStyle]}
+            style={[styles.slidingPill, theme.shadow.ctaBloom, pillAnimatedStyle]}
           >
             <LinearGradient
+              // 第二轮打磨 §五.5：三段琥珀/蜂蜜渐变（theme.accent.tabActive）
               colors={theme.accent.tabActive}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={StyleSheet.absoluteFill}
             />
+            {/* 第二轮打磨 §五.5：选中胶囊顶部 1px 极细暖白内高光。 */}
+            <View pointerEvents="none" style={styles.tabPillTopHighlight} />
           </Reanimated.View>
         ) : null}
         {state.routes.map((route, index) => {
@@ -196,11 +199,17 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 16,
     overflow: 'hidden',
-    shadowColor: '#DDA15E',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    elevation: 4,
+    // 第二轮打磨 §五.5：暖金 Bloom 投影以 theme.shadow.ctaBloom 为准（行内样式）。
+  },
+  // 第二轮打磨 §五.5：选中胶囊顶部 1px 暖白内高光。
+  tabPillTopHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 8,
+    right: 8,
+    height: 1,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 250, 232, 0.6)',
   },
   tab: {
     flex: 1,

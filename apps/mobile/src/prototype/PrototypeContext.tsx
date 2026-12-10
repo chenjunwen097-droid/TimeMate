@@ -618,7 +618,12 @@ export function PrototypeProvider({
           tint: '#362622',
           favorite: false,
           hasPhoto: false,
-          media: null,
+          media: {
+            durationSeconds: Math.max(
+              1,
+              Math.round(capsuleVoiceDurationMs / 1000),
+            ),
+          },
         },
         ...current,
       ];
