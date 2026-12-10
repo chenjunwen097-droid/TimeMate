@@ -37,6 +37,8 @@ function readSource(relativePath: string): string {
 const HEART_MATRIX_PATH = 'src/components/doll/heartMatrix.ts';
 const GLOWING_HEART_PATH = 'src/components/doll/glowingHeart.ts';
 const GLOWING_HEART_TSX_PATH = 'src/components/doll/GlowingHeart.tsx';
+const BIG_HEART_PATH = 'src/doll/DollBigHeart.tsx';
+const LIGHT_PATH = 'src/app/doll/light.tsx';
 
 /**
  * 从源码中抽出顶层函数定义：名字 → 函数体起始后的源码。
@@ -246,8 +248,12 @@ describe('灯语 worklet 传递调用链（issue 03）', () => {
     expect(localCallees(functions.get('ledBrightness01') ?? '', names)).toEqual(
       expect.arrayContaining(['clampBrightnessPercent', 'pulseMultiplierAt']),
     );
+    // 票04：轻拍不再 scale 膨胀，haloScaleFor 不再调脉冲乘数。
     expect(localCallees(functions.get('haloScaleFor') ?? '', names)).toEqual(
-      expect.arrayContaining(['clampBrightnessPercent', 'pulseMultiplierAt']),
+      expect.arrayContaining(['clampBrightnessPercent']),
+    );
+    expect(localCallees(functions.get('haloScaleFor') ?? '', names)).not.toContain(
+      'pulseMultiplierAt',
     );
     expect(localCallees(functions.get('pulseMultiplierAt') ?? '', names)).toEqual(
       expect.arrayContaining(['easeOutCubic', 'easeInOutCubic']),
@@ -358,5 +364,72 @@ describe('灯语 worklet 传递调用链（issue 03）', () => {
       (name) => !isWorklet(merged.get(name) ?? ''),
     );
     expect(missing.sort()).toEqual([]);
+  });
+
+  it('DollBigHeart 每个 worklet 传递调用的函数都带 worklet 标记（票04）', () => {
+    const heartFunctions = parseFunctions(readSource(BIG_HEART_PATH));
+    expect([...heartFunctions.keys()]).toEqual(
+      expect.arrayContaining([
+        'breathGainAt',
+        'missPulseGainAt',
+        'dollHeartGainAt',
+        'patScatterLayerGainAt',
+      ]),
+    );
+    const names = new Set(heartFunctions.keys());
+    const missing: string[] = [];
+    const visited = new Set<string>();
+    const queue = [...heartFunctions.entries()]
+      .filter(([, body]) => isWorklet(body))
+      .map(([name]) => name);
+    expect(queue.length).toBeGreaterThan(0);
+    while (queue.length > 0) {
+      const name = queue.shift() as string;
+      if (visited.has(name)) continue;
+      visited.add(name);
+      for (const callee of localCallees(heartFunctions.get(name) ?? '', names)) {
+        if (!isWorklet(heartFunctions.get(callee) ?? '')) {
+          missing.push(`${name} -> ${callee}`);
+        } else if (!visited.has(callee)) {
+          queue.push(callee);
+        }
+      }
+    }
+    expect(missing.sort()).toEqual([]);
+    // useAnimatedStyle 回调直接调用的本地函数也必须带标记。
+    const bodies = extractAnimatedStyleBodies(readSource(BIG_HEART_PATH));
+    // HeartFace + ScatterLayer 两处回调。
+    expect(bodies.length).toBeGreaterThanOrEqual(2);
+    const called = new Set<string>();
+    for (const body of bodies) {
+      for (const match of body.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) {
+        if (names.has(match[1])) called.add(match[1]);
+      }
+    }
+    expect([...called]).toEqual(
+      expect.arrayContaining(['dollHeartGainAt', 'patScatterLayerGainAt']),
+    );
+    expect(
+      [...called].filter((name) => !isWorklet(heartFunctions.get(name) ?? '')),
+    ).toEqual([]);
+  });
+
+  it('灯语页 useAnimatedStyle 调用的波形函数都带 worklet 标记（票04）', () => {
+    const heartFunctions = parseFunctions(readSource(BIG_HEART_PATH));
+    const lightSource = readSource(LIGHT_PATH);
+    const lightFunctions = parseFunctions(lightSource);
+    const merged = new Map([...heartFunctions, ...lightFunctions]);
+    const bodies = extractAnimatedStyleBodies(lightSource);
+    expect(bodies.length).toBeGreaterThanOrEqual(2);
+    const called = new Set<string>();
+    for (const body of bodies) {
+      for (const match of body.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) {
+        if (merged.has(match[1])) called.add(match[1]);
+      }
+    }
+    expect([...called]).toContain('dollDotGainAt');
+    expect(
+      [...called].filter((name) => !isWorklet(merged.get(name) ?? '')),
+    ).toEqual([]);
   });
 });

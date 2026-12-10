@@ -1,0 +1,617 @@
+/**
+ * 玩偶灯语大爱心（doll-light-v5 票04）。
+ *
+ * 规格修正口径（覆盖说明书各态 L/周期在 App 预览的差异，固件仍按
+ * 说明书）：统一呼吸周期 4s、统一下限 0.15、亮度只由滑条控制；
+ * 大爱心与 8 灯点、首页胶囊共用同一呼吸时钟——本组件不自建时钟，
+ * breath/missProgress/brightness 都是页面传进来的同一 shared value。
+ * 例外：守夜全黑无光只留渐变轮廓；想念双脉是事件波形不参与同步
+ * 呼吸（双峰+保持+淡出共 8s）；待配对参与同步呼吸。
+ *
+ * 形态：心体径向渐变在边界羽化到透明 + 渐变描边晕开，无硬边、
+ * 无白圈；范围映射保留（入睡心口余烬小簇、失联散点弱光、其余
+ * 全板大光晕），在统一亮度/周期下以光晕范围区分。轻拍传暖是
+ * 呼吸氛围散光从爱心内部自然散出带拖尾：三层径向光晕错峰散出、
+ * 外层衰减更慢形成拖尾；没有光环/光波圈，也没有膨胀动画。
+ * 状态切换交叉淡入（颜色随两层不透明度插值）：常规 700ms、
+ * 想念进 300ms 出 2000ms、进余烬 2000ms、进守夜 400ms。
+ *
+ * worklet 纪律：useAnimatedStyle 回调调用的每个函数都带 'worklet'
+ * 标记（闪退教训，dollLightWorklet 守卫）。
+ */
+import { useEffect, useId, useRef, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Reanimated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import Svg, {
+  Defs,
+  Ellipse,
+  LinearGradient,
+  Path,
+  RadialGradient,
+  Stop,
+} from 'react-native-svg';
+
+import {
+  DOLL_MISS_EVENT_DURATION_MS,
+  DOLL_UNIFIED_BREATH_FLOOR,
+  type DollPresenceState,
+} from './protocol';
+
+/** 轻拍散光总时长（ms）：错峰散出 + 拖尾衰减走完。 */
+export const PAT_SCATTER_DURATION_MS = 2200;
+
+/**
+ * 散光三层（内→外）：尺寸递增、峰值递减、延迟递增。
+ * 增益函数 patScatterLayerGainAt 内以同数值计算（worklet 不读
+ * 对象数组常量），改这里必须同步改那边。
+ */
+export const PAT_SCATTER_LAYERS: readonly {
+  delayMs: number;
+  size: number;
+  peakOpacity: number;
+}[] = [
+  { delayMs: 0, size: 176, peakOpacity: 0.5 },
+  { delayMs: 300, size: 212, peakOpacity: 0.34 },
+  { delayMs: 600, size: 248, peakOpacity: 0.22 },
+];
+
+/** 光晕范围：全板 / 心口余烬 / 散点弱光 / 全黑轮廓。 */
+export type DollHeartRange = 'full' | 'ember' | 'scattered' | 'blackout';
+
+export function dollHeartRangeFor(state: DollPresenceState): DollHeartRange {
+  if (state === 'sleep') return 'ember';
+  if (state === 'lost') return 'scattered';
+  if (state === 'dnd') return 'blackout';
+  return 'full';
+}
+
+/**
+ * 状态切换交叉淡入时长（ms）：进守夜 400、进想念 300、想念出
+ * 2000、进余烬（入睡）2000、其余常规交叉淡入 700。
+ */
+export function dollHeartTransitionMs(
+  from: DollPresenceState,
+  to: DollPresenceState,
+): number {
+  if (to === 'dnd') return 400;
+  if (to === 'miss') return 300;
+  if (from === 'miss') return 2000;
+  if (to === 'sleep') return 2000;
+  return 700;
+}
+
+function clamp01(value: number): number {
+  'worklet';
+  return Math.max(0, Math.min(1, value));
+}
+
+/**
+ * 统一呼吸增益：余弦^2.2 曲线带下限 0.15（breath01 是同一呼吸
+ * 时钟的相位值），不呼吸到全黑（守夜除外）。灯点共用此函数，
+ * 与大爱心同周期、同相位、同曲线。
+ */
+export function breathGainAt(breath01: number): number {
+  'worklet';
+  const t = clamp01(breath01);
+  return (
+    DOLL_UNIFIED_BREATH_FLOOR +
+    (1 - DOLL_UNIFIED_BREATH_FLOOR) * Math.pow(t, 2.2)
+  );
+}
+
+/**
+ * 想念事件波形：双脉（0–600ms、700–1300ms 两次峰值）后常量
+ * 保持 0.45，7200–8000ms 淡回下限，8s 到点由调用方切回原状态。
+ * 大爱心主显示与想念卡灯点共用，不参与同步呼吸。
+ */
+export function missPulseGainAt(elapsedMs: number): number {
+  'worklet';
+  if (elapsedMs <= 0) return DOLL_UNIFIED_BREATH_FLOOR;
+  if (elapsedMs >= DOLL_MISS_EVENT_DURATION_MS) {
+    return DOLL_UNIFIED_BREATH_FLOOR;
+  }
+  let pulse = 0;
+  if (elapsedMs < 600) {
+    pulse = Math.sin((elapsedMs / 600) * Math.PI);
+  } else if (elapsedMs >= 700 && elapsedMs < 1300) {
+    pulse = Math.sin(((elapsedMs - 700) / 600) * Math.PI);
+  }
+  let sustain = 0.45;
+  if (elapsedMs > 7200) {
+    const fade = (elapsedMs - 7200) / 800;
+    sustain = 0.45 + (DOLL_UNIFIED_BREATH_FLOOR - 0.45) * fade;
+  }
+  return Math.max(sustain, pulse);
+}
+
+/**
+ * 大爱心增益：守夜恒 0（全黑）；想念走双脉事件波形
+ * （missProgress01 < 0 表示事件未进行，静态预览）；其余（含
+ * 待配对/失联/入睡）走统一呼吸，范围差异另由光晕范围表达。
+ */
+export function dollHeartGainAt(
+  state: DollPresenceState,
+  breath01: number,
+  missProgress01: number,
+): number {
+  'worklet';
+  if (state === 'dnd') return 0;
+  if (state === 'miss') {
+    if (missProgress01 < 0) return 0.55;
+    return missPulseGainAt(missProgress01 * DOLL_MISS_EVENT_DURATION_MS);
+  }
+  return breathGainAt(breath01);
+}
+
+/**
+ * 轻拍散光单层增益（0–peakOpacity）：内层先散出、外层错峰跟上，
+ * 峰后指数衰减且外层时间常数更大——拖尾留在外层。整体乘呼吸
+ * 氛围调制（呼吸高位散光更亮），与统一呼吸时钟同相位。
+ * elapsedMs < 0 或 ≥ 总时长恒 0。
+ */
+export function patScatterLayerGainAt(
+  layerIndex: number,
+  elapsedMs: number,
+  breath01: number,
+): number {
+  'worklet';
+  if (elapsedMs <= 0 || elapsedMs >= PAT_SCATTER_DURATION_MS) return 0;
+  // 与 PAT_SCATTER_LAYERS 同数值（worklet 内不用对象数组常量）。
+  let delayMs = 600;
+  let peakOpacity = 0.22;
+  let trailTauMs = 900;
+  if (layerIndex === 0) {
+    delayMs = 0;
+    peakOpacity = 0.5;
+    trailTauMs = 420;
+  } else if (layerIndex === 1) {
+    delayMs = 300;
+    peakOpacity = 0.34;
+    trailTauMs = 620;
+  }
+  const t = elapsedMs - delayMs;
+  if (t <= 0) return 0;
+  const riseT = clamp01(t / 520);
+  const rise = 1 - (1 - riseT) * (1 - riseT) * (1 - riseT);
+  const decay =
+    t <= 520 ? 1 : Math.exp(-(t - 520) / trailTauMs);
+  const breathingAmbience = 0.72 + 0.28 * breathGainAt(breath01);
+  return peakOpacity * rise * decay * breathingAmbience;
+}
+
+/** 范围→散光强度系数：余烬/散点收窄光晕，守夜无光。 */
+function rangeScatterFactorFor(state: DollPresenceState): number {
+  'worklet';
+  if (state === 'dnd') return 0;
+  if (state === 'sleep') return 0.35;
+  if (state === 'lost') return 0.3;
+  return 1;
+}
+
+/** 范围→心体强度系数：余烬/散点心体退后，守夜黑体全显轮廓。 */
+function rangeBodyFactorFor(state: DollPresenceState): number {
+  'worklet';
+  if (state === 'sleep') return 0.38;
+  if (state === 'lost') return 0.34;
+  return 1;
+}
+
+/** 把 #RRGGBB 解析为 [r,g,b]（渲染期渐变色计算，非 worklet）。 */
+function parseHex(hex: string): [number, number, number] | null {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return null;
+  const value = match[1];
+  return [
+    Number.parseInt(value.slice(0, 2), 16),
+    Number.parseInt(value.slice(2, 4), 16),
+    Number.parseInt(value.slice(4, 6), 16),
+  ];
+}
+
+/** 两种 #RRGGBB 按 t 线性混合（RGB 空间，渲染期用）。 */
+function mixColor(hexA: string, hexB: string, t: number): string {
+  const a = parseHex(hexA);
+  const b = parseHex(hexB);
+  if (!a || !b) return hexA;
+  const clamped = Math.max(0, Math.min(1, t));
+  const r = Math.round(a[0] + (b[0] - a[0]) * clamped);
+  const g = Math.round(a[1] + (b[1] - a[1]) * clamped);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * clamped);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
+const STAGE_SIZE = 248;
+const HEART_SIZE = 192;
+
+/** 饱满爱心路径（viewBox 200×200）：双瓣圆润、底部收尖不扎人。 */
+const HEART_PATH =
+  'M100 174 C58 141 27 113 27 74 C27 47 46 29 70 29 ' +
+  'C86 29 97 38 100 50 C103 38 114 29 130 29 ' +
+  'C154 29 173 47 173 74 C173 113 142 141 100 174 Z';
+
+/** 失联散点位置（心体坐标系内的弱光点，静态排布、呼吸调制）。 */
+const SCATTERED_DOTS: readonly { left: number; top: number; size: number }[] = [
+  { left: 52, top: 58, size: 5 },
+  { left: 84, top: 44, size: 4 },
+  { left: 118, top: 56, size: 6 },
+  { left: 140, top: 86, size: 4 },
+  { left: 66, top: 96, size: 6 },
+  { left: 100, top: 88, size: 5 },
+  { left: 92, top: 126, size: 4 },
+];
+
+export interface DollBigHeartProps {
+  /** 当前显示态（含想念事件态/守夜覆盖态）。 */
+  state: DollPresenceState;
+  /** 当前灯色（theme.dollLights[state]，说明书色相）。 */
+  color: string;
+  /** 全页共用呼吸时钟（与 8 灯点字面同一 shared value）。 */
+  breath: SharedValue<number>;
+  /** 想念事件进度 0–1，-1 表示未进行（与灯点同一 shared value）。 */
+  missProgress: SharedValue<number>;
+  /** 亮度 0.1–1，只由滑条控制（与灯点同一 shared value）。 */
+  brightness: SharedValue<number>;
+  /** 轻拍散光进度 0–1，-1 表示未进行。 */
+  patProgress: SharedValue<number>;
+  onPress?: () => void;
+  accessibilityLabel?: string;
+}
+
+interface HeartFaceProps {
+  state: DollPresenceState;
+  color: string;
+  breath: SharedValue<number>;
+  missProgress: SharedValue<number>;
+  brightness: SharedValue<number>;
+  /** 交叉淡入进度 0–1：当前层取它、上一层取 1-它。 */
+  transition: SharedValue<number>;
+  isCurrent: boolean;
+}
+
+/**
+ * 单层心面：渐变羽化心体 + 范围装饰（余烬小簇/散点/守夜轮廓）。
+ * 状态切换时新旧两层交叉淡入，颜色随不透明度在 RGB 空间过渡。
+ */
+function HeartFace({
+  state,
+  color,
+  breath,
+  missProgress,
+  brightness,
+  transition,
+  isCurrent,
+}: HeartFaceProps) {
+  const uid = useId().replace(/[^A-Za-z0-9]/g, '');
+  const bodyId = `heartBody-${uid}`;
+  const edgeId = `heartEdge-${uid}`;
+  const range = dollHeartRangeFor(state);
+
+  const faceStyle = useAnimatedStyle(() => {
+    const gain = dollHeartGainAt(state, breath.value, missProgress.value);
+    const body =
+      state === 'dnd'
+        ? 1
+        : rangeBodyFactorFor(state) *
+          (0.3 + 0.7 * gain * brightness.value);
+    const cross = isCurrent ? transition.value : 1 - transition.value;
+    return { opacity: body * cross };
+  });
+
+  const brightCore = mixColor(color, '#FFF3E0', 0.55);
+  const deepEdge = mixColor(color, '#3A1E12', 0.38);
+  // 守夜轮廓渐变：暖灰描边晕到透明，黑体之上只留一圈渐变轮廓。
+  const outlineStart = range === 'blackout' ? '#8A6A4A' : color;
+  const outlineEnd = range === 'blackout' ? '#3A2A1E' : deepEdge;
+
+  return (
+    <Reanimated.View
+      testID={isCurrent ? 'heart-body' : 'heart-body-prev'}
+      pointerEvents="none"
+      style={[
+        styles.face,
+        { shadowColor: color },
+        faceStyle,
+      ]}
+    >
+      <Svg width={HEART_SIZE} height={HEART_SIZE} viewBox="0 0 200 200">
+        <Defs>
+          <RadialGradient id={bodyId} cx="38%" cy="28%" r="78%">
+            <Stop offset="0%" stopColor={brightCore} stopOpacity={1} />
+            <Stop offset="42%" stopColor={color} stopOpacity={1} />
+            <Stop offset="78%" stopColor={color} stopOpacity={0.82} />
+            <Stop offset="100%" stopColor={color} stopOpacity={0} />
+          </RadialGradient>
+          <LinearGradient id={edgeId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <Stop offset="0%" stopColor={outlineStart} stopOpacity={0.55} />
+            <Stop offset="55%" stopColor={outlineEnd} stopOpacity={0.28} />
+            <Stop offset="100%" stopColor={outlineEnd} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        {/* 羽化外晕：宽渐变描边先晕开，心体边界不落硬线。 */}
+        <Path
+          d={HEART_PATH}
+          fill="none"
+          stroke={`url(#${edgeId})`}
+          strokeWidth={11}
+          strokeOpacity={0.35}
+        />
+        <Path
+          d={HEART_PATH}
+          fill="none"
+          stroke={`url(#${edgeId})`}
+          strokeWidth={5}
+          strokeOpacity={0.5}
+        />
+        {/* 心体：径向渐变末端透明，边界渐变羽化。 */}
+        <Path d={HEART_PATH} fill={`url(#${bodyId})`} />
+        {range === 'blackout' ? (
+          <Path
+            testID={isCurrent ? 'heart-outline' : 'heart-outline-prev'}
+            d={HEART_PATH}
+            fill="#000000"
+            stroke={`url(#${edgeId})`}
+            strokeWidth={2}
+          />
+        ) : null}
+      </Svg>
+      {range === 'ember' ? (
+        <View
+          testID={isCurrent ? 'heart-ember' : 'heart-ember-prev'}
+          pointerEvents="none"
+          style={styles.emberCluster}
+        >
+          <View style={[styles.emberDot, styles.emberDotMain, { backgroundColor: color, shadowColor: color }]} />
+          <View style={[styles.emberDot, styles.emberDotSide, { backgroundColor: color, shadowColor: color }]} />
+          <View style={[styles.emberDot, styles.emberDotSide, { backgroundColor: color, shadowColor: color }]} />
+        </View>
+      ) : null}
+      {range === 'scattered' ? (
+        <View
+          testID={isCurrent ? 'heart-scattered-dots' : 'heart-scattered-dots-prev'}
+          pointerEvents="none"
+          style={styles.scatteredDots}
+        >
+          {SCATTERED_DOTS.map((dot, index) => (
+            <View
+              key={index}
+              style={[
+                styles.scatteredDot,
+                {
+                  left: dot.left,
+                  top: dot.top,
+                  width: dot.size,
+                  height: dot.size,
+                  borderRadius: dot.size / 2,
+                  backgroundColor: color,
+                  shadowColor: color,
+                },
+              ]}
+            />
+          ))}
+        </View>
+      ) : null}
+    </Reanimated.View>
+  );
+}
+
+interface ScatterLayerProps {
+  layerIndex: number;
+  state: DollPresenceState;
+  color: string;
+  breath: SharedValue<number>;
+  missProgress: SharedValue<number>;
+  brightness: SharedValue<number>;
+  patProgress: SharedValue<number>;
+}
+
+/**
+ * 单层径向散光：常态是呼吸氛围光晕，轻拍时叠加错峰散出+拖尾。
+ * 只有不透明度变化，尺寸静态——散出感来自三层错峰而非膨胀。
+ */
+function ScatterLayer({
+  layerIndex,
+  state,
+  color,
+  breath,
+  missProgress,
+  brightness,
+  patProgress,
+}: ScatterLayerProps) {
+  const uid = useId().replace(/[^A-Za-z0-9]/g, '');
+  const glowId = `heartScatter-${uid}`;
+  const layer = PAT_SCATTER_LAYERS[layerIndex];
+
+  const layerStyle = useAnimatedStyle(() => {
+    const gain = dollHeartGainAt(state, breath.value, missProgress.value);
+    const rangeFactor = rangeScatterFactorFor(state);
+    const ambience =
+      layer.peakOpacity * 0.55 * gain * brightness.value * rangeFactor;
+    const patElapsed =
+      patProgress.value < 0
+        ? -1
+        : patProgress.value * PAT_SCATTER_DURATION_MS;
+    const pat =
+      state === 'dnd'
+        ? 0
+        : patScatterLayerGainAt(layerIndex, patElapsed, breath.value) *
+          brightness.value *
+          rangeFactor;
+    return { opacity: Math.min(1, ambience + pat) };
+  });
+
+  return (
+    <Reanimated.View
+      testID={`heart-scatter-${layerIndex}`}
+      pointerEvents="none"
+      style={[styles.scatterLayer, layerStyle]}
+    >
+      <Svg width={layer.size} height={layer.size} viewBox="0 0 248 248">
+        <Defs>
+          <RadialGradient id={glowId} cx="50%" cy="46%" r="50%">
+            <Stop offset="0%" stopColor={color} stopOpacity={0.6} />
+            <Stop offset="45%" stopColor={color} stopOpacity={0.24} />
+            <Stop offset="72%" stopColor={color} stopOpacity={0} />
+          </RadialGradient>
+        </Defs>
+        <Ellipse cx={124} cy={118} rx={120} ry={112} fill={`url(#${glowId})`} />
+      </Svg>
+    </Reanimated.View>
+  );
+}
+
+export function DollBigHeart({
+  state,
+  color,
+  breath,
+  missProgress,
+  brightness,
+  patProgress,
+  onPress,
+  accessibilityLabel,
+}: DollBigHeartProps) {
+  const transition = useSharedValue(1);
+  const [prevFace, setPrevFace] = useState<{
+    state: DollPresenceState;
+    color: string;
+  } | null>(null);
+  const shownRef = useRef({ state, color });
+
+  // 状态/颜色变化：旧层保留交叉淡出，新层按过渡时长淡入。
+  useEffect(() => {
+    const shown = shownRef.current;
+    if (shown.state === state && shown.color === color) return undefined;
+    shownRef.current = { state, color };
+    setPrevFace(shown);
+    const durationMs = dollHeartTransitionMs(shown.state, state);
+    transition.value = 0;
+    if (process.env.JEST_WORKER_ID) {
+      transition.value = 1;
+      return undefined;
+    }
+    transition.value = withTiming(1, {
+      duration: durationMs,
+      easing: Easing.inOut(Easing.cubic),
+    });
+    const timer = setTimeout(() => setPrevFace(null), durationMs + 60);
+    return () => clearTimeout(timer);
+  }, [state, color, transition]);
+
+  useEffect(
+    () => () => {
+      cancelAnimation(transition);
+    },
+    [transition],
+  );
+
+  return (
+    <Pressable
+      testID="doll-big-heart"
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? '发光大爱心，轻拍传暖'}
+      onPress={onPress}
+      style={({ pressed }) => [styles.stage, pressed && styles.pressed]}
+    >
+      {PAT_SCATTER_LAYERS.map((layer, index) => (
+        <ScatterLayer
+          key={layer.delayMs}
+          layerIndex={index}
+          state={state}
+          color={color}
+          breath={breath}
+          missProgress={missProgress}
+          brightness={brightness}
+          patProgress={patProgress}
+        />
+      ))}
+      {prevFace ? (
+        <HeartFace
+          state={prevFace.state}
+          color={prevFace.color}
+          breath={breath}
+          missProgress={missProgress}
+          brightness={brightness}
+          transition={transition}
+          isCurrent={false}
+        />
+      ) : null}
+      <HeartFace
+        state={state}
+        color={color}
+        breath={breath}
+        missProgress={missProgress}
+        brightness={brightness}
+        transition={transition}
+        isCurrent
+      />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  stage: {
+    width: STAGE_SIZE,
+    height: STAGE_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scatterLayer: {
+    position: 'absolute',
+    width: STAGE_SIZE,
+    height: STAGE_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  face: {
+    position: 'absolute',
+    width: HEART_SIZE,
+    height: HEART_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOpacity: 0.55,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  emberCluster: {
+    position: 'absolute',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  emberDot: {
+    shadowOpacity: 0.9,
+    shadowRadius: 9,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  emberDotMain: {
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+  },
+  emberDotSide: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  scatteredDots: {
+    position: 'absolute',
+    width: HEART_SIZE,
+    height: HEART_SIZE,
+  },
+  scatteredDot: {
+    position: 'absolute',
+    opacity: 0.85,
+    shadowOpacity: 0.8,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  pressed: {
+    opacity: 0.94,
+  },
+});

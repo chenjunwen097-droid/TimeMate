@@ -1,6 +1,9 @@
 /**
- * 玩偶灯语页（light.tsx）纯函数层：爱心矩阵、§六灯色/呼吸表、脉冲曲线、
- * 亮度映射与 Slider 换算。
+ * 玩偶灯语纯函数层：爱心矩阵、说明书灯色/统一呼吸表、亮度映射与
+ * Slider 换算。doll-light-v5 票04 清理旧双轨：色表与 theme.dollLights
+ * 同为说明书口径（守夜全黑），呼吸表统一 4s（App 预览口径，固件
+ * 各态周期不在此表）；大爱心/灯点波形真源在 doll/DollBigHeart.tsx，
+ * 本文件只留矩阵、亮度合成与 Slider 换算（BrightnessSlider 在用）。
  *
  * 本模块不依赖 react-native，可直接进 Jest 单元测试；标记了 'worklet' 的
  * 函数同时可被 react-native-reanimated 的 useAnimatedStyle 调用。
@@ -9,31 +12,31 @@ import { HEART_MATRIX_5X5, type DollPresenceState } from '@/doll/protocol';
 
 export { HEART_MATRIX_5X5 };
 
-/** §六新表：各状态爱心主灯色（与 theme.dollLights 同表，灯色与模式无关）。 */
+/** 说明书色表：各状态主灯色（与 theme.dollLights 同表，灯色与模式无关）。 */
 export const DOLL_LIGHT_COLORS_SPEC: Record<DollPresenceState, string> = {
   home: '#FFB067',
   out: '#6FCB9A',
   presleep: '#7C9FD6',
-  sleep: '#E09652',
+  sleep: '#FFB067',
   miss: '#FF9AB0',
-  lost: '#8E95A0',
-  idle: '#E5C38A',
-  dnd: '#A67C96',
+  lost: '#585858',
+  idle: '#FFB067',
+  dnd: '#000000',
 };
 
-/** §六新表：各状态呼吸时长（秒），与 theme.dollBreathDurations 同表。 */
+/** 统一呼吸时长（秒）：App 内 8 态统一 4s，与 theme.dollBreathDurations 同表。 */
 export const DOLL_BREATHING_SECONDS_SPEC: Record<DollPresenceState, number> = {
-  home: 5.5,
-  out: 4.2,
-  presleep: 6.5,
-  sleep: 8.0,
-  miss: 4.5,
-  lost: 6.0,
-  idle: 5.5,
-  dnd: 7.0,
+  home: 4,
+  out: 4,
+  presleep: 4,
+  sleep: 4,
+  miss: 4,
+  lost: 4,
+  idle: 4,
+  dnd: 4,
 };
 
-/** 脉冲高光：藕粉 / 暖白（§六）。 */
+/** 脉冲高光：藕粉 / 暖白。 */
 export const PULSE_HIGHLIGHT_PINK = '#FFB4C4';
 export const PULSE_HIGHLIGHT_WARM = '#FFE4B5';
 /** 脉冲总时长 2200ms：0–300ms 抬亮，300–700ms 高位微颤，700–2200ms 回落。 */
@@ -43,41 +46,31 @@ export const PULSE_TREMBLE_END_MS = 700;
 /** 脉冲峰值倍率（绝对亮度另封顶 1.0，见 ledBrightness01）。 */
 export const PULSE_PEAK_MULTIPLIER = 1.45;
 
-/** 亮度 Slider 范围与默认（§六：10%–100%，默认 68%）。 */
+/** 亮度 Slider 范围与默认（10%–100%，默认 68%）。 */
 export const BRIGHTNESS_MIN = 10;
 export const BRIGHTNESS_MAX = 100;
 export const BRIGHTNESS_DEFAULT = 68;
 
 /**
- * 颜色解析：优先用 theme.dollLights（A 路已按 §六更新到位）；
- * 若 theme 仍是旧表（home 不是 §六值），回退到本地 §六常量兜底。
+ * 颜色解析：优先用 theme.dollLights（说明书色表真源），
+ * theme 缺失时回退到本地同表常量兜底（两表同口径，不双轨）。
  */
 export function resolveDollLightColor(
   themeColors: Record<DollPresenceState, string> | undefined,
   state: DollPresenceState,
 ): string {
-  if (themeColors && themeColors.home === DOLL_LIGHT_COLORS_SPEC.home) {
-    return themeColors[state] ?? DOLL_LIGHT_COLORS_SPEC[state];
-  }
-  return DOLL_LIGHT_COLORS_SPEC[state];
+  return themeColors?.[state] ?? DOLL_LIGHT_COLORS_SPEC[state];
 }
 
 /**
- * 呼吸时长解析：优先用 theme.dollBreathDurations（A 路已按 §六更新到位）；
- * 若 theme 缺失或与 §六表不一致，回退到本地 §六常量兜底。
+ * 呼吸时长解析：优先用 theme.dollBreathDurations（统一 4s），
+ * theme 缺失时回退到本地统一表兜底。
  */
 export function resolveBreathSeconds(
   themeDurations: Record<DollPresenceState, number> | undefined,
   state: DollPresenceState,
 ): number {
-  if (
-    themeDurations &&
-    themeDurations.home === DOLL_BREATHING_SECONDS_SPEC.home &&
-    themeDurations.sleep === DOLL_BREATHING_SECONDS_SPEC.sleep
-  ) {
-    return themeDurations[state] ?? DOLL_BREATHING_SECONDS_SPEC[state];
-  }
-  return DOLL_BREATHING_SECONDS_SPEC[state];
+  return themeDurations?.[state] ?? DOLL_BREATHING_SECONDS_SPEC[state];
 }
 
 /** 5×5 矩阵点亮数。 */
@@ -164,7 +157,8 @@ export function pulseHighlightMixAt(elapsedMs: number): number {
 
 /**
  * 合成单颗 LED 的最终亮度（0–1）：
- * 亮度% × 呼吸（0.55–1.0）× 脉冲乘数，绝对值封顶 1.0。
+ * 亮度% × 呼吸（余弦^2.2、下限 0.15，v5 统一口径）× 脉冲乘数，
+ * 绝对值封顶 1.0。
  * pulseElapsedMs 为 null 表示无脉冲。
  */
 export function ledBrightness01(
@@ -174,25 +168,26 @@ export function ledBrightness01(
 ): number {
   'worklet';
   const base = clampBrightnessPercent(brightnessPercent) / 100;
-  const breath = 0.55 + 0.45 * Math.max(0, Math.min(1, breath01));
+  const breathT = Math.max(0, Math.min(1, breath01));
+  const breath = 0.15 + 0.85 * Math.pow(breathT, 2.2);
   const pulse = pulseElapsedMs == null ? 1 : pulseMultiplierAt(pulseElapsedMs);
   return Math.min(1, base * breath * pulse);
 }
 
-/** 光晕半径倍率：亮度越高光晕越大，呼吸与脉冲同步胀缩。 */
+/**
+ * 光晕半径倍率：亮度越高光晕越大、呼吸同步胀缩。
+ * v5 票04：轻拍不再 scale 膨胀，脉冲参数保留签名但不影响半径
+ * （散光拖尾只走不透明度，见 DollBigHeart.patScatterLayerGainAt）。
+ */
 export function haloScaleFor(
   brightnessPercent: number,
   breath01: number,
-  pulseElapsedMs: number | null,
+  _pulseElapsedMs: number | null,
 ): number {
   'worklet';
   const base = clampBrightnessPercent(brightnessPercent) / 100;
   const breath = Math.max(0, Math.min(1, breath01));
-  const pulseBoost =
-    pulseElapsedMs == null
-      ? 1
-      : 1 + 0.35 * ((pulseMultiplierAt(pulseElapsedMs) - 1) / (PULSE_PEAK_MULTIPLIER - 1));
-  return (0.8 + 0.45 * base) * (0.94 + 0.12 * breath) * pulseBoost;
+  return (0.8 + 0.45 * base) * (0.94 + 0.12 * breath);
 }
 
 /** 光晕不透明度：随最终亮度走，暗灯几乎无晕、亮灯晕开。 */
@@ -232,7 +227,7 @@ export function parseHexColor(hex: string): [number, number, number] | null {
   return null;
 }
 
-/** 脉冲峰值高光色：灯色向藕粉/暖白高光混合（§六）。 */
+/** 脉冲峰值高光色：灯色向藕粉/暖白高光混合。 */
 export function pulseHighlightColor(color: string): string {
   const highlight = mixHex(PULSE_HIGHLIGHT_PINK, PULSE_HIGHLIGHT_WARM, 0.5);
   return mixHex(color, highlight, 0.6);

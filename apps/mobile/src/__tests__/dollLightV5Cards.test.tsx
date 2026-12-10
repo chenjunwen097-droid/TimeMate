@@ -59,10 +59,11 @@ async function renderScreen() {
 }
 
 function heartColor(view: Awaited<ReturnType<typeof renderScreen>>): unknown {
+  // 票04：光波圈已删，大爱心当前色读心体 shadowColor（与渐变同源）。
   const style = StyleSheet.flatten(
-    view.getByTestId('heart-ripple').props.style,
-  ) as { borderColor?: unknown };
-  return style.borderColor;
+    view.getByTestId('heart-body').props.style,
+  ) as { shadowColor?: unknown };
+  return style.shadowColor;
 }
 
 describe('票03 契约层：命名 / 顺序 / 删小字与旧色表', () => {
@@ -129,11 +130,19 @@ describe('票03 契约层：命名 / 顺序 / 删小字与旧色表', () => {
       join(__dirname, '../app/doll/light.tsx'),
       'utf8',
     );
-    for (const name of ['breathGainAt', 'missPulseGainAt', 'dollDotGainAt']) {
-      const start = light.indexOf(`function ${name}(`);
+    // 票04：呼吸/双脉波形收进 DollBigHeart 与大爱心共用，灯点增益仍在页面。
+    const heart = readFileSync(
+      join(__dirname, '../doll/DollBigHeart.tsx'),
+      'utf8',
+    );
+    for (const name of ['breathGainAt', 'missPulseGainAt']) {
+      const start = heart.indexOf(`function ${name}(`);
       expect(start).toBeGreaterThanOrEqual(0);
-      expect(light.slice(start, start + 400)).toContain("'worklet';");
+      expect(heart.slice(start, start + 400)).toContain("'worklet';");
     }
+    const dotStart = light.indexOf('function dollDotGainAt(');
+    expect(dotStart).toBeGreaterThanOrEqual(0);
+    expect(light.slice(dotStart, dotStart + 400)).toContain("'worklet';");
     // 8 灯点共用同一呼吸时钟：页面只建一个 breath shared value。
     expect(light.match(/const breath = useSharedValue/g)).toHaveLength(1);
   });

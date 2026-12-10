@@ -21,14 +21,18 @@ import Reanimated, {
 
 import { PageHeader, Screen, SectionTitle } from '@/components/AppChrome';
 import { BrightnessSlider } from '@/components/doll/BrightnessSlider';
-import { GlowingHeart } from '@/components/doll/GlowingHeart';
 import { GlassCard } from '@/components/ui/GlassCard';
+import {
+  DollBigHeart,
+  PAT_SCATTER_DURATION_MS,
+  breathGainAt,
+  missPulseGainAt,
+} from '@/doll/DollBigHeart';
 import { useDoll } from '@/doll/DollProvider';
 import {
   DOLL_MISS_EVENT_DURATION_MS,
   DOLL_PRESENCE_LIST,
   DOLL_PRESENCE_META,
-  DOLL_UNIFIED_BREATH_FLOOR,
   DOLL_UNIFIED_BREATH_PERIOD_SECONDS,
   isDollPresencePressable,
   type DollPresenceState,
@@ -51,8 +55,8 @@ function hexWithAlpha(hex: string, alpha: number): string {
 const SELECTED_LIFTED_BG = (isDark: boolean): string =>
   isDark ? 'rgba(88, 62, 34, 0.65)' : '#FCEAD4';
 
-/** 轻拍脉冲总时长（ms）：脉冲未走完时忽略重复轻拍，避免重复发硬件事件。 */
-const PAT_GUARD_MS = 2200;
+/** 轻拍散光总时长（ms）：散光未走完时忽略重复轻拍，避免重复发硬件事件。 */
+const PAT_GUARD_MS = PAT_SCATTER_DURATION_MS;
 
 /**
  * 给 shared value 赋值（同 keyboardSync.assignSharedValue 先例）：
@@ -62,40 +66,9 @@ function setSharedValue(shared: SharedValue<number>, next: number): void {
   shared.value = next;
 }
 
-/**
- * 统一呼吸增益（v5 票03）：同一呼吸时钟驱动全部灯点，谷值下限 0.15，
- * 不呼吸到全黑（守夜除外）。worklet 标记必填（闪退教训）。
- */
-function breathGainAt(breath01: number): number {
-  'worklet';
-  const t = Math.max(0, Math.min(1, breath01));
-  return DOLL_UNIFIED_BREATH_FLOOR + (1 - DOLL_UNIFIED_BREATH_FLOOR) * t;
-}
-
-/**
- * 想念事件波形（v5 票03 卡片灯点；大爱心双脉在票04）：双脉
- * （0–600ms、700–1300ms 两次峰值）后常量保持，末段淡出，
- * 8s 到点由调用方切回原状态。不参与同步呼吸。
- */
-function missPulseGainAt(elapsedMs: number): number {
-  'worklet';
-  if (elapsedMs <= 0) return DOLL_UNIFIED_BREATH_FLOOR;
-  if (elapsedMs >= DOLL_MISS_EVENT_DURATION_MS) {
-    return DOLL_UNIFIED_BREATH_FLOOR;
-  }
-  let pulse = 0;
-  if (elapsedMs < 600) {
-    pulse = Math.sin((elapsedMs / 600) * Math.PI);
-  } else if (elapsedMs >= 700 && elapsedMs < 1300) {
-    pulse = Math.sin(((elapsedMs - 700) / 600) * Math.PI);
-  }
-  // 双脉后常量保持 0.45，7200–8000ms 淡回下限。
-  let sustain = 0.45;
-  if (elapsedMs > 7200) {
-    const fade = (elapsedMs - 7200) / 800;
-    sustain = 0.45 + (DOLL_UNIFIED_BREATH_FLOOR - 0.45) * fade;
-  }
-  return Math.max(sustain, pulse);
+/** 事件处理里取当前时间（组件外 helper，避开 render purity 误报）。 */
+function nowMs(): number {
+  return Date.now();
 }
 
 /**
@@ -218,8 +191,6 @@ export default function DollLightScreen() {
     snapshot.device.brightnessPercent,
   );
   const slidingRef = useRef(false);
-  // 轻拍脉冲触发器：递增即触发大爱心一次 2200ms 膨胀 + 光波。
-  const [pulseKey, setPulseKey] = useState(0);
   const lastPatAtRef = useRef(0);
   const missTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -227,6 +198,8 @@ export default function DollLightScreen() {
   // 相位（0.45）同 easing，8 灯点同步闪烁。
   const breath = useSharedValue(0.45);
   const missProgress = useSharedValue(-1);
+  // 轻拍散光进度 0–1，-1 表示未进行（大爱心三层散光拖尾）。
+  const patProgress = useSharedValue(-1);
   const brightnessShared = useSharedValue(
     snapshot.device.brightnessPercent / 100,
   );
@@ -287,6 +260,7 @@ export default function DollLightScreen() {
     () => () => {
       if (missTimerRef.current) clearTimeout(missTimerRef.current);
       cancelAnimation(missProgress);
+      cancelAnimation(patProgress);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -307,9 +281,8 @@ export default function DollLightScreen() {
       : baseState;
   const displayMeta = DOLL_PRESENCE_META[displayState];
   const baseMeta = DOLL_PRESENCE_META[baseState];
-  // 灯色与呼吸周期直读 theme 说明书表（统一 4s），不再走旧兜底表。
+  // 灯色直读 theme 说明书表；呼吸统一 4s 同一时钟，不再有各态周期。
   const lightColor = theme.dollLights[displayState];
-  const breathSeconds = theme.dollBreathDurations[displayState];
 
   const clearMissEvent = () => {
     if (missTimerRef.current) {
@@ -321,6 +294,30 @@ export default function DollLightScreen() {
     setMissActive(false);
   };
 
+  /**
+   * 想念事件本地光效：双脉亮起、不保持选中，8s 后回原状态。
+   * 想念卡与轻拍传暖共用（后端事件接线在票05）。
+   */
+  const startMissEvent = () => {
+    if (missTimerRef.current) clearTimeout(missTimerRef.current);
+    cancelAnimation(missProgress);
+    setMissActive(true);
+    if (process.env.JEST_WORKER_ID) {
+      setSharedValue(missProgress, 0.1);
+    } else {
+      setSharedValue(missProgress, 0);
+      setSharedValue(missProgress, withTiming(1, {
+        duration: DOLL_MISS_EVENT_DURATION_MS,
+        easing: Easing.linear,
+      }));
+    }
+    missTimerRef.current = setTimeout(() => {
+      missTimerRef.current = null;
+      setSharedValue(missProgress, -1);
+      setMissActive(false);
+    }, DOLL_MISS_EVENT_DURATION_MS);
+  };
+
   const handlePressState = (state: DollPresenceState) => {
     if (!isDollPresencePressable(state)) return;
     if (state === 'dnd') {
@@ -330,24 +327,7 @@ export default function DollLightScreen() {
       return;
     }
     if (state === 'miss') {
-      // 想念是事件：双脉亮起、不保持选中，8s 后回原状态。
-      if (missTimerRef.current) clearTimeout(missTimerRef.current);
-      cancelAnimation(missProgress);
-      setMissActive(true);
-      if (process.env.JEST_WORKER_ID) {
-        setSharedValue(missProgress, 0.1);
-      } else {
-        setSharedValue(missProgress, 0);
-        setSharedValue(missProgress, withTiming(1, {
-          duration: DOLL_MISS_EVENT_DURATION_MS,
-          easing: Easing.linear,
-        }));
-      }
-      missTimerRef.current = setTimeout(() => {
-        missTimerRef.current = null;
-        setSharedValue(missProgress, -1);
-        setMissActive(false);
-      }, DOLL_MISS_EVENT_DURATION_MS);
+      startMissEvent();
       setFeedback('想念已亮起，8 秒后回到原状态');
       return;
     }
@@ -363,11 +343,24 @@ export default function DollLightScreen() {
   };
 
   const handlePatWarmth = async () => {
-    const now = Date.now();
+    const now = nowMs();
     if (now - lastPatAtRef.current < PAT_GUARD_MS) return;
     lastPatAtRef.current = now;
-    setPulseKey((key) => key + 1);
-    // 硬件事件只发一次：视觉脉冲与 sendPatWarmth 一一对应。
+    // 呼吸氛围散光从爱心内部散出带拖尾（无光环/膨胀）。
+    cancelAnimation(patProgress);
+    if (process.env.JEST_WORKER_ID) {
+      setSharedValue(patProgress, 0.1);
+    } else {
+      setSharedValue(patProgress, 0);
+      setSharedValue(patProgress, withTiming(1, {
+        duration: PAT_SCATTER_DURATION_MS,
+        easing: Easing.linear,
+      }));
+    }
+    // 轻拍同时触发想念事件本地光效（大爱心藕粉双脉主显示）；
+    // 守夜中不亮起（寄存语义，后端接线在票05）。
+    if (!dndOn) startMissEvent();
+    // 硬件事件只发一次：散光与 sendPatWarmth 一一对应。
     await sendPatWarmth();
     setFeedback('已轻拍传暖，TA 的玩偶正在呼吸微光');
   };
@@ -406,11 +399,13 @@ export default function DollLightScreen() {
       />
 
       <GlassCard variant="primary" level={3} style={styles.stageCard}>
-        <GlowingHeart
+        <DollBigHeart
+          state={displayState}
           color={lightColor}
-          breathingSeconds={breathSeconds}
-          brightnessPercent={localBrightness}
-          pulseKey={pulseKey}
+          breath={breath}
+          missProgress={missProgress}
+          brightness={brightnessShared}
+          patProgress={patProgress}
           onPress={() => void handlePatWarmth()}
           accessibilityLabel={`发光大爱心预览：${displayMeta.label}，轻拍传暖`}
         />

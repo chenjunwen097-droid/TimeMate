@@ -51,30 +51,31 @@ describe('爱心点阵矩阵（§六）', () => {
   });
 });
 
-describe('§六灯色与呼吸表', () => {
+describe('说明书灯色与统一呼吸表（v5）', () => {
   it('灯色表与文档一致', () => {
     expect(DOLL_LIGHT_COLORS_SPEC).toEqual({
       home: '#FFB067',
       out: '#6FCB9A',
       presleep: '#7C9FD6',
-      sleep: '#E09652',
+      sleep: '#FFB067',
       miss: '#FF9AB0',
-      lost: '#8E95A0',
-      idle: '#E5C38A',
-      dnd: '#A67C96',
+      lost: '#585858',
+      idle: '#FFB067',
+      dnd: '#000000',
     });
   });
 
   it('呼吸时长表与文档一致', () => {
+    // v5 统一口径：App 内 8 态统一周期 4s（固件各态周期不在此表）。
     expect(DOLL_BREATHING_SECONDS_SPEC).toEqual({
-      home: 5.5,
-      out: 4.2,
-      presleep: 6.5,
-      sleep: 8.0,
-      miss: 4.5,
-      lost: 6.0,
-      idle: 5.5,
-      dnd: 7.0,
+      home: 4,
+      out: 4,
+      presleep: 4,
+      sleep: 4,
+      miss: 4,
+      lost: 4,
+      idle: 4,
+      dnd: 4,
     });
   });
 
@@ -86,8 +87,8 @@ describe('§六灯色与呼吸表', () => {
     expect(resolveDollLightColor(undefined, 'home')).toBe('#FFB067');
 
     const freshDurations = { ...DOLL_BREATHING_SECONDS_SPEC };
-    expect(resolveBreathSeconds(freshDurations, 'sleep')).toBe(8.0);
-    expect(resolveBreathSeconds(undefined, 'sleep')).toBe(8.0);
+    expect(resolveBreathSeconds(freshDurations, 'sleep')).toBe(4);
+    expect(resolveBreathSeconds(undefined, 'sleep')).toBe(4);
   });
 });
 
@@ -132,9 +133,12 @@ describe('亮度合成与光晕联动（Slider 联动纯函数）', () => {
     expect(ledBrightness01(68, 1, null)).toBeCloseTo(0.68, 6);
   });
 
-  it('呼吸谷值 0.55×，亮度随呼吸起伏', () => {
-    expect(ledBrightness01(68, 0, null)).toBeCloseTo(0.68 * 0.55, 6);
-    expect(ledBrightness01(68, 0.5, null)).toBeCloseTo(0.68 * 0.775, 6);
+  it('呼吸谷值下限 0.15、余弦^2.2 曲线（v5 统一口径）', () => {
+    expect(ledBrightness01(68, 0, null)).toBeCloseTo(0.68 * 0.15, 6);
+    expect(ledBrightness01(68, 0.5, null)).toBeCloseTo(
+      0.68 * (0.15 + 0.85 * Math.pow(0.5, 2.2)),
+      6,
+    );
   });
 
   it('脉冲峰值 1.45×，绝对亮度封顶 1.0', () => {
@@ -152,7 +156,8 @@ describe('亮度合成与光晕联动（Slider 联动纯函数）', () => {
   it('光晕半径与不透明度随亮度单调递增，脉冲时胀大', () => {
     expect(haloScaleFor(10, 1, null)).toBeLessThan(haloScaleFor(68, 1, null));
     expect(haloScaleFor(68, 1, null)).toBeLessThan(haloScaleFor(100, 1, null));
-    expect(haloScaleFor(68, 1, 300)).toBeGreaterThan(haloScaleFor(68, 1, null));
+    // v5 票04：轻拍不再 scale 膨胀，脉冲不改变光晕半径。
+    expect(haloScaleFor(68, 1, 300)).toBe(haloScaleFor(68, 1, null));
     expect(haloOpacityFor(10, 1, null)).toBeLessThan(haloOpacityFor(100, 1, null));
     expect(haloOpacityFor(68, 1, 300)).toBeGreaterThan(
       haloOpacityFor(68, 1, null),

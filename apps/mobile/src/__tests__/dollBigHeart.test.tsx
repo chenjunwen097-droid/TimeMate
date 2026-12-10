@@ -1,16 +1,34 @@
+/// <reference types="node" />
+/**
+ * doll-light-v5 票04：大爱心渐变羽化 + 轻拍散光拖尾。
+ * 规格修正覆盖旧文：App 统一呼吸 4s/下限 0.15/亮度滑条控制，
+ * 大爱心与 8 灯点共用同一呼吸时钟（字面同一 shared value）；
+ * 守夜全黑只留渐变轮廓；想念双脉主显示 8s 回原状态；入睡心口
+ * 余烬小簇、失联散点弱光（范围区分，亮度/周期统一）；边界渐变
+ * 羽化无硬边无白圈；轻拍=多层径向散光错峰+拖尾衰减，无光环/
+ * 光波圈/scale 膨胀；过渡 700/300/2000/2000/400ms；worklet 全标记。
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import DollLightScreen from '@/app/doll/light';
 import {
-  heartBodyOpacityFor,
-  heartHaloOpacityFor,
-  heartHaloScaleFor,
-  heartPatScaleAt,
-  heartRippleOpacityAt,
-  heartRippleScaleAt,
-} from '@/components/doll/glowingHeart';
+  DollBigHeart,
+  PAT_SCATTER_DURATION_MS,
+  PAT_SCATTER_LAYERS,
+  breathGainAt,
+  dollHeartGainAt,
+  dollHeartRangeFor,
+  dollHeartTransitionMs,
+  missPulseGainAt,
+  patScatterLayerGainAt,
+} from '@/doll/DollBigHeart';
 import { DollProvider } from '@/doll/DollProvider';
+import type { DollPresenceState } from '@/doll/protocol';
 import { ThemeProvider } from '@/theme/ThemeContext';
 
 jest.mock('expo-router', () => ({
@@ -22,16 +40,15 @@ const metrics = {
   insets: { top: 44, left: 0, right: 0, bottom: 34 },
 };
 
-/** 说明书 8 态色值（v5 票03 独立真源：spec 修正表）。 */
 const SPEC_COLORS: Record<string, string> = {
-  '在家': '#FFB067',
-  '出门': '#6FCB9A',
-  '睡前': '#7C9FD6',
-  '入睡': '#FFB067',
-  '想念': '#FF9AB0',
-  '失联': '#585858',
-  '待配对': '#FFB067',
-  '守夜': '#000000',
+  在家: '#FFB067',
+  出门: '#6FCB9A',
+  睡前: '#7C9FD6',
+  入睡: '#FFB067',
+  想念: '#FF9AB0',
+  失联: '#585858',
+  待配对: '#FFB067',
+  守夜: '#000000',
 };
 
 function flattenStyle(style: unknown): Record<string, unknown> {
@@ -53,80 +70,206 @@ async function renderScreen() {
   );
 }
 
-describe('玩偶灯语大爱心（v4 票07）', () => {
-  it('无技术副标题、无 5×5 点阵，单颗大爱心光效居中', async () => {
-    const view = await renderScreen();
-    expect(view.getByText('玩偶灯语')).toBeTruthy();
-    expect(view.queryByText(/WS2812/)).toBeNull();
-    expect(view.queryByText(/5×5/)).toBeNull();
-    expect(view.queryByLabelText(/点阵/)).toBeNull();
-    expect(view.getByTestId('doll-glowing-heart')).toBeTruthy();
-    expect(view.getByTestId('heart-halo')).toBeTruthy();
-    expect(view.getByTestId('heart-body')).toBeTruthy();
-    expect(view.queryByTestId('heart-glass-highlight')).toBeNull();
-    expect(view.getByTestId('heart-ripple')).toBeTruthy();
-    // v4 fixup B：左上玻璃高光椭圆与小白点已删（截图呈两个白色圈圈）；
-    // 心尖底部不得有横椭圆内反射。只剩 Halo 椭圆（cy 118）。
-    type JsonNode = {
-      props?: Record<string, unknown>;
-      children?: (JsonNode | string)[] | null;
-    };
-    const collectEllipses = (node: JsonNode | string | null, out: JsonNode[]) => {
-      if (!node || typeof node === 'string') return;
-      if (node.props?.cy != null && node.props?.rx != null) out.push(node);
-      node.children?.forEach((child) => collectEllipses(child, out));
-    };
-    const ellipses: JsonNode[] = [];
-    collectEllipses(view.toJSON() as JsonNode | null, ellipses);
-    // 只剩 Halo 类椭圆（cy>=118），左上高光（cy 48/60）与心尖底部椭圆均无。
-    const numericEllipses = ellipses.filter(
-      (node) => typeof node.props?.cy === 'number',
-    );
-    expect(numericEllipses.length).toBeGreaterThan(0);
-    expect(
-      numericEllipses.every((node) => Number(node.props?.cy) >= 118),
-    ).toBe(true);
+/** 直接渲染大爱心（失联/待配对在页面不可选，范围映射在此验）。 */
+function HeartHarness({ state, color }: { state: DollPresenceState; color: string }) {
+  const breath = useSharedValue(0.5);
+  const missProgress = useSharedValue(-1);
+  const brightness = useSharedValue(0.68);
+  const patProgress = useSharedValue(-1);
+  return (
+    <DollBigHeart
+      state={state}
+      color={color}
+      breath={breath}
+      missProgress={missProgress}
+      brightness={brightness}
+      patProgress={patProgress}
+    />
+  );
+}
+
+describe('票04 纯函数：统一呼吸 / 双脉 / 过渡 / 散光拖尾', () => {
+  it('呼吸增益余弦^2.2 带下限 0.15，不呼吸到全黑', () => {
+    expect(breathGainAt(0)).toBeCloseTo(0.15, 6);
+    expect(breathGainAt(1)).toBeCloseTo(1, 6);
+    expect(breathGainAt(0.5)).toBeCloseTo(0.15 + 0.85 * Math.pow(0.5, 2.2), 6);
+    expect(breathGainAt(-1)).toBeCloseTo(0.15, 6);
+    expect(breathGainAt(2)).toBeCloseTo(1, 6);
   });
 
-  it('真状态/想念/守夜切换大爱心色，失联/待配对不可选（v5 票03）', async () => {
+  it('想念双脉：双峰 + 常量保持 + 末段淡出，共 8s', () => {
+    const peak1 = missPulseGainAt(300);
+    const valley = missPulseGainAt(650);
+    const peak2 = missPulseGainAt(1000);
+    expect(peak1).toBeGreaterThan(0.9);
+    expect(peak2).toBeGreaterThan(0.9);
+    expect(valley).toBeLessThan(peak1);
+    expect(valley).toBeLessThan(peak2);
+    expect(missPulseGainAt(4000)).toBeCloseTo(0.45, 6);
+    expect(missPulseGainAt(7600)).toBeLessThan(0.45);
+    expect(missPulseGainAt(8000)).toBeCloseTo(0.15, 6);
+  });
+
+  it('大爱心增益：守夜恒 0、想念走双脉、其余走统一呼吸', () => {
+    expect(dollHeartGainAt('dnd', 1, 0.04)).toBe(0);
+    expect(dollHeartGainAt('home', 0, -1)).toBeCloseTo(0.15, 6);
+    expect(dollHeartGainAt('idle', 1, -1)).toBeCloseTo(1, 6);
+    expect(dollHeartGainAt('miss', 0, 300 / 8000)).toBeGreaterThan(0.9);
+  });
+
+  it('范围映射：入睡余烬小簇、失联散点、守夜全黑、其余全板', () => {
+    expect(dollHeartRangeFor('sleep')).toBe('ember');
+    expect(dollHeartRangeFor('lost')).toBe('scattered');
+    expect(dollHeartRangeFor('dnd')).toBe('blackout');
+    for (const state of ['home', 'out', 'presleep', 'miss', 'idle'] as const) {
+      expect(dollHeartRangeFor(state)).toBe('full');
+    }
+  });
+
+  it('过渡时长：交叉淡入 700 / 想念进 300 出 2000 / 进余烬 2000 / 进守夜 400', () => {
+    expect(dollHeartTransitionMs('home', 'out')).toBe(700);
+    expect(dollHeartTransitionMs('home', 'miss')).toBe(300);
+    expect(dollHeartTransitionMs('miss', 'home')).toBe(2000);
+    expect(dollHeartTransitionMs('home', 'sleep')).toBe(2000);
+    expect(dollHeartTransitionMs('home', 'dnd')).toBe(400);
+    expect(dollHeartTransitionMs('miss', 'dnd')).toBe(400);
+    expect(dollHeartTransitionMs('dnd', 'home')).toBe(700);
+    expect(dollHeartTransitionMs('sleep', 'miss')).toBe(300);
+  });
+
+  it('轻拍散光：多层错峰散出 + 外层拖尾衰减更慢，总时长内归零', () => {
+    expect(PAT_SCATTER_LAYERS.length).toBeGreaterThanOrEqual(3);
+    expect(PAT_SCATTER_DURATION_MS).toBe(2200);
+    for (let layer = 0; layer < PAT_SCATTER_LAYERS.length; layer += 1) {
+      expect(patScatterLayerGainAt(layer, 0, 0.5)).toBe(0);
+      expect(patScatterLayerGainAt(layer, PAT_SCATTER_DURATION_MS, 0.5)).toBe(0);
+      expect(patScatterLayerGainAt(layer, -100, 0.5)).toBe(0);
+    }
+    // 错峰：200ms 时内层已散出、外层未起。
+    const innerEarly = patScatterLayerGainAt(0, 200, 0.5);
+    const outerEarly = patScatterLayerGainAt(2, 200, 0.5);
+    expect(innerEarly).toBeGreaterThan(0);
+    expect(outerEarly).toBeLessThan(innerEarly);
+    // 拖尾：1800ms 时仍有余光且外层强于内层（衰减更慢）。
+    const innerTail = patScatterLayerGainAt(0, 1800, 0.5);
+    const outerTail = patScatterLayerGainAt(2, 1800, 0.5);
+    expect(innerTail).toBeGreaterThan(0);
+    expect(outerTail).toBeGreaterThan(innerTail);
+    // 呼吸氛围：同一时刻呼吸高位散光更亮。
+    expect(patScatterLayerGainAt(1, 900, 1)).toBeGreaterThan(
+      patScatterLayerGainAt(1, 900, 0),
+    );
+  });
+});
+
+describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () => {
+  it('无光波圈元素，有三层散光 + 羽化心体', async () => {
     const view = await renderScreen();
-    const rippleColor = () =>
-      flattenStyle(view.getByTestId('heart-ripple').props.style).borderColor;
-    // 系统态不可选：点按不改大爱心（初始在家）。
+    expect(view.getByTestId('doll-big-heart')).toBeTruthy();
+    expect(view.queryByTestId('heart-ripple')).toBeNull();
+    expect(view.queryByTestId('heart-halo')).toBeNull();
+    for (let layer = 0; layer < 3; layer += 1) {
+      expect(view.getByTestId(`heart-scatter-${layer}`)).toBeTruthy();
+    }
+    expect(view.getByTestId('heart-body')).toBeTruthy();
+    expect(
+      flattenStyle(view.getByTestId('heart-body').props.style).shadowColor,
+    ).toBe(SPEC_COLORS['在家']);
+  });
+
+  it('源码：渐变羽化到透明、无白描边、无 ring/ripple/scale 膨胀', () => {
+    const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
+    // 边界羽化：心体渐变末端透明 + 渐变描边（非实色硬边）。
+    expect(heart).toMatch(/stopOpacity=\{0\}/);
+    expect(heart).toMatch(/stroke=\{`url\(#/);
+    expect(heart).not.toMatch(/255,\s*255,\s*255/);
+    expect(heart).not.toMatch(/ripple/i);
+    expect(heart).not.toMatch(/\bring\b/i);
+    expect(heart).not.toMatch(/scale\s*:/);
+    expect(heart).not.toMatch(/borderWidth/);
+    // 大爱心不自建呼吸时钟：无 withRepeat 循环，breath 由页面传入。
+    expect(heart).not.toMatch(/withRepeat/);
+  });
+
+  it('同一呼吸时钟：页面只建一个 breath，大爱心与灯点字面共用同一值', () => {
+    const light = readFileSync(join(__dirname, '../app/doll/light.tsx'), 'utf8');
+    expect(light.match(/const breath = useSharedValue/g)).toHaveLength(1);
+    // 灯点（map 内一处）+ 大爱心（一处）都传 breath={breath}。
+    expect(light.match(/breath=\{breath\}/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(light.match(/missProgress=\{missProgress\}/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(light.match(/brightness=\{brightnessShared\}/g)?.length).toBeGreaterThanOrEqual(2);
+    // 旧 GlowingHeart（自建呼吸+光波圈）不再被页面引用。
+    expect(light).not.toMatch(/GlowingHeart/);
+  });
+
+  it('状态切换大爱心色：真状态保持、守夜全黑轮廓、想念藕粉不保持选中', async () => {
+    const view = await renderScreen();
+    const heartColor = () =>
+      flattenStyle(view.getByTestId('heart-body').props.style).shadowColor;
     for (const label of ['失联', '待配对']) {
       await fireEvent.press(view.getByLabelText(label));
-      expect(rippleColor()).toBe(SPEC_COLORS['在家']);
+      expect(heartColor()).toBe(SPEC_COLORS['在家']);
     }
-    // 4 真状态可选并保持。
     for (const label of ['在家', '出门', '睡前', '入睡']) {
       await fireEvent.press(view.getByLabelText(label));
-      // 光波环描边色 = 大爱心当前状态色（与心体/Halo 渐变同源 color）。
-      expect(rippleColor()).toBe(SPEC_COLORS[label]);
+      expect(heartColor()).toBe(SPEC_COLORS[label]);
     }
-    // 守夜是开关：开启全黑，关回入睡。
+    // 入睡：心口余烬小簇出现。
+    expect(view.getByTestId('heart-ember')).toBeTruthy();
     await fireEvent.press(view.getByLabelText('守夜'));
-    expect(rippleColor()).toBe(SPEC_COLORS['守夜']);
+    expect(heartColor()).toBe(SPEC_COLORS['守夜']);
+    // 守夜全黑：散光全灭，只留渐变轮廓。
+    for (let layer = 0; layer < 3; layer += 1) {
+      expect(
+        flattenStyle(view.getByTestId(`heart-scatter-${layer}`).props.style)
+          .opacity,
+      ).toBe(0);
+    }
+    expect(view.getByTestId('heart-outline')).toBeTruthy();
     await fireEvent.press(view.getByLabelText('守夜'));
-    expect(rippleColor()).toBe(SPEC_COLORS['入睡']);
-    // 想念是事件：亮藕粉但不保持选中（8s 回原状态在票03 测试验）。
+    expect(heartColor()).toBe(SPEC_COLORS['入睡']);
     await fireEvent.press(view.getByLabelText('想念'));
-    expect(rippleColor()).toBe(SPEC_COLORS['想念']);
-    expect(
-      view.getByLabelText('想念').props.accessibilityState?.selected,
-    ).toBe(false);
+    expect(heartColor()).toBe(SPEC_COLORS['想念']);
+    expect(view.getByLabelText('想念').props.accessibilityState?.selected).toBe(false);
   });
 
-  it('轻拍大爱心触发传暖反馈', async () => {
+  it('失联散点弱光 / 待配对全板呼吸（直接渲染范围映射）', async () => {
+    const lost = await render(
+      <HeartHarness state="lost" color={SPEC_COLORS['失联']} />,
+    );
+    expect(lost.getByTestId('heart-scattered-dots')).toBeTruthy();
+    expect(lost.queryByTestId('heart-ember')).toBeNull();
+    const lostScatter = flattenStyle(
+      lost.getByTestId('heart-scatter-2').props.style,
+    ).opacity as number;
+
+    const idle = await render(
+      <HeartHarness state="idle" color={SPEC_COLORS['待配对']} />,
+    );
+    expect(idle.queryByTestId('heart-scattered-dots')).toBeNull();
+    const idleScatter = flattenStyle(
+      idle.getByTestId('heart-scatter-2').props.style,
+    ).opacity as number;
+    // 同亮度同呼吸相位：失联外层散光弱于待配对全板。
+    expect(lostScatter).toBeLessThan(idleScatter);
+    expect(lostScatter).toBeGreaterThan(0);
+  });
+
+  it('轻拍传暖：散光 + 想念事件本地光效（藕粉双脉主显示）+ 反馈文案', async () => {
     const view = await renderScreen();
-    await fireEvent.press(view.getByTestId('doll-glowing-heart'));
+    await fireEvent.press(view.getByTestId('doll-big-heart'));
     await waitFor(() => {
       expect(view.getByText(/已轻拍传暖/)).toBeTruthy();
     });
+    expect(
+      flattenStyle(view.getByTestId('heart-body').props.style).shadowColor,
+    ).toBe(SPEC_COLORS['想念']);
+    expect(view.queryByTestId('heart-ripple')).toBeNull();
   });
 
-  it('亮度滑块调亮时大爱心光晕不透明度实时增大', async () => {
+  it('亮度滑条联动大爱心：调亮后心体不透明度增大', async () => {
     const view = await renderScreen();
-    const before = flattenStyle(view.getByTestId('heart-halo').props.style)
+    const before = flattenStyle(view.getByTestId('heart-body').props.style)
       .opacity as number;
     const slider = view.getByLabelText('灯效亮度');
     await fireEvent(slider, 'accessibilityAction', {
@@ -135,56 +278,8 @@ describe('玩偶灯语大爱心（v4 票07）', () => {
     await fireEvent(slider, 'accessibilityAction', {
       nativeEvent: { actionName: 'increment' },
     });
-    const after = flattenStyle(view.getByTestId('heart-halo').props.style)
+    const after = flattenStyle(view.getByTestId('heart-body').props.style)
       .opacity as number;
     expect(after).toBeGreaterThan(before);
-  });
-});
-
-describe('大爱心纯函数：轻拍 / 光波 / 亮度联动', () => {
-  it('轻拍 scale 1.0 → 1.12（300ms 峰值保持）→ 2200ms 回 1.0', () => {
-    expect(heartPatScaleAt(null)).toBe(1);
-    expect(heartPatScaleAt(0)).toBe(1);
-    expect(heartPatScaleAt(150)).toBeGreaterThan(1);
-    expect(heartPatScaleAt(150)).toBeLessThan(1.12);
-    expect(heartPatScaleAt(300)).toBeCloseTo(1.12, 6);
-    expect(heartPatScaleAt(500)).toBeCloseTo(1.12, 6);
-    expect(heartPatScaleAt(1450)).toBeGreaterThan(1);
-    expect(heartPatScaleAt(1450)).toBeLessThan(1.12);
-    expect(heartPatScaleAt(2200)).toBe(1);
-  });
-
-  it('光波扩散并淡出，无脉冲时不可见', () => {
-    expect(heartRippleOpacityAt(null)).toBe(0);
-    expect(heartRippleScaleAt(null)).toBe(1);
-    expect(heartRippleOpacityAt(0)).toBeGreaterThan(0);
-    expect(heartRippleScaleAt(600)).toBeGreaterThan(heartRippleScaleAt(0));
-    expect(heartRippleOpacityAt(600)).toBeLessThan(heartRippleOpacityAt(0));
-    expect(heartRippleOpacityAt(1200)).toBe(0);
-    expect(heartRippleOpacityAt(2200)).toBe(0);
-  });
-
-  it('亮度联动：心体与光晕随亮度单调增，呼吸与轻拍再叠加', () => {
-    expect(heartBodyOpacityFor(10, 1, null)).toBeLessThan(
-      heartBodyOpacityFor(68, 1, null),
-    );
-    expect(heartBodyOpacityFor(68, 1, null)).toBeLessThan(
-      heartBodyOpacityFor(100, 1, null),
-    );
-    expect(heartBodyOpacityFor(68, 0, null)).toBeLessThan(
-      heartBodyOpacityFor(68, 1, null),
-    );
-    expect(heartHaloOpacityFor(10, 1, null)).toBeLessThan(
-      heartHaloOpacityFor(100, 1, null),
-    );
-    expect(heartHaloScaleFor(10, 1, null)).toBeLessThan(
-      heartHaloScaleFor(100, 1, null),
-    );
-    expect(heartHaloOpacityFor(68, 1, 300)).toBeGreaterThan(
-      heartHaloOpacityFor(68, 1, null),
-    );
-    // 最暗档心体仍可见（不黑成剪影），最亮不超 1。
-    expect(heartBodyOpacityFor(10, 0, null)).toBeGreaterThan(0.2);
-    expect(heartBodyOpacityFor(100, 1, 300)).toBeLessThanOrEqual(1);
   });
 });
