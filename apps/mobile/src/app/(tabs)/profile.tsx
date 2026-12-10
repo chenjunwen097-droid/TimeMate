@@ -191,7 +191,7 @@ export default function ProfileScreen() {
             <View style={styles.settingCopy}>
               <Text style={styles.settingTitle}>麦麦守护与偏好</Text>
               <Text style={styles.settingBody}>
-                沟通守护开关、透明隐私边界与麦麦记住的偏好
+                沟通守护开关、隐私边界与麦麦偏好
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={themeColors.inkSoft} />

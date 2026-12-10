@@ -501,7 +501,7 @@ export default function CapsuleScreen() {
           >
             <PageHeader
               title="情感胶囊"
-              subtitle={'漂流瓶海 · 每一枚心事都有自己的深度'}
+              subtitle={'漂流瓶海 · 每一枚心事都有深度'}
             />
 
             <View style={styles.tabRow}>

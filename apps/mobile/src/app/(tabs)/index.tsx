@@ -315,7 +315,7 @@ export default function HomeScreen() {
               今天过得怎么样？
             </Text>
             <Text numberOfLines={2} style={[styles.heroBody, { color: themeColors.inkSoft }]}>
-              选一张照片和心情，分享你此刻的状态
+              选一张照片和心情，分享你的状态
             </Text>
             <View style={[styles.heroAction, compact && styles.heroActionCompact]}>
               <PrimaryButton
@@ -955,11 +955,11 @@ const styles = StyleSheet.create({
   },
   heroCopy: {
     width: '62%',
-    // §五.6 孤字修正：62% 在 390 宽屏上给副标题约 188px，17 字需
-    // 195.5px，第 16 字后断行剩「态」孤字；字号改 12.5 会在
-    // 409–428 宽屏上同样孤字（16 字恰好占满一行）。maxWidth 把文本
-    // 宽锁在 178px（< 16 字 184px），断行恒为 15+2 / 14+3，
-    // 全宽度无孤字；标题 8 字 176px 仍可单行放下。
+    // §五.6 孤字修正：16 字原版副标题在 390 宽屏实测断行 16+1（Web 每字
+    // 约 11.1px、原生 11.5px，178px 文本宽一行能放 15–16 字），maxWidth
+    // 182 兜不住；改缩短文案为 14 字「选一张照片和心情，分享你的状态」，
+    // 14×11.5=161px，在 375/390/412 三档均为单行，无孤字。maxWidth 182
+    // 保留作兜底；标题 8 字 176px 仍可单行放下。
     maxWidth: 182,
     paddingRight: 4,
     zIndex: 3,
