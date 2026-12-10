@@ -93,6 +93,7 @@ export function CapsuleUnsealSheet({
           onPress={onPlayOnDoll}
           style={({ pressed }) => [
             styles.primaryButton,
+            { backgroundColor: theme.accent.cta[1] },
             theme.shadow.ctaBloom,
             pressed && !dollBusy && styles.pressed,
             dollBusy && styles.disabled,
@@ -102,8 +103,9 @@ export function CapsuleUnsealSheet({
             colors={theme.accent.cta}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
-            style={StyleSheet.absoluteFill}
+            style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
           />
+          <View pointerEvents="none" style={styles.ctaTopHighlight} />
           <Ionicons name="paw-outline" size={18} color={theme.text.onCta} />
           <Text style={[styles.primaryText, { color: theme.text.onCta }]}>
             {dollBusy ? '正在授权玩偶…' : '在玩偶上听'}
@@ -223,7 +225,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.x2,
-    overflow: 'hidden',
+    // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom）。
+  },
+  // v4 fixup（票03遗留）：CTA 顶部 1px 奶白内高光（同 AppChrome PrimaryButton）。
+  ctaTopHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 14,
+    right: 14,
+    height: 1,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   primaryText: {
     fontFamily: fonts.body,

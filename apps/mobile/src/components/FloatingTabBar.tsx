@@ -95,24 +95,53 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarPr
             微光 + surface.l2）。外层 View 保留布局与 onLayout 测宽，玻璃层
             仅作背景；旧的 tabBarGlass 渐变、双角光斑与 Web 描边遮罩已删除。
             注意：GlassSurface 本身无 Web backdrop blur，Web 端磨砂感
-            较旧版弱一档（P2 已接受的取舍）。 */}
-        <GlassSurface theme={theme} level={2} radius={32} style={StyleSheet.absoluteFill}>
+            较旧版弱一档（P2 已接受的取舍）。
+            v4 票03 白线根因：此处 children 为 null 且未传 fillHeight 时，
+            描边渐变层与内层都没有 flex/高度，整层玻璃塌成约 2px 镜面
+            描边横线（深色顶部白线 / 浅色白条），药丸底色根本不渲染。
+            absoluteFill 外层已有确定高度（68），正是 fillHeight 的适用
+            前提：描边层与内层逐级 flex:1 撑满，radius 32/31 裁切。
+            浅色容器底色按 v4 规格 rgba(255,250,244,0.86) 在应用面覆盖
+            （themeTokens 现值不改）；深色沿用 surface.l2。 */}
+        <GlassSurface
+          theme={theme}
+          level={2}
+          radius={32}
+          fillHeight
+          style={StyleSheet.absoluteFill}
+          contentStyle={
+            isDark ? undefined : { backgroundColor: 'rgba(255, 250, 244, 0.86)' }
+          }
+        >
           {null}
         </GlassSurface>
         {tabBarWidth > 0 ? (
           <Reanimated.View
             pointerEvents="none"
-            style={[styles.slidingPill, theme.shadow.ctaBloom, pillAnimatedStyle]}
+            style={[
+              styles.slidingPill,
+              // 投影载体给中间段实色底，Android elevation / iOS 阴影
+              // 才有圆角胶囊轮廓可投（渐变在内层裁切层里）。
+              { backgroundColor: theme.accent.tabActive[1] },
+              theme.shadow.ctaBloom,
+              pillAnimatedStyle,
+            ]}
           >
-            <LinearGradient
-              // 第二轮打磨 §五.5：三段琥珀/蜂蜜渐变（theme.accent.tabActive）
-              colors={theme.accent.tabActive}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={StyleSheet.absoluteFill}
-            />
-            {/* 第二轮打磨 §五.5：选中胶囊顶部 1px 极细暖白内高光。 */}
-            <View pointerEvents="none" style={styles.tabPillTopHighlight} />
+            {/* v4 票03：裁切与投影分层。投影载体（外层）不能带
+                overflow:'hidden'，否则 iOS 会把暖金投影整层裁掉；
+                渐变与高光放进内层 radius 16 裁切层。 */}
+            <View style={styles.slidingPillClip}>
+              <LinearGradient
+                // 第二轮打磨 §五.5：三段琥珀/蜂蜜渐变（theme.accent.tabActive；
+                // v4 深 #DDB579→#DBB071、浅 #F9D18E→#FADCA9）
+                colors={theme.accent.tabActive}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={StyleSheet.absoluteFill}
+              />
+              {/* 第二轮打磨 §五.5：选中胶囊顶部 1px 极细暖白内高光。 */}
+              <View pointerEvents="none" style={styles.tabPillTopHighlight} />
+            </View>
           </Reanimated.View>
         ) : null}
         {state.routes.map((route, index) => {
@@ -198,8 +227,17 @@ const styles = StyleSheet.create({
     width: PILL_WIDTH,
     height: 32,
     borderRadius: 16,
-    overflow: 'hidden',
     // 第二轮打磨 §五.5：暖金 Bloom 投影以 theme.shadow.ctaBloom 为准（行内样式）。
+    // v4 票03：此处绝不能加 overflow:'hidden'（会裁掉投影），裁切见下。
+  },
+  slidingPillClip: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 16,
+    overflow: 'hidden',
   },
   // 第二轮打磨 §五.5：选中胶囊顶部 1px 暖白内高光。
   tabPillTopHighlight: {

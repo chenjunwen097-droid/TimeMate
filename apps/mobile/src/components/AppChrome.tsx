@@ -161,6 +161,10 @@ export function PrimaryButton({
       style={({ pressed }) => [
         styles.primaryPressable,
         // 第二轮打磨 §五.5：琥珀 CTA 的暖金 Bloom 投影以 theme.shadow.ctaBloom 为准。
+        // v4 fixup（票03遗留）：外层是投影载体，给中间段实色底，
+        // Android elevation / iOS 阴影才有药丸轮廓可投；渐变与高光
+        // 在内层 primaryButton 裁切（同 FloatingTabBar 分层）。
+        !isInk && !isPeach && { backgroundColor: theme.accent.cta[1] },
         !isInk && !isPeach && theme.shadow.ctaBloom,
         flex && styles.flexButton,
         disabled && styles.disabled,
@@ -653,7 +657,8 @@ const styles = StyleSheet.create({
   primaryPressable: {
     alignSelf: 'stretch',
     borderRadius: radius.pill,
-    overflow: 'hidden',
+    // v4 fixup（票03遗留）：此处绝不能加 overflow:'hidden'，
+    // 同层会把 iOS 暖金投影整层裁掉；裁切见内层 primaryButton。
   },
   primaryAmberBorder: {
     borderWidth: 1,
