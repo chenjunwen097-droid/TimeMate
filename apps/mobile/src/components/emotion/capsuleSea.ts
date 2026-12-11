@@ -8,6 +8,7 @@
  * `media`（Record<string, unknown>）里，后端同步时同样经 media 透传：
  *   media.durationSeconds?: number  语音时长（秒）
  *   media.opened?: boolean          是否已拆封
+ *   media.openedAt?: string         拆开时刻 ISO（浮力沉降计时；缺失回退寄出时刻）
  *   media.listened?: boolean        是否已收听
  *   media.archived?: boolean        是否已归档
  *   media.audioUri?: string         可在手机上播放的原声音频 URI
@@ -32,6 +33,8 @@ export interface CapsuleBottle {
   dateLabel: string;
   emotion?: EmotionKey;
   opened: boolean;
+  /** 拆开时刻 ISO；浮力定律按此沉降，缺失回退 createdAt。 */
+  openedAt?: string | null;
   listened: boolean;
   archived: boolean;
   /** 演示数据标记（fixtures 里 media.demo=true 的条目）。 */
@@ -45,13 +48,17 @@ export interface CapsuleBottle {
 export const SEA_QUOTAS = { surface: 8, shallows: 12, seabed: 32 } as const;
 
 /**
- * 纯年龄分层阈值（Williams 2026-12-11 定，取代旧状态分层；集中一处）：
- * 寄出 72h 内都在海面（拆没拆都在），72h~7 天都在浅滩（拆没拆都在），
- * 7 天以上都在海底归档；手动归档任何年龄都海底；30 天总闸已取消。
- * 边界含上界：72h 整属海面，7 天整属浅滩。
+ * 浮力定律阈值（Williams 2026-12-11 采纳 Gemini，取代纯年龄分层）：
+ * 未拆永远浮海面（超 72h 只变呼吸与光色，不沉）；已拆按拆开时刻沉降——
+ * 24h 内海面余温、1–7 天浅滩、7 天以上海底；手动归档任何时候海底。
+ * 边界含上界：24h 整属海面，7 天整属浅滩。
  */
-export const SURFACE_MAX_AGE_MS = 72 * 60 * 60 * 1000;
-export const SHALLOWS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export const OVERDUE_UNREAD_MS = 72 * 60 * 60 * 1000;
+export const OPENED_SURFACE_MS = 24 * 60 * 60 * 1000;
+export const OPENED_SHALLOWS_MS = 7 * 24 * 60 * 60 * 1000;
+/** 旧名保留兼容引用：海面阈值现为未拆静候线，浅滩阈值为已拆沉降线。 */
+export const SURFACE_MAX_AGE_MS = OVERDUE_UNREAD_MS;
+export const SHALLOWS_MAX_AGE_MS = OPENED_SHALLOWS_MS;
 
 /** 海底场景最多渲染 12 枚胶囊体，其余经年轮册查看（配额 32 不变）。 */
 export const SEABED_RENDER_LIMIT = 12;
@@ -133,6 +140,7 @@ export function capsuleBottleFromMemory(entry: MemoryEntry): CapsuleBottle {
     dateLabel: formatCapsuleDate(entry.createdAt),
     emotion: entry.emotion,
     opened: readMediaBoolean(media, 'opened'),
+    openedAt: readMediaString(media, 'openedAt'),
     listened: readMediaBoolean(media, 'listened'),
     archived: readMediaBoolean(media, 'archived'),
     demo: readMediaBoolean(media, 'demo'),
@@ -171,34 +179,106 @@ export function bottleColorForState(_state: CapsuleBottleState, _isDark: boolean
 }
 
 /**
- * 发光语义（v6）：未拆发光、拆完熄光；归档无光。
- * 海底未拆（超龄未拆）仍发光，但强度被深度压暗。
+ * 视觉态（Gemini 采纳批）：未拆亮核呼吸光晕；未拆超 72h 静候——呼吸变慢、
+ * 光晕微偏暖珊瑚（仍浮海面）；已拆余烬——收大光晕、留静止微弱火星、
+ * 瓶体透明度约 0.65（海底 0.52），安静但不熄死。
  */
+export interface CapsuleVisualState {
+  mode: 'bright' | 'ember';
+  glowing: boolean;
+  ember: boolean;
+  overdue: boolean;
+  intensity: number;
+  opacity: number;
+  breathPeriodMs: number;
+  glowColor: string;
+}
+
+export const CAPSULE_GLOW_CORAL = '#F29B72';
+
+export function capsuleVisualStateFor(
+  bottle: CapsuleBottle,
+  layer: CapsuleLayer,
+  nowMs: number,
+): CapsuleVisualState {
+  const depthOpacity = layer === 'seabed' ? 0.52 : layer === 'shallows' ? 0.65 : 1;
+  if (bottle.opened || bottle.archived) {
+    return {
+      mode: 'ember',
+      glowing: false,
+      ember: true,
+      overdue: false,
+      intensity: 0,
+      opacity: layer === 'surface' ? 0.65 : depthOpacity,
+      breathPeriodMs: 0,
+      glowColor: CAPSULE_AMBER,
+    };
+  }
+  const overdue = nowMs - new Date(bottle.createdAt).getTime() > OVERDUE_UNREAD_MS;
+  const intensity =
+    layer === 'surface' ? 1 : layer === 'shallows' ? 0.85 : layer === 'seabed' ? 0.45 : 0;
+  return {
+    mode: 'bright',
+    glowing: intensity > 0,
+    ember: false,
+    overdue,
+    intensity,
+    opacity: depthOpacity,
+    breathPeriodMs: overdue ? 5000 : 3200,
+    glowColor: overdue ? CAPSULE_GLOW_CORAL : CAPSULE_AMBER,
+  };
+}
+
+/** 发光语义兼容入口：未拆发光、已拆余烬无大光晕。 */
 export function capsuleGlowFor(
   bottle: CapsuleBottle,
   layer: CapsuleLayer,
 ): { glowing: boolean; intensity: number } {
-  if (bottle.opened || bottle.archived) return { glowing: false, intensity: 0 };
-  const intensity =
-    layer === 'surface' ? 1 : layer === 'shallows' ? 0.85 : layer === 'seabed' ? 0.45 : 0;
-  return { glowing: intensity > 0, intensity };
+  const visual = capsuleVisualStateFor(bottle, layer, Date.now());
+  return { glowing: visual.glowing, intensity: visual.intensity };
+}
+
+/** 访客空海欢迎瓶：1 枚未拆演示胶囊，可完整体验推近→拆封。 */
+export const WELCOME_CAPSULE_ID = 'capsule-welcome-demo';
+
+export function createWelcomeCapsule(nowMs: number): CapsuleBottle {
+  const createdAt = new Date(nowMs).toISOString();
+  return {
+    id: WELCOME_CAPSULE_ID,
+    sourceId: WELCOME_CAPSULE_ID,
+    sender: 'partner',
+    senderName: 'TimeMate',
+    durationSeconds: 18,
+    createdAt,
+    dateLabel: formatCapsuleDate(createdAt),
+    opened: false,
+    openedAt: null,
+    listened: false,
+    archived: false,
+    demo: true,
+    audioUri: null,
+    body: '欢迎来到漂流瓶海。这一枚是送给你的：以后 TA 寄来的心事，都会像这样漂在海面上，等你亲手拆开。',
+  };
 }
 
 /**
- * 单枚胶囊的分层（纯年龄，Williams 2026-12-11 定）：
+ * 单枚胶囊的分层（浮力定律，Williams 2026-12-11 采纳 Gemini）：
  * - mine：我寄出的，独立展示，不进三层海景。
- * - 手动归档：任何年龄都海底。
- * - surface：寄出 72h 内（含 72h 整），拆没拆、听没听都在。
- * - shallows：72h~7 天（含 7 天整），拆没拆都在；已听不触发海底。
- * - seabed：7 天以上。
- * 发光与否与分层解耦：未拆发光、已拆熄光（见 capsuleGlowFor）。
+ * - 手动归档：任何时候海底。
+ * - 未拆：永远浮海面（浮力），超龄不沉，只进静候视觉态。
+ * - 已拆：按拆开时刻（openedAt，缺失回退寄出时刻）沉降——
+ *   24h 内海面余温、1–7 天浅滩、7 天以上海底。
  */
 export function capsuleLayerFor(bottle: CapsuleBottle, nowMs: number): CapsuleLayer {
   if (bottle.sender === 'me') return 'mine';
   if (bottle.archived) return 'seabed';
-  const ageMs = nowMs - new Date(bottle.createdAt).getTime();
-  if (ageMs <= SURFACE_MAX_AGE_MS) return 'surface';
-  if (ageMs <= SHALLOWS_MAX_AGE_MS) return 'shallows';
+  if (!bottle.opened) return 'surface';
+  const openedMs = bottle.openedAt
+    ? new Date(bottle.openedAt).getTime()
+    : new Date(bottle.createdAt).getTime();
+  const ageMs = nowMs - (Number.isNaN(openedMs) ? new Date(bottle.createdAt).getTime() : openedMs);
+  if (ageMs <= OPENED_SURFACE_MS) return 'surface';
+  if (ageMs <= OPENED_SHALLOWS_MS) return 'shallows';
   return 'seabed';
 }
 

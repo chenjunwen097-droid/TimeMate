@@ -50,14 +50,13 @@ import {
   capsuleBottleFromMemory,
   capsuleStateLabel,
   classifyCapsuleSea,
+  createWelcomeCapsule,
   formatCapsuleDuration,
-  SEA_QUOTAS,
   splitSeabedForRender,
   type CapsuleBottle,
 } from '@/components/emotion/capsuleSea';
 import {
-  layoutCapsuleLayer,
-  seaLayerHeights,
+  layoutCapsuleSceneLayer,
   type SeaLayer,
 } from '@/components/emotion/capsuleSeaLayout';
 import {
@@ -140,6 +139,7 @@ export default function CapsuleScreen() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selected, setSelected] = useState<CapsuleBottle | null>(null);
   const [openedIds, setOpenedIds] = useState<ReadonlySet<string>>(new Set());
+  const [openedAtById, setOpenedAtById] = useState<ReadonlyMap<string, string>>(new Map());
   const [listenedIds, setListenedIds] = useState<ReadonlySet<string>>(new Set());
   const [yearbookOpen, setYearbookOpen] = useState(false);
   // 票05 点击两段状态机：panorama(null) → focused(id) → unseal(selected)；
@@ -180,15 +180,29 @@ export default function CapsuleScreen() {
           return {
             ...bottle,
             opened: bottle.opened || openedIds.has(bottle.id),
+            openedAt: openedAtById.get(bottle.id) ?? bottle.openedAt ?? null,
             listened: bottle.listened || listenedIds.has(bottle.id),
           };
         }),
-    [commonMemories, openedIds, listenedIds],
+    [commonMemories, openedIds, openedAtById, listenedIds],
   );
   const [nowMs] = useState(() => Date.now());
   const sea = useMemo(() => classifyCapsuleSea(bottles, nowMs), [bottles, nowMs]);
   const incomingTotal = sea.surface.length + sea.shallows.length + sea.seabed.length;
   const seabedRender = useMemo(() => splitSeabedForRender(sea.seabed), [sea.seabed]);
+  // 空态（Gemini 采纳批）：访客且海里全空时漂 1 枚欢迎瓶，可完整体验拆封；
+  // 登录全空只留无框轻文案。欢迎瓶拆封状态走同一 openedIds/openedAt 会话态。
+  const isGuest = !auth || auth.guestMode || !auth.user;
+  const welcomeBottle = useMemo<CapsuleBottle | null>(() => {
+    if (incomingTotal !== 0 || !isGuest) return null;
+    const welcome = createWelcomeCapsule(nowMs);
+    return {
+      ...welcome,
+      opened: openedIds.has(welcome.id),
+      openedAt: openedAtById.get(welcome.id) ?? null,
+    };
+  }, [incomingTotal, isGuest, nowMs, openedIds, openedAtById]);
+  const surfaceItems = welcomeBottle ? [welcomeBottle] : sea.surface;
 
   // 海景共享时钟：失焦 / 弹窗打开 / 切到「我寄出的」时暂停，回焦恢复。
   const [seaFocused, setSeaFocused] = useState(true);
@@ -246,10 +260,13 @@ export default function CapsuleScreen() {
 
   const openBottle = useCallback(
     (bottle: CapsuleBottle) => {
-      // 第二段才拆封（首点只推近）：点开即视为已拆封、拆完熄光；
-      // 分层纯年龄，拆封不改层（未收听不标记已听）。进浮层即回全景态。
+      // 第二段才拆封（首点只推近）：点开即视为已拆封、转余烬；
+      // 浮力定律记拆开时刻，24h 内留海面余温后缓降。进浮层即回全景态。
       clearFocusImmediate();
       setOpenedIds((current) => new Set(current).add(bottle.id));
+      setOpenedAtById((current) =>
+        current.has(bottle.id) ? current : new Map(current).set(bottle.id, new Date().toISOString()),
+      );
       setSelected(bottle);
     },
     [clearFocusImmediate],
@@ -330,7 +347,10 @@ export default function CapsuleScreen() {
     }),
     [reduceMotion],
   );
-  const focusedBottle = focus ? (bottles.find((bottle) => bottle.id === focus.id) ?? null) : null;
+  const focusedBottle = focus
+    ? (bottles.find((bottle) => bottle.id === focus.id) ??
+      (welcomeBottle?.id === focus.id ? welcomeBottle : null))
+    : null;
   const focusedState = focusedBottle ? bottleStateFor(focusedBottle) : null;
   const focusedStatusLabel = focusedState ? capsuleStateLabel(focusedState) : '';
   const focusedMainLabel = focusedState === 'unopened' ? '拆开这枚胶囊' : '打开查看';
@@ -598,41 +618,20 @@ export default function CapsuleScreen() {
   }, [voiceArmed, voiceStage, holdRipple]);
 
 
-  // 纵深海景一层：层标签水印贴层缘，胶囊按 id 哈希确定性布局绝对定位。
-  const layerFlex = seaLayerHeights(100);
-  const layerTopFrac: Record<SeaLayer, number> = {
-    surface: 0,
-    shallows: layerFlex.surface / 100,
-    seabed: (layerFlex.surface + layerFlex.shallows) / 100,
-  };
-  const renderSeaLayer = (layer: SeaLayer, items: CapsuleBottle[], label: string) => {
-    const spots = layoutCapsuleLayer(items.map((item) => item.id));
+  // 纵深海景一层：无分区标题/计数器，胶囊按百分比安全带锚定绝对定位。
+  const renderSeaLayer = (layer: SeaLayer, items: CapsuleBottle[]) => {
+    const spots = layoutCapsuleSceneLayer(layer, items.map((item) => item.id));
     const layerHasFocused = focus !== null && items.some((item) => item.id === focus.id);
     return (
       <View
         key={layer}
         pointerEvents="box-none"
-        style={[styles.seaLayer, { flex: layerFlex[layer], zIndex: layerHasFocused ? 10 : 1 }]}
+        style={[styles.seaLayer, { zIndex: layerHasFocused ? 10 : 1 }]}
       >
-        <Text
-          pointerEvents="none"
-          style={[
-            styles.layerWatermark,
-            {
-              color: isDark ? 'rgba(220,240,246,0.42)' : 'rgba(70,110,110,0.45)',
-              opacity: focus ? 0.4 : 1,
-            },
-          ]}
-        >
-          {`${label} ${items.length}/${SEA_QUOTAS[layer]}`}
-        </Text>
         {items.map((bottle, index) => {
           const isFocused = focus?.id === bottle.id;
-          // 推近目标：海景中心偏上（信息条在底部），按布局点算位移。
           const spotX = spots[index].x * sceneSize.width;
-          const spotY =
-            (layerTopFrac[layer] + spots[index].y * (layerFlex[layer] / 100)) *
-            sceneSize.height;
+          const spotY = spots[index].y * sceneSize.height;
           return (
             <View
               key={bottle.id}
@@ -656,29 +655,14 @@ export default function CapsuleScreen() {
                 focus={!focus ? 'panorama' : isFocused ? 'focused' : 'receded'}
                 focusProgress={focusProgress}
                 focusTranslateX={sceneSize.width / 2 - spotX}
-                focusTranslateY={sceneSize.height * 0.4 - spotY}
+                focusTranslateY={sceneSize.height * 0.42 - spotY}
                 reduceMotion={reduceMotion}
+                nowMs={nowMs}
                 onPress={handleCapsulePress}
               />
             </View>
           );
         })}
-        {layer === 'seabed' && sea.seabed.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`年轮册，海底共 ${sea.seabed.length} 枚`}
-            onPress={() => {
-              clearFocusImmediate();
-              setYearbookOpen((prev) => !prev);
-            }}
-            style={styles.yearbookEntry}
-          >
-            <Ionicons name="book-outline" size={14} color={theme.text.accent} />
-            <Text style={[styles.yearbookText, { color: theme.text.accent }]}>
-              {`年轮册 ${yearbookOpen ? '▾' : '›'}`}
-            </Text>
-          </Pressable>
-        ) : null}
       </View>
     );
   };
@@ -700,6 +684,7 @@ export default function CapsuleScreen() {
       >
         <View style={styles.flex}>
           <View style={styles.seaPage}>
+          <View style={styles.chromeOverlay}>
           <PageHeader
             title="情感胶囊"
             subtitle={'漂流瓶海 · 每一枚心事都有深度'}
@@ -744,7 +729,7 @@ export default function CapsuleScreen() {
             </Pressable>
           </View>
 
-            {tab === 'incoming' ? (
+          </View>
               <View
                 testID="capsule-sea-scene"
                 style={styles.seaScene}
@@ -759,15 +744,46 @@ export default function CapsuleScreen() {
                 }}
               >
                 <CapsuleSeaBackground isDark={isDark} clock={seaClock} dense={incomingTotal > 20} />
-                {renderSeaLayer('surface', sea.surface, '海面 · 新到')}
-                {renderSeaLayer('shallows', sea.shallows, '浅滩 · 近一周')}
-                {renderSeaLayer('seabed', seabedRender.rendered, '海底归档')}
+                {renderSeaLayer('surface', surfaceItems)}
+                {renderSeaLayer('shallows', sea.shallows)}
+                {renderSeaLayer('seabed', seabedRender.rendered)}
                 {incomingTotal === 0 ? (
                   <View pointerEvents="none" style={styles.emptySeaOverlay}>
-                    <Text style={[styles.emptySeaText, { color: theme.text.secondary }]}>
-                      海面很安静，等待下一枚漂来的心事
+                    <Text
+                      style={[
+                        styles.emptySeaText,
+                        { color: isDark ? 'rgba(240,222,198,0.62)' : 'rgba(110,82,56,0.62)' },
+                      ]}
+                    >
+                      海面很静，风正吹向 TA 的方向
                     </Text>
                   </View>
+                ) : null}
+                {tab === 'incoming' && sea.seabed.length > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`年轮册，海底共 ${sea.seabed.length} 枚`}
+                    onPress={() => {
+                      clearFocusImmediate();
+                      setYearbookOpen((prev) => !prev);
+                    }}
+                    style={[
+                      styles.yearbookEntry,
+                      {
+                        backgroundColor: isDark
+                          ? 'rgba(38,28,19,0.68)'
+                          : 'rgba(255,250,244,0.82)',
+                        borderColor: isDark
+                          ? 'rgba(255,218,170,0.22)'
+                          : 'rgba(255,255,255,0.92)',
+                      },
+                    ]}
+                  >
+                    <Ionicons name="book-outline" size={14} color={theme.text.accent} />
+                    <Text style={[styles.yearbookText, { color: theme.text.accent }]}>
+                      {`年轮册 ${yearbookOpen ? '▾' : '›'}`}
+                    </Text>
+                  </Pressable>
                 ) : null}
                 {yearbookOpen ? (
                   <View
@@ -914,8 +930,18 @@ export default function CapsuleScreen() {
                   </Reanimated.View>
                 ) : null}
               </View>
-            ) : (
-              <ScrollView showsVerticalScrollIndicator={false} style={styles.mineScroll}>
+            {tab === 'mine' ? (
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                style={[
+                  styles.mineScroll,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(24,16,9,0.78)'
+                      : 'rgba(255,251,244,0.82)',
+                  },
+                ]}
+              >
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <Text style={[styles.sectionTitle, { color: isDark ? '#F4C482' : '#8A5A2B' }]}>
@@ -961,7 +987,7 @@ export default function CapsuleScreen() {
               )}
             </View>
               </ScrollView>
-            )}
+            ) : null}
           </View>
 
           <View
@@ -1279,29 +1305,34 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   },
   seaPage: {
     flex: 1,
-    paddingHorizontal: spacing.x5,
-    paddingTop: spacing.x3,
-    // 底栏绝对定位，海景让出其高度（一屏定高、海景内部不滚动）。
-    paddingBottom: 108,
-    gap: spacing.x3,
-  },
-  seaScene: {
-    flex: 1,
     position: 'relative',
-    borderRadius: 24,
+  },
+  // 全屏连续海景（Gemini 采纳批）：底图铺满整页不用框，
+  // 标题/双 tab/封存钮悬浮叠加。
+  seaScene: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     overflow: 'hidden',
   },
-  seaLayer: {
-    position: 'relative',
-  },
-  layerWatermark: {
+  chromeOverlay: {
     position: 'absolute',
-    left: 2,
-    top: 2,
-    fontFamily: fonts.body,
-    fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 1,
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 30,
+    paddingHorizontal: spacing.x5,
+    paddingTop: spacing.x3,
+    gap: spacing.x3,
+  },
+  seaLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   capsuleSpot: {
     position: 'absolute',
@@ -1327,9 +1358,9 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   },
   focusInfo: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: spacing.x2,
+    left: spacing.x5,
+    right: spacing.x5,
+    bottom: 116,
     zIndex: 20,
     borderRadius: 20,
     borderWidth: 1,
@@ -1389,16 +1420,24 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     position: 'absolute',
     left: 0,
     right: 0,
-    top: '42%',
+    top: '20%',
     alignItems: 'center',
   },
   mineScroll: {
-    flex: 1,
+    position: 'absolute',
+    top: 168,
+    left: spacing.x5,
+    right: spacing.x5,
+    bottom: 116,
+    zIndex: 25,
+    borderRadius: 24,
+    paddingHorizontal: spacing.x4,
   },
   tabRow: {
     flexDirection: 'row',
     gap: spacing.x2,
     backgroundColor: theme.surface.l1,
+    opacity: 0.94,
     borderRadius: radius.pill,
     padding: 4,
     borderWidth: 1,
@@ -1450,19 +1489,23 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   },
   yearbookEntry: {
     position: 'absolute',
-    right: 2,
-    bottom: 2,
+    right: spacing.x5,
+    bottom: 124,
+    zIndex: 15,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 44,
-    paddingHorizontal: spacing.x2,
+    minHeight: 40,
+    paddingHorizontal: spacing.x3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
   },
   yearbookPanel: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+    left: spacing.x5,
+    right: spacing.x5,
+    bottom: 116,
+    zIndex: 18,
     maxHeight: '46%',
     borderRadius: radius.medium,
     borderWidth: 1,

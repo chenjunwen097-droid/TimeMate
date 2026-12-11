@@ -3,6 +3,8 @@ import {
   capsuleFloatParams,
   hashCapsuleId,
   layoutCapsuleLayer,
+  layoutCapsuleSceneLayer,
+  SEA_SAFE_BOUNDS,
   seaLayerHeights,
 } from '@/components/emotion/capsuleSeaLayout';
 
@@ -93,5 +95,23 @@ describe('capsuleAssetSizeFor (时长编码 × 层缩放)', () => {
     expect(capsuleAssetSizeFor(30, 'surface')).toBeLessThan(
       capsuleAssetSizeFor(50, 'surface'),
     );
+  });
+});
+
+describe('layoutCapsuleSceneLayer (百分比安全区锚定，防飘出水面线)', () => {
+  it('海面 y 锁定波光带、浅滩/海底各在安全带内', () => {
+    for (const layer of ['surface', 'shallows', 'seabed'] as const) {
+      const ids = Array.from({ length: 12 }, (_, i) => `${layer}-${i}`);
+      for (const spot of layoutCapsuleSceneLayer(layer, ids)) {
+        expect(spot.y).toBeGreaterThanOrEqual(SEA_SAFE_BOUNDS[layer].yMin);
+        expect(spot.y).toBeLessThanOrEqual(SEA_SAFE_BOUNDS[layer].yMax);
+        expect(spot.x).toBeGreaterThan(0.04);
+        expect(spot.x).toBeLessThan(0.96);
+      }
+    }
+    // 海面带在水面线附近且不进标题区、海底带不压底部封存钮
+    expect(SEA_SAFE_BOUNDS.surface.yMin).toBeGreaterThanOrEqual(0.26);
+    expect(SEA_SAFE_BOUNDS.surface.yMax).toBeLessThanOrEqual(0.44);
+    expect(SEA_SAFE_BOUNDS.seabed.yMax).toBeLessThanOrEqual(0.88);
   });
 });

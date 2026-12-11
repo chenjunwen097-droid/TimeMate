@@ -56,10 +56,12 @@ describe('Emotion Capsule', () => {
 
     // 漂流瓶海默认展示 TA 寄来的海：演示数据海面 / 浅滩 / 海底各 1 枚。
     expect(screen.getByText('TA 寄来的海')).toBeTruthy();
-    expect(screen.queryByText('海面很安静，等待下一枚漂来的心事')).toBeNull();
-    expect(screen.getByText(/海底归档/)).toBeTruthy();
-    expect(screen.getByText(/海面/)).toBeTruthy();
-    expect(screen.getByText(/浅滩/)).toBeTruthy();
+    expect(screen.queryByText('海面很静，风正吹向 TA 的方向')).toBeNull();
+    // Gemini 采纳批：删分区标题与计数器，海景全屏连续。
+    expect(screen.queryByText(/海底归档/)).toBeNull();
+    expect(screen.queryByText(/海面 ·/)).toBeNull();
+    expect(screen.queryByText(/浅滩 ·/)).toBeNull();
+    expect(screen.queryByText(/\d+\/8/)).toBeNull();
 
     await fireEvent.press(screen.getByText('封存一枚新胶囊'));
     expect(screen.getByText('先录一段语音给我')).toBeTruthy();

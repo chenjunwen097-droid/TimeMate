@@ -4,6 +4,9 @@ import {
   CAPSULE_AMBER,
   capsuleBottleFromMemory,
   capsuleGlowFor,
+  capsuleVisualStateFor,
+  createWelcomeCapsule,
+  WELCOME_CAPSULE_ID,
   capsuleLayerFor,
   capsuleStateLabel,
   classifyCapsuleSea,
@@ -143,53 +146,70 @@ describe('bottleColorForState (v6 统一暖琥珀，删状态色)', () => {
   });
 });
 
-describe('capsuleGlowFor (未拆发光、拆完熄光、海底压暗)', () => {
-  it('未拆发光，海底未拆仍发光但被深度压暗', () => {
-    const surface = capsuleGlowFor(bottle(), 'surface');
-    const seabed = capsuleGlowFor(bottle(), 'seabed');
-    expect(surface.glowing).toBe(true);
-    expect(seabed.glowing).toBe(true);
-    expect(seabed.intensity).toBeLessThan(surface.intensity);
-    expect(seabed.intensity).toBeGreaterThan(0);
+describe('capsuleGlowFor / capsuleVisualStateFor (亮核呼吸、余烬、超72h静候)', () => {
+  it('未拆亮核发光；超72h未拆呼吸变慢微偏暖珊瑚', () => {
+    const fresh = capsuleVisualStateFor(bottle(), 'surface', NOW);
+    expect(fresh.mode).toBe('bright');
+    expect(fresh.glowing).toBe(true);
+    expect(fresh.overdue).toBe(false);
+    const old = capsuleVisualStateFor(
+      bottle({ createdAt: new Date(NOW - 73 * 3600 * 1000).toISOString() }),
+      'surface',
+      NOW,
+    );
+    expect(old.mode).toBe('bright');
+    expect(old.overdue).toBe(true);
+    expect(old.breathPeriodMs).toBeGreaterThan(fresh.breathPeriodMs);
+    expect(old.glowColor).not.toBe(fresh.glowColor);
   });
 
-  it('已拆/已听/归档无光晕', () => {
+  it('已拆余烬：无大光晕、留火星、透明度约0.65（海底0.52）', () => {
+    const ember = capsuleVisualStateFor(bottle({ opened: true }), 'shallows', NOW);
+    expect(ember.mode).toBe('ember');
+    expect(ember.glowing).toBe(false);
+    expect(ember.ember).toBe(true);
+    expect(ember.opacity).toBeCloseTo(0.65);
+    expect(capsuleVisualStateFor(bottle({ archived: true }), 'seabed', NOW).opacity).toBeCloseTo(0.52);
     expect(capsuleGlowFor(bottle({ opened: true }), 'surface').glowing).toBe(false);
-    expect(capsuleGlowFor(bottle({ opened: true, listened: true }), 'shallows').glowing).toBe(false);
-    expect(capsuleGlowFor(bottle({ archived: true }), 'seabed').glowing).toBe(false);
-    expect(capsuleGlowFor(bottle({ opened: true }), 'surface').intensity).toBe(0);
+  });
+
+  it('欢迎瓶：访客空海一枚未拆演示胶囊，可走拆封', () => {
+    const welcome = createWelcomeCapsule(NOW);
+    expect(welcome.id).toBe(WELCOME_CAPSULE_ID);
+    expect(welcome.opened).toBe(false);
+    expect(welcome.demo).toBe(true);
+    expect(welcome.sender).toBe('partner');
+    expect(capsuleLayerFor(welcome, NOW)).toBe('surface');
+    expect(welcome.body.length).toBeGreaterThan(0);
   });
 });
 
-describe('capsuleLayerFor / classifyCapsuleSea (纯年龄分层，Williams 2026-12-11 定)', () => {
+describe('capsuleLayerFor / classifyCapsuleSea (浮力定律，Williams 2026-12-11 采纳 Gemini)', () => {
   const HOUR = 60 * 60 * 1000;
   const DAY = 24 * HOUR;
   const aged = (ageMs: number, overrides: Partial<CapsuleBottle> = {}) =>
     bottle({ createdAt: new Date(NOW - ageMs).toISOString(), ...overrides });
+  const openedAgo = (createdAgeMs: number, openedAgeMs: number) =>
+    aged(createdAgeMs, {
+      opened: true,
+      openedAt: new Date(NOW - openedAgeMs).toISOString(),
+    });
 
-  it('72h 内都在海面：拆没拆、听没听都在', () => {
+  it('未拆永远浮海面：超72h、超7天、超30天都不沉', () => {
     expect(capsuleLayerFor(aged(5 * HOUR), NOW)).toBe('surface');
-    expect(capsuleLayerFor(aged(5 * HOUR, { opened: true }), NOW)).toBe('surface');
-    expect(capsuleLayerFor(aged(5 * HOUR, { opened: true, listened: true }), NOW)).toBe('surface');
-    // 边界明定：72h 整仍属海面（含上界）。
-    expect(capsuleLayerFor(aged(72 * HOUR), NOW)).toBe('surface');
-    expect(capsuleLayerFor(aged(72 * HOUR, { opened: true }), NOW)).toBe('surface');
+    expect(capsuleLayerFor(aged(73 * HOUR), NOW)).toBe('surface');
+    expect(capsuleLayerFor(aged(8 * DAY), NOW)).toBe('surface');
+    expect(capsuleLayerFor(aged(40 * DAY), NOW)).toBe('surface');
   });
 
-  it('72h~7 天都在浅滩：拆没拆都在，已听不触发海底', () => {
-    expect(capsuleLayerFor(aged(72 * HOUR + 1), NOW)).toBe('shallows');
-    expect(capsuleLayerFor(aged(4 * DAY, { opened: true }), NOW)).toBe('shallows');
-    expect(capsuleLayerFor(aged(5 * DAY, { opened: true, listened: true }), NOW)).toBe('shallows');
-    expect(capsuleLayerFor(aged(6 * DAY), NOW)).toBe('shallows');
-    // 边界明定：7 天整仍属浅滩（含上界）。
-    expect(capsuleLayerFor(aged(7 * DAY), NOW)).toBe('shallows');
-    expect(capsuleLayerFor(aged(7 * DAY, { opened: true, listened: true }), NOW)).toBe('shallows');
-  });
-
-  it('7 天以上都在海底归档；手动归档任何年龄都海底；30 天总闸已取消（7 天即沉）', () => {
-    expect(capsuleLayerFor(aged(7 * DAY + 1), NOW)).toBe('seabed');
-    expect(capsuleLayerFor(aged(8 * DAY, { opened: true }), NOW)).toBe('seabed');
-    expect(capsuleLayerFor(aged(40 * DAY, { opened: true, listened: true }), NOW)).toBe('seabed');
+  it('已拆按拆开时刻沉降：24h内海面余温、1-7天浅滩、7天+海底', () => {
+    expect(capsuleLayerFor(openedAgo(10 * DAY, 5 * HOUR), NOW)).toBe('surface');
+    expect(capsuleLayerFor(openedAgo(10 * DAY, 24 * HOUR), NOW)).toBe('surface');
+    expect(capsuleLayerFor(openedAgo(10 * DAY, 24 * HOUR + 1), NOW)).toBe('shallows');
+    expect(capsuleLayerFor(openedAgo(20 * DAY, 7 * DAY), NOW)).toBe('shallows');
+    expect(capsuleLayerFor(openedAgo(20 * DAY, 7 * DAY + 1), NOW)).toBe('seabed');
+    // 无 openedAt 回退寄出时刻
+    expect(capsuleLayerFor(aged(2 * DAY, { opened: true }), NOW)).toBe('shallows');
     expect(capsuleLayerFor(aged(1 * HOUR, { archived: true }), NOW)).toBe('seabed');
   });
 

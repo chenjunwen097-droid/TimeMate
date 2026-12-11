@@ -3,7 +3,7 @@
  * capsule-sea-v6 票05：点击两段——panorama → focused → unseal。
  * 首点推近不拆封、再点/主钮拆封或查看、空白/关闭/Android 返回回全景、
  * 切 tab/开抽屉先回全景、减少动态淡入淡出、信息条无障碍焦点。
- * 纯年龄分层已落地：拆完熄光、层由年龄定（海面胶囊拆后仍在海面）。
+ * 浮力定律：未拆浮海面、拆完转余烬且24h内留海面余温。
  */
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { readFileSync } from 'node:fs';
@@ -152,10 +152,10 @@ describe('票05 状态机 panorama → focused → unseal', () => {
     expect(screenSource).toContain('setAccessibilityFocus');
   });
 
-  it('再点胶囊本体拆封；关浮层后熄光、纯年龄仍在海面', async () => {
+  it('再点胶囊本体拆封；关浮层后转余烬、24h内仍在海面', async () => {
     const screen = await renderCapsule();
     const glowBefore = screen.queryAllByTestId('capsule-glow').length;
-    expect(screen.getByText(/海面 · 新到 2\/8/)).toBeTruthy();
+    expect(screen.queryByText(/2\/8/)).toBeNull();
 
     await fireEvent.press(screen.getByLabelText(UNOPENED));
     await fireEvent.press(screen.getByLabelText(UNOPENED));
@@ -166,7 +166,7 @@ describe('票05 状态机 panorama → focused → unseal', () => {
     expect(screen.getByLabelText('林屿的情感胶囊，42秒，已拆封')).toBeTruthy();
     expect(screen.queryAllByTestId('capsule-glow').length).toBe(glowBefore - 1);
     // 纯年龄分层：72h 内拆完仍在海面，不因拆封入浅滩。
-    expect(screen.getByText(/海面 · 新到 2\/8/)).toBeTruthy();
+    expect(screen.queryByText(/2\/8/)).toBeNull();
   });
 
   it('信息条主钮与再点等价；已拆/归档为打开查看，标签不分听没听', async () => {

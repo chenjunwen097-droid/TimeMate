@@ -118,3 +118,27 @@ export const CAPSULE_LAYER_SCALE: Record<CapsuleLayer, number> = {
 export function capsuleAssetSizeFor(durationSeconds: number, layer: CapsuleLayer): number {
   return Math.round(bottleHeightForDuration(durationSeconds) * 1.9 * CAPSULE_LAYER_SCALE[layer]);
 }
+
+/**
+ * 百分比安全区（Gemini 采纳批）：胶囊 y 以全屏海景容器百分比锁定各层
+ * 安全带——海面锁定波光带（防飘出水面线/进标题区），海底不压底部
+ * 封存钮。底图 cover 全屏时波光带约在容器 30%–42%（深浅底图实测分区
+ * 上 29% 为海面带，全屏后标题区叠加在其上，胶囊取带内下部）。
+ */
+export const SEA_SAFE_BOUNDS: Record<SeaLayer, { yMin: number; yMax: number }> = {
+  surface: { yMin: 0.27, yMax: 0.35 },
+  shallows: { yMin: 0.48, yMax: 0.66 },
+  seabed: { yMin: 0.75, yMax: 0.85 },
+};
+
+/**
+ * 全景布局：层内槽位布局（x/相位同 layoutCapsuleLayer）映射到
+ * 海景容器百分比安全带，y 为容器相对位置（0..1）。
+ */
+export function layoutCapsuleSceneLayer(layer: SeaLayer, ids: string[]): CapsuleSpot[] {
+  const { yMin, yMax } = SEA_SAFE_BOUNDS[layer];
+  return layoutCapsuleLayer(ids).map((spot) => ({
+    ...spot,
+    y: yMin + spot.y * (yMax - yMin),
+  }));
+}

@@ -53,7 +53,7 @@ describe('票04 瓶体换胶囊资产', () => {
     }
   });
 
-  it('未拆有光晕、已拆无光晕；触控区 ≥44；标签不分听没听', async () => {
+  it('未拆有光晕、已拆余烬火星；触控区 ≥44；标签不分听没听', async () => {
     const unopened = await render(
       <CapsuleBottleView bottle={bottle()} isDark layer="surface" onPress={() => undefined} />,
     );
@@ -73,6 +73,7 @@ describe('票04 瓶体换胶囊资产', () => {
       />,
     );
     expect(opened.queryByTestId('capsule-glow')).toBeNull();
+    expect(opened.getByTestId('capsule-ember')).toBeTruthy();
     expect(opened.getByLabelText('林屿的情感胶囊，42秒，已拆封')).toBeTruthy();
   });
 
@@ -83,11 +84,15 @@ describe('票04 瓶体换胶囊资产', () => {
     expect(view.queryByText('00:42')).toBeNull();
   });
 
-  it('海底未拆仍发光（压暗由强度表达）', async () => {
-    const seabed = await render(
-      <CapsuleBottleView bottle={bottle()} isDark layer="seabed" onPress={() => undefined} />,
+  it('海面胶囊有倒影涟漪，浅滩/海底没有', async () => {
+    const surface = await render(
+      <CapsuleBottleView bottle={bottle()} isDark layer="surface" onPress={() => undefined} />,
     );
-    expect(seabed.getByTestId('capsule-glow')).toBeTruthy();
+    expect(surface.getByTestId('capsule-ripple')).toBeTruthy();
+    const shallows = await render(
+      <CapsuleBottleView bottle={bottle({ opened: true })} isDark layer="shallows" onPress={() => undefined} />,
+    );
+    expect(shallows.queryByTestId('capsule-ripple')).toBeNull();
   });
 });
 
@@ -108,16 +113,15 @@ describe('票03 纵深海景与焦散波光', () => {
     expect(background).toContain('dense');
   });
 
-  it('一屏海景：无分区标题行、无已拆未听文案、层标签水印、空态一条', () => {
+  it('全屏连续海景：无分区标题/计数器、空态无框文案、访客欢迎瓶', () => {
     expect(screen).not.toContain('已拆未听');
-    expect(screen).not.toContain('浅滩暂无');
-    expect(screen).not.toContain('海底还没有沉睡');
-    expect(screen).not.toContain('海底归档 · 沉睡着');
-    expect(screen).toContain('海面');
-    expect(screen).toContain('浅滩');
-    expect(screen).toContain('海底');
-    expect(screen).toContain('海面很安静，等待下一枚漂来的心事');
-    // 海景内部不滚动：incoming 不再包 ScrollView 分区列表
+    expect(screen).not.toContain('海面 · 新到');
+    expect(screen).not.toContain('浅滩 · 近一周');
+    expect(screen).not.toContain('海底归档');
+    expect(screen).not.toContain('layerWatermark');
+    expect(screen).not.toContain('SEA_QUOTAS[layer]');
+    expect(screen).toContain('海面很静，风正吹向 TA 的方向');
+    expect(screen).toContain('createWelcomeCapsule');
     expect(screen).toContain('capsule-sea-scene');
   });
 
@@ -127,7 +131,7 @@ describe('票03 纵深海景与焦散波光', () => {
     expect(background).toContain('resizeMode="cover"');
     expect(background).toContain('sea-bubbles');
     expect(background).toContain('sea-sparkle');
-    // 底图只铺海景区（分区与三层对齐），不再铺满整页
+    // 底图全屏连续铺满，标题/tab/封存钮悬浮叠加
     expect(screen).toMatch(/capsule-sea-scene[\s\S]{0,700}CapsuleSeaBackground/);
   });
 

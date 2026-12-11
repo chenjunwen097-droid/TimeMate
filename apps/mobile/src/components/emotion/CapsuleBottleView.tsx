@@ -6,8 +6,8 @@ import Reanimated, {
 } from 'react-native-reanimated';
 
 import {
-  capsuleGlowFor,
   capsuleStateLabel,
+  capsuleVisualStateFor,
   bottleStateFor,
   type CapsuleBottle,
   type CapsuleLayer,
@@ -107,21 +107,16 @@ interface CapsuleBottleViewProps {
   focusTranslateY?: number;
   /** 系统减少动态效果：推近改淡入淡出。 */
   reduceMotion?: boolean;
+  /** 当前时刻（超72h静候判定）；缺省按寄出时刻（不静候）。 */
+  nowMs?: number;
   onPress: (bottle: CapsuleBottle) => void;
 }
 
-/** 深度压暗：海面全亮、浅滩半透明悬浮、海底更暗。 */
-const LAYER_OPACITY: Record<CapsuleLayer, number> = {
-  surface: 1,
-  shallows: 0.85,
-  seabed: 0.6,
-  mine: 1,
-};
-
 /**
  * 海中胶囊（capsule-sea-v6 票04）：胶囊资产即瓶体，
- * 大小 = 时长编码 × 层缩放（1/0.85/0.7），颜色统一暖琥珀，
- * 状态只由发光表达——未拆发光（羽化光晕）、拆完熄光，海底未拆光被压暗。
+ * 大小 = 时长编码 × 层缩放（1/0.85/0.7），颜色统一暖琥珀；
+ * 未拆亮核呼吸光晕（超72h静候变慢偏珊瑚），已拆余烬火星不熄死，
+ * 海面胶囊带倒影涟漪。
  * 浮动倾斜由共享时钟驱动：海面明显、浅滩慢、海底静止。
  */
 export function CapsuleBottleView({
@@ -136,12 +131,13 @@ export function CapsuleBottleView({
   focusTranslateX = 0,
   focusTranslateY = 0,
   reduceMotion = false,
+  nowMs,
   onPress,
 }: CapsuleBottleViewProps) {
   const fallback = useSharedValue(0);
   const value = clock ?? fallback;
   const size = capsuleAssetSizeFor(bottle.durationSeconds, layer);
-  const glow = capsuleGlowFor(bottle, layer);
+  const visual = capsuleVisualStateFor(bottle, layer, nowMs ?? Date.parse(bottle.createdAt));
   const floatParams = capsuleFloatParams(layer, totalCount);
   const cycles = floatParams.periodMs > 0 ? 12000 / floatParams.periodMs : 0;
 
@@ -175,12 +171,36 @@ export function CapsuleBottleView({
     };
   }, [focus, focusTranslateX, focusTranslateY, reduceMotion, phase, cycles, floatParams.enabled, floatParams.amplitudePx, floatParams.tiltDeg]);
 
+  // 亮核呼吸：光晕明暗+缩放，超72h静候呼吸变慢（周期由视觉态给）。
+  const breathCycles = visual.breathPeriodMs > 0 ? 12000 / visual.breathPeriodMs : 0;
+  const glowStyle = useAnimatedStyle(() => {
+    const wave =
+      breathCycles === 0
+        ? 0.5
+        : 0.5 + 0.5 * Math.sin((value.value * breathCycles + phase) * Math.PI * 2);
+    return {
+      opacity: (0.32 + 0.4 * wave) * visual.intensity,
+      transform: [{ scale: 0.88 + 0.24 * wave }],
+    };
+  }, [breathCycles, phase, visual.intensity]);
+  // 海面倒影涟漪：压扁椭圆暖金柔光，随浮动相位缩放明暗。
+  const rippleStyle = useAnimatedStyle(() => {
+    const wave = 0.5 + 0.5 * Math.sin((value.value * cycles + phase) * Math.PI * 2);
+    // 推近时涟漪随胶囊放大成横条，聚焦进度内淡出。
+    const focusFade = focus === 'focused' ? 1 - focusValue.value : 1;
+    return {
+      opacity: ((visual.ember ? 0.08 : 0.14) + 0.12 * wave) * focusFade,
+      transform: [{ scaleX: 0.9 + 0.25 * wave }, { scaleY: 0.9 + 0.15 * wave }],
+    };
+  }, [cycles, phase, visual.ember, focus]);
+
   const glowSize = Math.round(size * 1.55);
   const webGlowStyle =
     Platform.OS === 'web'
       ? ({
-          backgroundImage:
-            'radial-gradient(circle, rgba(255,184,100,0.85) 0%, rgba(255,170,80,0.35) 42%, transparent 72%)',
+          backgroundImage: visual.overdue
+            ? 'radial-gradient(circle, rgba(242,155,114,0.85) 0%, rgba(242,140,100,0.35) 42%, transparent 72%)'
+            : 'radial-gradient(circle, rgba(255,184,100,0.85) 0%, rgba(255,170,80,0.35) 42%, transparent 72%)',
           filter: 'blur(6px)',
         } as unknown as ViewStyle)
       : undefined;
@@ -196,37 +216,71 @@ export function CapsuleBottleView({
       style={({ pressed }) => [styles.touch, pressed && styles.pressed]}
     >
       <Reanimated.View style={[styles.wrap, floatStyle]}>
-        {glow.glowing ? (
-          <View
+        {layer === 'surface' ? (
+          <Reanimated.View
+            pointerEvents="none"
+            testID="capsule-ripple"
+            style={[
+              styles.ripple,
+              rippleStyle,
+              {
+                width: Math.round(size * 1.25),
+                height: Math.round(size * 0.18),
+                borderRadius: Math.round(size * 0.09),
+                top: Math.round(size * 0.86),
+                marginLeft: -Math.round(size * 0.625),
+                backgroundColor: visual.overdue ? 'rgba(242,155,114,0.5)' : 'rgba(255,184,100,0.5)',
+              },
+            ]}
+          />
+        ) : null}
+        {visual.glowing ? (
+          <Reanimated.View
             pointerEvents="none"
             testID="capsule-glow"
             style={[
               styles.glow,
               webGlowStyle,
+              glowStyle,
               {
                 width: glowSize,
                 height: glowSize,
                 borderRadius: glowSize / 2,
                 top: size / 2 - glowSize / 2,
                 marginLeft: -glowSize / 2,
-                opacity: 0.55 * glow.intensity,
               },
             ]}
           >
             {Platform.OS !== 'web' ? (
               <Image
                 source={AMBER_GLOW_SOFT}
-                style={{ width: glowSize, height: glowSize }}
+                style={{ width: glowSize, height: glowSize, tintColor: visual.glowColor }}
                 resizeMode="contain"
               />
             ) : null}
-          </View>
+          </Reanimated.View>
         ) : null}
         <Image
           source={isDark ? ARTIFACT_CAPSULE_DARK : ARTIFACT_CAPSULE_LIGHT}
-          style={{ width: size, height: size, opacity: LAYER_OPACITY[layer] }}
+          style={{ width: size, height: size, opacity: visual.opacity }}
           resizeMode="contain"
         />
+        {visual.ember ? (
+          <View
+            pointerEvents="none"
+            testID="capsule-ember"
+            style={[
+              styles.ember,
+              {
+                width: Math.max(10, Math.round(size * 0.22)),
+                height: Math.max(10, Math.round(size * 0.22)),
+                borderRadius: Math.max(5, Math.round(size * 0.11)),
+                top: size / 2 - Math.max(5, Math.round(size * 0.11)),
+                marginLeft: -Math.max(5, Math.round(size * 0.11)),
+              },
+            ]}
+          />
+        ) : null}
       </Reanimated.View>
     </Pressable>
   );
@@ -253,5 +307,14 @@ const styles = StyleSheet.create({
   glow: {
     position: 'absolute',
     left: '50%',
+  },
+  ripple: {
+    position: 'absolute',
+    left: '50%',
+  },
+  ember: {
+    position: 'absolute',
+    left: '50%',
+    backgroundColor: 'rgba(255,196,120,0.55)',
   },
 });
