@@ -89,7 +89,16 @@ describe('票01 胶囊管理页列表', () => {
     for (const date of dates) {
       const flat = Object.assign({}, ...[].concat(date.props.style));
       expect(flat.textAlign).toBe('right');
+    }
+    // 整个模块（日期+状态标签+演示标记）一起放卡片右侧、垂直居中，左只留胶囊体。
+    const metas = screen.getAllByTestId('capsule-meta-block');
+    expect(metas.length).toBe(dates.length);
+    for (const meta of metas) {
+      const flat = Object.assign({}, ...[].concat(meta.props.style));
       expect(flat.marginLeft).toBe('auto');
+      expect(flat.alignItems).toBe('flex-end');
+      expect(flat.justifyContent).toBe('center');
+      expect(flat.alignSelf).toBe('center');
     }
   });
 
