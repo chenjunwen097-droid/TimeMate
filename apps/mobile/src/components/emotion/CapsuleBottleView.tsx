@@ -20,6 +20,74 @@ const ARTIFACT_CAPSULE_DARK = require('../../../assets/home/artifact-capsule-dar
 const ARTIFACT_CAPSULE_LIGHT = require('../../../assets/home/artifact-capsule-light.png');
 const AMBER_GLOW_SOFT = require('../../../assets/home/amber-glow-soft.png');
 
+/** 推近聚焦（票05）：居中放大倍数与动画时长（缓出在 capsule.tsx 接线）。 */
+export const CAPSULE_FOCUS_SCALE = 2.2;
+export const CAPSULE_FOCUS_DURATION_MS = 450;
+
+export type CapsuleFocusState = 'panorama' | 'focused' | 'receded';
+
+/**
+ * 推近动效路径：正常缩放位移居中；减少动态改淡入淡出（无缩放位移，
+ * 规格 §4/§5）。纯函数供路径测试。
+ */
+export function capsuleFocusMotion(reduceMotion: boolean) {
+  return reduceMotion
+    ? { mode: 'fade' as const, focusedScale: 1, recededScale: 1, translateToCenter: false }
+    : {
+        mode: 'zoom' as const,
+        focusedScale: CAPSULE_FOCUS_SCALE,
+        recededScale: 0.88,
+        translateToCenter: true,
+      };
+}
+
+export interface CapsuleFocusTransform {
+  opacity: number;
+  scale: number;
+  translateX: number;
+  translateY: number;
+}
+
+/**
+ * 聚焦变换（progress 0=全景 1=推近完成）：focused 居中放大 2.2 倍，
+ * receded 降透明微缩退后；减少动态时 focused 只淡入、其余只淡出。
+ */
+export function capsuleFocusTransform(args: {
+  focus: CapsuleFocusState;
+  progress: number;
+  translateX: number;
+  translateY: number;
+  reduceMotion: boolean;
+}): CapsuleFocusTransform {
+  'worklet';
+  const { focus, progress, translateX, translateY, reduceMotion } = args;
+  const p = Math.min(1, Math.max(0, progress));
+  if (focus === 'panorama' || p === 0) {
+    // 淡入路径在 progress=0 时 focused 应全透明，其余为全景恒等。
+    if (focus === 'focused' && reduceMotion) {
+      return { opacity: 0, scale: 1, translateX: 0, translateY: 0 };
+    }
+    return { opacity: 1, scale: 1, translateX: 0, translateY: 0 };
+  }
+  if (focus === 'focused') {
+    if (reduceMotion) {
+      return { opacity: p, scale: 1, translateX: 0, translateY: 0 };
+    }
+    return {
+      opacity: 1,
+      scale: 1 + (CAPSULE_FOCUS_SCALE - 1) * p,
+      translateX: translateX * p,
+      translateY: translateY * p,
+    };
+  }
+  return {
+    opacity: 1 - 0.65 * p,
+    scale: reduceMotion ? 1 : 1 - 0.12 * p,
+    translateX: 0,
+    translateY: 0,
+  };
+}
+
 interface CapsuleBottleViewProps {
   bottle: CapsuleBottle;
   isDark: boolean;
@@ -31,6 +99,15 @@ interface CapsuleBottleViewProps {
   totalCount?: number;
   /** 海景共享时钟；缺省静止。 */
   clock?: SharedValue<number>;
+  /** 聚焦状态（票05）：panorama 全景 / focused 推近居中 / receded 退后。 */
+  focus?: CapsuleFocusState;
+  /** 推近进度 0..1 共享值（450ms 缓出由 capsule.tsx 驱动）。 */
+  focusProgress?: SharedValue<number>;
+  /** focused 时移到海景中心的位移（capsule.tsx 按布局点算出）。 */
+  focusTranslateX?: number;
+  focusTranslateY?: number;
+  /** 系统减少动态效果：推近改淡入淡出。 */
+  reduceMotion?: boolean;
   onPress: (bottle: CapsuleBottle) => void;
 }
 
@@ -55,6 +132,11 @@ export function CapsuleBottleView({
   phase = 0,
   totalCount = 0,
   clock,
+  focus = 'panorama',
+  focusProgress,
+  focusTranslateX = 0,
+  focusTranslateY = 0,
+  reduceMotion = false,
   onPress,
 }: CapsuleBottleViewProps) {
   const fallback = useSharedValue(0);
@@ -64,18 +146,35 @@ export function CapsuleBottleView({
   const floatParams = capsuleFloatParams(layer, totalCount);
   const cycles = floatParams.periodMs > 0 ? 12000 / floatParams.periodMs : 0;
 
+  const focusValue = focusProgress ?? fallback;
   const floatStyle = useAnimatedStyle(() => {
-    if (!floatParams.enabled || cycles === 0) {
-      return { transform: [{ translateY: 0 }, { rotate: '0deg' }] };
+    const progress = focus === 'panorama' ? 0 : focusValue.value;
+    const focusTransform = capsuleFocusTransform({
+      focus,
+      progress,
+      translateX: focusTranslateX,
+      translateY: focusTranslateY,
+      reduceMotion,
+    });
+    // 推近居中后浮动收敛到静止，胶囊不糊不晃；退后者保留浮动。
+    const floatDamp = focus === 'focused' ? 1 - progress : 1;
+    let floatY = 0;
+    let tilt = 0;
+    if (floatParams.enabled && cycles !== 0) {
+      const angle = (value.value * cycles + phase) * Math.PI * 2;
+      floatY = Math.sin(angle) * floatParams.amplitudePx * floatDamp;
+      tilt = Math.cos(angle) * floatParams.tiltDeg * floatDamp;
     }
-    const angle = (value.value * cycles + phase) * Math.PI * 2;
     return {
+      opacity: focusTransform.opacity,
       transform: [
-        { translateY: Math.sin(angle) * floatParams.amplitudePx },
-        { rotate: `${Math.cos(angle) * floatParams.tiltDeg}deg` },
+        { translateX: focusTransform.translateX },
+        { translateY: focusTransform.translateY + floatY },
+        { scale: focusTransform.scale },
+        { rotate: `${tilt}deg` },
       ],
     };
-  });
+  }, [focus, focusTranslateX, focusTranslateY, reduceMotion, phase, cycles, floatParams.enabled, floatParams.amplitudePx, floatParams.tiltDeg]);
 
   const glowSize = Math.round(size * 1.55);
   const webGlowStyle =
@@ -91,6 +190,9 @@ export function CapsuleBottleView({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${bottle.senderName}的情感胶囊，${bottle.durationSeconds}秒，${capsuleStateLabel(bottleStateFor(bottle))}`}
+      accessibilityHint={
+        focus === 'focused' ? '再点一次打开这枚胶囊' : '点按推近查看'
+      }
       onPress={() => onPress(bottle)}
       style={({ pressed }) => [styles.touch, pressed && styles.pressed]}
     >

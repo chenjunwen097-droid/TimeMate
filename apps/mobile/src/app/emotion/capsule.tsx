@@ -6,8 +6,11 @@ import * as ExpoRouter from 'expo-router';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  BackHandler,
+  findNodeHandle,
   type GestureResponderEvent,
   Keyboard,
   KeyboardAvoidingView,
@@ -20,10 +23,21 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Reanimated, {
+  cancelAnimation,
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { useOptionalAuth } from '@/auth/AuthContext';
 import { PageHeader, Screen, useSharedStyles } from '@/components/AppChrome';
-import { CapsuleBottleView } from '@/components/emotion/CapsuleBottleView';
+import {
+  CAPSULE_FOCUS_DURATION_MS,
+  CapsuleBottleView,
+} from '@/components/emotion/CapsuleBottleView';
 import {
   CapsuleSeaBackground,
   useCapsuleSeaClock,
@@ -128,6 +142,21 @@ export default function CapsuleScreen() {
   const [openedIds, setOpenedIds] = useState<ReadonlySet<string>>(new Set());
   const [listenedIds, setListenedIds] = useState<ReadonlySet<string>>(new Set());
   const [yearbookOpen, setYearbookOpen] = useState(false);
+  // 票05 点击两段状态机：panorama(null) → focused(id) → unseal(selected)；
+  // returning 为拉回全景的反向动画期（信息条淡出、胶囊退回原位）。
+  const [focus, setFocus] = useState<{ id: string; phase: 'focused' | 'returning' } | null>(
+    null,
+  );
+  const [sceneSize, setSceneSize] = useState({ width: 0, height: 0 });
+  const [reduceMotion, setReduceMotion] = useState(
+    () =>
+      Platform.OS === 'web' &&
+      typeof globalThis.window !== 'undefined' &&
+      typeof globalThis.window.matchMedia === 'function' &&
+      globalThis.window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const focusProgress = useSharedValue(0);
+  const infoSummaryRef = useRef<React.ElementRef<typeof View>>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [dollBusy, setDollBusy] = useState(false);
   const [loadedBottleUri, setLoadedBottleUri] = useState<string | null>(null);
@@ -173,11 +202,138 @@ export default function CapsuleScreen() {
     seaFocused && tab === 'incoming' && !drawerOpen && !selected,
   );
 
-  const openBottle = useCallback((bottle: CapsuleBottle) => {
-    // 拆封：点开即视为已拆封；关闭浮层后退回浅滩（未收听不标记已听）。
-    setOpenedIds((current) => new Set(current).add(bottle.id));
-    setSelected(bottle);
+  const clearFocusImmediate = useCallback(() => {
+    setFocus(null);
   }, []);
+
+  const returnToPanorama = useCallback(() => {
+    if (!focus || focus.phase === 'returning') return;
+    if (process.env.JEST_WORKER_ID) {
+      clearFocusImmediate();
+      return;
+    }
+    setFocus({ id: focus.id, phase: 'returning' });
+  }, [focus, clearFocusImmediate]);
+
+  // 推近进度由状态机 phase 驱动：focused 0→1、returning 1→0（450ms 缓出），
+  // returning 完成才真正回 panorama；panorama 直接归零。
+  useEffect(() => {
+    if (!focus) {
+      cancelAnimation(focusProgress);
+      focusProgress.value = 0;
+      return;
+    }
+    if (process.env.JEST_WORKER_ID) {
+      focusProgress.value = focus.phase === 'focused' ? 1 : 0;
+      return;
+    }
+    if (focus.phase === 'focused') {
+      focusProgress.value = 0;
+      focusProgress.value = withTiming(1, {
+        duration: CAPSULE_FOCUS_DURATION_MS,
+        easing: Easing.out(Easing.cubic),
+      });
+    } else {
+      focusProgress.value = withTiming(
+        0,
+        { duration: CAPSULE_FOCUS_DURATION_MS, easing: Easing.out(Easing.cubic) },
+        (finished) => {
+          if (finished) runOnJS(setFocus)(null);
+        },
+      );
+    }
+  }, [focus, focusProgress]);
+
+  const openBottle = useCallback(
+    (bottle: CapsuleBottle) => {
+      // 第二段才拆封（首点只推近）：点开即视为已拆封、拆完熄光；
+      // 分层纯年龄，拆封不改层（未收听不标记已听）。进浮层即回全景态。
+      clearFocusImmediate();
+      setOpenedIds((current) => new Set(current).add(bottle.id));
+      setSelected(bottle);
+    },
+    [clearFocusImmediate],
+  );
+
+  const handleCapsulePress = useCallback(
+    (bottle: CapsuleBottle) => {
+      if (focus?.phase === 'returning') return;
+      if (focus?.phase === 'focused') {
+        // 再点同一枚：未拆拆封、已拆/归档打开查看（同一浮层）；
+        // 点到其它胶囊等价点空白，拉回全景。
+        if (focus.id === bottle.id) openBottle(bottle);
+        else returnToPanorama();
+        return;
+      }
+      // 首点只推近居中 + 信息条，不标记已拆封。
+      setFocus({ id: bottle.id, phase: 'focused' });
+    },
+    [focus, openBottle, returnToPanorama],
+  );
+
+  // 减少动态效果：Web 媒体查询 / 原生 Reduce Motion，推近改淡入淡出。
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      if (
+        typeof globalThis.window === 'undefined' ||
+        typeof globalThis.window.matchMedia !== 'function'
+      ) {
+        return undefined;
+      }
+      const query = globalThis.window.matchMedia('(prefers-reduced-motion: reduce)');
+      const onChange = (event: MediaQueryListEvent) => setReduceMotion(event.matches);
+      query.addEventListener?.('change', onChange);
+      return () => query.removeEventListener?.('change', onChange);
+    }
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (!cancelled) setReduceMotion(enabled);
+      })
+      .catch(() => undefined);
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => {
+      cancelled = true;
+      sub.remove();
+    };
+  }, []);
+
+  // Android 返回键：推近态先拉回全景，全景态不拦截（照常返回上一页）。
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (focus?.phase === 'focused') {
+        returnToPanorama();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [focus, returnToPanorama]);
+
+  // 推近后无障碍焦点移到信息条汇总，返回钮与主钮紧随其后可达。
+  useEffect(() => {
+    if (focus?.phase !== 'focused' || Platform.OS === 'web') return;
+    try {
+      const node = findNodeHandle(infoSummaryRef.current);
+      if (node) AccessibilityInfo.setAccessibilityFocus(node);
+    } catch {
+      // 焦点转移失败不阻断推近本身。
+    }
+  }, [focus]);
+
+  const vignetteStyle = useAnimatedStyle(() => ({ opacity: focusProgress.value }));
+  const infoBarStyle = useAnimatedStyle(
+    () => ({
+      opacity: focusProgress.value,
+      transform: [{ translateY: reduceMotion ? 0 : (1 - focusProgress.value) * 16 }],
+    }),
+    [reduceMotion],
+  );
+  const focusedBottle = focus ? (bottles.find((bottle) => bottle.id === focus.id) ?? null) : null;
+  const focusedState = focusedBottle ? bottleStateFor(focusedBottle) : null;
+  const focusedStatusLabel = focusedState ? capsuleStateLabel(focusedState) : '';
+  const focusedMainLabel = focusedState === 'unopened' ? '拆开这枚胶囊' : '打开查看';
 
   const handlePlayOnDoll = useCallback(async () => {
     if (!selected || dollBusy) return;
@@ -444,45 +600,77 @@ export default function CapsuleScreen() {
 
   // 纵深海景一层：层标签水印贴层缘，胶囊按 id 哈希确定性布局绝对定位。
   const layerFlex = seaLayerHeights(100);
+  const layerTopFrac: Record<SeaLayer, number> = {
+    surface: 0,
+    shallows: layerFlex.surface / 100,
+    seabed: (layerFlex.surface + layerFlex.shallows) / 100,
+  };
   const renderSeaLayer = (layer: SeaLayer, items: CapsuleBottle[], label: string) => {
     const spots = layoutCapsuleLayer(items.map((item) => item.id));
+    const layerHasFocused = focus !== null && items.some((item) => item.id === focus.id);
     return (
-      <View key={layer} style={[styles.seaLayer, { flex: layerFlex[layer] }]}>
+      <View
+        key={layer}
+        pointerEvents="box-none"
+        style={[styles.seaLayer, { flex: layerFlex[layer], zIndex: layerHasFocused ? 10 : 1 }]}
+      >
         <Text
+          pointerEvents="none"
           style={[
             styles.layerWatermark,
-            { color: isDark ? 'rgba(244,196,130,0.55)' : 'rgba(138,90,43,0.55)' },
+            {
+              color: isDark ? 'rgba(244,196,130,0.55)' : 'rgba(138,90,43,0.55)',
+              opacity: focus ? 0.4 : 1,
+            },
           ]}
         >
           {`${label} ${items.length}/${SEA_QUOTAS[layer]}`}
         </Text>
-        {items.map((bottle, index) => (
-          <View
-            key={bottle.id}
-            style={[
-              styles.capsuleSpot,
-              {
-                left: `${spots[index].x * 100}%`,
-                top: `${spots[index].y * 100}%`,
-              },
-            ]}
-          >
-            <CapsuleBottleView
-              bottle={bottle}
-              isDark={isDark}
-              layer={layer}
-              phase={spots[index].phase}
-              totalCount={incomingTotal}
-              clock={seaClock}
-              onPress={openBottle}
-            />
-          </View>
-        ))}
+        {items.map((bottle, index) => {
+          const isFocused = focus?.id === bottle.id;
+          // 推近目标：海景中心偏上（信息条在底部），按布局点算位移。
+          const spotX = spots[index].x * sceneSize.width;
+          const spotY =
+            (layerTopFrac[layer] + spots[index].y * (layerFlex[layer] / 100)) *
+            sceneSize.height;
+          return (
+            <View
+              key={bottle.id}
+              pointerEvents="box-none"
+              style={[
+                styles.capsuleSpot,
+                {
+                  left: `${spots[index].x * 100}%`,
+                  top: `${spots[index].y * 100}%`,
+                  zIndex: isFocused ? 10 : 1,
+                },
+              ]}
+            >
+              <CapsuleBottleView
+                bottle={bottle}
+                isDark={isDark}
+                layer={layer}
+                phase={spots[index].phase}
+                totalCount={incomingTotal}
+                clock={seaClock}
+                focus={!focus ? 'panorama' : isFocused ? 'focused' : 'receded'}
+                focusProgress={focusProgress}
+                focusTranslateX={sceneSize.width / 2 - spotX}
+                focusTranslateY={sceneSize.height * 0.4 - spotY}
+                reduceMotion={reduceMotion}
+                onPress={handleCapsulePress}
+              />
+            </View>
+          );
+        })}
         {layer === 'seabed' && sea.seabed.length > 0 ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`年轮册，海底共 ${sea.seabed.length} 枚`}
-            onPress={() => setYearbookOpen((prev) => !prev)}
+            onPress={() => {
+              clearFocusImmediate();
+              setYearbookOpen((prev) => !prev);
+            }}
             style={styles.yearbookEntry}
           >
             <Ionicons name="book-outline" size={14} color={theme.text.accent} />
@@ -523,7 +711,10 @@ export default function CapsuleScreen() {
             <Pressable
               accessibilityRole="tab"
               accessibilityState={{ selected: tab === 'incoming' }}
-              onPress={() => setTab('incoming')}
+              onPress={() => {
+                clearFocusImmediate();
+                setTab('incoming');
+              }}
               style={[styles.tab, tab === 'incoming' && styles.tabActive]}
             >
               <Text
@@ -538,7 +729,10 @@ export default function CapsuleScreen() {
             <Pressable
               accessibilityRole="tab"
               accessibilityState={{ selected: tab === 'mine' }}
-              onPress={() => setTab('mine')}
+              onPress={() => {
+                clearFocusImmediate();
+                setTab('mine');
+              }}
               style={[styles.tab, tab === 'mine' && styles.tabActive]}
             >
               <Text
@@ -553,7 +747,19 @@ export default function CapsuleScreen() {
           </View>
 
             {tab === 'incoming' ? (
-              <View testID="capsule-sea-scene" style={styles.seaScene}>
+              <View
+                testID="capsule-sea-scene"
+                style={styles.seaScene}
+                onLayout={(event) => {
+                  const { width, height } = event.nativeEvent.layout;
+                  setSceneSize((current) =>
+                    Math.abs(current.width - width) > 1 ||
+                    Math.abs(current.height - height) > 1
+                      ? { width, height }
+                      : current,
+                  );
+                }}
+              >
                 {renderSeaLayer('surface', sea.surface, '海面 · 新到')}
                 {renderSeaLayer('shallows', sea.shallows, '浅滩 · 近一周')}
                 {renderSeaLayer('seabed', seabedRender.rendered, '海底归档')}
@@ -594,6 +800,119 @@ export default function CapsuleScreen() {
                       </View>
                     </ScrollView>
                   </View>
+                ) : null}
+                {focus ? (
+                  <>
+                    {/* 暗角退后：其余胶囊与海景降透明微缩（无真 blur）。 */}
+                    <Reanimated.View
+                      pointerEvents="none"
+                      testID="capsule-focus-vignette"
+                      style={[styles.focusVignette, vignetteStyle]}
+                    >
+                      <LinearGradient
+                        colors={[
+                          'rgba(0,0,0,0)',
+                          isDark ? 'rgba(4,8,16,0.5)' : 'rgba(96,64,32,0.3)',
+                          isDark ? 'rgba(4,8,16,0.5)' : 'rgba(96,64,32,0.3)',
+                        ]}
+                        locations={[0, 0.16, 1]}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    </Reanimated.View>
+                    <Pressable
+                      testID="capsule-focus-blank"
+                      accessible={false}
+                      onPress={returnToPanorama}
+                      style={styles.focusBlank}
+                    />
+                  </>
+                ) : null}
+                {focus && focusedBottle ? (
+                  <Reanimated.View
+                    testID="capsule-focus-info"
+                    pointerEvents={focus.phase === 'returning' ? 'none' : 'auto'}
+                    style={[
+                      styles.focusInfo,
+                      {
+                        backgroundColor: isDark
+                          ? 'rgba(30,20,11,0.92)'
+                          : 'rgba(255,251,244,0.94)',
+                        borderColor: theme.border.subtle,
+                      },
+                      infoBarStyle,
+                    ]}
+                  >
+                    <View style={styles.focusInfoRow}>
+                      <View
+                        ref={infoSummaryRef}
+                        accessible
+                        accessibilityLabel={`胶囊信息：${focusedBottle.senderName}，${focusedBottle.durationSeconds}秒，${focusedBottle.dateLabel}，${focusedStatusLabel}${focusedBottle.demo ? '，演示胶囊' : ''}`}
+                        style={styles.focusInfoCopy}
+                      >
+                        <Text style={[styles.focusMeta, { color: theme.text.primary }]}>
+                          {`${focusedBottle.senderName} · ${formatCapsuleDuration(focusedBottle.durationSeconds)} · ${focusedBottle.dateLabel}`}
+                        </Text>
+                        <View style={styles.focusChipRow}>
+                          <View
+                            style={[
+                              styles.focusChip,
+                              { borderColor: theme.accent.outlineBtnBorder },
+                            ]}
+                          >
+                            <Text
+                              style={[styles.focusChipText, { color: theme.text.secondary }]}
+                            >
+                              {focusedStatusLabel}
+                            </Text>
+                          </View>
+                          {focusedBottle.demo ? (
+                            <View
+                              style={[
+                                styles.focusChip,
+                                { borderColor: theme.accent.outlineBtnBorder },
+                              ]}
+                            >
+                              <Text
+                                style={[styles.focusChipText, { color: theme.text.secondary }]}
+                              >
+                                演示胶囊
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="返回全景"
+                        onPress={returnToPanorama}
+                        style={styles.focusClose}
+                      >
+                        <Ionicons name="close" size={18} color={theme.text.secondary} />
+                      </Pressable>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={focusedMainLabel}
+                      onPress={() => handleCapsulePress(focusedBottle)}
+                      style={({ pressed }) => [
+                        styles.focusMain,
+                        { backgroundColor: theme.accent.cta[1] },
+                        theme.shadow.ctaBloom,
+                        pressed && styles.capsuleCtaPressed,
+                      ]}
+                    >
+                      <LinearGradient
+                        colors={theme.accent.cta}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
+                      />
+                      <CtaTopHighlight />
+                      <Text style={[styles.focusMainText, { color: theme.text.onCta }]}>
+                        {focusedMainLabel}
+                      </Text>
+                    </Pressable>
+                  </Reanimated.View>
                 ) : null}
               </View>
             ) : (
@@ -658,7 +977,10 @@ export default function CapsuleScreen() {
           >
             <Pressable
               accessibilityRole="button"
-              onPress={() => setDrawerOpen(true)}
+              onPress={() => {
+                clearFocusImmediate();
+                setDrawerOpen(true);
+              }}
               style={({ pressed }) => [
                 styles.sealButton,
                 { backgroundColor: theme.accent.cta[1] },
@@ -985,6 +1307,82 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     // 以触控区中心对齐布局点（近似半宽/半高）。
     marginLeft: -34,
     marginTop: -38,
+  },
+  focusVignette: {
+    position: 'absolute',
+    left: -spacing.x5,
+    right: -spacing.x5,
+    top: 0,
+    bottom: 0,
+    zIndex: 5,
+  },
+  focusBlank: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    zIndex: 6,
+  },
+  focusInfo: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: spacing.x2,
+    zIndex: 20,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: spacing.x4,
+    paddingVertical: spacing.x3,
+    gap: spacing.x3,
+  },
+  focusInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.x2,
+  },
+  focusInfoCopy: {
+    flex: 1,
+    gap: spacing.x2,
+  },
+  focusMeta: {
+    fontFamily: fonts.body,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  focusChipRow: {
+    flexDirection: 'row',
+    gap: spacing.x2,
+  },
+  focusChip: {
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: spacing.x2,
+    paddingVertical: 2,
+  },
+  focusChipText: {
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  focusClose: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  focusMain: {
+    minHeight: 48,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  focusMainText: {
+    fontFamily: fonts.body,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '700',
   },
   emptySeaOverlay: {
     position: 'absolute',

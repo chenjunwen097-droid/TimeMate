@@ -290,7 +290,12 @@ describe('Emotion Capsule', () => {
       </SafeAreaProvider>,
     );
 
+    // 票05 两段点击：首点只推近出信息条不拆封，再点主钮才拆封。
     await fireEvent.press(screen.getByLabelText('林屿的情感胶囊，42秒，未拆封'));
+    expect(screen.getByTestId('capsule-focus-info')).toBeTruthy();
+    expect(screen.queryByText('在玩偶上听')).toBeNull();
+    expect(screen.getByLabelText('林屿的情感胶囊，42秒，未拆封')).toBeTruthy();
+    await fireEvent.press(screen.getByText('拆开这枚胶囊'));
     expect(screen.getByText('来自 林屿')).toBeTruthy();
     expect(screen.getByText(/时长 00:42/)).toBeTruthy();
     expect(screen.getByText('想念')).toBeTruthy();
@@ -320,6 +325,7 @@ describe('Emotion Capsule', () => {
     );
 
     await fireEvent.press(screen.getByLabelText('林屿的情感胶囊，42秒，未拆封'));
+    await fireEvent.press(screen.getByText('拆开这枚胶囊'));
     await fireEvent.press(screen.getByText('在玩偶上听'));
     await waitFor(() =>
       expect(screen.getByText('已授权玩偶播放，5 分钟内有效')).toBeTruthy(),
