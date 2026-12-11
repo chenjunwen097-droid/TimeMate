@@ -135,7 +135,7 @@ export function CapsuleUnsealSheet({
         </Pressable>
 
         <Text style={[styles.hint, { color: colors.inkSoft ?? theme.text.secondary }]}>
-          拆开后未收听，胶囊会回到浅滩等你
+          拆开后光会熄掉，胶囊随时间慢慢沉下去
         </Text>
       </View>
     </View>
