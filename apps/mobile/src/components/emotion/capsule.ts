@@ -1,5 +1,5 @@
 /**
- * 情感胶囊纯逻辑（capsule-mailbox-v7：管理页，推翻漂流瓶海景）。
+ * 情感胶囊纯逻辑（capsule-mailbox-v7：管理页）。
  *
  * 数据来源：prototype memories 中 kind=capsule 的条目 + 新寄出的胶囊
  * （sendCapsule 追加的 memory-capsule-latest）。后端接口不变。

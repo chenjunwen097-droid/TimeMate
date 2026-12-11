@@ -35,7 +35,7 @@ interface CapsuleCardArtProps {
 }
 
 /**
- * 胶囊卡片体（capsule-mailbox-v7，CapsuleBottleView 瘦身）：
+ * 胶囊卡片体（capsule-mailbox-v7，旧瓶体组件瘦身）：
  * 大小按语音时长编码，颜色统一暖琥珀；未拆亮核呼吸光晕
  * （超72h静候变慢偏珊瑚），已拆余烬火星不熄死。
  * 无推近/倒影/浮动——管理页卡片只负责发光与状态。

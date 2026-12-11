@@ -1,5 +1,5 @@
 /**
- * capsule-mailbox-v7：胶囊纯逻辑（capsuleSea.ts 更名 capsule.ts 并瘦身）。
+ * capsule-mailbox-v7：胶囊纯逻辑（旧海景逻辑文件更名 capsule.ts 并瘦身）。
  * 保留：时长编码/日期/映射/状态标签/亮核余烬视觉态/欢迎胶囊；
  * 新增：归档判定（手动或已拆>7天）、双 tab 分流、年轮册按月分组。
  */
