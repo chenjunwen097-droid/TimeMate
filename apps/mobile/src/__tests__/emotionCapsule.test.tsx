@@ -57,7 +57,9 @@ describe('Emotion Capsule', () => {
     // 漂流瓶海默认展示 TA 寄来的海：演示数据海面 / 浅滩 / 海底各 1 枚。
     expect(screen.getByText('TA 寄来的海')).toBeTruthy();
     expect(screen.queryByText('海面很安静，等待下一枚漂来的心事')).toBeNull();
-    expect(screen.getByText('海底归档 · 沉睡着 2 枚旧胶囊')).toBeTruthy();
+    expect(screen.getByText(/海底归档/)).toBeTruthy();
+    expect(screen.getByText(/海面/)).toBeTruthy();
+    expect(screen.getByText(/浅滩/)).toBeTruthy();
 
     await fireEvent.press(screen.getByText('封存一枚新胶囊'));
     expect(screen.getByText('先录一段语音给我')).toBeTruthy();
@@ -304,8 +306,8 @@ describe('Emotion Capsule', () => {
 
     await fireEvent.press(screen.getByText('先收起来，稍后再听'));
     expect(screen.queryByText('在玩偶上听')).toBeNull();
-    // 拆开后退回浅滩：同一枚瓶子变为已拆封未听。
-    expect(screen.getByLabelText('林屿的情感胶囊，42秒，已拆封未听')).toBeTruthy();
+    // 纯年龄分层：拆开后仍在海面（72h 内），标签已拆封（不分听没听）、熄光。
+    expect(screen.getByLabelText('林屿的情感胶囊，42秒，已拆封')).toBeTruthy();
   });
 
   it('authorizes doll playback for a bottle and shows the toast', async () => {

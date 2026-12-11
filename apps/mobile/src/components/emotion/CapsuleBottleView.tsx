@@ -1,178 +1,168 @@
-import { useEffect, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import Reanimated, {
+  useAnimatedStyle,
+  useSharedValue,
+  type SharedValue,
+} from 'react-native-reanimated';
 
 import {
-  bottleColorForState,
-  bottleHeightForDuration,
+  capsuleGlowFor,
+  capsuleStateLabel,
   bottleStateFor,
   formatCapsuleDuration,
   type CapsuleBottle,
+  type CapsuleLayer,
 } from './capsuleSea';
+import { capsuleAssetSizeFor, capsuleFloatParams } from './capsuleSeaLayout';
+
+// 瓶子模样就是胶囊模样：首页/封存同款发光胶囊资产，透明底 normal 渲染。
+const ARTIFACT_CAPSULE_DARK = require('../../../assets/home/artifact-capsule-dark.png');
+const ARTIFACT_CAPSULE_LIGHT = require('../../../assets/home/artifact-capsule-light.png');
+const AMBER_GLOW_SOFT = require('../../../assets/home/amber-glow-soft.png');
 
 interface CapsuleBottleViewProps {
   bottle: CapsuleBottle;
   isDark: boolean;
-  /** 海面层漂浮（±3px / 4s）；浅滩层完全静止。 */
-  floating?: boolean;
-  /** 浅滩层整体缩小 15%。 */
-  scale?: number;
+  /** 所在层：决定层缩放、浮动幅度与深度压暗。 */
+  layer?: CapsuleLayer;
+  /** 浮动相位 0..1（id 哈希错开，不齐步）。 */
+  phase?: number;
+  /** 海中胶囊总数（>20 关浅滩浮动的降级判定）。 */
+  totalCount?: number;
+  /** 海景共享时钟；缺省静止。 */
+  clock?: SharedValue<number>;
   onPress: (bottle: CapsuleBottle) => void;
 }
 
+/** 深度压暗：海面全亮、浅滩半透明悬浮、海底更暗。 */
+const LAYER_OPACITY: Record<CapsuleLayer, number> = {
+  surface: 1,
+  shallows: 0.85,
+  seabed: 0.6,
+  mine: 1,
+};
+
 /**
- * 漂流瓶（timemate_ui.md §七）：
- * 瓶身高度按时长编码（28/36/44px），瓶色按状态，带发光光晕与倒影。
- * 海面层 ±3px / 4s 上下浮动（Jest 环境下不启动动画，保持静态可测）。
+ * 海中胶囊（capsule-sea-v6 票04）：胶囊资产即瓶体，
+ * 大小 = 时长编码 × 层缩放（1/0.85/0.7），颜色统一暖琥珀，
+ * 状态只由发光表达——未拆发光（羽化光晕）、拆完熄光，海底未拆光被压暗。
+ * 浮动倾斜由共享时钟驱动：海面明显、浅滩慢、海底静止。
  */
 export function CapsuleBottleView({
   bottle,
   isDark,
-  floating = false,
-  scale = 1,
+  layer = 'surface',
+  phase = 0,
+  totalCount = 0,
+  clock,
   onPress,
 }: CapsuleBottleViewProps) {
-  const state = bottleStateFor(bottle);
-  const color = bottleColorForState(state, isDark);
-  const height = bottleHeightForDuration(bottle.durationSeconds);
-  const [float] = useState(() => new Animated.Value(0));
+  const fallback = useSharedValue(0);
+  const value = clock ?? fallback;
+  const size = capsuleAssetSizeFor(bottle.durationSeconds, layer);
+  const glow = capsuleGlowFor(bottle, layer);
+  const floatParams = capsuleFloatParams(layer, totalCount);
+  const cycles = floatParams.periodMs > 0 ? 12000 / floatParams.periodMs : 0;
 
-  useEffect(() => {
-    if (!floating || process.env.JEST_WORKER_ID) return undefined;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(float, { toValue: -3, duration: 2000, useNativeDriver: true }),
-        Animated.timing(float, { toValue: 3, duration: 2000, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [floating, float]);
+  const floatStyle = useAnimatedStyle(() => {
+    if (!floatParams.enabled || cycles === 0) {
+      return { transform: [{ translateY: 0 }, { rotate: '0deg' }] };
+    }
+    const angle = (value.value * cycles + phase) * Math.PI * 2;
+    return {
+      transform: [
+        { translateY: Math.sin(angle) * floatParams.amplitudePx },
+        { rotate: `${Math.cos(angle) * floatParams.tiltDeg}deg` },
+      ],
+    };
+  });
 
-  const stateLabel =
-    state === 'unopened'
-      ? '未拆封'
-      : state === 'opened'
-        ? '已拆封未听'
-        : state === 'listened'
-          ? '已听'
-          : '已归档';
+  const glowSize = Math.round(size * 1.55);
+  const webGlowStyle =
+    Platform.OS === 'web'
+      ? ({
+          backgroundImage:
+            'radial-gradient(circle, rgba(255,184,100,0.85) 0%, rgba(255,170,80,0.35) 42%, transparent 72%)',
+          filter: 'blur(6px)',
+        } as unknown as ViewStyle)
+      : undefined;
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${bottle.senderName}的情感胶囊，${bottle.durationSeconds}秒，${stateLabel}`}
+      accessibilityLabel={`${bottle.senderName}的情感胶囊，${bottle.durationSeconds}秒，${capsuleStateLabel(bottleStateFor(bottle))}`}
       onPress={() => onPress(bottle)}
       style={({ pressed }) => [styles.touch, pressed && styles.pressed]}
     >
-      <Animated.View
-        style={[
-          styles.bottleWrap,
-          { transform: [{ translateY: float }, { scale }] },
-        ]}
-      >
-        {/* 发光光晕 */}
-        <View
-          pointerEvents="none"
-          style={[
-            styles.halo,
-            { backgroundColor: color, shadowColor: color, width: height + 26, height: height + 26 },
-          ]}
+      <Reanimated.View style={[styles.wrap, floatStyle]}>
+        {glow.glowing ? (
+          <View
+            pointerEvents="none"
+            testID="capsule-glow"
+            style={[
+              styles.glow,
+              webGlowStyle,
+              {
+                width: glowSize,
+                height: glowSize,
+                borderRadius: glowSize / 2,
+                top: size / 2 - glowSize / 2,
+                marginLeft: -glowSize / 2,
+                opacity: 0.55 * glow.intensity,
+              },
+            ]}
+          >
+            {Platform.OS !== 'web' ? (
+              <Image
+                source={AMBER_GLOW_SOFT}
+                style={{ width: glowSize, height: glowSize }}
+                resizeMode="contain"
+              />
+            ) : null}
+          </View>
+        ) : null}
+        <Image
+          source={isDark ? ARTIFACT_CAPSULE_DARK : ARTIFACT_CAPSULE_LIGHT}
+          style={{ width: size, height: size, opacity: LAYER_OPACITY[layer] }}
+          resizeMode="contain"
         />
-        {/* 瓶颈 + 软木塞 */}
-        <View style={[styles.neck, { backgroundColor: color }]} />
-        <View style={styles.cork} />
-        {/* 瓶身 */}
-        <View
+        <Text
           style={[
-            styles.body,
-            {
-              width: 24,
-              height,
-              backgroundColor: color,
-              borderColor: isDark ? 'rgba(255,255,255,0.35)' : '#FFFFFF',
-              shadowColor: color,
-            },
+            styles.duration,
+            { color: isDark ? 'rgba(255,226,180,0.92)' : '#8A5A2B' },
           ]}
         >
-          <View style={styles.highlight} />
-          <View style={[styles.core, { backgroundColor: isDark ? 'rgba(255,236,200,0.85)' : '#FFFFFF' }]} />
-        </View>
-        <Text style={[styles.duration, { color: isDark ? 'rgba(255,226,180,0.9)' : '#8A5A2B' }]}>
           {formatCapsuleDuration(bottle.durationSeconds)}
         </Text>
-      </Animated.View>
+      </Reanimated.View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   touch: {
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-  },
-  pressed: {
-    opacity: 0.8,
-    transform: [{ scale: 0.96 }],
-  },
-  bottleWrap: {
-    alignItems: 'center',
-    position: 'relative',
-  },
-  halo: {
-    position: 'absolute',
-    top: -8,
-    borderRadius: 999,
-    opacity: 0.28,
-    shadowOpacity: 0.9,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 6,
-  },
-  neck: {
-    width: 10,
-    height: 6,
-    borderTopLeftRadius: 3,
-    borderTopRightRadius: 3,
-    opacity: 0.9,
-    zIndex: 1,
-  },
-  cork: {
-    width: 12,
-    height: 5,
-    borderRadius: 2,
-    backgroundColor: '#B98A4E',
-    marginTop: -2,
-    zIndex: 2,
-  },
-  body: {
-    borderRadius: 11,
-    borderWidth: 1,
-    marginTop: -1,
+    minWidth: 56,
+    minHeight: 64,
     alignItems: 'center',
     justifyContent: 'center',
-    opacity: 0.92,
-    shadowOpacity: 0.7,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 5,
+    paddingHorizontal: 2,
+    paddingVertical: 2,
   },
-  highlight: {
+  pressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.96 }],
+  },
+  wrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  glow: {
     position: 'absolute',
-    left: 4,
-    top: 5,
-    bottom: 5,
-    width: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.55)',
-  },
-  core: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    opacity: 0.9,
+    left: '50%',
   },
   duration: {
-    marginTop: 5,
+    marginTop: -6,
     fontSize: 10,
     fontWeight: '700',
   },

@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useDoll } from '@/doll/DollProvider';
 import { RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as ExpoRouter from 'expo-router';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -23,7 +24,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOptionalAuth } from '@/auth/AuthContext';
 import { PageHeader, Screen, useSharedStyles } from '@/components/AppChrome';
 import { CapsuleBottleView } from '@/components/emotion/CapsuleBottleView';
-import { CapsuleSeaBackground } from '@/components/emotion/CapsuleSeaBackground';
+import {
+  CapsuleSeaBackground,
+  useCapsuleSeaClock,
+} from '@/components/emotion/CapsuleSeaBackground';
 import { CapsuleUnsealSheet } from '@/components/emotion/CapsuleUnsealSheet';
 import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import {
@@ -34,8 +38,14 @@ import {
   classifyCapsuleSea,
   formatCapsuleDuration,
   SEA_QUOTAS,
+  splitSeabedForRender,
   type CapsuleBottle,
 } from '@/components/emotion/capsuleSea';
+import {
+  layoutCapsuleLayer,
+  seaLayerHeights,
+  type SeaLayer,
+} from '@/components/emotion/capsuleSeaLayout';
 import {
   composerBottomPadding,
   manualKeyboardPadding,
@@ -55,6 +65,18 @@ const RECORD_HOLD_MS = 60;
 // v4-08：弹窗居中用首页同款胶囊资产；v4 fixup B 资产已转透明底，normal 渲染。
 const ARTIFACT_CAPSULE_LIGHT = require('../../../assets/home/artifact-capsule-light.png');
 const ARTIFACT_CAPSULE_DARK = require('../../../assets/home/artifact-capsule-dark.png');
+
+/**
+ * 聚焦回调（同首页先例）：Jest 的 expo-router mock 没有 useFocusEffect
+ * 时退回 mount effect，真机走聚焦回调——失焦暂停海景共享时钟。
+ */
+function useFallbackFocusEffect(effect: () => void) {
+  useEffect(effect, [effect]);
+}
+
+const useOptionalFocusEffect: (effect: () => void) => void =
+  (ExpoRouter as { useFocusEffect?: (effect: () => void) => void })
+    .useFocusEffect ?? useFallbackFocusEffect;
 
 export function resolveCapsuleVoiceCancel(dy: number): boolean {
   return dy <= -45;
@@ -105,7 +127,6 @@ export default function CapsuleScreen() {
   const [selected, setSelected] = useState<CapsuleBottle | null>(null);
   const [openedIds, setOpenedIds] = useState<ReadonlySet<string>>(new Set());
   const [listenedIds, setListenedIds] = useState<ReadonlySet<string>>(new Set());
-  const [seabedOpen, setSeabedOpen] = useState(false);
   const [yearbookOpen, setYearbookOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [dollBusy, setDollBusy] = useState(false);
@@ -137,6 +158,20 @@ export default function CapsuleScreen() {
   );
   const [nowMs] = useState(() => Date.now());
   const sea = useMemo(() => classifyCapsuleSea(bottles, nowMs), [bottles, nowMs]);
+  const incomingTotal = sea.surface.length + sea.shallows.length + sea.seabed.length;
+  const seabedRender = useMemo(() => splitSeabedForRender(sea.seabed), [sea.seabed]);
+
+  // 海景共享时钟：失焦 / 弹窗打开 / 切到「我寄出的」时暂停，回焦恢复。
+  const [seaFocused, setSeaFocused] = useState(true);
+  useOptionalFocusEffect(
+    useCallback(() => {
+      setSeaFocused(true);
+      return () => setSeaFocused(false);
+    }, []),
+  );
+  const seaClock = useCapsuleSeaClock(
+    seaFocused && tab === 'incoming' && !drawerOpen && !selected,
+  );
 
   const openBottle = useCallback((bottle: CapsuleBottle) => {
     // 拆封：点开即视为已拆封；关闭浮层后退回浅滩（未收听不标记已听）。
@@ -407,20 +442,58 @@ export default function CapsuleScreen() {
   }, [voiceArmed, voiceStage, holdRipple]);
 
 
-  const renderBottleRow = (items: CapsuleBottle[], floating: boolean, scale: number) => (
-    <View style={styles.bottleRow}>
-      {items.map((bottle) => (
-        <CapsuleBottleView
-          key={bottle.id}
-          bottle={bottle}
-          isDark={isDark}
-          floating={floating}
-          scale={scale}
-          onPress={openBottle}
-        />
-      ))}
-    </View>
-  );
+  // 纵深海景一层：层标签水印贴层缘，胶囊按 id 哈希确定性布局绝对定位。
+  const layerFlex = seaLayerHeights(100);
+  const renderSeaLayer = (layer: SeaLayer, items: CapsuleBottle[], label: string) => {
+    const spots = layoutCapsuleLayer(items.map((item) => item.id));
+    return (
+      <View key={layer} style={[styles.seaLayer, { flex: layerFlex[layer] }]}>
+        <Text
+          style={[
+            styles.layerWatermark,
+            { color: isDark ? 'rgba(244,196,130,0.55)' : 'rgba(138,90,43,0.55)' },
+          ]}
+        >
+          {`${label} ${items.length}/${SEA_QUOTAS[layer]}`}
+        </Text>
+        {items.map((bottle, index) => (
+          <View
+            key={bottle.id}
+            style={[
+              styles.capsuleSpot,
+              {
+                left: `${spots[index].x * 100}%`,
+                top: `${spots[index].y * 100}%`,
+              },
+            ]}
+          >
+            <CapsuleBottleView
+              bottle={bottle}
+              isDark={isDark}
+              layer={layer}
+              phase={spots[index].phase}
+              totalCount={incomingTotal}
+              clock={seaClock}
+              onPress={openBottle}
+            />
+          </View>
+        ))}
+        {layer === 'seabed' && sea.seabed.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`年轮册，海底共 ${sea.seabed.length} 枚`}
+            onPress={() => setYearbookOpen((prev) => !prev)}
+            style={styles.yearbookEntry}
+          >
+            <Ionicons name="book-outline" size={14} color={theme.text.accent} />
+            <Text style={[styles.yearbookText, { color: theme.text.accent }]}>
+              {`年轮册 ${yearbookOpen ? '▾' : '›'}`}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  };
 
   return (
     <Screen scroll={false} padded={false} bottomInset={false}>
@@ -438,207 +511,140 @@ export default function CapsuleScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.flex}>
-          <CapsuleSeaBackground isDark={isDark} />
+          <CapsuleSeaBackground isDark={isDark} clock={seaClock} dense={incomingTotal > 20} />
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.seaContent}
-          >
-            <PageHeader
-              title="情感胶囊"
-              subtitle={'漂流瓶海 · 每一枚心事都有深度'}
-            />
+          <View style={styles.seaPage}>
+          <PageHeader
+            title="情感胶囊"
+            subtitle={'漂流瓶海 · 每一枚心事都有深度'}
+          />
 
-            <View style={styles.tabRow}>
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: tab === 'incoming' }}
-                onPress={() => setTab('incoming')}
-                style={[styles.tab, tab === 'incoming' && styles.tabActive]}
+          <View style={styles.tabRow}>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === 'incoming' }}
+              onPress={() => setTab('incoming')}
+              style={[styles.tab, tab === 'incoming' && styles.tabActive]}
+            >
+              <Text
+                style={[
+                  styles.tabText,
+                  { color: tab === 'incoming' ? theme.text.onCta : theme.text.primary },
+                ]}
               >
-                <Text
-                  style={[
-                    styles.tabText,
-                    { color: tab === 'incoming' ? theme.text.onCta : theme.text.primary },
-                  ]}
-                >
-                  TA 寄来的海
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: tab === 'mine' }}
-                onPress={() => setTab('mine')}
-                style={[styles.tab, tab === 'mine' && styles.tabActive]}
+                TA 寄来的海
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === 'mine' }}
+              onPress={() => setTab('mine')}
+              style={[styles.tab, tab === 'mine' && styles.tabActive]}
+            >
+              <Text
+                style={[
+                  styles.tabText,
+                  { color: tab === 'mine' ? theme.text.onCta : theme.text.primary },
+                ]}
               >
-                <Text
-                  style={[
-                    styles.tabText,
-                    { color: tab === 'mine' ? theme.text.onCta : theme.text.primary },
-                  ]}
-                >
-                  我寄出的
-                </Text>
-              </Pressable>
-            </View>
+                我寄出的
+              </Text>
+            </Pressable>
+          </View>
 
             {tab === 'incoming' ? (
-              <>
-                <View style={styles.section}>
-                  <View style={styles.sectionHeader}>
-                    <Text style={[styles.sectionTitle, { color: isDark ? '#F4C482' : '#8A5A2B' }]}>
-                      海面 · 未拆
-                    </Text>
-                    <Text style={[styles.sectionCount, { color: theme.text.secondary }]}>
-                      {sea.surface.length}/{SEA_QUOTAS.surface}
-                    </Text>
-                  </View>
-                  {sea.surface.length === 0 ? (
-                    <View style={styles.emptySea}>
-                      <Text style={[styles.emptySeaText, { color: theme.text.secondary }]}>
-                        海面很安静，等待下一枚漂来的心事
-                      </Text>
-                    </View>
-                  ) : (
-                    renderBottleRow(sea.surface, true, 1)
-                  )}
-                </View>
-
-                <View style={styles.section}>
-                  <View style={styles.sectionHeader}>
-                    <Text style={[styles.sectionTitle, { color: isDark ? '#A9C2E8' : '#5A82BD' }]}>
-                      浅滩 · 已拆未听
-                    </Text>
-                    <Text style={[styles.sectionCount, { color: theme.text.secondary }]}>
-                      {sea.shallows.length}/{SEA_QUOTAS.shallows}
+              <View testID="capsule-sea-scene" style={styles.seaScene}>
+                {renderSeaLayer('surface', sea.surface, '海面 · 新到')}
+                {renderSeaLayer('shallows', sea.shallows, '浅滩 · 近一周')}
+                {renderSeaLayer('seabed', seabedRender.rendered, '海底归档')}
+                {incomingTotal === 0 ? (
+                  <View pointerEvents="none" style={styles.emptySeaOverlay}>
+                    <Text style={[styles.emptySeaText, { color: theme.text.secondary }]}>
+                      海面很安静，等待下一枚漂来的心事
                     </Text>
                   </View>
-                  {sea.shallows.length === 0 ? (
-                    <Text style={[styles.emptyNote, { color: theme.text.secondary }]}>
-                      浅滩暂无已拆未听的胶囊
-                    </Text>
-                  ) : (
-                    renderBottleRow(sea.shallows, false, 0.85)
-                  )}
-                </View>
-
-                <View style={styles.section}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`海底归档，沉睡着 ${sea.seabed.length} 枚旧胶囊`}
-                    onPress={() => setSeabedOpen((prev) => !prev)}
+                ) : null}
+                {yearbookOpen ? (
+                  <View
                     style={[
-                      styles.seabedBar,
+                      styles.yearbookPanel,
                       {
-                        backgroundColor: isDark ? 'rgba(18,11,6,0.55)' : 'rgba(255,251,244,0.55)',
+                        backgroundColor: isDark ? 'rgba(24,16,9,0.92)' : 'rgba(255,251,244,0.94)',
                         borderColor: theme.border.subtle,
                       },
                     ]}
                   >
-                    <Ionicons
-                      name="layers-outline"
-                      size={16}
-                      color={theme.text.secondary}
-                    />
-                    <Text style={[styles.seabedBarText, { color: theme.text.primary }]}>
-                      海底归档 · 沉睡着 {sea.seabed.length} 枚旧胶囊
-                    </Text>
-                    <Ionicons
-                      name={seabedOpen ? 'chevron-down' : 'chevron-forward'}
-                      size={16}
-                      color={theme.text.secondary}
-                    />
-                  </Pressable>
-
-                  {seabedOpen ? (
-                    <>
-                      {sea.seabed.length === 0 ? (
-                        <Text style={[styles.emptyNote, { color: theme.text.secondary }]}>
-                          海底还没有沉睡的旧胶囊
-                        </Text>
-                      ) : (
-                        renderBottleRow(sea.seabed, false, 0.85)
-                      )}
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => setYearbookOpen((prev) => !prev)}
-                        style={styles.yearbookEntry}
-                      >
-                        <Ionicons name="book-outline" size={15} color={theme.text.accent} />
-                        <Text style={[styles.yearbookText, { color: theme.text.accent }]}>
-                          年轮册 {yearbookOpen ? '▾' : '›'}
-                        </Text>
-                      </Pressable>
-                      {yearbookOpen ? (
-                        <View style={styles.yearbookList}>
-                          {sea.seabed.map((bottle) => (
-                            <View key={bottle.id} style={styles.yearbookRow}>
-                              <View
-                                style={[
-                                  styles.yearbookDot,
-                                  { backgroundColor: bottleColorForState(bottleStateFor(bottle), isDark) },
-                                ]}
-                              />
-                              <Text style={[styles.yearbookRowText, { color: theme.text.primary }]}>
-                                {bottle.dateLabel} · {bottle.senderName} ·{' '}
-                                {formatCapsuleDuration(bottle.durationSeconds)} ·{' '}
-                                {capsuleStateLabel(bottleStateFor(bottle))}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-                      ) : null}
-                    </>
-                  ) : null}
-                </View>
-              </>
-            ) : (
-              <View style={styles.section}>
-                <View style={styles.sectionHeader}>
-                  <Text style={[styles.sectionTitle, { color: isDark ? '#F4C482' : '#8A5A2B' }]}>
-                    我寄出的胶囊
-                  </Text>
-                  <Text style={[styles.sectionCount, { color: theme.text.secondary }]}>
-                    {sea.mine.length} 枚
-                  </Text>
-                </View>
-                {sea.mine.length === 0 ? (
-                  <Text style={[styles.emptyNote, { color: theme.text.secondary }]}>
-                    你还没有寄出胶囊，封存第一枚吧
-                  </Text>
-                ) : (
-                  sea.mine.map((bottle) => (
-                    <View
-                      key={bottle.id}
-                      accessibilityLabel={`我寄出的胶囊，${bottle.durationSeconds}秒`}
-                      style={[
-                        styles.mineRow,
-                        {
-                          backgroundColor: isDark ? 'rgba(18,11,6,0.5)' : 'rgba(255,251,244,0.6)',
-                          borderColor: theme.border.subtle,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.mineDot,
-                          { backgroundColor: bottleColorForState(bottleStateFor(bottle), isDark) },
-                        ]}
-                      />
-                      <View style={styles.mineCopy}>
-                        <Text numberOfLines={2} style={[styles.mineBody, { color: theme.text.primary }]}>
-                          {bottle.body}
-                        </Text>
-                        <Text style={[styles.mineMeta, { color: theme.text.secondary }]}>
-                          {`${formatCapsuleDuration(bottle.durationSeconds)} · ${bottle.dateLabel} · 已寄出`}
-                        </Text>
+                    <ScrollView showsVerticalScrollIndicator={false}>
+                      <View style={styles.yearbookList}>
+                        {seabedRender.yearbook.map((bottle) => (
+                          <View key={bottle.id} style={styles.yearbookRow}>
+                            <View
+                              style={[
+                                styles.yearbookDot,
+                                { backgroundColor: bottleColorForState(bottleStateFor(bottle), isDark) },
+                              ]}
+                            />
+                            <Text style={[styles.yearbookRowText, { color: theme.text.primary }]}>
+                              {bottle.dateLabel} · {bottle.senderName} ·{' '}
+                              {formatCapsuleDuration(bottle.durationSeconds)} ·{' '}
+                              {capsuleStateLabel(bottleStateFor(bottle))}
+                            </Text>
+                          </View>
+                        ))}
                       </View>
-                    </View>
-                  ))
-                )}
+                    </ScrollView>
+                  </View>
+                ) : null}
               </View>
+            ) : (
+              <ScrollView showsVerticalScrollIndicator={false} style={styles.mineScroll}>
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.sectionTitle, { color: isDark ? '#F4C482' : '#8A5A2B' }]}>
+                  我寄出的胶囊
+                </Text>
+                <Text style={[styles.sectionCount, { color: theme.text.secondary }]}>
+                  {sea.mine.length} 枚
+                </Text>
+              </View>
+              {sea.mine.length === 0 ? (
+                <Text style={[styles.emptyNote, { color: theme.text.secondary }]}>
+                  你还没有寄出胶囊，封存第一枚吧
+                </Text>
+              ) : (
+                sea.mine.map((bottle) => (
+                  <View
+                    key={bottle.id}
+                    accessibilityLabel={`我寄出的胶囊，${bottle.durationSeconds}秒`}
+                    style={[
+                      styles.mineRow,
+                      {
+                        backgroundColor: isDark ? 'rgba(18,11,6,0.5)' : 'rgba(255,251,244,0.6)',
+                        borderColor: theme.border.subtle,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.mineDot,
+                        { backgroundColor: bottleColorForState(bottleStateFor(bottle), isDark) },
+                      ]}
+                    />
+                    <View style={styles.mineCopy}>
+                      <Text numberOfLines={2} style={[styles.mineBody, { color: theme.text.primary }]}>
+                        {bottle.body}
+                      </Text>
+                      <Text style={[styles.mineMeta, { color: theme.text.secondary }]}>
+                        {`${formatCapsuleDuration(bottle.durationSeconds)} · ${bottle.dateLabel} · 已寄出`}
+                      </Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+              </ScrollView>
             )}
-          </ScrollView>
+          </View>
 
           <View
             style={[
@@ -950,11 +956,45 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   flex: {
     flex: 1,
   },
-  seaContent: {
+  seaPage: {
+    flex: 1,
     paddingHorizontal: spacing.x5,
     paddingTop: spacing.x3,
-    paddingBottom: 110,
-    gap: spacing.x4,
+    // 底栏绝对定位，海景让出其高度（一屏定高、海景内部不滚动）。
+    paddingBottom: 108,
+    gap: spacing.x3,
+  },
+  seaScene: {
+    flex: 1,
+    position: 'relative',
+  },
+  seaLayer: {
+    position: 'relative',
+  },
+  layerWatermark: {
+    position: 'absolute',
+    left: 2,
+    top: 2,
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  capsuleSpot: {
+    position: 'absolute',
+    // 以触控区中心对齐布局点（近似半宽/半高）。
+    marginLeft: -34,
+    marginTop: -38,
+  },
+  emptySeaOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '42%',
+    alignItems: 'center',
+  },
+  mineScroll: {
+    flex: 1,
   },
   tabRow: {
     flexDirection: 'row',
@@ -997,21 +1037,6 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     fontFamily: fonts.body,
     fontSize: 11,
   },
-  bottleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'flex-end',
-    minHeight: 96,
-  },
-  emptySea: {
-    minHeight: 120,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: theme.border.subtle,
-    borderStyle: 'dashed',
-  },
   emptySeaText: {
     fontFamily: fonts.body,
     fontSize: 13,
@@ -1024,27 +1049,26 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     textAlign: 'center',
     paddingVertical: spacing.x2,
   },
-  seabedBar: {
+  yearbookEntry: {
+    position: 'absolute',
+    right: 2,
+    bottom: 2,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.x2,
+    gap: 4,
+    minHeight: 44,
+    paddingHorizontal: spacing.x2,
+  },
+  yearbookPanel: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    maxHeight: '46%',
     borderRadius: radius.medium,
     borderWidth: 1,
     paddingHorizontal: spacing.x4,
     paddingVertical: spacing.x3,
-  },
-  seabedBarText: {
-    flex: 1,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  yearbookEntry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: spacing.x2,
   },
   yearbookText: {
     fontFamily: fonts.body,

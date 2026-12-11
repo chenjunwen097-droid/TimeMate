@@ -1,11 +1,16 @@
 import {
   bottleColorForState,
   bottleHeightForDuration,
+  CAPSULE_AMBER,
   capsuleBottleFromMemory,
+  capsuleGlowFor,
   capsuleLayerFor,
+  capsuleStateLabel,
   classifyCapsuleSea,
   formatCapsuleDate,
   formatCapsuleDuration,
+  SEABED_RENDER_LIMIT,
+  splitSeabedForRender,
   type CapsuleBottle,
 } from '@/components/emotion/capsuleSea';
 import type { MemoryEntry } from '@/prototype/types';
@@ -121,66 +126,71 @@ describe('capsuleBottleFromMemory', () => {
   });
 });
 
-describe('bottleColorForState', () => {
-  it('uses the spec palette per state and mode', () => {
-    expect(bottleColorForState('unopened', true)).toBe('#FFB864');
-    expect(bottleColorForState('unopened', false)).toBe('#FFB864');
-    expect(bottleColorForState('opened', true)).toBe('#7C9FD6');
-    expect(bottleColorForState('opened', false)).toBe('#5A82BD');
-    expect(bottleColorForState('listened', true)).toBe('#6FCB9A');
-    expect(bottleColorForState('listened', false)).toBe('#3D9174');
-    expect(bottleColorForState('archived', true)).toBe('#E07A6B');
-    expect(bottleColorForState('archived', false)).toBe('#CC6556');
+describe('bottleColorForState (v6 统一暖琥珀，删状态色)', () => {
+  it('全状态全模式同一暖琥珀，无雾蓝/雾绿/珊瑚', () => {
+    for (const state of ['unopened', 'opened', 'listened', 'archived'] as const) {
+      expect(bottleColorForState(state, true)).toBe(CAPSULE_AMBER);
+      expect(bottleColorForState(state, false)).toBe(CAPSULE_AMBER);
+    }
+    expect(CAPSULE_AMBER).toBe('#FFB864');
+  });
+
+  it('状态标签已拆与已听合并为已拆封', () => {
+    expect(capsuleStateLabel('unopened')).toBe('未拆封');
+    expect(capsuleStateLabel('opened')).toBe('已拆封');
+    expect(capsuleStateLabel('listened')).toBe('已拆封');
+    expect(capsuleStateLabel('archived')).toBe('已归档');
   });
 });
 
-describe('capsuleLayerFor / classifyCapsuleSea', () => {
-  it('places unopened capsules younger than 72h on the surface', () => {
-    expect(capsuleLayerFor(bottle(), NOW)).toBe('surface');
-    expect(
-      capsuleLayerFor(
-        bottle({ createdAt: new Date(NOW - 72 * 60 * 60 * 1000).toISOString() }),
-        NOW,
-      ),
-    ).toBe('surface');
+describe('capsuleGlowFor (未拆发光、拆完熄光、海底压暗)', () => {
+  it('未拆发光，海底未拆仍发光但被深度压暗', () => {
+    const surface = capsuleGlowFor(bottle(), 'surface');
+    const seabed = capsuleGlowFor(bottle(), 'seabed');
+    expect(surface.glowing).toBe(true);
+    expect(seabed.glowing).toBe(true);
+    expect(seabed.intensity).toBeLessThan(surface.intensity);
+    expect(seabed.intensity).toBeGreaterThan(0);
   });
 
-  it('places opened-but-unlistened capsules younger than 7 days in the shallows', () => {
-    expect(
-      capsuleLayerFor(
-        bottle({
-          opened: true,
-          createdAt: new Date(NOW - 2 * 24 * 60 * 60 * 1000).toISOString(),
-        }),
-        NOW,
-      ),
-    ).toBe('shallows');
+  it('已拆/已听/归档无光晕', () => {
+    expect(capsuleGlowFor(bottle({ opened: true }), 'surface').glowing).toBe(false);
+    expect(capsuleGlowFor(bottle({ opened: true, listened: true }), 'shallows').glowing).toBe(false);
+    expect(capsuleGlowFor(bottle({ archived: true }), 'seabed').glowing).toBe(false);
+    expect(capsuleGlowFor(bottle({ opened: true }), 'surface').intensity).toBe(0);
+  });
+});
+
+describe('capsuleLayerFor / classifyCapsuleSea (纯年龄分层，Williams 2026-12-11 定)', () => {
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+  const aged = (ageMs: number, overrides: Partial<CapsuleBottle> = {}) =>
+    bottle({ createdAt: new Date(NOW - ageMs).toISOString(), ...overrides });
+
+  it('72h 内都在海面：拆没拆、听没听都在', () => {
+    expect(capsuleLayerFor(aged(5 * HOUR), NOW)).toBe('surface');
+    expect(capsuleLayerFor(aged(5 * HOUR, { opened: true }), NOW)).toBe('surface');
+    expect(capsuleLayerFor(aged(5 * HOUR, { opened: true, listened: true }), NOW)).toBe('surface');
+    // 边界明定：72h 整仍属海面（含上界）。
+    expect(capsuleLayerFor(aged(72 * HOUR), NOW)).toBe('surface');
+    expect(capsuleLayerFor(aged(72 * HOUR, { opened: true }), NOW)).toBe('surface');
   });
 
-  it('sinks archived, listened, stale-opened, stale-unopened and 30d+ capsules', () => {
-    expect(capsuleLayerFor(bottle({ archived: true }), NOW)).toBe('seabed');
-    expect(capsuleLayerFor(bottle({ listened: true }), NOW)).toBe('seabed');
-    expect(
-      capsuleLayerFor(
-        bottle({
-          opened: true,
-          createdAt: new Date(NOW - 8 * 24 * 60 * 60 * 1000).toISOString(),
-        }),
-        NOW,
-      ),
-    ).toBe('seabed');
-    expect(
-      capsuleLayerFor(
-        bottle({ createdAt: new Date(NOW - 4 * 24 * 60 * 60 * 1000).toISOString() }),
-        NOW,
-      ),
-    ).toBe('seabed');
-    expect(
-      capsuleLayerFor(
-        bottle({ createdAt: new Date(NOW - 31 * 24 * 60 * 60 * 1000).toISOString() }),
-        NOW,
-      ),
-    ).toBe('seabed');
+  it('72h~7 天都在浅滩：拆没拆都在，已听不触发海底', () => {
+    expect(capsuleLayerFor(aged(72 * HOUR + 1), NOW)).toBe('shallows');
+    expect(capsuleLayerFor(aged(4 * DAY, { opened: true }), NOW)).toBe('shallows');
+    expect(capsuleLayerFor(aged(5 * DAY, { opened: true, listened: true }), NOW)).toBe('shallows');
+    expect(capsuleLayerFor(aged(6 * DAY), NOW)).toBe('shallows');
+    // 边界明定：7 天整仍属浅滩（含上界）。
+    expect(capsuleLayerFor(aged(7 * DAY), NOW)).toBe('shallows');
+    expect(capsuleLayerFor(aged(7 * DAY, { opened: true, listened: true }), NOW)).toBe('shallows');
+  });
+
+  it('7 天以上都在海底归档；手动归档任何年龄都海底；30 天总闸已取消（7 天即沉）', () => {
+    expect(capsuleLayerFor(aged(7 * DAY + 1), NOW)).toBe('seabed');
+    expect(capsuleLayerFor(aged(8 * DAY, { opened: true }), NOW)).toBe('seabed');
+    expect(capsuleLayerFor(aged(40 * DAY, { opened: true, listened: true }), NOW)).toBe('seabed');
+    expect(capsuleLayerFor(aged(1 * HOUR, { archived: true }), NOW)).toBe('seabed');
   });
 
   it('keeps my own capsules out of the three sea layers', () => {
@@ -192,7 +202,7 @@ describe('capsuleLayerFor / classifyCapsuleSea', () => {
         bottle({
           id: 'shallows-1',
           opened: true,
-          createdAt: new Date(NOW - 2 * 24 * 60 * 60 * 1000).toISOString(),
+          createdAt: new Date(NOW - 4 * 24 * 60 * 60 * 1000).toISOString(),
         }),
         bottle({ id: 'seabed-1', archived: true }),
       ],
@@ -214,5 +224,13 @@ describe('capsuleLayerFor / classifyCapsuleSea', () => {
     const sea = classifyCapsuleSea(many, NOW);
     expect(sea.surface).toHaveLength(8);
     expect(sea.surface[0].id).toBe('surface-0');
+  });
+  it('海底渲染上限 12 枚，其余进年轮册', () => {
+    const seabed = Array.from({ length: 20 }, (_, i) => bottle({ id: `sb-${i}` }));
+    const { rendered, yearbook } = splitSeabedForRender(seabed);
+    expect(SEABED_RENDER_LIMIT).toBe(12);
+    expect(rendered).toHaveLength(12);
+    expect(yearbook).toHaveLength(20);
+    expect(rendered[0].id).toBe('sb-0');
   });
 });

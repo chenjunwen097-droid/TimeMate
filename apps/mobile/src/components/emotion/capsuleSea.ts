@@ -44,9 +44,20 @@ export interface CapsuleBottle {
 
 export const SEA_QUOTAS = { surface: 8, shallows: 12, seabed: 32 } as const;
 
+/**
+ * 纯年龄分层阈值（Williams 2026-12-11 定，取代旧状态分层；集中一处）：
+ * 寄出 72h 内都在海面（拆没拆都在），72h~7 天都在浅滩（拆没拆都在），
+ * 7 天以上都在海底归档；手动归档任何年龄都海底；30 天总闸已取消。
+ * 边界含上界：72h 整属海面，7 天整属浅滩。
+ */
 export const SURFACE_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 export const SHALLOWS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-export const SEABED_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** 海底场景最多渲染 12 枚胶囊体，其余经年轮册查看（配额 32 不变）。 */
+export const SEABED_RENDER_LIMIT = 12;
+
+/** 全层统一暖琥珀（v6 删状态色：雾蓝/雾绿/珊瑚全删，状态只由发光表达）。 */
+export const CAPSULE_AMBER = '#FFB864';
 
 /** 默认时长：旧条目 / 后端条目没有 media.durationSeconds 时取 30s（中瓶）。 */
 export const DEFAULT_CAPSULE_DURATION_SECONDS = 30;
@@ -138,54 +149,65 @@ export function bottleStateFor(bottle: CapsuleBottle): CapsuleBottleState {
   return 'unopened';
 }
 
+/** 状态标签：已拆与已听合并为「已拆封」，不分听没听（v6）。 */
 export function capsuleStateLabel(state: CapsuleBottleState): string {
   switch (state) {
     case 'unopened':
       return '未拆封';
     case 'opened':
-      return '已拆封未听';
     case 'listened':
-      return '已听';
+      return '已拆封';
     case 'archived':
       return '已归档';
   }
 }
 
 /**
- * 瓶色按状态（§七）：
- * 未拆琥珀 #FFB864；已拆雾蓝 深色 #7C9FD6 / 浅色 #5A82BD；
- * 已听雾绿 深色 #6FCB9A / 浅色 #3D9174；
- * 归档珊瑚 深色 #E07A6B / 浅色 #CC6556。
+ * 胶囊颜色全层统一暖琥珀，不做状态色区分（v6）。
+ * 保留此函数签名供年轮册/我寄出的圆点与拆封浮层复用同一色。
  */
-export function bottleColorForState(state: CapsuleBottleState, isDark: boolean): string {
-  switch (state) {
-    case 'unopened':
-      return '#FFB864';
-    case 'opened':
-      return isDark ? '#7C9FD6' : '#5A82BD';
-    case 'listened':
-      return isDark ? '#6FCB9A' : '#3D9174';
-    case 'archived':
-      return isDark ? '#E07A6B' : '#CC6556';
-  }
+export function bottleColorForState(_state: CapsuleBottleState, _isDark: boolean): string {
+  return CAPSULE_AMBER;
 }
 
 /**
- * 单枚胶囊的分层（§七 + 兜底规则）：
+ * 发光语义（v6）：未拆发光、拆完熄光；归档无光。
+ * 海底未拆（超龄未拆）仍发光，但强度被深度压暗。
+ */
+export function capsuleGlowFor(
+  bottle: CapsuleBottle,
+  layer: CapsuleLayer,
+): { glowing: boolean; intensity: number } {
+  if (bottle.opened || bottle.archived) return { glowing: false, intensity: 0 };
+  const intensity =
+    layer === 'surface' ? 1 : layer === 'shallows' ? 0.85 : layer === 'seabed' ? 0.45 : 0;
+  return { glowing: intensity > 0, intensity };
+}
+
+/**
+ * 单枚胶囊的分层（纯年龄，Williams 2026-12-11 定）：
  * - mine：我寄出的，独立展示，不进三层海景。
- * - surface：TA 寄来、未拆、72h 内。
- * - shallows：TA 寄来、已拆未听、7 天内。
- * - seabed：TA 寄来、已归档，或 30 天以上，或已听完，或已拆超 7 天，
- *   或未拆但已超 72h（说明书未覆盖的旧未拆瓶，沉底待处理，不丢弃）。
+ * - 手动归档：任何年龄都海底。
+ * - surface：寄出 72h 内（含 72h 整），拆没拆、听没听都在。
+ * - shallows：72h~7 天（含 7 天整），拆没拆都在；已听不触发海底。
+ * - seabed：7 天以上。
+ * 发光与否与分层解耦：未拆发光、已拆熄光（见 capsuleGlowFor）。
  */
 export function capsuleLayerFor(bottle: CapsuleBottle, nowMs: number): CapsuleLayer {
   if (bottle.sender === 'me') return 'mine';
+  if (bottle.archived) return 'seabed';
   const ageMs = nowMs - new Date(bottle.createdAt).getTime();
-  if (bottle.archived || ageMs > SEABED_AGE_MS || bottle.listened) return 'seabed';
-  if (!bottle.opened) {
-    return ageMs <= SURFACE_MAX_AGE_MS ? 'surface' : 'seabed';
-  }
-  return ageMs <= SHALLOWS_MAX_AGE_MS ? 'shallows' : 'seabed';
+  if (ageMs <= SURFACE_MAX_AGE_MS) return 'surface';
+  if (ageMs <= SHALLOWS_MAX_AGE_MS) return 'shallows';
+  return 'seabed';
+}
+
+/** 海底渲染拆分：最近 12 枚渲染为胶囊体，年轮册保留全部（入参已按新到旧排序）。 */
+export function splitSeabedForRender(seabed: CapsuleBottle[]): {
+  rendered: CapsuleBottle[];
+  yearbook: CapsuleBottle[];
+} {
+  return { rendered: seabed.slice(0, SEABED_RENDER_LIMIT), yearbook: seabed };
 }
 
 export interface CapsuleSea {
