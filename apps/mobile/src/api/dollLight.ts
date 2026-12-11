@@ -258,18 +258,26 @@ export function createRemoteDollTransport(
     return snapshot;
   };
 
-  const applyMe = (me: MyDollLightResponse) => {
+  // 真机反馈状态跳变根因：写失败/在途时 dirtyFields 留有本地选中，
+  // 轮询 refresh 与 heartbeat 的 applyMe 用服务端旧值覆盖乐观值，
+  // 十多秒后选中态跳回。preserveDirty：未确认字段以本地为准，
+  // refresh 再把它们回推服务端（见 refresh dirty 分支）。
+  const applyMe = (me: MyDollLightResponse, preserveDirty = true) => {
+    const keep = (field: 'state' | 'dnd' | 'brightness' | 'binding') =>
+      preserveDirty && dirtyFields.has(field);
     snapshot = {
       ...snapshot,
-      myState: me.state,
-      myDnd: me.dnd_enabled,
-      bound: me.bound,
-      deviceLabel: me.device_label,
+      myState: keep('state') ? snapshot.myState : me.state,
+      myDnd: keep('dnd') ? snapshot.myDnd : me.dnd_enabled,
+      bound: keep('binding') ? snapshot.bound : me.bound,
+      deviceLabel: keep('binding') ? snapshot.deviceLabel : me.device_label,
       device: {
         ...snapshot.device,
-        paired: me.bound,
-        online: me.bound,
-        brightnessPercent: me.brightness_percent,
+        paired: keep('binding') ? snapshot.bound : me.bound,
+        online: keep('binding') ? snapshot.bound : me.bound,
+        brightnessPercent: keep('brightness')
+          ? snapshot.device.brightnessPercent
+          : me.brightness_percent,
       },
     };
   };
@@ -382,7 +390,7 @@ export function createRemoteDollTransport(
         // 全量回推覆盖服务端，只回推 binding，其余字段以服务端为准。
         const wasDegraded = snapshot.degraded;
         snapshot = { ...snapshot, degraded: false };
-        if (wasDegraded && dirtyFields.size > 0) {
+        if (dirtyFields.size > 0 && (wasDegraded || dirtyFields.has('state') || dirtyFields.has('dnd') || dirtyFields.has('brightness'))) {
           const local = {
             state: snapshot.myState,
             dnd: snapshot.myDnd,
@@ -390,20 +398,27 @@ export function createRemoteDollTransport(
             bound: snapshot.bound,
             deviceLabel: snapshot.deviceLabel,
           };
-          if (local.state) {
+          // 降级恢复全量回推；非降级只回推未确认字段，不覆盖另一端。
+          if (local.state && (wasDegraded || dirtyFields.has('state'))) {
             applyMe(await updateMyDollLightState(request, local.state));
           }
-          applyMe(await updateMyDollLightDnd(request, local.dnd));
-          applyMe(
-            await updateMyDollLightBrightness(request, local.brightnessPercent),
-          );
-          applyMe(
-            await updateMyDollBinding(
-              request,
-              local.bound,
-              local.deviceLabel ?? undefined,
-            ),
-          );
+          if (wasDegraded || dirtyFields.has('dnd')) {
+            applyMe(await updateMyDollLightDnd(request, local.dnd));
+          }
+          if (wasDegraded || dirtyFields.has('brightness')) {
+            applyMe(
+              await updateMyDollLightBrightness(request, local.brightnessPercent),
+            );
+          }
+          if (wasDegraded || dirtyFields.has('binding')) {
+            applyMe(
+              await updateMyDollBinding(
+                request,
+                local.bound,
+                local.deviceLabel ?? undefined,
+              ),
+            );
+          }
           dirtyFields.clear();
         } else if (dirtyFields.has('binding')) {
           const localBinding = {

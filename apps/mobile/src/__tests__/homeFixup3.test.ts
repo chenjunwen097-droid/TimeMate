@@ -59,7 +59,7 @@ describe('v4 fixup3 浅色顶部图标底色', () => {
 
 describe('v4 fixup3 首页胶囊灯点颜色', () => {
   it('灯点颜色来自 theme.dollLights，不再用旧 ledColor', () => {
-    expect(home).toContain('theme.dollLights[partnerMeta.state]');
+    expect(home).toContain('theme.dollLights[pillState]');
     expect(home).not.toContain('partnerMeta.ledColor');
   });
 });

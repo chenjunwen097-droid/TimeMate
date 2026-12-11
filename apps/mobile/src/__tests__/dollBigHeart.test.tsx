@@ -186,7 +186,8 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
     expect(heart).not.toMatch(/255,\s*255,\s*255/);
     expect(heart).not.toMatch(/ripple/i);
     expect(heart).not.toMatch(/\bring\b/i);
-    expect(heart).not.toMatch(/scale\s*:/);
+    // 呼吸缩放为真机反馈新口径（大小动态变化），不再禁止 scale。
+    expect(heart).toMatch(/0\.96 \+ 0\.07 \* gain/);
     expect(heart).not.toMatch(/borderWidth/);
     // 大爱心不自建呼吸时钟：无 withRepeat 循环，breath 由页面传入。
     expect(heart).not.toMatch(/withRepeat/);

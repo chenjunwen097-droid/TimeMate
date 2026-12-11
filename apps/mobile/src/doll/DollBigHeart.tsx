@@ -141,6 +141,13 @@ export function missPulseGainAt(elapsedMs: number): number {
  * （missProgress01 < 0 表示事件未进行，静态预览）；其余（含
  * 待配对/失联/入睡）走统一呼吸，范围差异另由光晕范围表达。
  */
+/** 轻拍亮度倍率：冲到 150% 再回落（Williams 定），progress<0 为 1。 */
+export function patBrightnessBoostAt(patProgress01: number): number {
+  'worklet';
+  if (patProgress01 < 0 || patProgress01 >= 1) return 1;
+  return 1 + 0.5 * Math.sin(patProgress01 * Math.PI);
+}
+
 export function dollHeartGainAt(
   state: DollPresenceState,
   breath01: number,
@@ -260,6 +267,8 @@ export interface DollBigHeartProps {
   patProgress: SharedValue<number>;
   onPress?: () => void;
   accessibilityLabel?: string;
+  /** 舞台边长（默认 248），小屏弹性压缩用。 */
+  size?: number;
 }
 
 interface HeartFaceProps {
@@ -271,6 +280,7 @@ interface HeartFaceProps {
   /** 交叉淡入进度 0–1：当前层取它、上一层取 1-它。 */
   transition: SharedValue<number>;
   isCurrent: boolean;
+  patProgress: SharedValue<number>;
 }
 
 /**
@@ -285,6 +295,7 @@ function HeartFace({
   brightness,
   transition,
   isCurrent,
+  patProgress,
 }: HeartFaceProps) {
   const uid = useId().replace(/[^A-Za-z0-9]/g, '');
   const bodyId = `heartBody-${uid}`;
@@ -293,10 +304,23 @@ function HeartFace({
 
   const faceStyle = useAnimatedStyle(() => {
     const gain = dollHeartGainAt(state, breath.value, missProgress.value);
+    const boost = state === 'dnd' ? 1 : patBrightnessBoostAt(patProgress.value);
     const body =
-      state === 'dnd' ? 1 : 0.55 + 0.45 * gain * brightness.value;
+      state === 'dnd'
+        ? 1
+        : Math.min(1, (0.55 + 0.45 * gain * brightness.value) * boost);
     const cross = isCurrent ? transition.value : 1 - transition.value;
-    return { opacity: body * cross };
+    // 呼吸大小动态变化（真机反馈固定大小）：随同一呼吸增益缩放。
+    return {
+      opacity: body * cross,
+      transform: [
+        {
+          scale:
+            (0.96 + 0.07 * gain) *
+            (state === 'dnd' ? 1 : 1 + 0.1 * (boost - 1) * 2),
+        },
+      ],
+    };
   });
 
   const brightCore = mixColor(color, '#FFF3E0', 0.28);
@@ -439,7 +463,9 @@ function ScatterLayer({
 
   const layerStyle = useAnimatedStyle(() => {
     const gain = dollHeartGainAt(state, breath.value, missProgress.value);
-    const ambience = layer.peakOpacity * 0.55 * gain * brightness.value;
+    const ambience =
+      layer.peakOpacity * 0.55 * gain * brightness.value *
+      (state === 'dnd' ? 1 : patBrightnessBoostAt(patProgress.value));
     const patElapsed =
       patProgress.value < 0
         ? -1
@@ -449,7 +475,12 @@ function ScatterLayer({
         ? 0
         : patScatterLayerGainAt(layerIndex, patElapsed, breath.value) *
           brightness.value;
-    return { opacity: Math.min(1, ambience + pat) };
+    const boost =
+      state === 'dnd' ? 1 : patBrightnessBoostAt(patProgress.value);
+    return {
+      opacity: Math.min(1, ambience + pat * 1.5),
+      transform: [{ scale: 1 + 0.35 * (boost - 1) * 2 }],
+    };
   });
 
   return (
@@ -487,6 +518,7 @@ export function DollBigHeart({
   patProgress,
   onPress,
   accessibilityLabel,
+  size = STAGE_SIZE,
 }: DollBigHeartProps) {
   const transition = useSharedValue(1);
   const [prevFace, setPrevFace] = useState<{
@@ -528,8 +560,22 @@ export function DollBigHeart({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? '发光大爱心，轻拍传暖'}
       onPress={onPress}
-      style={({ pressed }) => [styles.stage, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.stage,
+        { width: size, height: size },
+        pressed && styles.pressed,
+      ]}
     >
+      <View
+        pointerEvents="none"
+        style={{
+          width: STAGE_SIZE,
+          height: STAGE_SIZE,
+          alignItems: 'center',
+          justifyContent: 'center',
+          transform: [{ scale: size / STAGE_SIZE }],
+        }}
+      >
       {PAT_SCATTER_LAYERS.map((layer, index) => (
         <ScatterLayer
           key={layer.delayMs}
@@ -551,6 +597,7 @@ export function DollBigHeart({
           brightness={brightness}
           transition={transition}
           isCurrent={false}
+          patProgress={patProgress}
         />
       ) : null}
       <HeartFace
@@ -561,7 +608,9 @@ export function DollBigHeart({
         brightness={brightness}
         transition={transition}
         isCurrent
+        patProgress={patProgress}
       />
+      </View>
     </Pressable>
   );
 }

@@ -577,18 +577,17 @@ describe('票05 首页胶囊各态', () => {
     text: string;
     dot: string;
   }[] = [
-    { name: '在家', initial: { partnerEffective: 'home' }, text: 'TA 在家', dot: '#FFB067' },
-    { name: '出门', initial: { partnerEffective: 'out' }, text: 'TA 出门', dot: '#6FCB9A' },
-    { name: '睡前', initial: { partnerEffective: 'presleep' }, text: 'TA 睡前', dot: '#7C9FD6' },
-    { name: '入睡', initial: { partnerEffective: 'sleep' }, text: 'TA 入睡', dot: '#FFB067' },
+    { name: '在家', initial: { myState: 'home' }, text: '在家', dot: '#FFB067' },
+    { name: '出门', initial: { myState: 'out' }, text: '出门', dot: '#6FCB9A' },
+    { name: '睡前', initial: { myState: 'presleep' }, text: '睡前', dot: '#7C9FD6' },
+    { name: '入睡', initial: { myState: 'sleep' }, text: '入睡', dot: '#FFB067' },
     {
       name: '守夜黑点',
-      initial: { partnerEffective: 'sleep', partnerDnd: true },
-      text: 'TA 守夜',
+      initial: { myState: 'sleep', myDnd: true },
+      text: '守夜',
       dot: '#000000',
     },
-    { name: '失联灰', initial: { partnerEffective: 'lost' }, text: 'TA 失联', dot: '#585858' },
-    { name: '待配对', initial: { partnerEffective: 'idle' }, text: 'TA 待配对', dot: '#FFB067' },
+    { name: '待配对', initial: { myState: null }, text: '待配对', dot: '#FFB067' },
     {
       name: '想念双脉',
       initial: {
@@ -621,7 +620,7 @@ describe('票05 首页胶囊各态', () => {
   });
 
   it('胶囊灯点统一 4s 呼吸（durationMs=2000 半周期）', async () => {
-    const transport = createMockDollTransport({ partnerEffective: 'home' });
+    const transport = createMockDollTransport({ myState: 'home' });
     const view = await render(
       <SafeAreaProvider initialMetrics={metrics}>
         <ThemeProvider>
@@ -633,7 +632,7 @@ describe('票05 首页胶囊各态', () => {
         </ThemeProvider>
       </SafeAreaProvider>,
     );
-    await waitFor(() => expect(view.getByText('TA 在家')).toBeTruthy());
+    await waitFor(() => expect(view.getByText('在家')).toBeTruthy());
     expect(view.getByTestId('doll-pill-glow')).toBeTruthy();
   });
 });
@@ -825,7 +824,7 @@ describe('票07 review fixup', () => {
   });
 
   it('首页进页 refresh 拉 partner（WS 正常也不等事件）', async () => {
-    const base = createMockDollTransport({ partnerEffective: 'home' });
+    const base = createMockDollTransport({ myState: 'home' });
     const refresh = jest.fn(async () => base.refresh!());
     const transport = { ...base, refresh };
     const view = await render(
@@ -839,7 +838,7 @@ describe('票07 review fixup', () => {
         </ThemeProvider>
       </SafeAreaProvider>,
     );
-    await waitFor(() => expect(view.getByText('TA 在家')).toBeTruthy());
+    await waitFor(() => expect(view.getByText('在家')).toBeTruthy());
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
@@ -876,8 +875,10 @@ describe('票07 review fixup', () => {
     const puts = request.mock.calls.filter(
       (c) => ((c[1] as RequestInit | undefined)?.method ?? 'GET') === 'PUT',
     );
-    expect(puts).toEqual([]);
-    expect(recovered?.myState).toBe('sleep');
+    // 真机反馈：本地选中不被轮询覆盖，未确认 state 回推服务端，
+    // 其余字段仍以服务端为准（不全量回推）。
+    expect(puts.map((c) => c[0])).toEqual(['/api/v1/doll-light/me/state']);
+    expect(recovered?.myState).toBe('out');
     expect(recovered?.myDnd).toBe(true);
     expect(recovered?.device.brightnessPercent).toBe(90);
 

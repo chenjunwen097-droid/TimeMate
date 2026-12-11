@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 import Reanimated, {
   Easing,
   cancelAnimation,
@@ -32,17 +33,6 @@ import {
 } from '@/doll/protocol';
 import { fonts, radius, spacing } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
-
-/** 把 #RRGGBB 灯语色转成带透明度的同色，用于灯点散光层。 */
-function hexWithAlpha(hex: string, alpha: number): string {
-  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!match) return hex;
-  const value = match[1];
-  const r = Number.parseInt(value.slice(0, 2), 16);
-  const g = Number.parseInt(value.slice(2, 4), 16);
-  const b = Number.parseInt(value.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
 
 /** 选中态提亮一档的背景（ui.md §7，tokens 里没有对应项，取文档原值）。 */
 const SELECTED_LIFTED_BG = (isDark: boolean): string =>
@@ -127,28 +117,28 @@ function DollStateDot({
     };
   });
 
+  const glowId = `dotGlow-${state}`;
   return (
     <View style={styles.stateDotWrap}>
+      {/* 径向散光（同首页四组件羽化光晕）：渐变散开无圆环硬边，
+          不再用实色圆+阴影（真机反馈圆环感）。 */}
       <Reanimated.View
         testID={`doll-dot-${state}-glow`}
         pointerEvents="none"
-        style={[
-          styles.stateDotGlowOuter,
-          {
-            backgroundColor: hexWithAlpha(color, 0.32),
-            shadowColor: color,
-          },
-          glowStyle,
-        ]}
-      />
-      <Reanimated.View
-        pointerEvents="none"
-        style={[
-          styles.stateDotGlowInner,
-          { backgroundColor: hexWithAlpha(color, 0.45) },
-          glowStyle,
-        ]}
-      />
+        style={[styles.stateDotScatter, glowStyle]}
+      >
+        <Svg width={34} height={34} viewBox="0 0 34 34">
+          <Defs>
+            <RadialGradient id={glowId} cx="50%" cy="50%" r="50%">
+              <Stop offset="0%" stopColor={color} stopOpacity={0.85} />
+              <Stop offset="35%" stopColor={color} stopOpacity={0.42} />
+              <Stop offset="65%" stopColor={color} stopOpacity={0.16} />
+              <Stop offset="100%" stopColor={color} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <Ellipse cx={17} cy={17} rx={17} ry={17} fill={`url(#${glowId})`} />
+        </Svg>
+      </Reanimated.View>
       <Reanimated.View
         testID={`doll-dot-${state}`}
         pointerEvents="none"
@@ -167,6 +157,12 @@ function DollStateDot({
 
 export default function DollLightScreen() {
   const { isDark, colors, theme } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  // 适配各机型（真机反馈超屏）：按屏高弹性压缩爱心舞台与间距，
+  // 小屏一屏装下同步按钮，大屏保持原尺寸不空旷；仍可滚动兜底。
+  const heartStageSize =
+    windowHeight >= 900 ? 248 : windowHeight >= 820 ? 216 : windowHeight >= 740 ? 184 : 156;
+  const compact = windowHeight < 820;
   const {
     snapshot,
     syncing,
@@ -383,7 +379,7 @@ export default function DollLightScreen() {
   };
 
   return (
-    <Screen scroll bottomInset={false} silkBackdrop style={styles.container}>
+    <Screen scroll bottomInset={false} silkBackdrop style={[styles.container, compact && styles.containerCompact]}>
       <PageHeader
         title="玩偶灯语"
         right={
@@ -422,7 +418,7 @@ export default function DollLightScreen() {
 
       {/* L2 而非 L3：L3 三段对角渐变中段深色在原生大方卡上
           形成黑色对角带（真机反馈），焦点靠爱心散光本身。 */}
-      <GlassCard variant="primary" level={2} style={styles.stageCard}>
+      <GlassCard variant="primary" level={2} style={[styles.stageCard, compact && styles.stageCardCompact]}>
         <DollBigHeart
           state={displayState}
           color={lightColor}
@@ -431,6 +427,7 @@ export default function DollLightScreen() {
           brightness={brightnessShared}
           patProgress={patProgress}
           onPress={handlePatWarmth}
+          size={heartStageSize}
           accessibilityLabel={`发光大爱心预览：${displayMeta.label}，轻拍传暖`}
         />
 
@@ -630,7 +627,14 @@ export default function DollLightScreen() {
 const styles = StyleSheet.create({
   container: {
     gap: spacing.x4,
-    paddingBottom: 32,
+    paddingBottom: 48,
+  },
+  containerCompact: {
+    gap: spacing.x2,
+  },
+  stageCardCompact: {
+    padding: spacing.x2,
+    gap: spacing.x2,
   },
   onlinePill: {
     flexDirection: 'row',
@@ -704,20 +708,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stateDotGlowOuter: {
+  stateDotScatter: {
     position: 'absolute',
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    shadowOpacity: 0.75,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 0 },
-  },
-  stateDotGlowInner: {
-    position: 'absolute',
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   stateDot: {
     width: 10,

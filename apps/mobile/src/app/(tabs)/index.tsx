@@ -38,6 +38,7 @@ import Reanimated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 
 import { useDollBreathClock } from '@/doll/breathClock';
 import { breathGainAt, missPulseGainAt } from '@/doll/DollBigHeart';
@@ -135,15 +136,6 @@ const useOptionalFocusEffect: (effect: () => void) => void =
     .useFocusEffect ?? useFallbackFocusEffect;
 
 /** 把 #RRGGBB 灯语色转成带透明度的同色，用于胶囊灯点散光层。 */
-function pillHexWithAlpha(hex: string, alpha: number): string {
-  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!match) return hex;
-  const value = match[1];
-  const r = Number.parseInt(value.slice(0, 2), 16);
-  const g = Number.parseInt(value.slice(2, 4), 16);
-  const b = Number.parseInt(value.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
 
 function setPillSharedValue(shared: SharedValue<number>, next: number): void {
   shared.value = next;
@@ -215,12 +207,20 @@ function DollPillDot({
       <Reanimated.View
         testID="doll-pill-glow"
         pointerEvents="none"
-        style={[
-          styles.dollLedGlow,
-          { backgroundColor: pillHexWithAlpha(color, 0.4), shadowColor: color },
-          glowStyle,
-        ]}
-      />
+        style={[styles.dollLedGlow, glowStyle]}
+      >
+        <Svg width={30} height={30} viewBox="0 0 30 30">
+          <Defs>
+            <RadialGradient id="dollPillGlow" cx="50%" cy="50%" r="50%">
+              <Stop offset="0%" stopColor={color} stopOpacity={0.85} />
+              <Stop offset="35%" stopColor={color} stopOpacity={0.42} />
+              <Stop offset="65%" stopColor={color} stopOpacity={0.16} />
+              <Stop offset="100%" stopColor={color} stopOpacity={0} />
+            </RadialGradient>
+          </Defs>
+          <Ellipse cx={15} cy={15} rx={15} ry={15} fill="url(#dollPillGlow)" />
+        </Svg>
+      </Reanimated.View>
       <Reanimated.View
         testID="doll-pill-dot"
         pointerEvents="none"
@@ -239,7 +239,11 @@ function DollPillDot({
 
 export default function HomeScreen() {
   const { isDark, colors: themeColors, theme } = useTheme();
-  const { partnerMeta, refresh } = useDoll();
+  const { snapshot, myMeta, refresh } = useDoll();
+  // 首页胶囊与灯语页同步（真机反馈）：跟随本机选中态 myMeta，
+  // 同一呼吸时钟同相位；对方想念呈现期短暂切想念色。
+  const pillState = snapshot.incomingMiss ? 'miss' : myMeta.state;
+  const pillLabel = snapshot.incomingMiss ? 'TA 想念' : myMeta.label;
   // 进首页/聚焦拉一次 partner（WS 正常也拉），过期状态不长期停留。
   useOptionalFocusEffect(
     useCallback(() => {
@@ -316,8 +320,8 @@ export default function HomeScreen() {
             ]}
           >
             <DollPillDot
-              state={partnerMeta.state}
-              color={theme.dollLights[partnerMeta.state]}
+              state={pillState}
+              color={theme.dollLights[pillState]}
               coreBorderColor={theme.border.subtle}
             />
             <Text
@@ -327,7 +331,7 @@ export default function HomeScreen() {
                 { color: isDark ? '#F3CC8E' : '#5E4B3A' },
               ]}
             >
-              {partnerMeta.shortLabel}
+              {pillLabel}
             </Text>
           </Pressable>
           <Pressable
