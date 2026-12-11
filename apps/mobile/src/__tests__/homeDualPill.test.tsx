@@ -179,6 +179,26 @@ describe('首页双胶囊上下排', () => {
     expect(glowDot).toMatch(/blur\(/);
   });
 
+  it('光晕不被裁剪/盖住：容器 overflow visible，上枚层级高于下枚、顶部行高于主卡', () => {
+    // 光团直径 46×呼吸峰值 1.14≈52 > 胶囊高 30，上下尾必然溢出
+    // 胶囊边界：上枚下尾落在下枚玻璃上、下枚下尾落在下方主卡上。
+    // 页面层解决：各容器显式 overflow:'visible'（原生默认裁剪兜底），
+    // 上枚 zIndex 高于下枚、brandRow zIndex 高于后续主卡，
+    // 不动共享 GlassSurface/GlassCard 本体，描边阴影保持原样。
+    for (const name of ['brandRow', 'brandActions', 'dollPills', 'dollPill']) {
+      const block = new RegExp(`${name}: \\{([^}]*)\\}`).exec(home)?.[1] ?? '';
+      expect(block).toMatch(/overflow: 'visible'/);
+      expect(block).not.toMatch(/overflow: 'hidden'/);
+    }
+    const brandRow = /brandRow: \{([^}]*)\}/.exec(home)?.[1] ?? '';
+    expect(brandRow).toMatch(/zIndex: [1-9]/);
+    // 上枚（TA）层级高于下枚（你），光晕尾巴不被下枚玻璃盖住。
+    expect(home).toMatch(/testID="doll-pill-ta"[\s\S]*?layer=\{2\}/);
+    expect(home).toMatch(/testID="doll-pill-you"[\s\S]*?layer=\{1\}/);
+    expect(home).toMatch(/zIndex: layer/);
+    expect(home).toMatch(/glowSize=\{46\}/);
+  });
+
   it('双灯共用同一呼吸时钟（DollGlowDot 内 useDollBreathClock 单例）', () => {
     expect(home).toMatch(/DollGlowDot/);
     expect(glowDot).toContain('useDollBreathClock()');

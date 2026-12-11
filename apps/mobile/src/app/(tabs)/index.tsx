@@ -156,6 +156,7 @@ function DollStatusPill({
   coreBorderColor,
   theme,
   compact,
+  layer,
   onPress,
 }: {
   testID: string;
@@ -169,6 +170,9 @@ function DollStatusPill({
   theme: TimeMateTheme;
   /** compact 小屏：胶囊高 28（报告预案），给功能格让高度。 */
   compact?: boolean;
+  /** 光晕层级：上枚高于下枚，光尾不被下枚玻璃盖住（页面层解决，
+      不动共享 GlassSurface 本体，描边阴影保持原样）。 */
+  layer: number;
   onPress: () => void;
 }) {
   return (
@@ -180,6 +184,7 @@ function DollStatusPill({
       style={({ pressed }) => [
         styles.dollPill,
         compact && styles.dollPillCompact,
+        { zIndex: layer },
         pressed && styles.pressed,
       ]}
     >
@@ -219,7 +224,7 @@ function DollStatusPill({
           state={state}
           color={color}
           size={18}
-          glowSize={40}
+          glowSize={46}
           coreBorderColor={coreBorderColor}
         />
         <Text
@@ -316,6 +321,7 @@ export default function HomeScreen() {
               coreBorderColor={theme.border.subtle}
               theme={theme}
               compact={compact}
+              layer={2}
               onPress={() => router.push('/doll/light' as Href)}
             />
             <DollStatusPill
@@ -329,6 +335,7 @@ export default function HomeScreen() {
               coreBorderColor={theme.border.subtle}
               theme={theme}
               compact={compact}
+              layer={1}
               onPress={() => router.push('/doll/light' as Href)}
             />
           </View>
@@ -983,6 +990,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingTop: spacing.x2,
+    // 双胶囊光晕下尾溢出顶部行，层级高于下方主卡不被盖住。
+    overflow: 'visible',
+    zIndex: 2,
   },
   brand: {
     flexDirection: 'row',
@@ -1008,9 +1018,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    overflow: 'visible',
   },
   dollPills: {
     gap: 6,
+    overflow: 'visible',
   },
   dollPillsCompact: {
     gap: 4,
@@ -1022,8 +1034,10 @@ const styles = StyleSheet.create({
     height: 30,
     justifyContent: 'center',
     borderRadius: radius.pill,
-    // 不写 overflow:'hidden'：灯点光晕要散出胶囊边界，
-    // 玻璃底由 GlassSurface 自身裁切。
+    // 光晕直径 46×峰值 1.14≈52 > 胶囊高 30，上下尾要散出边界：
+    // 显式 overflow:'visible' 防原生默认裁剪；玻璃底与描边阴影
+    // 由 GlassSurface 自身裁切/绘制，保持原样不动共享组件。
+    overflow: 'visible',
   },
   dollPillCompact: {
     height: 28,
