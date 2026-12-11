@@ -76,6 +76,13 @@ describe('票04 瓶体换胶囊资产', () => {
     expect(opened.getByLabelText('林屿的情感胶囊，42秒，已拆封')).toBeTruthy();
   });
 
+  it('全景胶囊下方不外露时长标签（Williams 定，推近信息条才显示）', async () => {
+    const view = await render(
+      <CapsuleBottleView bottle={bottle()} isDark layer="surface" onPress={() => undefined} />,
+    );
+    expect(view.queryByText('00:42')).toBeNull();
+  });
+
   it('海底未拆仍发光（压暗由强度表达）', async () => {
     const seabed = await render(
       <CapsuleBottleView bottle={bottle()} isDark layer="seabed" onPress={() => undefined} />,

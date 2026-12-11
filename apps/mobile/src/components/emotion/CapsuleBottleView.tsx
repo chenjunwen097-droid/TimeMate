@@ -1,4 +1,4 @@
-import { Image, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import Reanimated, {
   useAnimatedStyle,
   useSharedValue,
@@ -9,7 +9,6 @@ import {
   capsuleGlowFor,
   capsuleStateLabel,
   bottleStateFor,
-  formatCapsuleDuration,
   type CapsuleBottle,
   type CapsuleLayer,
 } from './capsuleSea';
@@ -228,14 +227,6 @@ export function CapsuleBottleView({
           style={{ width: size, height: size, opacity: LAYER_OPACITY[layer] }}
           resizeMode="contain"
         />
-        <Text
-          style={[
-            styles.duration,
-            { color: isDark ? 'rgba(255,226,180,0.92)' : '#8A5A2B' },
-          ]}
-        >
-          {formatCapsuleDuration(bottle.durationSeconds)}
-        </Text>
       </Reanimated.View>
     </Pressable>
   );
@@ -262,10 +253,5 @@ const styles = StyleSheet.create({
   glow: {
     position: 'absolute',
     left: '50%',
-  },
-  duration: {
-    marginTop: -6,
-    fontSize: 10,
-    fontWeight: '700',
   },
 });
