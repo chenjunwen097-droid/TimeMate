@@ -7,7 +7,7 @@
  *    原生 amber-glow-soft.png + tintColor，Web radial-gradient+blur。
  * 2. 大爱心方案 A：预烘焙 alpha 羽化资产 + tintColor + 双层呼吸，
  *    删 face 阴影暗晕；守夜轮廓/散点/余烬保留现 SVG/View。
- * 3. 首页双胶囊上下排（上 TA 下你，约 120×30 gap 6），位于麦麦钮
+ * 3. 首页双胶囊上下排（上 TA 下你，高 30、宽贴合内容 gap 6），位于麦麦钮
  *    左侧、麦麦钮最右，改用 GlassSurface 删手搓 6 层线，
  *    光晕不被 overflow 裁剪，点任一枚进灯语页。
  */
@@ -114,8 +114,8 @@ describe('3. 首页顶部双胶囊上下排 + GlassSurface', () => {
     expect(mamai).toBeGreaterThan(pills);
   });
 
-  it('每枚约 120×30、gap 6，竖排', () => {
-    expect(home).toMatch(/width: 120/);
+  it('每枚高 30、宽自适应、gap 6，竖排', () => {
+    expect(home).not.toMatch(/dollPill: \{[^}]*width: 120/);
     expect(home).toMatch(/height: 30/);
     expect(home).toMatch(/dollPills: \{[^}]*gap: 6/);
   });

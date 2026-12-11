@@ -131,6 +131,20 @@ const useOptionalFocusEffect: (effect: () => void) => void =
  * 点任一枚进灯语页。双灯共用全局呼吸时钟同相位，想念侧双脉
  * （DollGlowDot 内自管想念进度）。
  */
+/** 凸面高光：深色暖白强光泽、浅色纯白光泽，均上亮下透。 */
+function convexHighlightColors(mode: TimeMateTheme['mode']): [string, string, string] {
+  return mode === 'dark'
+    ? ['rgba(255, 240, 214, 0.42)', 'rgba(255, 240, 214, 0.10)', 'rgba(255, 240, 214, 0)']
+    : ['rgba(255, 255, 255, 0.85)', 'rgba(255, 255, 255, 0.28)', 'rgba(255, 255, 255, 0)'];
+}
+
+/** 底部折射反光：凸面下缘聚光，深色暖金、浅色浅金。 */
+function convexReflectColors(mode: TimeMateTheme['mode']): [string, string] {
+  return mode === 'dark'
+    ? ['rgba(245, 178, 78, 0)', 'rgba(245, 178, 78, 0.30)']
+    : ['rgba(217, 164, 65, 0)', 'rgba(217, 164, 65, 0.22)'];
+}
+
 function DollStatusPill({
   testID,
   dotTestID,
@@ -175,7 +189,29 @@ function DollStatusPill({
         radius={radius.pill}
         style={StyleSheet.absoluteFill}
       >
-        <View style={[styles.dollPillGlassFill, compact && styles.dollPillGlassFillCompact]} />
+        {/* 凸面玻璃（Williams：看起来凸起来的玻璃胶囊）：顶部凸面
+            高光带（上亮下透的垂直渐变，模拟凸面受光）+ 底部暖色
+            折射反光，均为渐变面而非 1px 线；深浅两套强度。 */}
+        <View style={[styles.dollPillGlassFill, compact && styles.dollPillGlassFillCompact]}>
+          <LinearGradient
+            testID="doll-pill-convex-highlight"
+            colors={convexHighlightColors(theme.mode)}
+            locations={[0, 0.45, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={styles.dollPillConvexHighlight}
+            pointerEvents="none"
+          />
+          <LinearGradient
+            testID="doll-pill-convex-reflect"
+            colors={convexReflectColors(theme.mode)}
+            locations={[0, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={styles.dollPillConvexReflect}
+            pointerEvents="none"
+          />
+        </View>
       </GlassSurface>
       <View style={styles.dollPillContent}>
         <DollGlowDot
@@ -980,9 +1016,17 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   dollPill: {
-    width: 120,
+    // 宽度贴合内容自适应（Williams：去掉内部右边留白，不固定 120）；
+    // 投影层次给凸起感（玻璃胶囊浮在背景上），非描边线。
+    alignSelf: 'flex-start',
     height: 30,
     justifyContent: 'center',
+    borderRadius: radius.pill,
+    shadowColor: '#000000',
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
     // 不写 overflow:'hidden'：灯点光晕要散出胶囊边界，
     // 玻璃底由 GlassSurface 自身裁切。
   },
@@ -995,11 +1039,32 @@ const styles = StyleSheet.create({
   dollPillGlassFillCompact: {
     height: 26,
   },
+  // 凸面高光带：占上半部，渐变面模拟凸面受光（无硬线）。
+  dollPillConvexHighlight: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: '62%',
+    borderTopLeftRadius: radius.pill,
+    borderTopRightRadius: radius.pill,
+  },
+  // 底部折射反光：下缘聚光带。
+  dollPillConvexReflect: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '45%',
+    borderBottomLeftRadius: radius.pill,
+    borderBottomRightRadius: radius.pill,
+  },
   dollPillContent: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
+    paddingLeft: 10,
+    paddingRight: 12,
     overflow: 'visible',
   },
   dollPillText: {

@@ -1,6 +1,6 @@
 /**
  * 首页顶部双胶囊上下排（光晕修复批，Williams 批准排查报告推荐）：
- * 上 TA、下你，每枚约 120×30 gap 6，位于麦麦钮左侧、麦麦钮最右
+ * 上 TA、下你，每枚高 30、宽贴合内容 gap 6，位于麦麦钮左侧、麦麦钮最右
  * （顺序 Logo 标题 → 双胶囊 → 麦麦钮）；GlassSurface 玻璃底删手搓
  * 6 层线；灯点为共享 DollGlowDot 双层光团（无实心芯，守夜黑芯
  * 保留），双灯同呼吸时钟同相位各按状态色散光，想念侧粉色双脉；
@@ -128,7 +128,7 @@ describe('首页双胶囊上下排', () => {
     expect(router.push).toHaveBeenCalledTimes(2);
   });
 
-  it('版式：Logo 标题 → 双胶囊 → 麦麦钮（麦麦最右），每枚 120×30 gap 6', () => {
+  it('版式：Logo 标题 → 双胶囊 → 麦麦钮（麦麦最右），每枚高 30 宽自适应 gap 6', () => {
     const brand = home.indexOf('TimeMateBrandMark');
     const pills = home.indexOf('doll-pill-ta');
     const mamai = home.indexOf('打开麦麦聊天');
@@ -136,7 +136,8 @@ describe('首页双胶囊上下排', () => {
     expect(pills).toBeGreaterThan(brand);
     expect(mamai).toBeGreaterThan(pills);
     expect(home).toMatch(/dollPills: \{\s*gap: 6/);
-    expect(home).toMatch(/dollPill: \{[^}]*width: 120[^}]*height: 30/);
+    expect(home).toMatch(/dollPill: \{[^}]*height: 30/);
+    expect(home).not.toMatch(/dollPill: \{[^}]*width: 120/);
   });
 
   it('玻璃改用 GlassSurface，删 6 层手搓线，光晕不被 overflow 裁剪', () => {
