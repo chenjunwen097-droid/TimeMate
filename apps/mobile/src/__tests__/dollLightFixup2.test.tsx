@@ -28,8 +28,11 @@ describe('真机验收修复', () => {
   });
 
   it('爱心发光中心在几何中心，不偏左上', () => {
+    // 光晕修复批：心体改预烘焙羽化资产（几何中心对齐），
+    // 散光层径向中心仍在 50%。
     expect(heart).not.toMatch(/cx="38%"/);
-    expect(heart).toMatch(/RadialGradient id=\{bodyId\} cx="50%"/);
+    expect(heart).toMatch(/heart-feathered\.png/);
+    expect(heart).toMatch(/RadialGradient id=\{glowId\} cx="50%"/);
   });
 
   it('轻拍传暖只播本地散光：不发想念、不显示送达回执、颜色随当前状态', () => {
@@ -52,10 +55,12 @@ describe('真机验收修复', () => {
     expect(light).toMatch(/GlassCard variant="primary" level=\{2\}/);
   });
 
-  it('边缘羽化加宽、散光融入背景无硬边', () => {
-    // 心体渐变 55% 后明显衰减、90% 近透明。
-    expect(heart).toMatch(/offset="55%"[^>]*stopOpacity=\{0\.68\}/);
-    expect(heart).toMatch(/offset="90%"[^>]*stopOpacity=\{0\.14\}/);
+  it('边缘羽化：资产 alpha 散到透明、散光融入背景无硬边', () => {
+    // 光晕修复批方案 A：旧径向渐变心体（边界截断）已删，
+    // 羽化由预烘焙资产 alpha 剖面承担（像素横扫见报告）。
+    expect(heart).toMatch(/heart-feathered\.png/);
+    expect(heart).not.toMatch(/r="95%"/);
+    expect(heart).not.toMatch(/shadowOpacity: 0\.28/);
     // 散光不再在 72% 处截断，晕染到 100% 才归零。
     expect(heart).toMatch(/offset="100%" stopColor=\{color\} stopOpacity=\{0\}/);
     expect(heart).not.toMatch(/offset="72%"/);

@@ -105,7 +105,9 @@ describe('ThemeProvider & DollProvider & HomeScreen UI', () => {
       </SafeAreaProvider>,
     );
 
-    expect(view.getByLabelText('打开玩偶灯语')).toBeTruthy();
+    // 光晕修复批：双胶囊上下排，两枚都可点进灯语页。
+    expect(view.getByLabelText('打开玩偶灯语（TA）')).toBeTruthy();
+    expect(view.getByLabelText('打开玩偶灯语（你）')).toBeTruthy();
     expect(view.getByLabelText('TimeMate 双玩偶与金色爱心')).toBeTruthy();
     expect(view.getByText('写下此刻心情')).toBeTruthy();
     expect(view.getByText('玩偶灯语')).toBeTruthy();

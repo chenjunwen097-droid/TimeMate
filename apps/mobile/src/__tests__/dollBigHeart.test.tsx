@@ -163,7 +163,7 @@ describe('票04 纯函数：统一呼吸 / 双脉 / 过渡 / 散光拖尾', () =
   });
 });
 
-describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () => {
+describe('票04 大爱心渲染：羽化资产 / 无光环 / 同一时钟', () => {
   it('无光波圈元素，有三层散光 + 羽化心体', async () => {
     const view = await renderScreen();
     expect(view.getByTestId('doll-big-heart')).toBeTruthy();
@@ -173,15 +173,20 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
       expect(view.getByTestId(`heart-scatter-${layer}`)).toBeTruthy();
     }
     expect(view.getByTestId('heart-body')).toBeTruthy();
+    // 双层呼吸：外层散光 + 内层亮核，均为羽化资产 tintColor 染色。
+    expect(view.getByTestId('heart-feather-outer')).toBeTruthy();
     expect(
-      flattenStyle(view.getByTestId('heart-body').props.style).shadowColor,
+      flattenStyle(view.getByTestId('heart-feather-outer-image').props.style)
+        .tintColor,
     ).toBe(SPEC_COLORS['在家']);
   });
 
-  it('源码：渐变羽化到透明、无白描边、无 ring/ripple/scale 膨胀', () => {
+  it('源码：预烘焙羽化资产 + tintColor、无白描边、无 ring/ripple', () => {
     const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
-    // 边界羽化：心体渐变末端透明 + 渐变描边（非实色硬边）。
-    expect(heart).toMatch(/stopOpacity=\{0\}/);
+    // 边界羽化靠资产 alpha（旧径向渐变截断已删），守夜轮廓渐变保留。
+    expect(heart).toMatch(/heart-feathered\.png/);
+    expect(heart).toMatch(/tintColor: color/);
+    expect(heart).not.toMatch(/r="95%"/);
     expect(heart).toMatch(/stroke=\{`url\(#/);
     expect(heart).not.toMatch(/255,\s*255,\s*255/);
     expect(heart).not.toMatch(/ripple/i);
@@ -207,7 +212,8 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
   it('状态切换大爱心色：真状态保持、守夜全黑轮廓、想念藕粉不保持选中', async () => {
     const view = await renderScreen();
     const heartColor = () =>
-      flattenStyle(view.getByTestId('heart-body').props.style).shadowColor;
+      flattenStyle(view.getByTestId('heart-feather-outer-image').props.style)
+        .tintColor;
     for (const label of ['失联', '待配对']) {
       await fireEvent.press(view.getByLabelText(label));
       expect(heartColor()).toBe(SPEC_COLORS['在家']);
@@ -264,7 +270,8 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
       expect(view.getByText(/暖意散开了/)).toBeTruthy();
     });
     expect(
-      flattenStyle(view.getByTestId('heart-body').props.style).shadowColor,
+      flattenStyle(view.getByTestId('heart-feather-outer-image').props.style)
+        .tintColor,
     ).not.toBe(SPEC_COLORS['想念']);
     expect(view.queryByTestId('heart-ripple')).toBeNull();
   });
@@ -286,21 +293,20 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
   });
 });
 
-describe('票07 大爱心边缘羽化加强', () => {
-  it('核心高不透明、描边晕开更宽更淡、投影更散，守夜轮廓保留', () => {
+describe('光晕修复批 大爱心边缘羽化（方案 A 预烘焙资产）', () => {
+  it('资产双层呼吸、无阴影暗晕、无径向截断，守夜轮廓保留', () => {
     const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
-    // 真机修复：中心居中、羽化带加宽（55% 0.68、90% 0.14）、末端 0。
-    expect(heart).toMatch(/cx="50%"/);
-    expect(heart).toMatch(/offset="55%"[^>]*stopOpacity=\{0\.68\}/);
-    expect(heart).toMatch(/offset="90%"[^>]*stopOpacity=\{0\.14\}/);
-    expect(heart).toMatch(/strokeWidth=\{28\}[\s\S]*?strokeOpacity=\{0\.06\}/);
-    expect(heart).toMatch(/strokeWidth=\{16\}[\s\S]*?strokeOpacity=\{0\.09\}/);
-    expect(heart).not.toMatch(/strokeWidth=\{11\}/);
-    // 非守夜描边不用深色混边（深色暗边来源），守夜轮廓仍单独保留。
-    expect(heart).not.toMatch(/outlineEnd = range === 'blackout' \? '#3A2A1E' : deepEdge/);
+    expect(heart).toMatch(/heart-feathered\.png/);
+    expect(heart).toMatch(/heart-feather-outer/);
+    expect(heart).toMatch(/tintColor: brightCore/);
+    // 旧根因全删：r=95% 径向心体、宽描边晕、face 阴影暗晕。
+    expect(heart).not.toMatch(/r="95%"/);
+    expect(heart).not.toMatch(/strokeWidth=\{28\}/);
+    expect(heart).not.toMatch(/shadowOpacity: 0\.28/);
+    expect(heart).not.toMatch(/shadowRadius: 24/);
+    // 守夜轮廓 / 散点 / 余烬保留。
     expect(heart).toMatch(/heart-outline/);
-    // 投影更散更淡，不勾边。
-    expect(heart).toMatch(/shadowOpacity: 0\.28/);
-    expect(heart).toMatch(/shadowRadius: 24/);
+    expect(heart).toMatch(/heart-scattered-dots/);
+    expect(heart).toMatch(/heart-ember/);
   });
 });

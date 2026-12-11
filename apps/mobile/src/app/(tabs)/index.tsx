@@ -30,23 +30,11 @@ import { BreathingFeatheredAsset } from '@/components/ui/BreathingFeatheredAsset
 import { GlassCard } from '@/components/ui/GlassCard';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { TimeMateBrandMark } from '@/components/TimeMateBrandMark';
-import Reanimated, {
-  Easing,
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  type SharedValue,
-} from 'react-native-reanimated';
-import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
-
-import { useDollBreathClock } from '@/doll/breathClock';
-import { breathGainAt, missPulseGainAt } from '@/doll/DollBigHeart';
+import { GlassSurface } from '@/components/ui/GlassSurface';
+import { DollGlowDot } from '@/doll/DollGlowDot';
 import { useDoll } from '@/doll/DollProvider';
-import {
-  DOLL_MISS_EVENT_DURATION_MS,
-  type DollPresenceState,
-} from '@/doll/protocol';
+import type { DollPresenceState } from '@/doll/protocol';
+import type { TimeMateTheme } from '@/theme/themeTokens';
 import { resolveEmotion } from '@/prototype/fixtures';
 import type { Emotion, StatusCard } from '@/prototype/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
@@ -135,111 +123,77 @@ const useOptionalFocusEffect: (effect: () => void) => void =
   (ExpoRouter as { useFocusEffect?: (effect: () => void) => void })
     .useFocusEffect ?? useFallbackFocusEffect;
 
-/** 把 #RRGGBB 灯语色转成带透明度的同色，用于胶囊灯点散光层。 */
-
-const PILL_GLOW_SIZE = 40;
-
-function setPillSharedValue(shared: SharedValue<number>, next: number): void {
-  shared.value = next;
-}
-
 /**
- * 首页胶囊灯点（票05/07）：与灯语页字面共用全局呼吸时钟单例
- * （统一 4s 同相位、下限 0.15 由 breathGainAt 保证），守夜黑点
- * 无光，失联灰，想念事件走双脉波形 8s 后回状态色。
+ * 首页顶部单枚状态胶囊（光晕修复批）：上下双胶囊各装一端
+ * （上 TA、下你），GlassSurface 玻璃底（与四组件卡同质感，
+ * 删旧手搓 6 层线），灯点是共享 DollGlowDot 双层光团——
+ * 内容层在 GlassSurface 外，光晕不被其 overflow 裁剪。
+ * 点任一枚进灯语页。双灯共用全局呼吸时钟同相位，想念侧双脉
+ * （DollGlowDot 内自管想念进度）。
  */
-function DollPillDot({
+function DollStatusPill({
+  testID,
+  dotTestID,
+  accessibilityLabel,
+  text,
+  textColor,
   state,
   color,
   coreBorderColor,
-  side,
+  theme,
+  compact,
+  onPress,
 }: {
+  testID: string;
+  dotTestID: string;
+  accessibilityLabel: string;
+  text: string;
+  textColor: string;
   state: DollPresenceState;
   color: string;
   coreBorderColor: string;
-  /** 双端胶囊左 TA / 右你；testID 与 SVG 渐变 id 按侧隔离防串色。 */
-  side: 'left' | 'right';
+  theme: TimeMateTheme;
+  /** compact 小屏：胶囊高 28（报告预案），给功能格让高度。 */
+  compact?: boolean;
+  onPress: () => void;
 }) {
-  const breath = useDollBreathClock();
-  const missProgress = useSharedValue(-1);
-
-  useEffect(() => {
-    if (state !== 'miss') {
-      cancelAnimation(missProgress);
-      setPillSharedValue(missProgress, -1);
-      return undefined;
-    }
-    if (process.env.JEST_WORKER_ID) {
-      setPillSharedValue(missProgress, 0.1);
-      return undefined;
-    }
-    setPillSharedValue(missProgress, 0);
-    setPillSharedValue(
-      missProgress,
-      withTiming(1, { duration: DOLL_MISS_EVENT_DURATION_MS, easing: Easing.linear }),
-    );
-    return () => cancelAnimation(missProgress);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
-
-  const glowStyle = useAnimatedStyle(() => {
-    const gain =
-      state === 'dnd'
-        ? 0
-        : state === 'miss' && missProgress.value >= 0
-          ? missPulseGainAt(missProgress.value * DOLL_MISS_EVENT_DURATION_MS)
-          : breathGainAt(breath.value);
-    return {
-      opacity: 0.9 * gain,
-      transform: [{ scale: 0.85 + 0.35 * gain }],
-    };
-  });
-  const coreStyle = useAnimatedStyle(() => {
-    const gain =
-      state === 'dnd'
-        ? 0
-        : state === 'miss' && missProgress.value >= 0
-          ? missPulseGainAt(missProgress.value * DOLL_MISS_EVENT_DURATION_MS)
-          : breathGainAt(breath.value);
-    return {
-      opacity: state === 'dnd' ? 1 : Math.min(1, 0.35 + 0.65 * gain),
-      transform: [{ scale: 0.92 + 0.16 * gain }],
-    };
-  });
-
   return (
-    <View style={styles.dollLedWrap}>
-      <Reanimated.View
-        testID={`doll-pill-glow-${side}`}
-        pointerEvents="none"
-        style={[styles.dollLedGlow, glowStyle]}
+    <Pressable
+      testID={testID}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.dollPill,
+        compact && styles.dollPillCompact,
+        pressed && styles.pressed,
+      ]}
+    >
+      <GlassSurface
+        theme={theme}
+        level={2}
+        radius={radius.pill}
+        style={StyleSheet.absoluteFill}
       >
-        <Svg width={PILL_GLOW_SIZE} height={PILL_GLOW_SIZE} viewBox="0 0 40 40">
-          <Defs>
-            <RadialGradient id={`dollPillGlow-${side}`} cx="50%" cy="50%" r="50%">
-              <Stop offset="0%" stopColor={color} stopOpacity={0.78} />
-              <Stop offset="22%" stopColor={color} stopOpacity={0.45} />
-              <Stop offset="45%" stopColor={color} stopOpacity={0.22} />
-              <Stop offset="72%" stopColor={color} stopOpacity={0.05} />
-              <Stop offset="100%" stopColor={color} stopOpacity={0} />
-            </RadialGradient>
-          </Defs>
-          <Ellipse cx={20} cy={20} rx={20} ry={20} fill={`url(#dollPillGlow-${side})`} />
-        </Svg>
-      </Reanimated.View>
-      <Reanimated.View
-        testID={`doll-pill-dot-${side}`}
-        pointerEvents="none"
-        style={[
-          styles.dollLedDot,
-          {
-            backgroundColor: color,
-            borderColor: state === 'dnd' ? coreBorderColor : 'transparent',
-          },
-          coreStyle,
-        ]}
-      />
-    </View>
+        <View style={[styles.dollPillGlassFill, compact && styles.dollPillGlassFillCompact]} />
+      </GlassSurface>
+      <View style={styles.dollPillContent}>
+        <DollGlowDot
+          testID={dotTestID}
+          state={state}
+          color={color}
+          size={18}
+          glowSize={40}
+          coreBorderColor={coreBorderColor}
+        />
+        <Text
+          numberOfLines={1}
+          style={[styles.dollPillText, { color: textColor }]}
+        >
+          {text}
+        </Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -312,141 +266,36 @@ export default function HomeScreen() {
           </View>
         </View>
         <View style={styles.brandActions}>
-          <Pressable
-            accessibilityLabel="打开玩偶灯语"
-            accessibilityRole="button"
-            onPress={() => router.push('/doll/light' as Href)}
-            style={({ pressed }) => [
-              styles.dollOnlinePill,
-              {
-                borderColor: isDark
-                  ? 'rgba(255, 224, 170, 0.38)'
-                  : 'rgba(217, 164, 65, 0.45)',
-                shadowColor: isDark ? '#000000' : '#D9A441',
-                shadowOpacity: isDark ? 0.35 : 0.18,
-              },
-              pressed && styles.pressed,
-            ]}
-          >
-            {/* 玻璃质感：垂直渐变（勿对角，防原生 banding）+ 顶部高光线
-                + 底部内阴影线，深浅双模式。 */}
-            <LinearGradient
-              testID="doll-pill-glass"
-              pointerEvents="none"
-              colors={
-                isDark
-                  ? [
-                      'rgba(255, 240, 220, 0.30)',
-                      'rgba(120, 88, 58, 0.34)',
-                      'rgba(43, 30, 21, 0.62)',
-                    ]
-                  : [
-                      'rgba(255, 255, 255, 0.92)',
-                      'rgba(255, 248, 236, 0.55)',
-                      'rgba(252, 233, 205, 0.55)',
-                    ]
-              }
-              locations={[0, 0.45, 1]}
-              start={{ x: 0.5, y: 0 }}
-              end={{ x: 0.5, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-            <LinearGradient
-              testID="doll-pill-glass-sheen"
-              pointerEvents="none"
-              colors={
-                isDark
-                  ? ['rgba(255, 246, 228, 0.42)', 'rgba(255, 246, 228, 0)']
-                  : ['rgba(255, 255, 255, 0.98)', 'rgba(255, 255, 255, 0)']
-              }
-              start={{ x: 0.5, y: 0 }}
-              end={{ x: 0.5, y: 1 }}
-              style={styles.dollPillSheen}
-            />
-            <LinearGradient
-              testID="doll-pill-glass-reflect"
-              pointerEvents="none"
-              colors={
-                isDark
-                  ? ['rgba(255, 196, 120, 0)', 'rgba(255, 196, 120, 0.20)']
-                  : ['rgba(255, 214, 150, 0)', 'rgba(255, 214, 150, 0.34)']
-              }
-              start={{ x: 0.5, y: 0 }}
-              end={{ x: 0.5, y: 1 }}
-              style={styles.dollPillReflect}
-            />
-            <View
-              testID="doll-pill-glass-rim"
-              pointerEvents="none"
-              style={[
-                styles.dollPillRim,
-                {
-                  borderColor: isDark
-                    ? 'rgba(255, 232, 190, 0.55)'
-                    : 'rgba(255, 255, 255, 0.95)',
-                },
-              ]}
-            />
-            <View
-              pointerEvents="none"
-              style={[
-                styles.dollPillTopHighlight,
-                {
-                  backgroundColor: isDark
-                    ? 'rgba(255, 240, 214, 0.55)'
-                    : 'rgba(255, 255, 255, 0.95)',
-                },
-              ]}
-            />
-            <View
-              pointerEvents="none"
-              style={[
-                styles.dollPillBottomShade,
-                {
-                  backgroundColor: isDark
-                    ? 'rgba(0, 0, 0, 0.28)'
-                    : 'rgba(196, 152, 102, 0.20)',
-                },
-              ]}
-            />
-            <DollPillDot
-              side="left"
+          {/* 双胶囊上下排（上 TA 下你）位于麦麦钮左侧，麦麦钮最右：
+              顺序 Logo 标题 → 双胶囊 → 麦麦钮。 */}
+          <View style={[styles.dollPills, compact && styles.dollPillsCompact]}>
+            <DollStatusPill
+              testID="doll-pill-ta"
+              dotTestID="doll-pill-dot-left"
+              accessibilityLabel="打开玩偶灯语（TA）"
+              text={`TA·${partnerMeta.label}`}
+              textColor={isDark ? '#F3CC8E' : '#5E4B3A'}
               state={pillLeftState}
               color={theme.dollLights[pillLeftState]}
               coreBorderColor={theme.border.subtle}
+              theme={theme}
+              compact={compact}
+              onPress={() => router.push('/doll/light' as Href)}
             />
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.dollOnlineText,
-                { color: isDark ? '#F3CC8E' : '#5E4B3A' },
-              ]}
-            >
-              {`TA·${partnerMeta.label}`}
-            </Text>
-            <Ionicons
-              testID="doll-pill-heart"
-              name="heart"
-              size={11}
-              color={isDark ? 'rgba(255, 178, 160, 0.85)' : 'rgba(214, 120, 110, 0.80)'}
-              style={styles.dollPillHeart}
-            />
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.dollOnlineText,
-                { color: isDark ? '#F3CC8E' : '#5E4B3A' },
-              ]}
-            >
-              {`你·${myMeta.label}`}
-            </Text>
-            <DollPillDot
-              side="right"
+            <DollStatusPill
+              testID="doll-pill-you"
+              dotTestID="doll-pill-dot-right"
+              accessibilityLabel="打开玩偶灯语（你）"
+              text={`你·${myMeta.label}`}
+              textColor={isDark ? '#F3CC8E' : '#5E4B3A'}
               state={pillRightState}
               color={theme.dollLights[pillRightState]}
               coreBorderColor={theme.border.subtle}
+              theme={theme}
+              compact={compact}
+              onPress={() => router.push('/doll/light' as Href)}
             />
-          </Pressable>
+          </View>
           <Pressable
             accessibilityLabel="打开麦麦聊天"
             onPress={() => router.push('/mamai')}
@@ -1089,7 +938,8 @@ const styles = StyleSheet.create({
     paddingBottom: 112,
   },
   homeLayoutCompact: {
-    gap: 8,
+    // 双胶囊竖排 +22 高，compact 间距收紧一档补偿功能格。
+    gap: 6,
     paddingBottom: 96,
   },
   brandRow: {
@@ -1123,88 +973,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  dollOnlinePill: {
+  dollPills: {
+    gap: 6,
+  },
+  dollPillsCompact: {
+    gap: 4,
+  },
+  dollPill: {
+    width: 120,
+    height: 30,
+    justifyContent: 'center',
+    // 不写 overflow:'hidden'：灯点光晕要散出胶囊边界，
+    // 玻璃底由 GlassSurface 自身裁切。
+  },
+  dollPillCompact: {
+    height: 28,
+  },
+  dollPillGlassFill: {
+    height: 28,
+  },
+  dollPillGlassFillCompact: {
+    height: 26,
+  },
+  dollPillContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    minHeight: 34,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    overflow: 'hidden',
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
+    gap: 6,
+    paddingHorizontal: 12,
+    overflow: 'visible',
   },
-  dollPillTopHighlight: {
-    position: 'absolute',
-    top: 1,
-    left: 14,
-    right: 14,
-    height: 1,
-    borderRadius: 1,
-  },
-  dollPillBottomShade: {
-    position: 'absolute',
-    bottom: 1,
-    left: 14,
-    right: 14,
-    height: 1,
-    borderRadius: 1,
-  },
-  dollPillSheen: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '58%',
-  },
-  dollPillReflect: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: '46%',
-  },
-  dollPillRim: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    right: 1,
-    bottom: 1,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-  },
-  dollPillHeart: {
-    marginHorizontal: 1,
-  },
-  dollLedWrap: {
-    width: 12,
-    height: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  // 显式居中：(12-40)/2=-14，光中心与灯点几何中心严格重合；
-  // 无 shadow/borderRadius 圆盘，散光只靠径向渐变羽化到透明。
-  dollLedGlow: {
-    position: 'absolute',
-    width: PILL_GLOW_SIZE,
-    height: PILL_GLOW_SIZE,
-    left: -14,
-    top: -14,
-  },
-  dollLedDot: {
-    position: 'absolute',
-    left: 2.5,
-    top: 2.5,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    borderWidth: 1,
-  },
-  dollOnlineText: {
+  dollPillText: {
     fontFamily: fonts.body,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
   },
   bell: {

@@ -614,10 +614,16 @@ describe('票05 首页胶囊各态', () => {
       </SafeAreaProvider>,
     );
     await waitFor(() => expect(view.getByText(text)).toBeTruthy());
-    const dotStyle = StyleSheet.flatten(view.getByTestId(`doll-pill-dot-${side}`).props.style) as {
-      backgroundColor?: unknown;
-    };
-    expect(dotStyle.backgroundColor).toBe(dot);
+    // 光晕修复批：无实心芯，灯色读内核光晕图 tintColor；
+    // 守夜黑芯保留，读黑芯 backgroundColor。
+    const dotStyle = StyleSheet.flatten(
+      view.getByTestId(
+        dot === '#000000'
+          ? `doll-pill-dot-${side}-black-core`
+          : `doll-pill-dot-${side}-core-image`,
+      ).props.style,
+    ) as { backgroundColor?: unknown; tintColor?: unknown };
+    expect(dotStyle.tintColor ?? dotStyle.backgroundColor).toBe(dot);
   });
 
   it('胶囊灯点统一 4s 呼吸（durationMs=2000 半周期）', async () => {
@@ -634,7 +640,7 @@ describe('票05 首页胶囊各态', () => {
       </SafeAreaProvider>,
     );
     await waitFor(() => expect(view.getByText('你·在家')).toBeTruthy());
-    expect(view.getByTestId('doll-pill-glow-right')).toBeTruthy();
+    expect(view.getByTestId('doll-pill-dot-right-halo')).toBeTruthy();
   });
 });
 
@@ -717,10 +723,10 @@ describe('票07 review fixup', () => {
     ) as { borderColor?: unknown };
     expect(idleStyle.borderColor).toBe('#FFB067');
     const heartStyle = StyleSheet.flatten(
-      view.getByTestId('heart-body').props.style,
-    ) as { shadowColor?: unknown };
+      view.getByTestId('heart-feather-outer-image').props.style,
+    ) as { tintColor?: unknown };
     // 大爱心按 idle 呈现（暖琥珀，同 home 色但选中态/同步不冒充 home）。
-    expect(heartStyle.shadowColor).toBe('#FFB067');
+    expect(heartStyle.tintColor).toBe('#FFB067');
     await fireEvent.press(view.getByText('同步灯语到我的玩偶'));
     await waitFor(() => expect(view.getByText(/先选/)).toBeTruthy());
     expect(setMyPresence).not.toHaveBeenCalled();

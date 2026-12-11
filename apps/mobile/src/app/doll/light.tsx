@@ -2,11 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
-import Reanimated, {
+import {
   Easing,
   cancelAnimation,
-  useAnimatedStyle,
   useSharedValue,
   withTiming,
   type SharedValue,
@@ -17,12 +15,8 @@ import { BrightnessSlider } from '@/components/doll/BrightnessSlider';
 import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { useDollBreathClock } from '@/doll/breathClock';
-import {
-  DollBigHeart,
-  PAT_SCATTER_DURATION_MS,
-  breathGainAt,
-  missPulseGainAt,
-} from '@/doll/DollBigHeart';
+import { DollBigHeart, PAT_SCATTER_DURATION_MS } from '@/doll/DollBigHeart';
+import { DollGlowDot } from '@/doll/DollGlowDot';
 import { useDoll } from '@/doll/DollProvider';
 import {
   DOLL_MISS_EVENT_DURATION_MS,
@@ -52,107 +46,6 @@ function setSharedValue(shared: SharedValue<number>, next: number): void {
 /** 事件处理里取当前时间（组件外 helper，避开 render purity 误报）。 */
 function nowMs(): number {
   return Date.now();
-}
-
-/**
- * 单个灯点增益：守夜无光（0）；想念未触发时静态预览、触发后走
- * 双脉事件波形；其余（含待配对/失联）共用同一呼吸时钟同步闪烁。
- * missProgress01 < 0 表示想念事件未在进行。
- */
-function dollDotGainAt(
-  state: DollPresenceState,
-  breath01: number,
-  missProgress01: number,
-): number {
-  'worklet';
-  if (state === 'dnd') return 0;
-  if (state === 'miss') {
-    if (missProgress01 < 0) return 0.55;
-    return missPulseGainAt(missProgress01 * DOLL_MISS_EVENT_DURATION_MS);
-  }
-  return breathGainAt(breath01);
-}
-
-interface DollStateDotProps {
-  state: DollPresenceState;
-  color: string;
-  /** 全页共用的呼吸时钟（同周期、同相位）。 */
-  breath: SharedValue<number>;
-  /** 想念事件进度 0–1，-1 表示未进行。 */
-  missProgress: SharedValue<number>;
-  /** 亮度 0.1–1，只由滑条控制。 */
-  brightness: SharedValue<number>;
-  /** 守夜黑芯在深色卡面上的描边色，保证芯可见但无光。 */
-  coreBorderColor: string;
-}
-
-/**
- * 状态卡灯点：散光层（外晕+内晕）+ 芯，同首页胶囊灯点质感。
- * 增益 = 波形（同步呼吸/想念双脉/守夜 0）× 滑条亮度。
- */
-function DollStateDot({
-  state,
-  color,
-  breath,
-  missProgress,
-  brightness,
-  coreBorderColor,
-}: DollStateDotProps) {
-  const glowStyle = useAnimatedStyle(() => {
-    const gain = dollDotGainAt(state, breath.value, missProgress.value);
-    return {
-      opacity: 0.6 * gain * brightness.value,
-      transform: [{ scale: 0.85 + 0.35 * gain }],
-    };
-  });
-  const coreStyle = useAnimatedStyle(() => {
-    const gain = dollDotGainAt(state, breath.value, missProgress.value);
-    return {
-      // 芯保留最低可见度；守夜芯全黑但不透明（无光 ≠ 不见）。
-      opacity:
-        state === 'dnd'
-          ? 1
-          : Math.min(1, 0.3 + 0.7 * gain * brightness.value),
-      transform: [{ scale: 0.92 + 0.16 * gain }],
-    };
-  });
-
-  const glowId = `dotGlow-${state}`;
-  return (
-    <View style={styles.stateDotWrap}>
-      {/* 径向散光（同首页四组件羽化光晕）：渐变散开无圆环硬边，
-          不再用实色圆+阴影（真机反馈圆环感）。 */}
-      <Reanimated.View
-        testID={`doll-dot-${state}-glow`}
-        pointerEvents="none"
-        style={[styles.stateDotScatter, glowStyle]}
-      >
-        <Svg width={34} height={34} viewBox="0 0 34 34">
-          <Defs>
-            <RadialGradient id={glowId} cx="50%" cy="50%" r="50%">
-              <Stop offset="0%" stopColor={color} stopOpacity={0.85} />
-              <Stop offset="35%" stopColor={color} stopOpacity={0.42} />
-              <Stop offset="65%" stopColor={color} stopOpacity={0.16} />
-              <Stop offset="100%" stopColor={color} stopOpacity={0} />
-            </RadialGradient>
-          </Defs>
-          <Ellipse cx={17} cy={17} rx={17} ry={17} fill={`url(#${glowId})`} />
-        </Svg>
-      </Reanimated.View>
-      <Reanimated.View
-        testID={`doll-dot-${state}`}
-        pointerEvents="none"
-        style={[
-          styles.stateDot,
-          {
-            backgroundColor: color,
-            borderColor: state === 'dnd' ? coreBorderColor : 'transparent',
-          },
-          coreStyle,
-        ]}
-      />
-    </View>
-  );
 }
 
 export default function DollLightScreen() {
@@ -508,7 +401,8 @@ export default function DollLightScreen() {
                   pressed && pressable && styles.pressed,
                 ]}
               >
-                <DollStateDot
+                <DollGlowDot
+                  testID={`doll-dot-${item.state}`}
                   state={item.state}
                   color={stateColor}
                   breath={breath}
@@ -701,25 +595,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-  },
-  stateDotWrap: {
-    width: 30,
-    height: 30,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stateDotScatter: {
-    position: 'absolute',
-    width: 34,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stateDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 1,
   },
   stateLabel: {
     flex: 1,

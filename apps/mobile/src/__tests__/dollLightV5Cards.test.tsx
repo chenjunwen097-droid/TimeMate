@@ -59,11 +59,11 @@ async function renderScreen() {
 }
 
 function heartColor(view: Awaited<ReturnType<typeof renderScreen>>): unknown {
-  // 票04：光波圈已删，大爱心当前色读心体 shadowColor（与渐变同源）。
+  // 光晕修复批：大爱心当前色读羽化资产外层 tintColor（守夜为黑）。
   const style = StyleSheet.flatten(
-    view.getByTestId('heart-body').props.style,
-  ) as { shadowColor?: unknown };
-  return style.shadowColor;
+    view.getByTestId('heart-feather-outer-image').props.style,
+  ) as { tintColor?: unknown };
+  return style.tintColor;
 }
 
 describe('票03 契约层：命名 / 顺序 / 删小字与旧色表', () => {
@@ -130,7 +130,8 @@ describe('票03 契约层：命名 / 顺序 / 删小字与旧色表', () => {
       join(__dirname, '../app/doll/light.tsx'),
       'utf8',
     );
-    // 票04：呼吸/双脉波形收进 DollBigHeart 与大爱心共用，灯点增益仍在页面。
+    // 票04：呼吸/双脉波形收进 DollBigHeart 与大爱心共用；
+    // 光晕修复批：灯点增益 dollGlowGainAt 随共享组件 DollGlowDot。
     const heart = readFileSync(
       join(__dirname, '../doll/DollBigHeart.tsx'),
       'utf8',
@@ -140,9 +141,13 @@ describe('票03 契约层：命名 / 顺序 / 删小字与旧色表', () => {
       expect(start).toBeGreaterThanOrEqual(0);
       expect(heart.slice(start, start + 400)).toContain("'worklet';");
     }
-    const dotStart = light.indexOf('function dollDotGainAt(');
+    const glowDot = readFileSync(
+      join(__dirname, '../doll/DollGlowDot.tsx'),
+      'utf8',
+    );
+    const dotStart = glowDot.indexOf('function dollGlowGainAt(');
     expect(dotStart).toBeGreaterThanOrEqual(0);
-    expect(light.slice(dotStart, dotStart + 400)).toContain("'worklet';");
+    expect(glowDot.slice(dotStart, dotStart + 400)).toContain("'worklet';");
     // 票07：8 灯点共用全局呼吸时钟单例，页面不自建 breath。
     expect(light).not.toMatch(/const breath = useSharedValue/);
     expect(light.match(/const breath = useDollBreathClock\(\)/g)).toHaveLength(1);
@@ -267,23 +272,26 @@ describe('票03 灯语页卡片行为', () => {
     }
   });
 
-  it('灯点：守夜无光（光晕 0、芯全黑），其余灯点芯色为说明书色', async () => {
+  it('灯点：守夜无光（双层光晕 0、黑芯保留），其余为双层光团染说明书色', async () => {
     const view = await renderScreen();
-    const dndGlow = StyleSheet.flatten(
-      view.getByTestId('doll-dot-dnd-glow').props.style,
-    ) as { opacity?: number };
-    expect(dndGlow.opacity).toBe(0);
+    for (const layer of ['halo', 'core']) {
+      const dndGlow = StyleSheet.flatten(
+        view.getByTestId(`doll-dot-dnd-${layer}`).props.style,
+      ) as { opacity?: number };
+      expect(dndGlow.opacity).toBe(0);
+    }
     const dndCore = StyleSheet.flatten(
-      view.getByTestId('doll-dot-dnd').props.style,
+      view.getByTestId('doll-dot-dnd-black-core').props.style,
     ) as { backgroundColor?: unknown };
     expect(dndCore.backgroundColor).toBe('#000000');
     for (const [state, hex] of Object.entries(EXPECTED_LIGHTS)) {
-      const core = StyleSheet.flatten(
-        view.getByTestId(`doll-dot-${state}`).props.style,
-      ) as { backgroundColor?: unknown };
-      expect(core.backgroundColor).toBe(hex);
+      // 无实心芯：内核光晕图 tintColor 为说明书色。
+      const coreImage = StyleSheet.flatten(
+        view.getByTestId(`doll-dot-${state}-core-image`).props.style,
+      ) as { tintColor?: unknown };
+      expect(coreImage.tintColor).toBe(hex);
       const glow = StyleSheet.flatten(
-        view.getByTestId(`doll-dot-${state}-glow`).props.style,
+        view.getByTestId(`doll-dot-${state}-halo`).props.style,
       ) as { opacity?: number };
       if (state !== 'dnd') expect(glow.opacity).toBeGreaterThan(0);
     }
@@ -294,7 +302,7 @@ describe('票03 灯语页卡片行为', () => {
     const glowOpacity = () =>
       (
         StyleSheet.flatten(
-          view.getByTestId('doll-dot-home-glow').props.style,
+          view.getByTestId('doll-dot-home-halo').props.style,
         ) as { opacity?: number }
       ).opacity as number;
     const before = glowOpacity();

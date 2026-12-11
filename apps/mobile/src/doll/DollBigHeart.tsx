@@ -8,8 +8,14 @@
  * 例外：守夜全黑无光只留渐变轮廓；想念双脉是事件波形不参与同步
  * 呼吸（0.9s 双脉+保持至 6s+6–8s 融回共 8s 整）；待配对参与同步呼吸。
  *
- * 形态：心体径向渐变在边界羽化到透明 + 渐变描边晕开，无硬边、
- * 无白圈；范围映射只保留光晕尺寸差异（入睡心口余烬小簇、失联
+ * 形态（光晕修复批方案 A）：心体是预烘焙 alpha 羽化资产
+ * （assets/doll/heart-feathered.png，RGB 恒定白、alpha 距离场
+ * 剖面中心实边缘散到透明）+ tintColor 染状态色 + 双层呼吸
+ * （外层放大低透明散光、内层亮核），无硬边、无白圈、无阴影暗晕
+ * （旧 SVG 径向渐变 r=95% 在心形边界处仍约 0.5–0.7 不透明被
+ * Path 一刀切断，像素跳变约 60/6px；新资产个位数/6px）。
+ * 守夜轮廓/失联散点/入睡余烬保留现 SVG/View。范围映射只保留
+ * 光晕尺寸差异（入睡心口余烬小簇、失联
  * 散点、其余全板大光晕），峰值亮度各态一致纯由滑条+统一呼吸
  * 决定（fixup 去掉范围弱光系数）。核心高不透明、少混白，深浅
  * 同表同色观感拉近（半透明叠底色是深浅差异来源）。轻拍传暖是
@@ -23,7 +29,7 @@
  * 标记（闪退教训，dollLightWorklet 守卫）。
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import Reanimated, {
   Easing,
   cancelAnimation,
@@ -233,7 +239,10 @@ function mixColor(hexA: string, hexB: string, t: number): string {
 }
 
 const STAGE_SIZE = 248;
-const HEART_SIZE = 192;
+// 羽化资产的可见轮廓比几何边界内收，舞台内放大一档补偿（旧 192）。
+const HEART_SIZE = 224;
+
+const HEART_FEATHERED = require('../../assets/doll/heart-feathered.png');
 
 /** 饱满爱心路径（viewBox 200×200）：双瓣圆润、底部收尖不扎人。 */
 const HEART_PATH =
@@ -243,13 +252,13 @@ const HEART_PATH =
 
 /** 失联散点位置（心体坐标系内的弱光点，静态排布、呼吸调制）。 */
 const SCATTERED_DOTS: readonly { left: number; top: number; size: number }[] = [
-  { left: 52, top: 58, size: 5 },
-  { left: 84, top: 44, size: 4 },
-  { left: 118, top: 56, size: 6 },
-  { left: 140, top: 86, size: 4 },
-  { left: 66, top: 96, size: 6 },
-  { left: 100, top: 88, size: 5 },
-  { left: 92, top: 126, size: 4 },
+  { left: 60, top: 66, size: 5 },
+  { left: 92, top: 52, size: 4 },
+  { left: 126, top: 64, size: 6 },
+  { left: 148, top: 94, size: 4 },
+  { left: 74, top: 104, size: 6 },
+  { left: 108, top: 96, size: 5 },
+  { left: 100, top: 134, size: 4 },
 ];
 
 export interface DollBigHeartProps {
@@ -284,8 +293,9 @@ interface HeartFaceProps {
 }
 
 /**
- * 单层心面：渐变羽化心体 + 范围装饰（余烬小簇/散点/守夜轮廓）。
- * 状态切换时新旧两层交叉淡入，颜色随不透明度在 RGB 空间过渡。
+ * 单层心面：预烘焙羽化资产双层呼吸（外层散光 + 内层亮核）+
+ * 范围装饰（余烬小簇/散点/守夜轮廓）。状态切换时新旧两层
+ * 交叉淡入，颜色随不透明度过渡。
  */
 function HeartFace({
   state,
@@ -298,9 +308,9 @@ function HeartFace({
   patProgress,
 }: HeartFaceProps) {
   const uid = useId().replace(/[^A-Za-z0-9]/g, '');
-  const bodyId = `heartBody-${uid}`;
   const edgeId = `heartEdge-${uid}`;
   const range = dollHeartRangeFor(state);
+  const blackout = range === 'blackout';
 
   const faceStyle = useAnimatedStyle(() => {
     const gain = dollHeartGainAt(state, breath.value, missProgress.value);
@@ -308,7 +318,7 @@ function HeartFace({
     const body =
       state === 'dnd'
         ? 1
-        : Math.min(1, (0.55 + 0.45 * gain * brightness.value) * boost);
+        : Math.min(1, (0.62 + 0.38 * gain * brightness.value) * boost);
     const cross = isCurrent ? transition.value : 1 - transition.value;
     // 呼吸大小动态变化（真机反馈固定大小）：随同一呼吸增益缩放。
     return {
@@ -323,114 +333,119 @@ function HeartFace({
     };
   });
 
-  const brightCore = mixColor(color, '#FFF3E0', 0.28);
-  // 羽化描边同色晕开，不混深色（深色暗边/浅色白边来源，票07）；
-  // 守夜轮廓渐变：暖灰描边晕到透明，黑体之上只留一圈渐变轮廓。
-  const outlineStart = range === 'blackout' ? '#8A6A4A' : color;
-  const outlineEnd = range === 'blackout' ? '#3A2A1E' : color;
+  // 外层散光：同资产放大 1.16 倍、低透明，与内层同呼吸时钟同相位，
+  // 把羽化尾巴再向外推一层，光从心体散进背景而非停在轮廓上。
+  const outerStyle = useAnimatedStyle(() => {
+    const gain = dollHeartGainAt(state, breath.value, missProgress.value);
+    const boost = state === 'dnd' ? 1 : patBrightnessBoostAt(patProgress.value);
+    const body =
+      state === 'dnd'
+        ? 0
+        : Math.min(1, (0.62 + 0.38 * gain * brightness.value) * boost);
+    const cross = isCurrent ? transition.value : 1 - transition.value;
+    return {
+      opacity: 0.35 * body * cross,
+      transform: [
+        {
+          scale:
+            (0.96 + 0.07 * gain) *
+            1.16 *
+            (state === 'dnd' ? 1 : 1 + 0.1 * (boost - 1) * 2),
+        },
+      ],
+    };
+  });
+
+  const brightCore = mixColor(color, '#FFF3E0', 0.18);
 
   return (
-    <Reanimated.View
-      testID={isCurrent ? 'heart-body' : 'heart-body-prev'}
-      pointerEvents="none"
-      style={[
-        styles.face,
-        { shadowColor: color },
-        faceStyle,
-      ]}
-    >
-      <Svg width={HEART_SIZE} height={HEART_SIZE} viewBox="0 0 200 200">
-        <Defs>
-          {/* 核心高不透明少混白：深浅同色观感拉近；78% 后羽化到透明。 */}
-          {/* 发光中心在爱心几何中心（真机反馈偏左上）；羽化带加宽：
-              55% 后明显衰减，边界散进背景而非实心图形。 */}
-          <RadialGradient id={bodyId} cx="50%" cy="46%" r="95%">
-            <Stop offset="0%" stopColor={brightCore} stopOpacity={1} />
-            <Stop offset="30%" stopColor={color} stopOpacity={0.95} />
-            <Stop offset="55%" stopColor={color} stopOpacity={0.68} />
-            <Stop offset="75%" stopColor={color} stopOpacity={0.38} />
-            <Stop offset="90%" stopColor={color} stopOpacity={0.14} />
-            <Stop offset="100%" stopColor={color} stopOpacity={0} />
-          </RadialGradient>
-          <LinearGradient id={edgeId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <Stop
-              offset="0%"
-              stopColor={outlineStart}
-              stopOpacity={range === 'blackout' ? 0.8 : 0.32}
-            />
-            <Stop
-              offset="55%"
-              stopColor={outlineEnd}
-              stopOpacity={range === 'blackout' ? 0.5 : 0.14}
-            />
-            <Stop offset="100%" stopColor={outlineEnd} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        {/* 羽化外晕：宽渐变描边先晕开，心体边界不落硬线。 */}
-        {/* 描边晕开更宽更淡（18/9），深浅都不显轮廓线。 */}
-        <Path
-          d={HEART_PATH}
-          fill="none"
-          stroke={`url(#${edgeId})`}
-          strokeWidth={28}
-          strokeOpacity={0.06}
-        />
-        <Path
-          d={HEART_PATH}
-          fill="none"
-          stroke={`url(#${edgeId})`}
-          strokeWidth={16}
-          strokeOpacity={0.09}
-        />
-        {/* 心体：径向渐变末端透明，边界渐变羽化。 */}
-        <Path d={HEART_PATH} fill={`url(#${bodyId})`} />
-        {range === 'blackout' ? (
-          <Path
-            testID={isCurrent ? 'heart-outline' : 'heart-outline-prev'}
-            d={HEART_PATH}
-            fill="#000000"
-            stroke={`url(#${edgeId})`}
-            strokeWidth={2}
+    <>
+      {/* 外层散光守夜时 opacity 恒 0（outerStyle），只留轮廓。 */}
+      <Reanimated.View
+          testID={isCurrent ? 'heart-feather-outer' : 'heart-feather-outer-prev'}
+          pointerEvents="none"
+          style={[styles.face, outerStyle]}
+        >
+          <Image
+            testID={isCurrent ? 'heart-feather-outer-image' : undefined}
+            source={HEART_FEATHERED}
+            style={{ width: HEART_SIZE, height: HEART_SIZE, tintColor: color }}
+            resizeMode="contain"
           />
-        ) : null}
-      </Svg>
-      {range === 'ember' ? (
-        <View
-          testID={isCurrent ? 'heart-ember' : 'heart-ember-prev'}
-          pointerEvents="none"
-          style={styles.emberCluster}
-        >
-          <View style={[styles.emberDot, styles.emberDotMain, { backgroundColor: color, shadowColor: color }]} />
-          <View style={[styles.emberDot, styles.emberDotSide, { backgroundColor: color, shadowColor: color }]} />
-          <View style={[styles.emberDot, styles.emberDotSide, { backgroundColor: color, shadowColor: color }]} />
-        </View>
-      ) : null}
-      {range === 'scattered' ? (
-        <View
-          testID={isCurrent ? 'heart-scattered-dots' : 'heart-scattered-dots-prev'}
-          pointerEvents="none"
-          style={styles.scatteredDots}
-        >
-          {SCATTERED_DOTS.map((dot, index) => (
-            <View
-              key={index}
-              style={[
-                styles.scatteredDot,
-                {
-                  left: dot.left,
-                  top: dot.top,
-                  width: dot.size,
-                  height: dot.size,
-                  borderRadius: dot.size / 2,
-                  backgroundColor: color,
-                  shadowColor: color,
-                },
-              ]}
+      </Reanimated.View>
+      <Reanimated.View
+        testID={isCurrent ? 'heart-body' : 'heart-body-prev'}
+        pointerEvents="none"
+        style={[styles.face, faceStyle]}
+      >
+        {blackout ? (
+          <Svg width={HEART_SIZE} height={HEART_SIZE} viewBox="0 0 200 200">
+            <Defs>
+              {/* 守夜轮廓渐变：暖灰描边晕到透明，黑体之上只留一圈渐变轮廓。 */}
+              <LinearGradient id={edgeId} x1="0%" y1="0%" x2="100%" y2="100%">
+                <Stop offset="0%" stopColor="#8A6A4A" stopOpacity={0.8} />
+                <Stop offset="55%" stopColor="#3A2A1E" stopOpacity={0.5} />
+                <Stop offset="100%" stopColor="#3A2A1E" stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+            <Path
+              testID={isCurrent ? 'heart-outline' : 'heart-outline-prev'}
+              d={HEART_PATH}
+              fill="#000000"
+              stroke={`url(#${edgeId})`}
+              strokeWidth={2}
             />
-          ))}
-        </View>
-      ) : null}
-    </Reanimated.View>
+          </Svg>
+        ) : (
+          <Image
+            testID={isCurrent ? 'heart-body-image' : undefined}
+            source={HEART_FEATHERED}
+            style={{
+              width: HEART_SIZE,
+              height: HEART_SIZE,
+              tintColor: brightCore,
+            }}
+            resizeMode="contain"
+          />
+        )}
+        {range === 'ember' ? (
+          <View
+            testID={isCurrent ? 'heart-ember' : 'heart-ember-prev'}
+            pointerEvents="none"
+            style={styles.emberCluster}
+          >
+            <View style={[styles.emberDot, styles.emberDotMain, { backgroundColor: color, shadowColor: color }]} />
+            <View style={[styles.emberDot, styles.emberDotSide, { backgroundColor: color, shadowColor: color }]} />
+            <View style={[styles.emberDot, styles.emberDotSide, { backgroundColor: color, shadowColor: color }]} />
+          </View>
+        ) : null}
+        {range === 'scattered' ? (
+          <View
+            testID={isCurrent ? 'heart-scattered-dots' : 'heart-scattered-dots-prev'}
+            pointerEvents="none"
+            style={styles.scatteredDots}
+          >
+            {SCATTERED_DOTS.map((dot, index) => (
+              <View
+                key={index}
+                style={[
+                  styles.scatteredDot,
+                  {
+                    left: dot.left,
+                    top: dot.top,
+                    width: dot.size,
+                    height: dot.size,
+                    borderRadius: dot.size / 2,
+                    backgroundColor: color,
+                    shadowColor: color,
+                  },
+                ]}
+              />
+            ))}
+          </View>
+        ) : null}
+      </Reanimated.View>
+    </>
   );
 }
 
@@ -635,9 +650,8 @@ const styles = StyleSheet.create({
     height: HEART_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOpacity: 0.28,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 0 },
+    // 无 shadow：旧 shadowOpacity 0.28 在心外形成暗晕描出轮廓
+    // （排查报告根因之一），羽化只靠资产 alpha。
   },
   emberCluster: {
     position: 'absolute',

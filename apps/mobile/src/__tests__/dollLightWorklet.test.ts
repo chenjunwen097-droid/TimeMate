@@ -37,6 +37,7 @@ const BIG_HEART_PATH = 'src/doll/DollBigHeart.tsx';
 const LIGHT_PATH = 'src/app/doll/light.tsx';
 const HOME_PATH = 'src/app/(tabs)/index.tsx';
 const BREATH_CLOCK_PATH = 'src/doll/breathClock.ts';
+const GLOW_DOT_PATH = 'src/doll/DollGlowDot.tsx';
 
 /**
  * 从源码中抽出顶层函数定义：名字 → 函数体起始后的源码。
@@ -345,23 +346,32 @@ describe('灯语 worklet 传递调用链（issue 03）', () => {
     ).toEqual([]);
   });
 
-  it('灯语页 useAnimatedStyle 调用的波形函数都带 worklet 标记（票04）', () => {
+  it('灯点 useAnimatedStyle 调用的波形函数都带 worklet 标记（光晕修复批）', () => {
+    // 灯点逻辑已抽到共享 DollGlowDot（灯语页/首页共用），
+    // 波形函数 dollGlowGainAt 在该文件内，传递调用 DollBigHeart
+    // 的 breathGainAt/missPulseGainAt，全部须带 worklet 标记。
     const heartFunctions = parseFunctions(readSource(BIG_HEART_PATH));
-    const lightSource = readSource(LIGHT_PATH);
-    const lightFunctions = parseFunctions(lightSource);
-    const merged = new Map([...heartFunctions, ...lightFunctions]);
-    const bodies = extractAnimatedStyleBodies(lightSource);
-    expect(bodies.length).toBeGreaterThanOrEqual(2);
+    const glowSource = readSource(GLOW_DOT_PATH);
+    const glowFunctions = parseFunctions(glowSource);
+    const merged = new Map([...heartFunctions, ...glowFunctions]);
+    const bodies = extractAnimatedStyleBodies(glowSource);
+    expect(bodies.length).toBeGreaterThanOrEqual(1);
     const called = new Set<string>();
     for (const body of bodies) {
       for (const match of body.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) {
         if (merged.has(match[1])) called.add(match[1]);
       }
     }
-    expect([...called]).toContain('dollDotGainAt');
+    expect([...called]).toContain('dollGlowGainAt');
     expect(
       [...called].filter((name) => !isWorklet(merged.get(name) ?? '')),
     ).toEqual([]);
+    // dollGlowGainAt 传递调用的波形函数也带标记。
+    const gainBody = glowFunctions.get('dollGlowGainAt') ?? '';
+    expect(isWorklet(gainBody)).toBe(true);
+    expect(localCallees(gainBody, new Set(merged.keys()))).toEqual(
+      expect.arrayContaining(['breathGainAt', 'missPulseGainAt']),
+    );
   });
 });
 
@@ -379,31 +389,26 @@ describe('票07 全局呼吸时钟守卫', () => {
   });
 
   it('灯语页与首页胶囊字面共用同一 breath，不再各自建时钟', () => {
-    for (const path of [LIGHT_PATH, HOME_PATH]) {
-      const source = readSource(path);
-      expect(source).toMatch(/useDollBreathClock/);
-      expect(source).not.toMatch(/const breath = useSharedValue/);
+    // 灯语页直接取单例传给大爱心+灯点；首页经 DollGlowDot 自取
+    // 同一单例。两处都不自建时钟。
+    expect(readSource(LIGHT_PATH)).toMatch(/useDollBreathClock/);
+    expect(readSource(HOME_PATH)).toMatch(/DollGlowDot/);
+    expect(readSource(GLOW_DOT_PATH)).toMatch(/useDollBreathClock/);
+    for (const path of [LIGHT_PATH, HOME_PATH, GLOW_DOT_PATH]) {
+      expect(readSource(path)).not.toMatch(/const breath = useSharedValue/);
     }
   });
 
-  it('首页胶囊 useAnimatedStyle 调用的波形函数都带 worklet 标记', () => {
+  it('首页胶囊灯点（DollGlowDot）波形调用链都带 worklet 标记', () => {
     const heartFunctions = parseFunctions(readSource(BIG_HEART_PATH));
-    const homeSource = readSource(HOME_PATH);
-    const homeFunctions = parseFunctions(homeSource);
-    const merged = new Map([...heartFunctions, ...homeFunctions]);
-    const bodies = extractAnimatedStyleBodies(homeSource);
-    expect(bodies.length).toBeGreaterThanOrEqual(2);
-    const called = new Set<string>();
-    for (const body of bodies) {
-      for (const match of body.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) {
-        if (merged.has(match[1])) called.add(match[1]);
-      }
-    }
-    expect([...called]).toEqual(
+    const glowFunctions = parseFunctions(readSource(GLOW_DOT_PATH));
+    const merged = new Map([...heartFunctions, ...glowFunctions]);
+    const gainBody = glowFunctions.get('dollGlowGainAt') ?? '';
+    expect(localCallees(gainBody, new Set(merged.keys()))).toEqual(
       expect.arrayContaining(['breathGainAt', 'missPulseGainAt']),
     );
-    expect(
-      [...called].filter((name) => !isWorklet(merged.get(name) ?? '')),
-    ).toEqual([]);
+    for (const name of ['dollGlowGainAt', 'breathGainAt', 'missPulseGainAt']) {
+      expect(isWorklet(merged.get(name) ?? '')).toBe(true);
+    }
   });
 });

@@ -96,13 +96,14 @@ describe('v5 fixup', () => {
 
   it('爱心核心高不透明、少混白，深浅同色观感拉近且羽化保留', () => {
     const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
-    // 核心混白从 0.55 降到 0.28（浅色不再发白发淡）。
-    expect(heart).toMatch(/mixColor\(color, '#FFF3E0', 0\.28\)/);
-    // 心体基础不透明度 0.55 起（原 0.3 起，深浅都被底色稀释）。
-    expect(heart).toMatch(/0\.55 \+ 0\.45 \* gain \* brightness\.value/);
-    // 真机修复羽化加宽：55% 处 0.68、90% 处 0.14，末端羽化到 0。
-    expect(heart).toMatch(/offset="55%"[^>]*stopOpacity=\{0\.68\}/);
-    expect(heart).toMatch(/offset="90%"[^>]*stopOpacity=\{0\.14\}/);
+    // 光晕修复批：内层亮核混白 0.18（浅色不再发白发淡），
+    // 外层纯状态色；心体基础不透明度 0.62 起。
+    expect(heart).toMatch(/mixColor\(color, '#FFF3E0', 0\.18\)/);
+    expect(heart).toMatch(/0\.62 \+ 0\.38 \* gain \* brightness\.value/);
+    // 羽化由预烘焙资产 alpha 承担，旧径向渐变心体已删；
+    // 散光层末端仍羽化到 0。
+    expect(heart).toMatch(/heart-feathered\.png/);
+    expect(heart).not.toMatch(/r="95%"/);
     expect(heart).toMatch(/offset="100%"[^>]*stopOpacity=\{0\}/);
   });
 });
