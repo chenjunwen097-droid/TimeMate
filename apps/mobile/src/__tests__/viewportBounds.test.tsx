@@ -167,9 +167,8 @@ describe('Viewport bounds across non-chat and non-memories screens', () => {
     expect(verticalScrollViewCount(diary.toJSON())).toBeGreaterThanOrEqual(1);
   });
 
-  it('CapsuleScreen 一屏纵深海景不滚动（capsule-sea-v6 票03）', async () => {
-    // 一屏定高三层海景，海景内部不滚动（年轮册未展开时无纵向 ScrollView）。
+  it('CapsuleScreen 管理页卡片列表可纵向滚动（capsule-mailbox-v7）', async () => {
     const capsule = await renderInsidePhoneWindow(<CapsuleScreen />);
-    expect(verticalScrollViewCount(capsule.toJSON())).toBe(0);
+    expect(verticalScrollViewCount(capsule.toJSON())).toBeGreaterThanOrEqual(1);
   });
 });

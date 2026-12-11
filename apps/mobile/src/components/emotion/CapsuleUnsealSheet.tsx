@@ -8,14 +8,14 @@ import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import type { TimeMateTheme } from '@/theme/themeTokens';
 
 import {
-  bottleColorForState,
-  bottleStateFor,
+  CAPSULE_AMBER,
+  capsuleStateFor,
   formatCapsuleDuration,
-  type CapsuleBottle,
-} from './capsuleSea';
+  type CapsuleEntry,
+} from './capsule';
 
 interface CapsuleUnsealSheetProps {
-  bottle: CapsuleBottle;
+  entry: CapsuleEntry;
   isDark: boolean;
   colors: ThemeColors;
   theme: TimeMateTheme;
@@ -23,16 +23,18 @@ interface CapsuleUnsealSheetProps {
   onPlayOnDoll: () => void;
   onPlayOnPhone: () => void;
   onClose: () => void;
+  /** 已拆未归档时手动收进年轮册；缺省不显示归档钮。 */
+  onArchive?: () => void;
 }
 
 /**
- * 拆封仪式浮层（timemate_ui.md §七）：
- * 点击瓶子不直接外放，先出浮层——封蜡裂纹 + 暖光 + 信件卡
+ * 拆封/详情浮层（capsule-mailbox-v7 票02，复用原拆封浮层）：
+ * 点卡不直接外放（拆播分离）——封蜡裂纹 + 暖光 + 信件卡
  * （发送者 / 时长 / 时间 / 情绪贴纸），再给「在玩偶上听 / 在手机上听」。
- * 关闭退回浅滩（不标记已听）。
+ * 未拆不露正文；已拆详情显示转写，并可手动收进年轮册。
  */
 export function CapsuleUnsealSheet({
-  bottle,
+  entry,
   isDark,
   colors,
   theme,
@@ -40,10 +42,12 @@ export function CapsuleUnsealSheet({
   onPlayOnDoll,
   onPlayOnPhone,
   onClose,
+  onArchive,
 }: CapsuleUnsealSheetProps) {
-  const state = bottleStateFor(bottle);
-  const color = bottleColorForState(state, isDark);
-  const emotion = bottle.emotion ? resolveEmotion(bottle.emotion) : null;
+  const state = capsuleStateFor(entry);
+  const color = CAPSULE_AMBER;
+  const emotion = entry.emotion ? resolveEmotion(entry.emotion) : null;
+  const opened = entry.opened || entry.archived;
 
   return (
     <View style={styles.overlay}>
@@ -72,9 +76,9 @@ export function CapsuleUnsealSheet({
         </View>
         <View style={[styles.warmGlow, { backgroundColor: color }]} />
 
-        <Text style={[styles.title, { color: theme.text.primary }]}>来自 {bottle.senderName}</Text>
+        <Text style={[styles.title, { color: theme.text.primary }]}>来自 {entry.senderName}</Text>
         <Text style={[styles.meta, { color: theme.text.secondary }]}>
-          {`时长 ${formatCapsuleDuration(bottle.durationSeconds)} · ${bottle.dateLabel}`}
+          {`时长 ${formatCapsuleDuration(entry.durationSeconds)} · ${entry.dateLabel}`}
         </Text>
         {emotion ? (
           <View style={[styles.sticker, { backgroundColor: emotion.tint }]}>
@@ -83,8 +87,11 @@ export function CapsuleUnsealSheet({
         ) : (
           <Text style={[styles.meta, { color: theme.text.secondary }]}>没有留下心情贴纸</Text>
         )}
-        {bottle.demo ? (
+        {entry.demo ? (
           <Text style={[styles.demoNote, { color: theme.text.secondary }]}>演示胶囊 · 仅含文字，无原声音频</Text>
+        ) : null}
+        {opened && entry.body ? (
+          <Text style={[styles.transcript, { color: theme.text.primary }]}>{entry.body}</Text>
         ) : null}
 
         <Pressable
@@ -129,13 +136,25 @@ export function CapsuleUnsealSheet({
           </Text>
         </Pressable>
 
+        {opened && !entry.archived && onArchive ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="收进年轮册"
+            onPress={onArchive}
+            style={styles.closeLink}
+          >
+            <Ionicons name="book-outline" size={13} color={theme.text.secondary} />
+            <Text style={[styles.closeText, { color: theme.text.secondary }]}>收进年轮册</Text>
+          </Pressable>
+        ) : null}
+
         <Pressable accessibilityRole="button" onPress={onClose} style={styles.closeLink}>
           <Ionicons name="lock-closed-outline" size={13} color={theme.text.secondary} />
           <Text style={[styles.closeText, { color: theme.text.secondary }]}>先收起来，稍后再听</Text>
         </Pressable>
 
         <Text style={[styles.hint, { color: colors.inkSoft ?? theme.text.secondary }]}>
-          拆开后光会熄掉，胶囊随时间慢慢沉下去
+          拆开后光会收成余烬，7 天后自动收进年轮册
         </Text>
       </View>
     </View>
@@ -212,6 +231,13 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
+  },
+  transcript: {
+    fontFamily: fonts.body,
+    fontSize: 14,
+    lineHeight: 22,
+    textAlign: 'center',
+    paddingHorizontal: spacing.x2,
   },
   demoNote: {
     fontFamily: fonts.body,

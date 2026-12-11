@@ -121,7 +121,7 @@ export default function CapsuleResultScreen() {
       if (typeof router.dismissAll === 'function') {
         router.dismissAll();
       }
-      // 回流到漂流瓶海：新寄出的胶囊在「我寄出的」里出现。
+      // 回流到胶囊管理页：新寄出的胶囊在「我寄出的」里出现。
       router.replace('/emotion/capsule');
     } catch {
       setSentSnapshot(null);

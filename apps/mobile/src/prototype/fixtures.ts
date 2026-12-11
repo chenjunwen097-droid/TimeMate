@@ -115,12 +115,12 @@ export const initialCommonMemories: MemoryEntry[] = [
     hasPhoto: false,
     media: null,
   },
-  // --- 漂流瓶海演示数据（timemate_ui.md §七）：仅用于展示三层海景，
-  // media.demo=true；时长 / 拆封状态等字段约定见 components/emotion/capsuleSea.ts。
-  // 演示条目有意只放 3 枚（海面 / 浅滩 / 海底各 1 枚），配额是上限不是必须填满。
+  // --- 情感胶囊演示数据（capsule-mailbox-v7 管理页）：
+  // media.demo=true；时长 / 拆封状态等字段约定见 components/emotion/capsule.ts。
+  // 演示条目只放 3 枚（未拆 / 已拆 / 已归档各 1 枚）。
   {
-    id: 'memory-capsule-demo-surface',
-    sourceId: 'capsule-demo-surface',
+    id: 'memory-capsule-demo-unopened',
+    sourceId: 'capsule-demo-unopened',
     kind: 'capsule',
     title: '林屿的情感胶囊',
     body: '演示胶囊：今天路过你最爱的那家面包店，买了你喜欢的肉松小贝，等你回来一起吃。',
@@ -136,8 +136,8 @@ export const initialCommonMemories: MemoryEntry[] = [
     media: { durationSeconds: 42, opened: false, listened: false, archived: false, demo: true },
   },
   {
-    id: 'memory-capsule-demo-shallows',
-    sourceId: 'capsule-demo-shallows',
+    id: 'memory-capsule-demo-opened',
+    sourceId: 'capsule-demo-opened',
     kind: 'capsule',
     title: '林屿的情感胶囊',
     body: '演示胶囊：昨晚的雨下得很大，我把阳台的花都搬进来了，今天它们开得很好。',
@@ -153,8 +153,8 @@ export const initialCommonMemories: MemoryEntry[] = [
     media: { durationSeconds: 18, opened: true, listened: false, archived: false, demo: true },
   },
   {
-    id: 'memory-capsule-demo-seabed',
-    sourceId: 'capsule-demo-seabed',
+    id: 'memory-capsule-demo-archived',
+    sourceId: 'capsule-demo-archived',
     kind: 'capsule',
     title: '林屿的情感胶囊',
     body: '演示胶囊：一个月前我们一起看的那场流星雨，我到现在还记得你许愿时的样子。',

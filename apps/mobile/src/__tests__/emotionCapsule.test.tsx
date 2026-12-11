@@ -54,16 +54,11 @@ describe('Emotion Capsule', () => {
       </SafeAreaProvider>,
     );
 
-    // 漂流瓶海默认展示 TA 寄来的海：演示数据海面 / 浅滩 / 海底各 1 枚。
-    expect(screen.getByText('TA 寄来的海')).toBeTruthy();
-    expect(screen.queryByText('海面很静，风正吹向 TA 的方向')).toBeNull();
-    // Gemini 采纳批：删分区标题与计数器，海景全屏连续。
-    expect(screen.queryByText(/海底归档/)).toBeNull();
-    expect(screen.queryByText(/海面 ·/)).toBeNull();
-    expect(screen.queryByText(/浅滩 ·/)).toBeNull();
-    expect(screen.queryByText(/\d+\/8/)).toBeNull();
+    // 管理页默认展示 TA 寄来的卡片列表（capsule-mailbox-v7）。
+    expect(screen.getByText('TA 寄来的')).toBeTruthy();
+    expect(screen.getByText('寄一枚情感胶囊')).toBeTruthy();
 
-    await fireEvent.press(screen.getByText('封存一枚新胶囊'));
+    await fireEvent.press(screen.getByText('寄一枚情感胶囊'));
     expect(screen.getByText('先录一段语音给我')).toBeTruthy();
     expect(screen.getByLabelText('语音输入情感胶囊')).toBeTruthy();
     expect(screen.getByText('按住 说话')).toBeTruthy();
@@ -104,7 +99,7 @@ describe('Emotion Capsule', () => {
       </SafeAreaProvider>,
     );
 
-    await fireEvent.press(screen.getByText('封存一枚新胶囊'));
+    await fireEvent.press(screen.getByText('寄一枚情感胶囊'));
     await fireEvent.press(screen.getByLabelText('模拟语音转写'));
     expect(screen.getByText('语音已转成文字')).toBeTruthy();
     expect(screen.getByLabelText('情感胶囊输入').props.editable).toBe(true);
@@ -127,7 +122,7 @@ describe('Emotion Capsule', () => {
         </PrototypeProvider>
       </SafeAreaProvider>,
     );
-    await fireEvent.press(screen.getByText('封存一枚新胶囊'));
+    await fireEvent.press(screen.getByText('寄一枚情感胶囊'));
 
     // 删除项：贴纸行 / 圆盘舞台 / 引导卡文案 / 试听与免责等冗余元素
     expect(screen.queryByText('本次心情贴纸')).toBeNull();
@@ -196,7 +191,7 @@ describe('Emotion Capsule', () => {
         </PrototypeProvider>
       </SafeAreaProvider>,
     );
-    await fireEvent.press(screen.getByText('封存一枚新胶囊'));
+    await fireEvent.press(screen.getByText('寄一枚情感胶囊'));
     await fireEvent.press(screen.getByLabelText('模拟转写一'));
     expect(screen.getByLabelText('情感胶囊输入').props.value).toBe('第一段转写。');
     expect(screen.getByText('按住 重新录音')).toBeTruthy();
@@ -283,7 +278,7 @@ describe('Emotion Capsule', () => {
     );
   });
 
-  it('opens the unseal sheet instead of playing aloud, and returns to the shallows', async () => {
+  it('opens the unseal sheet instead of playing aloud (点卡即拆封，无推近)', async () => {
     const screen = await render(
       <SafeAreaProvider initialMetrics={metrics}>
         <PrototypeProvider>
@@ -292,12 +287,8 @@ describe('Emotion Capsule', () => {
       </SafeAreaProvider>,
     );
 
-    // 票05 两段点击：首点只推近出信息条不拆封，再点主钮才拆封。
-    await fireEvent.press(screen.getByLabelText('林屿的情感胶囊，42秒，未拆封'));
-    expect(screen.getByTestId('capsule-focus-info')).toBeTruthy();
-    expect(screen.queryByText('在玩偶上听')).toBeNull();
-    expect(screen.getByLabelText('林屿的情感胶囊，42秒，未拆封')).toBeTruthy();
-    await fireEvent.press(screen.getByText('拆开这枚胶囊'));
+    // 点卡直接拆封浮层，拆播分离不自动外放；列表标签不带时长。
+    await fireEvent.press(screen.getByTestId('capsule-card-memory-capsule-demo-unopened'));
     expect(screen.getByText('来自 林屿')).toBeTruthy();
     expect(screen.getByText(/时长 00:42/)).toBeTruthy();
     expect(screen.getByText('想念')).toBeTruthy();
@@ -313,8 +304,11 @@ describe('Emotion Capsule', () => {
 
     await fireEvent.press(screen.getByText('先收起来，稍后再听'));
     expect(screen.queryByText('在玩偶上听')).toBeNull();
-    // 纯年龄分层：拆开后仍在海面（72h 内），标签已拆封（不分听没听）、熄光。
-    expect(screen.getByLabelText('林屿的情感胶囊，42秒，已拆封')).toBeTruthy();
+    // 拆开后卡片标签已拆封（不分听没听）、转余烬。
+    expect(
+      screen.getByTestId('capsule-card-memory-capsule-demo-unopened').props
+        .accessibilityLabel,
+    ).toContain('已拆封');
   });
 
   it('authorizes doll playback for a bottle and shows the toast', async () => {
@@ -326,8 +320,7 @@ describe('Emotion Capsule', () => {
       </SafeAreaProvider>,
     );
 
-    await fireEvent.press(screen.getByLabelText('林屿的情感胶囊，42秒，未拆封'));
-    await fireEvent.press(screen.getByText('拆开这枚胶囊'));
+    await fireEvent.press(screen.getByTestId('capsule-card-memory-capsule-demo-unopened'));
     await fireEvent.press(screen.getByText('在玩偶上听'));
     await waitFor(() =>
       expect(screen.getByText('已授权玩偶播放，5 分钟内有效')).toBeTruthy(),
@@ -368,15 +361,15 @@ describe('Emotion Capsule', () => {
     );
 
     await fireEvent.press(screen.getByText('我寄出的'));
-    expect(screen.getByText('你还没有寄出胶囊，封存第一枚吧')).toBeTruthy();
+    expect(screen.getByText('你还没有寄出胶囊，寄出第一枚吧')).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('准备胶囊'));
     await fireEvent.press(screen.getByLabelText('发送胶囊'));
     await waitFor(() =>
       expect(screen.getByText('这是我刚寄出的胶囊。')).toBeTruthy(),
     );
-    // sendCapsule 追加的 memory-capsule-latest 带 media.durationSeconds，
-    // 12_000ms 录音对应 12s（见 PrototypeContext.sendCapsule）。
-    expect(screen.getByText(/00:12 · .* · 已寄出/)).toBeTruthy();
+    // 我寄出的卡片不外露时长，只显示寄出时间与已寄出标签。
+    expect(screen.queryByText(/00:12/)).toBeNull();
+    expect(screen.getByText('已寄出')).toBeTruthy();
   });
 });
