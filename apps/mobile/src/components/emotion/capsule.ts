@@ -59,16 +59,8 @@ export const DEFAULT_CAPSULE_DURATION_SECONDS = 30;
 const MY_CAPSULE_IDS = new Set(['memory-capsule-latest', 'capsule-latest']);
 const MY_OWNER_NAMES = new Set(['晚晚']);
 
-/**
- * 胶囊大小按语音时长编码：<15s → 28；15–40s → 36；40s+ → 44。
- * 非法/缺失时长按 30s（中档）处理。卡片资产在此基础上放大渲染。
- */
-export function capsuleHeightForDuration(durationSeconds: number): 28 | 36 | 44 {
-  const seconds = Number.isFinite(durationSeconds) ? durationSeconds : 30;
-  if (seconds < 15) return 28;
-  if (seconds <= 40) return 36;
-  return 44;
-}
+/** 胶囊统一尺寸（dp），不再按语音时长编码大小（Williams 2026-12-11）。 */
+export const CAPSULE_CARD_ART_SIZE = 68;
 
 export function formatCapsuleDuration(durationSeconds: number): string {
   const total = Math.max(0, Math.round(durationSeconds));

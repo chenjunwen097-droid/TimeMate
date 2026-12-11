@@ -10,7 +10,7 @@ import Reanimated, {
 import { useEffect } from 'react';
 
 import {
-  capsuleHeightForDuration,
+  CAPSULE_CARD_ART_SIZE,
   capsuleVisualStateFor,
   type CapsuleEntry,
 } from './capsule';
@@ -20,10 +20,6 @@ const ARTIFACT_CAPSULE_DARK = require('../../../assets/home/artifact-capsule-dar
 const ARTIFACT_CAPSULE_LIGHT = require('../../../assets/home/artifact-capsule-light.png');
 const AMBER_GLOW_SOFT = require('../../../assets/home/amber-glow-soft.png');
 
-/** 资产为方形透明底、胶囊居中留白，1.9 倍后约 53/68/84dp。 */
-export function capsuleCardArtSize(durationSeconds: number): number {
-  return Math.round(capsuleHeightForDuration(durationSeconds) * 1.9);
-}
 
 interface CapsuleCardArtProps {
   entry: CapsuleEntry;
@@ -36,12 +32,13 @@ interface CapsuleCardArtProps {
 
 /**
  * 胶囊卡片体（capsule-mailbox-v7，旧瓶体组件瘦身）：
- * 大小按语音时长编码，颜色统一暖琥珀；未拆亮核呼吸光晕
- * （超72h静候变慢偏珊瑚），已拆余烬火星不熄死。
+ * 大小一致不按时长编码，颜色统一暖琥珀；未拆亮核呼吸光晕
+ * （超72h静候变慢偏珊瑚），已拆余烬只靠降透明/弱光，
+ * 不叠加圆点（Williams 反馈小圈圈观感怪）。
  * 无推近/倒影/浮动——管理页卡片只负责发光与状态。
  */
 export function CapsuleCardArt({ entry, isDark, nowMs, delayMs = 0 }: CapsuleCardArtProps) {
-  const size = capsuleCardArtSize(entry.durationSeconds);
+  const size = CAPSULE_CARD_ART_SIZE;
   const visual = capsuleVisualStateFor(entry, nowMs);
   const progress = useSharedValue(0.5);
 
@@ -114,22 +111,6 @@ export function CapsuleCardArt({ entry, isDark, nowMs, delayMs = 0 }: CapsuleCar
         style={{ width: size, height: size, opacity: visual.opacity }}
         resizeMode="contain"
       />
-      {visual.ember ? (
-        <View
-          pointerEvents="none"
-          testID="capsule-ember"
-          style={[
-            styles.ember,
-            {
-              width: Math.max(10, Math.round(size * 0.22)),
-              height: Math.max(10, Math.round(size * 0.22)),
-              borderRadius: Math.max(5, Math.round(size * 0.11)),
-              top: size / 2 - Math.max(5, Math.round(size * 0.11)),
-              marginLeft: -Math.max(5, Math.round(size * 0.11)),
-            },
-          ]}
-        />
-      ) : null}
     </View>
   );
 }
@@ -143,10 +124,5 @@ const styles = StyleSheet.create({
   glow: {
     position: 'absolute',
     left: '50%',
-  },
-  ember: {
-    position: 'absolute',
-    left: '50%',
-    backgroundColor: 'rgba(255,196,120,0.55)',
   },
 });

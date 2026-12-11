@@ -80,9 +80,17 @@ describe('票01 胶囊管理页列表', () => {
     // 时长不外露：列表无 mm:ss、无「N秒」。
     expect(screen.queryByText(/00:42/)).toBeNull();
     expect(screen.queryByText(/42秒/)).toBeNull();
-    // 未拆亮核光晕、已拆余烬火星。
+    // 未拆亮核光晕；已拆余烬只靠降透明/弱光，无圆点叠加（Williams 反馈小圈圈怪）。
     expect(screen.getAllByTestId('capsule-glow').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByTestId('capsule-ember').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByTestId('capsule-ember')).toBeNull();
+    // 日期时间在卡片框右侧右对齐。
+    const dates = screen.getAllByTestId('capsule-date-label');
+    expect(dates.length).toBeGreaterThanOrEqual(1);
+    for (const date of dates) {
+      const flat = Object.assign({}, ...[].concat(date.props.style));
+      expect(flat.textAlign).toBe('right');
+      expect(flat.marginLeft).toBe('auto');
+    }
   });
 
   it('空态轻文案+欢迎胶囊一枚，可点开拆封', async () => {

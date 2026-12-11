@@ -1,12 +1,12 @@
 /**
  * capsule-mailbox-v7：胶囊纯逻辑（旧海景逻辑文件更名 capsule.ts 并瘦身）。
- * 保留：时长编码/日期/映射/状态标签/亮核余烬视觉态/欢迎胶囊；
+ * 保留：统一尺寸/日期/映射/状态标签/亮核余烬视觉态/欢迎胶囊；
  * 新增：归档判定（手动或已拆>7天）、双 tab 分流、年轮册按月分组。
  */
 import {
   capsuleArchiveGroups,
   capsuleFromMemory,
-  capsuleHeightForDuration,
+  CAPSULE_CARD_ART_SIZE,
   capsuleIsArchived,
   capsuleStateFor,
   capsuleStateLabel,
@@ -44,12 +44,9 @@ function entry(overrides: Partial<CapsuleEntry> = {}): CapsuleEntry {
   };
 }
 
-describe('时长编码与格式化', () => {
-  it('大小按时长编码 28/36/44，非法按中档', () => {
-    expect(capsuleHeightForDuration(10)).toBe(28);
-    expect(capsuleHeightForDuration(30)).toBe(36);
-    expect(capsuleHeightForDuration(55)).toBe(44);
-    expect(capsuleHeightForDuration(Number.NaN)).toBe(36);
+describe('统一尺寸与格式化', () => {
+  it('胶囊大小一致，不再按语音时长编码（Williams 2026-12-11）', () => {
+    expect(CAPSULE_CARD_ART_SIZE).toBe(68);
   });
   it('mm:ss 与中文日期', () => {
     expect(formatCapsuleDuration(42)).toBe('00:42');

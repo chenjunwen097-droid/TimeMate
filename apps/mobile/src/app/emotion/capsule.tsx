@@ -442,7 +442,7 @@ export default function CapsuleScreen() {
   }, [voiceArmed, voiceStage, holdRipple]);
 
 
-  // 胶囊卡片：左发光胶囊体（大小按时长编码），右寄出时间 + 状态标签，
+  // 胶囊卡片：左发光胶囊体（统一尺寸），中状态标签，日期时间在框右侧右对齐，
   // 不外露时长数字（时长只在详情）。我寄出的多一行正文预览，
   // 对方拆开后转余烬弱回执，不显示拆开时间。
   const renderCard = (entry: CapsuleEntry, index: number) => {
@@ -468,7 +468,6 @@ export default function CapsuleScreen() {
               {entry.body}
             </Text>
           ) : null}
-          <Text style={[styles.cardDate, { color: theme.text.primary }]}>{entry.dateLabel}</Text>
           <View style={styles.cardChipRow}>
             <View style={[styles.cardChip, { borderColor: theme.accent.outlineBtnBorder }]}>
               <Text style={[styles.cardChipText, { color: theme.text.secondary }]}>
@@ -482,6 +481,12 @@ export default function CapsuleScreen() {
             ) : null}
           </View>
         </View>
+        <Text
+          testID="capsule-date-label"
+          style={[styles.cardDate, { color: theme.text.primary }]}
+        >
+          {entry.dateLabel}
+        </Text>
       </>
     );
     if (entry.sender === 'me') {
@@ -964,8 +969,11 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   },
   cardDate: {
     fontFamily: fonts.display,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
+    marginLeft: 'auto',
+    textAlign: 'right',
+    alignSelf: 'flex-start',
   },
   cardChipRow: {
     flexDirection: 'row',
