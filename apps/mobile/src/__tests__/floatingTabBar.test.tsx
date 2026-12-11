@@ -146,13 +146,29 @@ describe('FloatingTabBar glass pill (ui-polish-v4 #03)', () => {
       const pill = pillGradient(tree, pillColors);
       expect(pill).toBeDefined();
 
-      // 1px 内高光存在。
+      // capsule-sea-v6 票02 追加：选中胶囊顶部共享渐变受光高光
+      // （1px、内缩 8、两端透明→峰值约 0.35→透明），无旧实色条。
       const highlight = allNodes(tree).find(
+        (n) =>
+          flatStyle(n).height === 1 &&
+          Array.isArray(n.props?.colors) &&
+          (n.props.colors as unknown[]).length === 3,
+      );
+      expect(highlight).toBeDefined();
+      expect(flatStyle(highlight).left).toBe(8);
+      expect(flatStyle(highlight).right).toBe(8);
+      const alphas = ((highlight?.props?.colors as number[]) ?? []).map(
+        (c) => ((Number(c) >>> 24) & 0xff) / 255,
+      );
+      expect(alphas[0]).toBe(0);
+      expect(alphas[2]).toBe(0);
+      expect(alphas[1]).toBeCloseTo(0.35, 1);
+      const solid = allNodes(tree).find(
         (n) =>
           flatStyle(n).height === 1 &&
           flatStyle(n).backgroundColor === 'rgba(255, 250, 232, 0.6)',
       );
-      expect(highlight).toBeDefined();
+      expect(solid).toBeUndefined();
 
       // 暖金投影载体：带 ctaBloom 且 overflow 不是 hidden
       // （同层 overflow:'hidden' 会把 iOS 阴影裁掉，投影等于没生效）。

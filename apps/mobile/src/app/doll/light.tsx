@@ -13,6 +13,7 @@ import Reanimated, {
 
 import { PageHeader, Screen, SectionTitle } from '@/components/AppChrome';
 import { BrightnessSlider } from '@/components/doll/BrightnessSlider';
+import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { useDollBreathClock } from '@/doll/breathClock';
 import {
@@ -607,7 +608,7 @@ export default function DollLightScreen() {
             style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
           />
         ) : null}
-        {!syncing ? <View pointerEvents="none" style={styles.ctaTopHighlight} /> : null}
+        {!syncing ? <CtaTopHighlight /> : null}
         <Ionicons
           name="sunny-outline"
           size={18}
@@ -778,16 +779,6 @@ const styles = StyleSheet.create({
     gap: spacing.x2,
     // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom），
     // 渐变自带 radius.pill 裁切。
-  },
-  // v4 fixup（票03遗留）：CTA 顶部 1px 奶白内高光（同 AppChrome PrimaryButton）。
-  ctaTopHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 14,
-    right: 14,
-    height: 1,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   syncCtaText: {
     fontFamily: fonts.body,

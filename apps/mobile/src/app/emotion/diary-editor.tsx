@@ -28,6 +28,7 @@ import {
   Screen,
 } from '@/components/AppChrome';
 import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboardOverlap';
+import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
 import type { TimeMateTheme } from '@/theme/themeTokens';
@@ -455,7 +456,7 @@ export default function DiaryEditorScreen({
                 style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
               />
             ) : null}
-            {canSave ? <View pointerEvents="none" style={styles.ctaTopHighlight} /> : null}
+            {canSave ? <CtaTopHighlight /> : null}
             <Ionicons
               name="bookmark-outline"
               size={18}
@@ -719,16 +720,6 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     justifyContent: 'center',
     gap: spacing.x2,
     // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom）。
-  },
-  // v4 fixup（票03遗留）：CTA 顶部 1px 奶白内高光（同 AppChrome PrimaryButton）。
-  ctaTopHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 14,
-    right: 14,
-    height: 1,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   saveCtaText: {
     fontFamily: fonts.body,

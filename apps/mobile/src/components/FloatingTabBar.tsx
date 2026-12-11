@@ -13,6 +13,7 @@ import Reanimated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { assignSharedValue } from './keyboardSync';
+import { CtaTopHighlight } from './ui/CtaTopHighlight';
 import { GlassSurface } from './ui/GlassSurface';
 import { fonts } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
@@ -139,8 +140,8 @@ export function FloatingTabBar({ state, emitter, navigateToTab }: BottomTabBarPr
                 end={{ x: 1, y: 0 }}
                 style={StyleSheet.absoluteFill}
               />
-              {/* 第二轮打磨 §五.5：选中胶囊顶部 1px 极细暖白内高光。 */}
-              <View pointerEvents="none" style={styles.tabPillTopHighlight} />
+              {/* capsule-sea-v6 票02：选中胶囊顶部共享渐变受光高光（内缩 8）。 */}
+              <CtaTopHighlight inset={8} />
             </View>
           </Reanimated.View>
         ) : null}
@@ -238,16 +239,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     borderRadius: 16,
     overflow: 'hidden',
-  },
-  // 第二轮打磨 §五.5：选中胶囊顶部 1px 暖白内高光。
-  tabPillTopHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 8,
-    right: 8,
-    height: 1,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255, 250, 232, 0.6)',
   },
   tab: {
     flex: 1,

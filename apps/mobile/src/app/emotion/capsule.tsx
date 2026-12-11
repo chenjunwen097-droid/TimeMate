@@ -25,6 +25,7 @@ import { PageHeader, Screen, useSharedStyles } from '@/components/AppChrome';
 import { CapsuleBottleView } from '@/components/emotion/CapsuleBottleView';
 import { CapsuleSeaBackground } from '@/components/emotion/CapsuleSeaBackground';
 import { CapsuleUnsealSheet } from '@/components/emotion/CapsuleUnsealSheet';
+import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import {
   bottleColorForState,
   bottleStateFor,
@@ -665,7 +666,7 @@ export default function CapsuleScreen() {
                 end={{ x: 1, y: 0 }}
                 style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
               />
-              <View pointerEvents="none" style={styles.ctaTopHighlight} />
+              <CtaTopHighlight />
               <Ionicons name="mic-outline" size={18} color={theme.text.onCta} />
               <Text style={[styles.sealButtonText, { color: theme.text.onCta }]}>
                 封存一枚新胶囊
@@ -897,7 +898,7 @@ export default function CapsuleScreen() {
                       />
                     ) : null}
                     {canGenerate ? (
-                      <View pointerEvents="none" style={styles.ctaTopHighlight} />
+                      <CtaTopHighlight />
                     ) : null}
                     <Ionicons
                       name="sparkles-outline"
@@ -1259,16 +1260,6 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     justifyContent: 'center',
     gap: spacing.x2,
     // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom）。
-  },
-  // v4 fixup（票03遗留）：CTA 顶部 1px 奶白内高光（同 AppChrome PrimaryButton）。
-  ctaTopHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 14,
-    right: 14,
-    height: 1,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   capsuleCtaText: {
     fontFamily: fonts.body,

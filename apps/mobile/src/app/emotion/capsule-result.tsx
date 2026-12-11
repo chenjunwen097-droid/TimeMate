@@ -11,6 +11,7 @@ import {
   SecondaryButton,
 } from '@/components/AppChrome';
 import { BreathingFeatheredAsset } from '@/components/ui/BreathingFeatheredAsset';
+import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { useVoicePlayback } from '@/messages/useVoicePlayback';
 import { usePrototype } from '@/prototype/PrototypeContext';
@@ -300,6 +301,7 @@ export default function CapsuleResultScreen() {
               style={StyleSheet.absoluteFill}
             />
           ) : null}
+          {sendEnabled ? <CtaTopHighlight /> : null}
           <Ionicons
             name="paper-plane-outline"
             size={18}

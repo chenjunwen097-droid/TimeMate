@@ -23,6 +23,7 @@ import {
   Screen,
   SecondaryButton,
 } from '@/components/AppChrome';
+import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { PrivacyBanner } from '@/components/ui/PrivacyBanner';
 import { fonts, radius, spacing, type ThemeColors, typeScale } from '@/theme';
@@ -163,7 +164,7 @@ export default function DiaryScreen({
               end={{ x: 1, y: 0 }}
               style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
             />
-            <View pointerEvents="none" style={styles.ctaTopHighlight} />
+            <CtaTopHighlight />
             <Ionicons name="pencil-outline" size={18} color={theme.text.onCta} />
             <Text style={[styles.emptyCtaText, { color: theme.text.onCta }]}>
               铺开第一页信纸
@@ -284,16 +285,6 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
       justifyContent: 'center',
       gap: spacing.x2,
       // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom）。
-    },
-    // v4 fixup（票03遗留）：CTA 顶部 1px 奶白内高光（同 AppChrome PrimaryButton）。
-    ctaTopHighlight: {
-      position: 'absolute',
-      top: 0,
-      left: 14,
-      right: 14,
-      height: 1,
-      borderRadius: 1,
-      backgroundColor: 'rgba(255, 250, 232, 0.55)',
     },
     emptyCtaText: {
       fontFamily: fonts.body,

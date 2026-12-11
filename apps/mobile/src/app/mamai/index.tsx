@@ -26,6 +26,7 @@ import {
 import { useAuth } from '@/auth/AuthContext';
 import { Screen } from '@/components/AppChrome';
 import { BackButton } from '@/components/ui/BackButton';
+import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import { composerBottomPadding } from '@/components/keyboardOverlap';
 import {
   scheduleAfterTransition,
@@ -787,6 +788,7 @@ export default function MaMaiChatScreen() {
                                       end={{ x: 1, y: 0 }}
                                       style={styles.fillComposerGradient}
                                     >
+                                      <CtaTopHighlight inset={8} />
                                       <Text style={styles.fillComposerText}>
                                         填入聊天输入框
                                       </Text>
@@ -884,6 +886,7 @@ export default function MaMaiChatScreen() {
                               end={{ x: 1, y: 0 }}
                               style={styles.fillComposerGradient}
                             >
+                              <CtaTopHighlight inset={8} />
                               <Ionicons
                                 name="return-down-back-outline"
                                 size={14}

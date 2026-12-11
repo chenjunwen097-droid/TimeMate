@@ -23,6 +23,7 @@ import {
 } from './keyboardOverlap';
 import { AmbientBackground } from './AmbientBackground';
 import { BackButton } from './ui/BackButton';
+import { CtaTopHighlight } from './ui/CtaTopHighlight';
 import { colors, fonts, radius, shadow, spacing, typeScale } from '../theme';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -194,10 +195,8 @@ export function PrimaryButton({
             style={StyleSheet.absoluteFill}
           />
         ) : null}
-        {/* 第二轮打磨 §五.5：CTA 顶部 1px 极细暖白内高光。 */}
-        {!isInk && !isPeach ? (
-          <View pointerEvents="none" style={styles.ctaTopHighlight} />
-        ) : null}
+        {/* capsule-sea-v6 票01：共享渐变受光高光；禁用/ink/peach 无高光。 */}
+        {!isInk && !isPeach && !disabled ? <CtaTopHighlight /> : null}
         {icon ? (
           <Ionicons name={icon} size={compact ? 15 : 18} color={fgColor} />
         ) : null}
@@ -663,16 +662,6 @@ const styles = StyleSheet.create({
   primaryAmberBorder: {
     borderWidth: 1,
     borderColor: 'rgba(255, 246, 224, 0.34)',
-  },
-  // 第二轮打磨 §五.5：CTA 顶部 1px 暖白内高光（位于渐变之上、文字之下）。
-  ctaTopHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 14,
-    right: 14,
-    height: 1,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   primaryButton: {
     minHeight: 50,

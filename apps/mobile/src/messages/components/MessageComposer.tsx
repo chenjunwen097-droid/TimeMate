@@ -35,6 +35,7 @@ import {
   assignSharedValue,
   K1_PANEL_TIMING_CONFIG,
 } from '@/components/keyboardSync';
+import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import {
   type ComposerCapabilities,
   computeComposerPanelTargetHeight,
@@ -580,7 +581,7 @@ export const MessageComposer = memo(function MessageComposer({
                 end={{ x: 1, y: 0 }}
                 style={[StyleSheet.absoluteFill, { borderRadius: 15 }]}
               />
-              <View pointerEvents="none" style={styles.ctaTopHighlight} />
+              {!primaryDisabled ? <CtaTopHighlight inset={8} /> : null}
               {uploading ? (
                 <ActivityIndicator color={theme.text.onCta} size="small" />
               ) : (
@@ -1183,16 +1184,6 @@ function createStyles(themeColors: ThemeColors, theme: TimeMateTheme) {
     justifyContent: 'center',
     // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom），
     // 渐变自带 borderRadius 15 裁切。
-  },
-  // v4 fixup（票03遗留）：发送键顶部 1px 奶白内高光。
-  ctaTopHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 8,
-    right: 8,
-    height: 1,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   sendButtonDisabled: {
     opacity: 0.45,

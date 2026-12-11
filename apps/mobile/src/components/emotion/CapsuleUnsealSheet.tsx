@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import { resolveEmotion } from '@/prototype/fixtures';
 import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import type { TimeMateTheme } from '@/theme/themeTokens';
@@ -105,7 +106,7 @@ export function CapsuleUnsealSheet({
             end={{ x: 1, y: 0 }}
             style={[StyleSheet.absoluteFill, { borderRadius: radius.pill }]}
           />
-          <View pointerEvents="none" style={styles.ctaTopHighlight} />
+          {!dollBusy ? <CtaTopHighlight /> : null}
           <Ionicons name="paw-outline" size={18} color={theme.text.onCta} />
           <Text style={[styles.primaryText, { color: theme.text.onCta }]}>
             {dollBusy ? '正在授权玩偶…' : '在玩偶上听'}
@@ -226,16 +227,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.x2,
     // v4 fixup（票03遗留）：投影载体不带 overflow:'hidden'（会裁 ctaBloom）。
-  },
-  // v4 fixup（票03遗留）：CTA 顶部 1px 奶白内高光（同 AppChrome PrimaryButton）。
-  ctaTopHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 14,
-    right: 14,
-    height: 1,
-    borderRadius: 1,
-    backgroundColor: 'rgba(255, 250, 232, 0.55)',
   },
   primaryText: {
     fontFamily: fonts.body,
