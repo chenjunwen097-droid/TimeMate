@@ -576,30 +576,31 @@ describe('票05 首页胶囊各态', () => {
     initial: Partial<DollSnapshot>;
     text: string;
     dot: string;
+    side: 'left' | 'right';
   }[] = [
-    { name: '在家', initial: { myState: 'home' }, text: '在家', dot: '#FFB067' },
-    { name: '出门', initial: { myState: 'out' }, text: '出门', dot: '#6FCB9A' },
-    { name: '睡前', initial: { myState: 'presleep' }, text: '睡前', dot: '#7C9FD6' },
-    { name: '入睡', initial: { myState: 'sleep' }, text: '入睡', dot: '#FFB067' },
+    { name: '在家', initial: { myState: 'home' }, text: '你·在家', side: 'right', dot: '#FFB067' },
+    { name: '出门', initial: { myState: 'out' }, text: '你·出门', side: 'right', dot: '#6FCB9A' },
+    { name: '睡前', initial: { myState: 'presleep' }, text: '你·睡前', side: 'right', dot: '#7C9FD6' },
+    { name: '入睡', initial: { myState: 'sleep' }, text: '你·入睡', side: 'right', dot: '#FFB067' },
     {
       name: '守夜黑点',
       initial: { myState: 'sleep', myDnd: true },
-      text: '守夜',
+      text: '你·守夜', side: 'right',
       dot: '#000000',
     },
-    { name: '待配对', initial: { myState: null }, text: '待配对', dot: '#FFB067' },
+    { name: '待配对', initial: { myState: null }, text: '你·待配对', side: 'right', dot: '#FFB067' },
     {
       name: '想念双脉',
       initial: {
         partnerEffective: 'home',
         incomingMiss: { id: 'm1', receivedAtMs: Date.now() },
       },
-      text: 'TA 想念',
+      text: 'TA·想念', side: 'left',
       dot: '#FF9AB0',
     },
   ];
 
-  it.each(cases)('$name：文案 $text + 灯点色', async ({ initial, text, dot }) => {
+  it.each(cases)('$name：文案 $text + 灯点色', async ({ initial, text, dot, side }) => {
     const transport = createMockDollTransport(initial);
     const view = await render(
       <SafeAreaProvider initialMetrics={metrics}>
@@ -613,7 +614,7 @@ describe('票05 首页胶囊各态', () => {
       </SafeAreaProvider>,
     );
     await waitFor(() => expect(view.getByText(text)).toBeTruthy());
-    const dotStyle = StyleSheet.flatten(view.getByTestId('doll-pill-dot').props.style) as {
+    const dotStyle = StyleSheet.flatten(view.getByTestId(`doll-pill-dot-${side}`).props.style) as {
       backgroundColor?: unknown;
     };
     expect(dotStyle.backgroundColor).toBe(dot);
@@ -632,8 +633,8 @@ describe('票05 首页胶囊各态', () => {
         </ThemeProvider>
       </SafeAreaProvider>,
     );
-    await waitFor(() => expect(view.getByText('在家')).toBeTruthy());
-    expect(view.getByTestId('doll-pill-glow')).toBeTruthy();
+    await waitFor(() => expect(view.getByText('你·在家')).toBeTruthy());
+    expect(view.getByTestId('doll-pill-glow-right')).toBeTruthy();
   });
 });
 
@@ -838,7 +839,7 @@ describe('票07 review fixup', () => {
         </ThemeProvider>
       </SafeAreaProvider>,
     );
-    await waitFor(() => expect(view.getByText('在家')).toBeTruthy());
+    await waitFor(() => expect(view.getByText('你·在家')).toBeTruthy());
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
