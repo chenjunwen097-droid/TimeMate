@@ -121,6 +121,16 @@ describe('票03 纵深海景与焦散波光', () => {
     expect(screen).toContain('capsule-sea-scene');
   });
 
+  it('方向A：生成海景底图 cover 铺满海景区 + 气泡上升 + 海面闪烁动态层', () => {
+    expect(background).toContain('sea-bg-dark.webp');
+    expect(background).toContain('sea-bg-light.webp');
+    expect(background).toContain('resizeMode="cover"');
+    expect(background).toContain('sea-bubbles');
+    expect(background).toContain('sea-sparkle');
+    // 底图只铺海景区（分区与三层对齐），不再铺满整页
+    expect(screen).toMatch(/capsule-sea-scene[\s\S]{0,700}CapsuleSeaBackground/);
+  });
+
   it('海底渲染 12 + 年轮册入口在海底', () => {
     expect(screen).toContain('splitSeabedForRender');
     expect(screen).toContain('年轮册');

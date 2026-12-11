@@ -619,7 +619,7 @@ export default function CapsuleScreen() {
           style={[
             styles.layerWatermark,
             {
-              color: isDark ? 'rgba(244,196,130,0.55)' : 'rgba(138,90,43,0.55)',
+              color: isDark ? 'rgba(220,240,246,0.42)' : 'rgba(70,110,110,0.45)',
               opacity: focus ? 0.4 : 1,
             },
           ]}
@@ -699,8 +699,6 @@ export default function CapsuleScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.flex}>
-          <CapsuleSeaBackground isDark={isDark} clock={seaClock} dense={incomingTotal > 20} />
-
           <View style={styles.seaPage}>
           <PageHeader
             title="情感胶囊"
@@ -760,6 +758,7 @@ export default function CapsuleScreen() {
                   );
                 }}
               >
+                <CapsuleSeaBackground isDark={isDark} clock={seaClock} dense={incomingTotal > 20} />
                 {renderSeaLayer('surface', sea.surface, '海面 · 新到')}
                 {renderSeaLayer('shallows', sea.shallows, '浅滩 · 近一周')}
                 {renderSeaLayer('seabed', seabedRender.rendered, '海底归档')}
@@ -1289,6 +1288,8 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   seaScene: {
     flex: 1,
     position: 'relative',
+    borderRadius: 24,
+    overflow: 'hidden',
   },
   seaLayer: {
     position: 'relative',
@@ -1298,8 +1299,8 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
     left: 2,
     top: 2,
     fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 10,
+    fontWeight: '600',
     letterSpacing: 1,
   },
   capsuleSpot: {
@@ -1362,8 +1363,8 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
   },
   focusChipText: {
     fontFamily: fonts.body,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 10,
+    fontWeight: '600',
   },
   focusClose: {
     width: 34,

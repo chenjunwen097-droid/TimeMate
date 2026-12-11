@@ -66,13 +66,13 @@ export function layoutCapsuleLayer(ids: string[]): CapsuleSpot[] {
 }
 
 /**
- * 三层层高：一屏定高按比例分（海面略高承载大胶囊与波光）。
- * 矮屏时总高变小、层高同比例压缩，海景内部不滚动。
+ * 三层层高：对齐方向A底图分区（海面波光带约上29%、
+ * 水下中层约35%、沙底约下36%）。矮屏同比例压缩，内部不滚动。
  */
 export function seaLayerHeights(totalHeight: number): Record<SeaLayer, number> {
   const total = Math.max(0, totalHeight);
-  const surface = total * 0.36;
-  const shallows = total * 0.33;
+  const surface = total * 0.29;
+  const shallows = total * 0.35;
   return { surface, shallows, seabed: total - surface - shallows };
 }
 
