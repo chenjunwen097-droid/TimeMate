@@ -61,7 +61,8 @@ export function CapsuleUnsealSheet({
         style={[
           styles.card,
           {
-            backgroundColor: isDark ? 'rgba(38,26,17,0.96)' : 'rgba(255,251,244,0.97)',
+            // 不透明同色：半透明会透出底层卡片鬼影（同封存弹窗先例）。
+            backgroundColor: isDark ? 'rgb(38,26,17)' : 'rgb(255,251,244)',
             borderColor: isDark ? 'rgba(240,216,184,0.4)' : 'rgba(230,198,165,0.6)',
             shadowColor: '#B88450',
           },
