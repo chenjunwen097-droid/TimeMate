@@ -1017,16 +1017,11 @@ const styles = StyleSheet.create({
   },
   dollPill: {
     // 宽度贴合内容自适应（Williams：去掉内部右边留白，不固定 120）；
-    // 投影层次给凸起感（玻璃胶囊浮在背景上），非描边线。
+    // 投影只留 GlassSurface 的 theme.shadow.card 一层（审查：勿双重投影）。
     alignSelf: 'flex-start',
     height: 30,
     justifyContent: 'center',
     borderRadius: radius.pill,
-    shadowColor: '#000000',
-    shadowOpacity: 0.28,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
     // 不写 overflow:'hidden'：灯点光晕要散出胶囊边界，
     // 玻璃底由 GlassSurface 自身裁切。
   },

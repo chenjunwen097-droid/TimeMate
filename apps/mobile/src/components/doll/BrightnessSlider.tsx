@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Image,
   PanResponder,
   StyleSheet,
   View,
@@ -169,7 +170,11 @@ export function BrightnessSlider({
         pointerEvents="none"
         style={[styles.thumbWrap, { left: thumbLeft }]}
       >
-        <View style={[styles.thumbGlow, { backgroundColor: theme.accent.iconGlow }]} />
+        <Image
+          source={require('../../../assets/home/amber-glow-soft.png')}
+          style={[styles.thumbGlow, { tintColor: theme.accent.iconGlow }]}
+          resizeMode="contain"
+        />
         <View
           style={[
             styles.thumb,
@@ -211,12 +216,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // 羽化光晕资产（同类审计：旧实心圆 opacity 0.28 是硬边光盘）。
   thumbGlow: {
     position: 'absolute',
     width: THUMB_GLOW_SIZE,
     height: THUMB_GLOW_SIZE,
-    borderRadius: THUMB_GLOW_SIZE / 2,
-    opacity: 0.28,
+    opacity: 0.55,
   },
   thumb: {
     width: THUMB_SIZE,

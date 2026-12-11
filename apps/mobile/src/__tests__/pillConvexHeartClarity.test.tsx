@@ -10,12 +10,60 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 
-// pngjs 为传递依赖无类型声明，测试内局部 require。
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { PNG } = require('pngjs') as {
-  PNG: { sync: { read: (buf: Buffer) => { width: number; height: number; data: Buffer } } };
-};
+// PNG 解码只用 Node 内置 zlib（审查：pngjs 是传递依赖幻影依赖，
+// 复用 lampAsset.test.ts 先例；只支持 8-bit RGBA 非隔行）。
+function decodePngRgba(buffer: Buffer): { width: number; height: number; data: Uint8Array } {
+  let width = 0;
+  let height = 0;
+  const idat: Buffer[] = [];
+  let offset = 8;
+  while (offset < buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    const chunk = buffer.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR') {
+      width = chunk.readUInt32BE(0);
+      height = chunk.readUInt32BE(4);
+      if (chunk[8] !== 8 || chunk[9] !== 6 || chunk[12] !== 0) {
+        throw new Error('不支持的 PNG 格式（期望 8-bit RGBA 非隔行）');
+      }
+    } else if (type === 'IDAT') {
+      idat.push(Buffer.from(chunk));
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * 4;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)];
+    const rowStart = y * (stride + 1) + 1;
+    for (let i = 0; i < stride; i += 1) {
+      const left = i >= 4 ? data[y * stride + i - 4] : 0;
+      const up = y > 0 ? data[(y - 1) * stride + i] : 0;
+      const upLeft = y > 0 && i >= 4 ? data[(y - 1) * stride + i - 4] : 0;
+      let predictor = 0;
+      if (filter === 1) predictor = left;
+      else if (filter === 2) predictor = up;
+      else if (filter === 3) predictor = Math.floor((left + up) / 2);
+      else if (filter === 4) {
+        const pp = left + up - upLeft;
+        const pa = Math.abs(pp - left);
+        const pb = Math.abs(pp - up);
+        const pc = Math.abs(pp - upLeft);
+        predictor = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
+      } else if (filter !== 0) {
+        throw new Error(`不支持的 PNG 行过滤器 ${filter}`);
+      }
+      data[y * stride + i] = (raw[rowStart + i] + predictor) & 0xff;
+    }
+  }
+  return { width, height, data };
+}
 
 const mobileRoot = join(__dirname, '..', '..');
 const read = (rel: string) => readFileSync(join(mobileRoot, rel), 'utf8');
@@ -40,19 +88,19 @@ describe('1. 双胶囊自适应宽 + 凸面玻璃', () => {
     // 高光/反光是垂直渐变（凸面受光），不对角。
     expect(home).toMatch(/dollPillConvexHighlight/);
     expect(home).toMatch(/dollPillConvexReflect/);
-    // 投影层次：胶囊本体带 shadow/elevation（凸起感），非 1px 线。
+    // 投影层次：只留 GlassSurface theme.shadow.card 一层（审查：勿双重投影）。
     const pillStyle = /dollPill: \{([\s\S]*?)\n  \},/.exec(home)?.[1] ?? '';
-    expect(pillStyle).toMatch(/shadowOpacity:/);
-    expect(pillStyle).toMatch(/elevation:/);
+    expect(pillStyle).not.toMatch(/shadowOpacity:/);
+    expect(home).toMatch(/level=\{2\}/);
     expect(pillStyle).not.toMatch(/borderWidth: 1/);
-    // 深浅两套高光强度（isDark 分支）。
+    // 深浅两套高光强度（theme.mode 分支）。
     expect(home).toMatch(/convexHighlightColors/);
   });
 });
 
 describe('2. 大爱心清晰化：alpha 平台 + 边缘跳变上限', () => {
   const asset = join(mobileRoot, 'assets/doll/heart-feathered.png');
-  const png = PNG.sync.read(readFileSync(asset));
+  const png = decodePngRgba(readFileSync(asset));
   const alphaAt = (x: number, y: number) =>
     png.data[(y * png.width + x) * 4 + 3] / 255;
 
@@ -88,5 +136,13 @@ describe('2. 大爱心清晰化：alpha 平台 + 边缘跳变上限', () => {
     expect(jump).toBeLessThanOrEqual(0.3);
     // 同时不能糊到没有边缘：跳变应明显大于旧线性剖面（约 0.03）。
     expect(jump).toBeGreaterThan(0.08);
+  });
+});
+
+describe('3. 同类审计当批修：亮度滑块光晕硬边', () => {
+  it('thumbGlow 用羽化资产染色，不再实心圆 opacity 硬边', () => {
+    const slider = read('src/components/doll/BrightnessSlider.tsx');
+    expect(slider).toMatch(/amber-glow-soft\.png/);
+    expect(slider).not.toMatch(/thumbGlow[\s\S]*?backgroundColor: theme\.accent\.iconGlow/);
   });
 });
