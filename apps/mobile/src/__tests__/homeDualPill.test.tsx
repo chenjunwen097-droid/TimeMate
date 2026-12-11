@@ -112,6 +112,39 @@ describe('首页胶囊双端', () => {
     expect(home).not.toMatch(/dollOnlinePill[\s\S]{0,600}135deg/);
   });
 
+  it('散光真羽化且与灯点同心：光晕不裁切、显式居中、无圆硬边', async () => {
+    const view = await renderHome({ partnerEffective: 'lost', myState: 'home' });
+    await waitFor(() => expect(view.getByText('你·在家')).toBeTruthy());
+    for (const side of ['left', 'right']) {
+      const glow = StyleSheet.flatten(
+        view.getByTestId(`doll-pill-glow-${side}`).props.style,
+      ) as Record<string, unknown>;
+      const dot = StyleSheet.flatten(
+        view.getByTestId(`doll-pill-dot-${side}`).props.style,
+      ) as Record<string, unknown>;
+      // 光晕与灯点中心都落在 12dp wrap 的几何中心 (6,6)
+      expect((glow.left as number) + (glow.width as number) / 2).toBe(6);
+      expect((glow.top as number) + (glow.height as number) / 2).toBe(6);
+      expect((dot.left as number) + (dot.width as number) / 2).toBe(6);
+      expect((dot.top as number) + (dot.height as number) / 2).toBe(6);
+      // 无 shadow 圆盘、无 borderRadius 硬边圆
+      expect(glow.shadowOpacity).toBeUndefined();
+      expect(glow.borderRadius).toBeUndefined();
+    }
+    // SVG 尺寸与光晕容器一致（不裁切渐变尾巴），尾端透明度归零
+    expect(home).toContain('width={PILL_GLOW_SIZE} height={PILL_GLOW_SIZE}');
+    expect(home).toMatch(/offset="100%"[^>]*stopOpacity=\{0\}/);
+    expect(home).toMatch(/offset="72%"[^>]*stopOpacity=\{0\.0[0-9]\}/);
+  });
+
+  it('玻璃质感加强：顶部光泽带+内描边+底部反光双模式', async () => {
+    const view = await renderHome({ myState: 'home' });
+    await waitFor(() => expect(view.getByText('你·在家')).toBeTruthy());
+    expect(view.getByTestId('doll-pill-glass-sheen')).toBeTruthy();
+    expect(view.getByTestId('doll-pill-glass-rim')).toBeTruthy();
+    expect(view.getByTestId('doll-pill-glass-reflect')).toBeTruthy();
+  });
+
   it('双灯共用同一呼吸时钟（DollPillDot 内 useDollBreathClock 单例）', () => {
     expect(home).toContain('useDollBreathClock()');
     expect(home).toContain('breathGainAt(breath.value)');

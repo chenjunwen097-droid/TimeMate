@@ -137,6 +137,8 @@ const useOptionalFocusEffect: (effect: () => void) => void =
 
 /** 把 #RRGGBB 灯语色转成带透明度的同色，用于胶囊灯点散光层。 */
 
+const PILL_GLOW_SIZE = 40;
+
 function setPillSharedValue(shared: SharedValue<number>, next: number): void {
   shared.value = next;
 }
@@ -188,7 +190,7 @@ function DollPillDot({
           ? missPulseGainAt(missProgress.value * DOLL_MISS_EVENT_DURATION_MS)
           : breathGainAt(breath.value);
     return {
-      opacity: 0.5 * gain,
+      opacity: 0.9 * gain,
       transform: [{ scale: 0.85 + 0.35 * gain }],
     };
   });
@@ -212,16 +214,17 @@ function DollPillDot({
         pointerEvents="none"
         style={[styles.dollLedGlow, glowStyle]}
       >
-        <Svg width={30} height={30} viewBox="0 0 30 30">
+        <Svg width={PILL_GLOW_SIZE} height={PILL_GLOW_SIZE} viewBox="0 0 40 40">
           <Defs>
             <RadialGradient id={`dollPillGlow-${side}`} cx="50%" cy="50%" r="50%">
-              <Stop offset="0%" stopColor={color} stopOpacity={0.7} />
-              <Stop offset="35%" stopColor={color} stopOpacity={0.3} />
-              <Stop offset="65%" stopColor={color} stopOpacity={0.1} />
+              <Stop offset="0%" stopColor={color} stopOpacity={0.78} />
+              <Stop offset="22%" stopColor={color} stopOpacity={0.45} />
+              <Stop offset="45%" stopColor={color} stopOpacity={0.22} />
+              <Stop offset="72%" stopColor={color} stopOpacity={0.05} />
               <Stop offset="100%" stopColor={color} stopOpacity={0} />
             </RadialGradient>
           </Defs>
-          <Ellipse cx={15} cy={15} rx={15} ry={15} fill={`url(#dollPillGlow-${side})`} />
+          <Ellipse cx={20} cy={20} rx={20} ry={20} fill={`url(#dollPillGlow-${side})`} />
         </Svg>
       </Reanimated.View>
       <Reanimated.View
@@ -333,20 +336,56 @@ export default function HomeScreen() {
               colors={
                 isDark
                   ? [
-                      'rgba(255, 240, 220, 0.16)',
-                      'rgba(120, 88, 58, 0.28)',
-                      'rgba(43, 30, 21, 0.55)',
+                      'rgba(255, 240, 220, 0.30)',
+                      'rgba(120, 88, 58, 0.34)',
+                      'rgba(43, 30, 21, 0.62)',
                     ]
                   : [
-                      'rgba(255, 255, 255, 0.82)',
+                      'rgba(255, 255, 255, 0.92)',
                       'rgba(255, 248, 236, 0.55)',
-                      'rgba(252, 233, 205, 0.42)',
+                      'rgba(252, 233, 205, 0.55)',
                     ]
               }
               locations={[0, 0.45, 1]}
               start={{ x: 0.5, y: 0 }}
               end={{ x: 0.5, y: 1 }}
               style={StyleSheet.absoluteFill}
+            />
+            <LinearGradient
+              testID="doll-pill-glass-sheen"
+              pointerEvents="none"
+              colors={
+                isDark
+                  ? ['rgba(255, 246, 228, 0.42)', 'rgba(255, 246, 228, 0)']
+                  : ['rgba(255, 255, 255, 0.98)', 'rgba(255, 255, 255, 0)']
+              }
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.dollPillSheen}
+            />
+            <LinearGradient
+              testID="doll-pill-glass-reflect"
+              pointerEvents="none"
+              colors={
+                isDark
+                  ? ['rgba(255, 196, 120, 0)', 'rgba(255, 196, 120, 0.20)']
+                  : ['rgba(255, 214, 150, 0)', 'rgba(255, 214, 150, 0.34)']
+              }
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.dollPillReflect}
+            />
+            <View
+              testID="doll-pill-glass-rim"
+              pointerEvents="none"
+              style={[
+                styles.dollPillRim,
+                {
+                  borderColor: isDark
+                    ? 'rgba(255, 232, 190, 0.55)'
+                    : 'rgba(255, 255, 255, 0.95)',
+                },
+              ]}
             />
             <View
               pointerEvents="none"
@@ -1113,6 +1152,29 @@ const styles = StyleSheet.create({
     height: 1,
     borderRadius: 1,
   },
+  dollPillSheen: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '58%',
+  },
+  dollPillReflect: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: '46%',
+  },
+  dollPillRim: {
+    position: 'absolute',
+    top: 1,
+    left: 1,
+    right: 1,
+    bottom: 1,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
   dollPillHeart: {
     marginHorizontal: 1,
   },
@@ -1122,17 +1184,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // 显式居中：(12-40)/2=-14，光中心与灯点几何中心严格重合；
+  // 无 shadow/borderRadius 圆盘，散光只靠径向渐变羽化到透明。
   dollLedGlow: {
     position: 'absolute',
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    shadowOpacity: 0.8,
-    shadowRadius: 7,
-    shadowOffset: { width: 0, height: 0 },
+    width: PILL_GLOW_SIZE,
+    height: PILL_GLOW_SIZE,
+    left: -14,
+    top: -14,
   },
   dollLedDot: {
     position: 'absolute',
+    left: 2.5,
+    top: 2.5,
     width: 7,
     height: 7,
     borderRadius: 4,
