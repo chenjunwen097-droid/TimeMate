@@ -9,7 +9,6 @@ import type { TimeMateTheme } from '@/theme/themeTokens';
 
 import {
   CAPSULE_AMBER,
-  capsuleStateFor,
   formatCapsuleDuration,
   type CapsuleEntry,
 } from './capsule';
@@ -44,7 +43,6 @@ export function CapsuleUnsealSheet({
   onClose,
   onArchive,
 }: CapsuleUnsealSheetProps) {
-  const state = capsuleStateFor(entry);
   const color = CAPSULE_AMBER;
   const emotion = entry.emotion ? resolveEmotion(entry.emotion) : null;
   const opened = entry.opened || entry.archived;
