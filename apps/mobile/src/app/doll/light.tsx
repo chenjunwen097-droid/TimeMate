@@ -173,7 +173,6 @@ export default function DollLightScreen() {
     setDnd,
     setBrightness,
     sendMiss,
-    sendPatWarmth,
     refresh,
   } = useDoll();
   // 票05 真同步：真状态保持选中并写后端、守夜是覆盖开关写后端、
@@ -185,6 +184,9 @@ export default function DollLightScreen() {
   const baseState = snapshot.myState;
   const dndOn = snapshot.myDnd;
   const [missActive, setMissActive] = useState(false);
+  // 选其他状态时本地抑制对方想念呈现：transport 的 incomingMiss
+  // 要 8s 后才清，不抑制则想念边框残留与新选中框双亮（真机反馈）。
+  const [dismissedMissId, setDismissedMissId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   // 亮度本地 state：拖动时只更新这里（大爱心+灯点实时联动），松手/节流后才同步硬件。
   const [localBrightness, setLocalBrightness] = useState(
@@ -232,7 +234,10 @@ export default function DollLightScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const incomingMissActive = Boolean(snapshot.incomingMiss) && !dndOn;
+  const incomingMissActive =
+    Boolean(snapshot.incomingMiss) &&
+    snapshot.incomingMiss?.id !== dismissedMissId &&
+    !dndOn;
   const displayState: DollPresenceState = dndOn
     ? 'dnd'
     : missActive || incomingMissActive
@@ -251,6 +256,7 @@ export default function DollLightScreen() {
     cancelAnimation(missProgress);
     setSharedValue(missProgress, -1);
     setMissActive(false);
+    if (snapshot.incomingMiss) setDismissedMissId(snapshot.incomingMiss.id);
   };
 
   /**
@@ -343,7 +349,7 @@ export default function DollLightScreen() {
     );
   };
 
-  const handlePatWarmth = async () => {
+  const handlePatWarmth = () => {
     const now = nowMs();
     if (now - lastPatAtRef.current < PAT_GUARD_MS) return;
     lastPatAtRef.current = now;
@@ -358,17 +364,10 @@ export default function DollLightScreen() {
         easing: Easing.linear,
       }));
     }
-    // 轻拍同时触发想念事件光效（大爱心藕粉双脉主显示）；
-    // 自己守夜中不亮起。事件与想念卡同一通道，只发一次。
-    if (!dndOn) startMissEvent();
-    const receipt = await sendPatWarmth();
-    setFeedback(
-      receipt?.status === 'live'
-        ? '已轻拍传暖，TA 收到了'
-        : receipt?.status === 'stored'
-          ? '已轻拍传暖，TA 守夜中，明早会看到'
-          : '已轻拍传暖，TA 的玩偶正在呼吸微光',
-    );
+    // 轻拍只播本地呼吸散光拖尾，颜色随当前状态（displayState
+    // 灯色），不发想念事件、不显示送达回执（Williams 定）；
+    // 想念卡是唯一发想念入口。守夜时散光层增益为 0，只留轮廓。
+    setFeedback(dndOn ? '守夜中，灯光保持安静' : '暖意散开了');
   };
 
   const handleBrightnessChange = (value: number) => {
@@ -420,7 +419,9 @@ export default function DollLightScreen() {
         }
       />
 
-      <GlassCard variant="primary" level={3} style={styles.stageCard}>
+      {/* L2 而非 L3：L3 三段对角渐变中段深色在原生大方卡上
+          形成黑色对角带（真机反馈），焦点靠爱心散光本身。 */}
+      <GlassCard variant="primary" level={2} style={styles.stageCard}>
         <DollBigHeart
           state={displayState}
           color={lightColor}
@@ -428,14 +429,14 @@ export default function DollLightScreen() {
           missProgress={missProgress}
           brightness={brightnessShared}
           patProgress={patProgress}
-          onPress={() => void handlePatWarmth()}
+          onPress={handlePatWarmth}
           accessibilityLabel={`发光大爱心预览：${displayMeta.label}，轻拍传暖`}
         />
 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="轻拍传暖"
-          onPress={() => void handlePatWarmth()}
+          onPress={handlePatWarmth}
           style={({ pressed }) => [
             styles.patButton,
             {
@@ -457,14 +458,22 @@ export default function DollLightScreen() {
             const pressable = isDollPresencePressable(item.state);
             const selected =
               item.kind === 'state' && baseState !== null && item.state === baseState;
-            // 想念事件进行中/守夜开启/系统态与本机实际状态一致时高亮，
-            // 但只有真状态保持选中、守夜以开关 checked 表达。
+            // 高亮单选（真机反馈双框同亮）：想念事件期间只亮想念卡，
+            // 选中态边框暂时让位，事件结束恢复；任意时刻至多一框。
+            const missHighlight =
+              item.state === 'miss' && (missActive || incomingMissActive);
             const highlighted =
-              selected ||
-              (item.state === 'miss' && (missActive || incomingMissActive)) ||
-              (item.state === 'dnd' && dndOn) ||
-              (item.kind === 'system' && snapshot.myPresence === item.state) ||
-              (item.state === 'idle' && baseState === null);
+              missHighlight ||
+              (selected && !missActive && !incomingMissActive) ||
+              (item.state === 'dnd' && dndOn && !missActive && !incomingMissActive) ||
+              (item.kind === 'system' &&
+                snapshot.myPresence === item.state &&
+                !missActive &&
+                !incomingMissActive) ||
+              (item.state === 'idle' &&
+                baseState === null &&
+                !missActive &&
+                !incomingMissActive);
             const stateColor = theme.dollLights[item.state];
             return (
               <Pressable

@@ -318,12 +318,14 @@ function HeartFace({
       <Svg width={HEART_SIZE} height={HEART_SIZE} viewBox="0 0 200 200">
         <Defs>
           {/* 核心高不透明少混白：深浅同色观感拉近；78% 后羽化到透明。 */}
-          <RadialGradient id={bodyId} cx="38%" cy="28%" r="78%">
+          {/* 发光中心在爱心几何中心（真机反馈偏左上）；羽化带加宽：
+              55% 后明显衰减，边界散进背景而非实心图形。 */}
+          <RadialGradient id={bodyId} cx="50%" cy="46%" r="95%">
             <Stop offset="0%" stopColor={brightCore} stopOpacity={1} />
-            <Stop offset="38%" stopColor={color} stopOpacity={1} />
-            <Stop offset="60%" stopColor={color} stopOpacity={0.92} />
-            <Stop offset="78%" stopColor={color} stopOpacity={0.7} />
-            <Stop offset="90%" stopColor={color} stopOpacity={0.28} />
+            <Stop offset="30%" stopColor={color} stopOpacity={0.95} />
+            <Stop offset="55%" stopColor={color} stopOpacity={0.68} />
+            <Stop offset="75%" stopColor={color} stopOpacity={0.38} />
+            <Stop offset="90%" stopColor={color} stopOpacity={0.14} />
             <Stop offset="100%" stopColor={color} stopOpacity={0} />
           </RadialGradient>
           <LinearGradient id={edgeId} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -346,15 +348,15 @@ function HeartFace({
           d={HEART_PATH}
           fill="none"
           stroke={`url(#${edgeId})`}
-          strokeWidth={18}
-          strokeOpacity={0.14}
+          strokeWidth={28}
+          strokeOpacity={0.06}
         />
         <Path
           d={HEART_PATH}
           fill="none"
           stroke={`url(#${edgeId})`}
-          strokeWidth={9}
-          strokeOpacity={0.2}
+          strokeWidth={16}
+          strokeOpacity={0.09}
         />
         {/* 心体：径向渐变末端透明，边界渐变羽化。 */}
         <Path d={HEART_PATH} fill={`url(#${bodyId})`} />
@@ -463,9 +465,11 @@ function ScatterLayer({
       >
         <Defs>
           <RadialGradient id={glowId} cx="50%" cy="46%" r="50%">
-            <Stop offset="0%" stopColor={color} stopOpacity={0.6} />
-            <Stop offset="45%" stopColor={color} stopOpacity={0.24} />
-            <Stop offset="72%" stopColor={color} stopOpacity={0} />
+            <Stop offset="0%" stopColor={color} stopOpacity={0.55} />
+            <Stop offset="35%" stopColor={color} stopOpacity={0.3} />
+            <Stop offset="65%" stopColor={color} stopOpacity={0.13} />
+            <Stop offset="85%" stopColor={color} stopOpacity={0.04} />
+            <Stop offset="100%" stopColor={color} stopOpacity={0} />
           </RadialGradient>
         </Defs>
         <Ellipse cx={124} cy={118} rx={120} ry={112} fill={`url(#${glowId})`} />

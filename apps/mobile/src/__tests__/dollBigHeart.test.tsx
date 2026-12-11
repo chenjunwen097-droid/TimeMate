@@ -256,15 +256,15 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
     expect(lostScatter).toBeGreaterThan(0);
   });
 
-  it('轻拍传暖：散光 + 想念事件本地光效（藕粉双脉主显示）+ 反馈文案', async () => {
+  it('轻拍传暖：只播本地散光当前状态色，不发想念', async () => {
     const view = await renderScreen();
     await fireEvent.press(view.getByTestId('doll-big-heart'));
     await waitFor(() => {
-      expect(view.getByText(/已轻拍传暖/)).toBeTruthy();
+      expect(view.getByText(/暖意散开了/)).toBeTruthy();
     });
     expect(
       flattenStyle(view.getByTestId('heart-body').props.style).shadowColor,
-    ).toBe(SPEC_COLORS['想念']);
+    ).not.toBe(SPEC_COLORS['想念']);
     expect(view.queryByTestId('heart-ripple')).toBeNull();
   });
 
@@ -288,13 +288,12 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
 describe('票07 大爱心边缘羽化加强', () => {
   it('核心高不透明、描边晕开更宽更淡、投影更散，守夜轮廓保留', () => {
     const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
-    // fixup 核心高不透明：60% 处 0.92、78% 处 0.7、末端羽化到 0。
-    expect(heart).toMatch(/offset="60%"[^>]*stopOpacity=\{0\.92\}/);
-    expect(heart).toMatch(/offset="78%"[^>]*stopOpacity=\{0\.7\}/);
-    expect(heart).toMatch(/offset="90%"[^>]*stopOpacity=\{0\.28\}/);
-    // 羽化描边：更宽（18/9）更淡（0.14/0.2），不再是 11/5 的 faint 轮廓。
-    expect(heart).toMatch(/strokeWidth=\{18\}[\s\S]*?strokeOpacity=\{0\.14\}/);
-    expect(heart).toMatch(/strokeWidth=\{9\}[\s\S]*?strokeOpacity=\{0\.2\}/);
+    // 真机修复：中心居中、羽化带加宽（55% 0.68、90% 0.14）、末端 0。
+    expect(heart).toMatch(/cx="50%"/);
+    expect(heart).toMatch(/offset="55%"[^>]*stopOpacity=\{0\.68\}/);
+    expect(heart).toMatch(/offset="90%"[^>]*stopOpacity=\{0\.14\}/);
+    expect(heart).toMatch(/strokeWidth=\{28\}[\s\S]*?strokeOpacity=\{0\.06\}/);
+    expect(heart).toMatch(/strokeWidth=\{16\}[\s\S]*?strokeOpacity=\{0\.09\}/);
     expect(heart).not.toMatch(/strokeWidth=\{11\}/);
     // 非守夜描边不用深色混边（深色暗边来源），守夜轮廓仍单独保留。
     expect(heart).not.toMatch(/outlineEnd = range === 'blackout' \? '#3A2A1E' : deepEdge/);

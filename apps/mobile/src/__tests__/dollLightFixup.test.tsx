@@ -100,9 +100,9 @@ describe('v5 fixup', () => {
     expect(heart).toMatch(/mixColor\(color, '#FFF3E0', 0\.28\)/);
     // 心体基础不透明度 0.55 起（原 0.3 起，深浅都被底色稀释）。
     expect(heart).toMatch(/0\.55 \+ 0\.45 \* gain \* brightness\.value/);
-    // 主色区不透明范围扩大：60% 处仍 ≥0.92、78% 处 ≥0.7，末端羽化到 0。
-    expect(heart).toMatch(/offset="60%"[^>]*stopOpacity=\{0\.92\}/);
-    expect(heart).toMatch(/offset="78%"[^>]*stopOpacity=\{0\.7\}/);
+    // 真机修复羽化加宽：55% 处 0.68、90% 处 0.14，末端羽化到 0。
+    expect(heart).toMatch(/offset="55%"[^>]*stopOpacity=\{0\.68\}/);
+    expect(heart).toMatch(/offset="90%"[^>]*stopOpacity=\{0\.14\}/);
     expect(heart).toMatch(/offset="100%"[^>]*stopOpacity=\{0\}/);
   });
 });
