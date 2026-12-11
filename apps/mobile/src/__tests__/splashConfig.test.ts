@@ -162,3 +162,22 @@ describe('UI v4 票 01: Splash 无黑方框（透明底 Logo + 统一底色）',
     expect(source).not.toContain('backgroundColor: colors.desk');
   });
 });
+
+describe('Splash 原生→JS 无缝衔接（真机录屏瞬移回归）', () => {
+  // 根因：原生 Logo 屏幕正中心；JS 遮罩标题在 Logo 下方流式占位
+  // （marginTop 16 + 行高 30），把 Logo 顶高 (16+30)/2=23dp。
+  // 原生淡出与 JS 交叉时双影错位，看起来像从下面瞬移到上方。
+  it('标题绝对定位不占位，Logo 起始位置与原生同为屏幕正中心', () => {
+    const source = readMobileFile('src/components/LaunchSplashOverlay.tsx');
+    const wordmarkBlock = source.match(/wordmarkWrap:\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(wordmarkBlock).toContain("position: 'absolute'");
+    expect(wordmarkBlock).not.toContain('marginTop');
+  });
+
+  it('上移与标题淡入延迟到原生淡出后，transform/opacity 原生驱动', () => {
+    const source = readMobileFile('src/components/LaunchSplashOverlay.tsx');
+    expect(source).toContain('withDelay');
+    expect(source).toContain('translateY');
+    expect(source).toContain('HANDOFF_RISE_DP');
+  });
+});
