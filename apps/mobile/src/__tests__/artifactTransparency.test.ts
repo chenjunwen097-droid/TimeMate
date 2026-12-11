@@ -127,7 +127,7 @@ describe('v4 fixup B：图标资产透明底', () => {
   });
 
   it('大爱心无玻璃高光椭圆与小白点', () => {
-    const heart = readSource('src/components/doll/GlowingHeart.tsx');
+    const heart = readSource('src/doll/DollBigHeart.tsx');
     expect(heart).not.toContain('heart-glass-highlight');
     expect(heart).not.toContain('opacity={0.85}');
   });

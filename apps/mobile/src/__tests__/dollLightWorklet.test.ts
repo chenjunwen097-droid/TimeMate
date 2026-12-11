@@ -13,10 +13,8 @@
  * worklet，否则 UI Runtime 上抛上述 C++ 异常。
  *
  * 本测试是源码级调用链测试：解析 heartMatrix.ts，从每个带 'worklet' 标记
- * 的函数出发建传递调用图，断言图内每个被调函数都带 'worklet' 标记；再
- * 解析 GlowingHeart.tsx 的 useAnimatedStyle 回调，断言其直接调用的
- * glowingHeart / heartMatrix 函数也都带标记，并对 glowingHeart.ts
- * 做同样的传递调用链检查。只断言标记存在，不跑真 worklet、不造假。
+ * 的函数出发建传递调用图，断言图内每个被调函数都带 'worklet' 标记。
+ * 只断言标记存在，不跑真 worklet、不造假。
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,8 +33,6 @@ function readSource(relativePath: string): string {
 }
 
 const HEART_MATRIX_PATH = 'src/components/doll/heartMatrix.ts';
-const GLOWING_HEART_PATH = 'src/components/doll/glowingHeart.ts';
-const GLOWING_HEART_TSX_PATH = 'src/components/doll/GlowingHeart.tsx';
 const BIG_HEART_PATH = 'src/doll/DollBigHeart.tsx';
 const LIGHT_PATH = 'src/app/doll/light.tsx';
 const HOME_PATH = 'src/app/(tabs)/index.tsx';
@@ -298,73 +294,6 @@ describe('灯语 worklet 传递调用链（issue 03）', () => {
         }
       }
     }
-    expect(missing.sort()).toEqual([]);
-  });
-
-  it('glowingHeart 每个 worklet 传递调用的函数都带 worklet 标记', () => {
-    const glowingFunctions = parseFunctions(readSource(GLOWING_HEART_PATH));
-    // 合并两模块：glowingHeart 的 worklet 会跨模块调 heartMatrix 的函数。
-    const merged = new Map([...functions, ...glowingFunctions]);
-    const mergedNames = new Set(merged.keys());
-    expect([...glowingFunctions.keys()]).toEqual(
-      expect.arrayContaining([
-        'heartPatScaleAt',
-        'heartScaleFor',
-        'heartRippleOpacityAt',
-        'heartRippleScaleAt',
-        'heartBodyOpacityFor',
-        'heartHaloOpacityFor',
-        'heartHaloScaleFor',
-      ]),
-    );
-    const missing: string[] = [];
-    const visited = new Set<string>();
-    const queue = [...glowingFunctions.entries()]
-      .filter(([, body]) => isWorklet(body))
-      .map(([name]) => name);
-    expect(queue.length).toBeGreaterThan(0);
-    while (queue.length > 0) {
-      const name = queue.shift() as string;
-      if (visited.has(name)) continue;
-      visited.add(name);
-      for (const callee of localCallees(merged.get(name) ?? '', mergedNames)) {
-        if (!isWorklet(merged.get(callee) ?? '')) {
-          missing.push(`${name} -> ${callee}`);
-        } else if (!visited.has(callee)) {
-          queue.push(callee);
-        }
-      }
-    }
-    expect(missing.sort()).toEqual([]);
-  });
-
-  it('GlowingHeart 的 useAnimatedStyle 直接调用的函数都带 worklet 标记', () => {
-    const glowingFunctions = parseFunctions(readSource(GLOWING_HEART_PATH));
-    const merged = new Map([...functions, ...glowingFunctions]);
-    const mergedNames = new Set(merged.keys());
-    const tsx = readSource(GLOWING_HEART_TSX_PATH);
-    const bodies = extractAnimatedStyleBodies(tsx);
-    // haloStyle / bodyStyle / rippleStyle 三处回调。
-    expect(bodies).toHaveLength(3);
-    const called = new Set<string>();
-    for (const body of bodies) {
-      for (const match of body.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) {
-        if (mergedNames.has(match[1])) called.add(match[1]);
-      }
-    }
-    expect([...called].sort()).toEqual(
-      expect.arrayContaining([
-        'heartBodyOpacityFor',
-        'heartHaloOpacityFor',
-        'heartHaloScaleFor',
-        'heartRippleOpacityAt',
-        'heartRippleScaleAt',
-        'heartScaleFor',
-      ]),
-    );
-    const missing = [...called].filter(
-      (name) => !isWorklet(merged.get(name) ?? ''),
-    );
     expect(missing.sort()).toEqual([]);
   });
 

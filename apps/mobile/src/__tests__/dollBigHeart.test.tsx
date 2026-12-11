@@ -98,15 +98,16 @@ describe('票04 纯函数：统一呼吸 / 双脉 / 过渡 / 散光拖尾', () =
   });
 
   it('想念双脉：双峰 + 常量保持 + 末段淡出，共 8s', () => {
-    const peak1 = missPulseGainAt(300);
-    const valley = missPulseGainAt(650);
-    const peak2 = missPulseGainAt(1000);
+    const peak1 = missPulseGainAt(150);
+    const valley = missPulseGainAt(425);
+    const peak2 = missPulseGainAt(725);
     expect(peak1).toBeGreaterThan(0.9);
     expect(peak2).toBeGreaterThan(0.9);
     expect(valley).toBeLessThan(peak1);
     expect(valley).toBeLessThan(peak2);
     expect(missPulseGainAt(4000)).toBeCloseTo(0.45, 6);
-    expect(missPulseGainAt(7600)).toBeLessThan(0.45);
+    expect(missPulseGainAt(6000)).toBeCloseTo(0.45, 6);
+    expect(missPulseGainAt(7000)).toBeLessThan(0.45);
     expect(missPulseGainAt(8000)).toBeCloseTo(0.15, 6);
   });
 
@@ -114,7 +115,7 @@ describe('票04 纯函数：统一呼吸 / 双脉 / 过渡 / 散光拖尾', () =
     expect(dollHeartGainAt('dnd', 1, 0.04)).toBe(0);
     expect(dollHeartGainAt('home', 0, -1)).toBeCloseTo(0.15, 6);
     expect(dollHeartGainAt('idle', 1, -1)).toBeCloseTo(1, 6);
-    expect(dollHeartGainAt('miss', 0, 300 / 8000)).toBeGreaterThan(0.9);
+    expect(dollHeartGainAt('miss', 0, 150 / 8000)).toBeGreaterThan(0.9);
   });
 
   it('范围映射：入睡余烬小簇、失联散点、守夜全黑、其余全板', () => {
@@ -126,10 +127,10 @@ describe('票04 纯函数：统一呼吸 / 双脉 / 过渡 / 散光拖尾', () =
     }
   });
 
-  it('过渡时长：交叉淡入 700 / 想念进 300 出 2000 / 进余烬 2000 / 进守夜 400', () => {
+  it('过渡时长：交叉淡入 700 / 想念进 300 出 0（融回在波形内）/ 进余烬 2000 / 进守夜 400', () => {
     expect(dollHeartTransitionMs('home', 'out')).toBe(700);
     expect(dollHeartTransitionMs('home', 'miss')).toBe(300);
-    expect(dollHeartTransitionMs('miss', 'home')).toBe(2000);
+    expect(dollHeartTransitionMs('miss', 'home')).toBe(0);
     expect(dollHeartTransitionMs('home', 'sleep')).toBe(2000);
     expect(dollHeartTransitionMs('home', 'dnd')).toBe(400);
     expect(dollHeartTransitionMs('miss', 'dnd')).toBe(400);
@@ -200,8 +201,6 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
     expect(light.match(/breath=\{breath\}/g)?.length).toBeGreaterThanOrEqual(2);
     expect(light.match(/missProgress=\{missProgress\}/g)?.length).toBeGreaterThanOrEqual(2);
     expect(light.match(/brightness=\{brightnessShared\}/g)?.length).toBeGreaterThanOrEqual(2);
-    // 旧 GlowingHeart（自建呼吸+光波圈）不再被页面引用。
-    expect(light).not.toMatch(/GlowingHeart/);
   });
 
   it('状态切换大爱心色：真状态保持、守夜全黑轮廓、想念藕粉不保持选中', async () => {
@@ -252,8 +251,8 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
     const idleScatter = flattenStyle(
       idle.getByTestId('heart-scatter-2').props.style,
     ).opacity as number;
-    // 同亮度同呼吸相位：失联外层散光弱于待配对全板。
-    expect(lostScatter).toBeLessThan(idleScatter);
+    // fixup：同亮度同呼吸相位峰值一致，只收窄光晕尺寸不压亮度。
+    expect(lostScatter).toBeCloseTo(idleScatter, 6);
     expect(lostScatter).toBeGreaterThan(0);
   });
 
@@ -287,11 +286,12 @@ describe('票04 大爱心渲染：渐变羽化 / 无光环 / 同一时钟', () =
 });
 
 describe('票07 大爱心边缘羽化加强', () => {
-  it('渐变末端更早透明、描边晕开更宽更淡、投影更散，守夜轮廓保留', () => {
+  it('核心高不透明、描边晕开更宽更淡、投影更散，守夜轮廓保留', () => {
     const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
-    // 心体径向渐变：78% 处已降到 0.45 以下、90% 近透明、末端 0。
-    expect(heart).toMatch(/offset="78%"[^>]*stopOpacity=\{0\.45\}/);
-    expect(heart).toMatch(/offset="90%"[^>]*stopOpacity=\{0\.12\}/);
+    // fixup 核心高不透明：60% 处 0.92、78% 处 0.7、末端羽化到 0。
+    expect(heart).toMatch(/offset="60%"[^>]*stopOpacity=\{0\.92\}/);
+    expect(heart).toMatch(/offset="78%"[^>]*stopOpacity=\{0\.7\}/);
+    expect(heart).toMatch(/offset="90%"[^>]*stopOpacity=\{0\.28\}/);
     // 羽化描边：更宽（18/9）更淡（0.14/0.2），不再是 11/5 的 faint 轮廓。
     expect(heart).toMatch(/strokeWidth=\{18\}[\s\S]*?strokeOpacity=\{0\.14\}/);
     expect(heart).toMatch(/strokeWidth=\{9\}[\s\S]*?strokeOpacity=\{0\.2\}/);

@@ -6,15 +6,18 @@
  * 大爱心与 8 灯点、首页胶囊共用同一呼吸时钟——本组件不自建时钟，
  * breath/missProgress/brightness 都是页面传进来的同一 shared value。
  * 例外：守夜全黑无光只留渐变轮廓；想念双脉是事件波形不参与同步
- * 呼吸（双峰+保持+淡出共 8s）；待配对参与同步呼吸。
+ * 呼吸（0.9s 双脉+保持至 6s+6–8s 融回共 8s 整）；待配对参与同步呼吸。
  *
  * 形态：心体径向渐变在边界羽化到透明 + 渐变描边晕开，无硬边、
- * 无白圈；范围映射保留（入睡心口余烬小簇、失联散点弱光、其余
- * 全板大光晕），在统一亮度/周期下以光晕范围区分。轻拍传暖是
+ * 无白圈；范围映射只保留光晕尺寸差异（入睡心口余烬小簇、失联
+ * 散点、其余全板大光晕），峰值亮度各态一致纯由滑条+统一呼吸
+ * 决定（fixup 去掉范围弱光系数）。核心高不透明、少混白，深浅
+ * 同表同色观感拉近（半透明叠底色是深浅差异来源）。轻拍传暖是
  * 呼吸氛围散光从爱心内部自然散出带拖尾：三层径向光晕错峰散出、
  * 外层衰减更慢形成拖尾；没有光环/光波圈，也没有膨胀动画。
  * 状态切换交叉淡入（颜色随两层不透明度插值）：常规 700ms、
- * 想念进 300ms 出 2000ms、进余烬 2000ms、进守夜 400ms。
+ * 想念进 300ms、进余烬 2000ms、进守夜 400ms；想念出不叠加
+ * 交叉淡出（6–8s 融回已在事件波形内，总时长 8s 整）。
  *
  * worklet 纪律：useAnimatedStyle 回调调用的每个函数都带 'worklet'
  * 标记（闪退教训，dollLightWorklet 守卫）。
@@ -73,8 +76,8 @@ export function dollHeartRangeFor(state: DollPresenceState): DollHeartRange {
 }
 
 /**
- * 状态切换交叉淡入时长（ms）：进守夜 400、进想念 300、想念出
- * 2000、进余烬（入睡）2000、其余常规交叉淡入 700。
+ * 状态切换交叉淡入时长（ms）：进守夜 400、进想念 300、想念出 0
+ * （融回在波形内）、进余烬（入睡）2000、其余常规交叉淡入 700。
  */
 export function dollHeartTransitionMs(
   from: DollPresenceState,
@@ -82,7 +85,8 @@ export function dollHeartTransitionMs(
 ): number {
   if (to === 'dnd') return 400;
   if (to === 'miss') return 300;
-  if (from === 'miss') return 2000;
+  // 想念 6–8s 融回已在波形内，结束切回不再叠加淡出（总 8s 整）。
+  if (from === 'miss') return 0;
   if (to === 'sleep') return 2000;
   return 700;
 }
@@ -107,9 +111,10 @@ export function breathGainAt(breath01: number): number {
 }
 
 /**
- * 想念事件波形：双脉（0–600ms、700–1300ms 两次峰值）后常量
- * 保持 0.45，7200–8000ms 淡回下限，8s 到点由调用方切回原状态。
- * 大爱心主显示与想念卡灯点共用，不参与同步呼吸。
+ * 想念事件波形（说明书，总时长 8s 整）：0–300ms 第一次脉亮、
+ * 300–550ms 回落、550–900ms 第二次脉亮、900ms–6s 常量保持
+ * 0.45、6–8s 缓慢融回下限，8s 到点由调用方切回原状态且不再
+ * 叠加交叉淡出。大爱心主显示与想念卡灯点共用，不参与同步呼吸。
  */
 export function missPulseGainAt(elapsedMs: number): number {
   'worklet';
@@ -118,14 +123,14 @@ export function missPulseGainAt(elapsedMs: number): number {
     return DOLL_UNIFIED_BREATH_FLOOR;
   }
   let pulse = 0;
-  if (elapsedMs < 600) {
-    pulse = Math.sin((elapsedMs / 600) * Math.PI);
-  } else if (elapsedMs >= 700 && elapsedMs < 1300) {
-    pulse = Math.sin(((elapsedMs - 700) / 600) * Math.PI);
+  if (elapsedMs < 300) {
+    pulse = Math.sin((elapsedMs / 300) * Math.PI);
+  } else if (elapsedMs >= 550 && elapsedMs < 900) {
+    pulse = Math.sin(((elapsedMs - 550) / 350) * Math.PI);
   }
   let sustain = 0.45;
-  if (elapsedMs > 7200) {
-    const fade = (elapsedMs - 7200) / 800;
+  if (elapsedMs > 6000) {
+    const fade = (elapsedMs - 6000) / 2000;
     sustain = 0.45 + (DOLL_UNIFIED_BREATH_FLOOR - 0.45) * fade;
   }
   return Math.max(sustain, pulse);
@@ -186,20 +191,13 @@ export function patScatterLayerGainAt(
   return peakOpacity * rise * decay * breathingAmbience;
 }
 
-/** 范围→散光强度系数：余烬/散点收窄光晕，守夜无光。 */
-function rangeScatterFactorFor(state: DollPresenceState): number {
-  'worklet';
-  if (state === 'dnd') return 0;
-  if (state === 'sleep') return 0.35;
-  if (state === 'lost') return 0.3;
-  return 1;
-}
-
-/** 范围→心体强度系数：余烬/散点心体退后，守夜黑体全显轮廓。 */
-function rangeBodyFactorFor(state: DollPresenceState): number {
-  'worklet';
-  if (state === 'sleep') return 0.38;
-  if (state === 'lost') return 0.34;
+/**
+ * 范围→散光尺寸系数：余烬/散点只收窄光晕范围，峰值亮度不乘
+ * 系数（各态一致，纯滑条+统一呼吸）。渲染期用，非 worklet。
+ */
+function rangeScatterSizeFor(state: DollPresenceState): number {
+  if (state === 'sleep') return 0.55;
+  if (state === 'lost') return 0.7;
   return 1;
 }
 
@@ -296,15 +294,12 @@ function HeartFace({
   const faceStyle = useAnimatedStyle(() => {
     const gain = dollHeartGainAt(state, breath.value, missProgress.value);
     const body =
-      state === 'dnd'
-        ? 1
-        : rangeBodyFactorFor(state) *
-          (0.3 + 0.7 * gain * brightness.value);
+      state === 'dnd' ? 1 : 0.55 + 0.45 * gain * brightness.value;
     const cross = isCurrent ? transition.value : 1 - transition.value;
     return { opacity: body * cross };
   });
 
-  const brightCore = mixColor(color, '#FFF3E0', 0.55);
+  const brightCore = mixColor(color, '#FFF3E0', 0.28);
   // 羽化描边同色晕开，不混深色（深色暗边/浅色白边来源，票07）；
   // 守夜轮廓渐变：暖灰描边晕到透明，黑体之上只留一圈渐变轮廓。
   const outlineStart = range === 'blackout' ? '#8A6A4A' : color;
@@ -322,13 +317,13 @@ function HeartFace({
     >
       <Svg width={HEART_SIZE} height={HEART_SIZE} viewBox="0 0 200 200">
         <Defs>
-          {/* 末端更早透明：78% 已降到 0.45、90% 近透明，融入背景。 */}
+          {/* 核心高不透明少混白：深浅同色观感拉近；78% 后羽化到透明。 */}
           <RadialGradient id={bodyId} cx="38%" cy="28%" r="78%">
             <Stop offset="0%" stopColor={brightCore} stopOpacity={1} />
             <Stop offset="38%" stopColor={color} stopOpacity={1} />
-            <Stop offset="60%" stopColor={color} stopOpacity={0.72} />
-            <Stop offset="78%" stopColor={color} stopOpacity={0.45} />
-            <Stop offset="90%" stopColor={color} stopOpacity={0.12} />
+            <Stop offset="60%" stopColor={color} stopOpacity={0.92} />
+            <Stop offset="78%" stopColor={color} stopOpacity={0.7} />
+            <Stop offset="90%" stopColor={color} stopOpacity={0.28} />
             <Stop offset="100%" stopColor={color} stopOpacity={0} />
           </RadialGradient>
           <LinearGradient id={edgeId} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -442,9 +437,7 @@ function ScatterLayer({
 
   const layerStyle = useAnimatedStyle(() => {
     const gain = dollHeartGainAt(state, breath.value, missProgress.value);
-    const rangeFactor = rangeScatterFactorFor(state);
-    const ambience =
-      layer.peakOpacity * 0.55 * gain * brightness.value * rangeFactor;
+    const ambience = layer.peakOpacity * 0.55 * gain * brightness.value;
     const patElapsed =
       patProgress.value < 0
         ? -1
@@ -453,8 +446,7 @@ function ScatterLayer({
       state === 'dnd'
         ? 0
         : patScatterLayerGainAt(layerIndex, patElapsed, breath.value) *
-          brightness.value *
-          rangeFactor;
+          brightness.value;
     return { opacity: Math.min(1, ambience + pat) };
   });
 
@@ -464,7 +456,11 @@ function ScatterLayer({
       pointerEvents="none"
       style={[styles.scatterLayer, layerStyle]}
     >
-      <Svg width={layer.size} height={layer.size} viewBox="0 0 248 248">
+      <Svg
+        width={layer.size * rangeScatterSizeFor(state)}
+        height={layer.size * rangeScatterSizeFor(state)}
+        viewBox="0 0 248 248"
+      >
         <Defs>
           <RadialGradient id={glowId} cx="50%" cy="46%" r="50%">
             <Stop offset="0%" stopColor={color} stopOpacity={0.6} />
