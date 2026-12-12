@@ -50,3 +50,34 @@ describe('UserAvatar and MaMaiAvatar', () => {
     });
   });
 });
+
+describe('MaMaiAvatar 带框留白', () => {
+  type Node = {
+    type?: string;
+    props?: { style?: { width?: number; height?: number } };
+    children?: Node[] | null;
+  };
+  function imageStyle(node: Node | null): { width?: number; height?: number } {
+    if (!node) return {};
+    if (node.type === 'Image') return node.props?.style ?? {};
+    for (const child of node.children ?? []) {
+      const found = imageStyle(child);
+      if (found.width) return found;
+    }
+    return {};
+  }
+
+  it('带框头像在圆框内约 85% 缩放留白、不贴边超出', async () => {
+    const screen = await render(<MaMaiAvatar size={52} />);
+    const style = imageStyle(screen.toJSON() as Node | null);
+    expect(style.width).toBe(Math.round(52 * 0.85));
+    expect(style.height).toBe(Math.round(52 * 0.85));
+  });
+
+  it('frameless 头像保持满尺寸', async () => {
+    const screen = await render(<MaMaiAvatar size={40} frameless />);
+    const style = imageStyle(screen.toJSON() as Node | null);
+    expect(style.width).toBe(40);
+    expect(style.height).toBe(40);
+  });
+});

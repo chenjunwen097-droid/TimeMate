@@ -95,7 +95,7 @@ export function MaMaiAvatar({
   frameless?: boolean;
 }) {
   const { isDark } = useTheme();
-  const imageSize = frameless ? size : Math.round(size * 0.92);
+  const imageSize = frameless ? size : Math.round(size * 0.85);
 
   if (frameless) {
     return (
