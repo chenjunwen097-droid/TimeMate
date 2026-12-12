@@ -145,6 +145,102 @@ describe('3D 柔光爱心资产', () => {
   });
 });
 
+describe('浅色模式爱心资产（2026-12-12 Williams：深色版在白底暗沉，浅色单独一版）', () => {
+  const stats = (name: string) => {
+    const png = decodePngRgba(
+      readFileSync(join(mobileRoot, `assets/doll/${name}.png`)),
+    );
+    const { width: w, height: h, data } = png;
+    let bodySum = 0;
+    let bodyCount = 0;
+    let edgeSum = 0;
+    let edgeCount = 0;
+    for (let i = 0; i < w * h; i += 1) {
+      const alpha = data[i * 4 + 3] / 255;
+      const lum =
+        0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+      if (alpha > 0.5) {
+        bodySum += lum;
+        bodyCount += 1;
+      }
+      if (alpha > 0.35 && alpha < 0.65) {
+        edgeSum += lum;
+        edgeCount += 1;
+      }
+    }
+    return {
+      png,
+      bodyMean: bodySum / bodyCount,
+      edgeMean: edgeSum / edgeCount,
+    };
+  };
+
+  it('五色浅色版资产齐全，且整体与边缘明度显著高于深色版（白底不暗沉）', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink', 'grey']) {
+      expect(
+        existsSync(join(mobileRoot, `assets/doll/heart-3d-${name}-light.png`)),
+      ).toBe(true);
+      const dark = stats(`heart-3d-${name}`);
+      const light = stats(`heart-3d-${name}-light`);
+      // 深色版边缘明度仅 30–64，贴近白底形成暗边；浅色版须大幅抬升。
+      expect(light.bodyMean - dark.bodyMean).toBeGreaterThanOrEqual(35);
+      expect(light.edgeMean - dark.edgeMean).toBeGreaterThanOrEqual(45);
+    }
+  });
+
+  it('浅色版保留体积感：核心亮于尖端、凹口清晰、边缘羽化无硬边', () => {
+    const { png } = stats('heart-3d-amber-light');
+    const { width: w, height: h, data } = png;
+    const lumAt = (x: number, y: number) =>
+      0.299 * data[(y * w + x) * 4] +
+      0.587 * data[(y * w + x) * 4 + 1] +
+      0.114 * data[(y * w + x) * 4 + 2];
+    const alphaAt = (x: number, y: number) => data[(y * w + x) * 4 + 3] / 255;
+    const meanLum = (cx: number, cy: number, r: number) => {
+      let sum = 0;
+      let count = 0;
+      for (let y = cy - r; y <= cy + r; y += 4) {
+        for (let x = cx - r; x <= cx + r; x += 4) {
+          if (alphaAt(x, y) > 0.5) {
+            sum += lumAt(x, y);
+            count += 1;
+          }
+        }
+      }
+      return count ? sum / count : 0;
+    };
+    const cx = Math.floor(w / 2);
+    const core = meanLum(cx, Math.floor(h * 0.44), Math.floor(w * 0.07));
+    const tip = meanLum(cx, Math.floor(h * 0.78), Math.floor(w * 0.05));
+    expect(core - tip).toBeGreaterThanOrEqual(15);
+    const topContour = (x: number) => {
+      for (let y = 0; y < h; y += 1) {
+        if (alphaAt(x, y) > 0.5) return y;
+      }
+      return h;
+    };
+    const lobeTop = Math.min(
+      topContour(cx - Math.floor(w * 0.16)),
+      topContour(cx + Math.floor(w * 0.16)),
+    );
+    expect(topContour(cx) - lobeTop).toBeGreaterThanOrEqual(40);
+    let maxJump = 0;
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 1; x < w; x += 2) {
+        maxJump = Math.max(maxJump, Math.abs(alphaAt(x, y) - alphaAt(x - 1, y)));
+      }
+    }
+    expect(maxJump).toBeLessThanOrEqual(0.12);
+  });
+
+  it('DollBigHeart 按主题选资产：浅色用 -light 版、深色用原版', () => {
+    const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
+    expect(heart).toMatch(/heart-3d-amber-light\.png/);
+    expect(heart).toMatch(/heart-3d-pink-light\.png/);
+    expect(heart).toMatch(/isDark/);
+  });
+});
+
 describe('入睡余烬与心体接线', () => {
   const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
 

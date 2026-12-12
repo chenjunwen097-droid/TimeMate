@@ -51,6 +51,8 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
+import { useTheme } from '@/theme/ThemeContext';
+
 import {
   DOLL_MISS_EVENT_DURATION_MS,
   DOLL_UNIFIED_BREATH_FLOOR,
@@ -249,6 +251,22 @@ const HEART_3D: Record<DollPresenceState, number> = {
   dnd: require('../../assets/doll/heart-3d-grey.png'),
 };
 
+/**
+ * 浅色模式心体（2026-12-12 Williams：深色版贴白底暗沉）：同几何
+ * 同 alpha，只换光影场——明度地板抬升、底部收暗减弱、核心更亮、
+ * 基色向白提亮，深色版资产与渲染不动。
+ */
+const HEART_3D_LIGHT: Record<DollPresenceState, number> = {
+  home: require('../../assets/doll/heart-3d-amber-light.png'),
+  idle: require('../../assets/doll/heart-3d-amber-light.png'),
+  sleep: require('../../assets/doll/heart-3d-amber-light.png'),
+  out: require('../../assets/doll/heart-3d-mint-light.png'),
+  presleep: require('../../assets/doll/heart-3d-blue-light.png'),
+  miss: require('../../assets/doll/heart-3d-pink-light.png'),
+  lost: require('../../assets/doll/heart-3d-grey-light.png'),
+  dnd: require('../../assets/doll/heart-3d-grey-light.png'),
+};
+
 /** 饱满爱心路径（viewBox 200×200）：双瓣圆润、底部收尖不扎人。 */
 const HEART_PATH =
   'M100 174 C58 141 27 113 27 74 C27 47 46 29 70 29 ' +
@@ -288,6 +306,8 @@ export interface DollBigHeartProps {
 interface HeartFaceProps {
   state: DollPresenceState;
   color: string;
+  /** 深色用原版心体资产，浅色用 -light 版（白底不暗沉）。 */
+  isDark: boolean;
   breath: SharedValue<number>;
   missProgress: SharedValue<number>;
   brightness: SharedValue<number>;
@@ -305,6 +325,7 @@ interface HeartFaceProps {
 function HeartFace({
   state,
   color,
+  isDark,
   breath,
   missProgress,
   brightness,
@@ -350,7 +371,8 @@ function HeartFace({
         : Math.min(1, (0.62 + 0.38 * gain * brightness.value) * boost);
     const cross = isCurrent ? transition.value : 1 - transition.value;
     return {
-      opacity: 0.35 * body * cross,
+      // 浅色下散光 tint 状态色贴白底会成灰边，系数减半保通透；深色不变。
+      opacity: (isDark ? 0.35 : 0.16) * body * cross,
       transform: [
         {
           scale:
@@ -404,7 +426,7 @@ function HeartFace({
         ) : (
           <Image
             testID={isCurrent ? 'heart-body-image' : undefined}
-            source={HEART_3D[state]}
+            source={isDark ? HEART_3D[state] : HEART_3D_LIGHT[state]}
             style={{ width: HEART_SIZE, height: HEART_SIZE }}
             resizeMode="contain"
           />
@@ -525,6 +547,7 @@ export function DollBigHeart({
   accessibilityLabel,
   size = STAGE_SIZE,
 }: DollBigHeartProps) {
+  const { isDark } = useTheme();
   const transition = useSharedValue(1);
   const [prevFace, setPrevFace] = useState<{
     state: DollPresenceState;
@@ -597,6 +620,7 @@ export function DollBigHeart({
         <HeartFace
           state={prevFace.state}
           color={prevFace.color}
+          isDark={isDark}
           breath={breath}
           missProgress={missProgress}
           brightness={brightness}
@@ -608,6 +632,7 @@ export function DollBigHeart({
       <HeartFace
         state={state}
         color={color}
+        isDark={isDark}
         breath={breath}
         missProgress={missProgress}
         brightness={brightness}
