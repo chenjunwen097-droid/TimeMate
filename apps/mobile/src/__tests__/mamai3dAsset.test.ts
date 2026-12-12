@@ -124,6 +124,76 @@ describe('麦麦 3D 形象资产', () => {
     expect(curvatureJumps).toBe(0);
   });
 
+  it('全轮廓光滑：底边贴合平滑弧线、无地面阴影暗带', () => {
+    const { width, height, data } = decodeRgba(
+      join(mobileRoot, 'assets/images/mamai-avatar.png'),
+    );
+    // 逐列底边（alpha>128 的最下像素）
+    const bottoms: number[] = [];
+    for (let x = 0; x < width; x += 1) {
+      let bottom = -1;
+      for (let y = height - 1; y >= 0; y -= 1) {
+        if (data[(y * width + x) * 4 + 3] > 128) {
+          bottom = y;
+          break;
+        }
+      }
+      bottoms.push(bottom);
+    }
+    const fgXs = bottoms
+      .map((b, x) => (b > height * 0.6 ? x : -1))
+      .filter((x) => x >= 0);
+    const x0 = fgXs[0];
+    const x1 = fgXs[fgXs.length - 1];
+    const lo = Math.ceil(x0 + (x1 - x0) * 0.15);
+    const hi = Math.floor(x0 + (x1 - x0) * 0.85);
+    const arc = bottoms.slice(lo, hi + 1);
+    // 高频波浪残差：底边减去高斯平滑（sigma 约宽 1.5%）后的底边。
+    // 平底弧形本身不算粗糙，波浪起伏才是「不平整」。
+    const sigma = (width * 15) / 1024;
+    const radius = Math.ceil(sigma * 3);
+    const kernel: number[] = [];
+    let kSum = 0;
+    for (let k = -radius; k <= radius; k += 1) {
+      const v = Math.exp(-(k * k) / (2 * sigma * sigma));
+      kernel.push(v);
+      kSum += v;
+    }
+    const residuals = arc.map((b, i) => {
+      let acc = 0;
+      for (let k = -radius; k <= radius; k += 1) {
+        const j = Math.min(arc.length - 1, Math.max(0, i + k));
+        acc += arc[j] * kernel[k + radius];
+      }
+      return b - acc / kSum;
+    });
+    const rms = Math.sqrt(
+      residuals.reduce((sum, r) => sum + r * r, 0) / residuals.length,
+    );
+    const maxResid = Math.max(...residuals.map(Math.abs));
+    // 旧资产（512）：波浪残差 RMS 为宽 0.067%、底边肉眼不平整；
+    // 重抠（1024）后须明显更光滑。
+    expect(rms / width).toBeLessThan(0.0005);
+    expect(maxResid / width).toBeLessThan(0.0035);
+
+    // 底部半透明边缘无地面阴影暗带：旧资产平均亮度约 38，
+    // 边缘延展主体色、削接触阴影后应明显更亮。
+    let lumSum = 0;
+    let count = 0;
+    for (let y = Math.floor(height * 0.82); y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 4;
+        const alpha = data[i + 3];
+        if (alpha > 30 && alpha < 230) {
+          lumSum += (data[i] + data[i + 1] + data[i + 2]) / 3;
+          count += 1;
+        }
+      }
+    }
+    expect(count).toBeGreaterThan(50);
+    expect(lumSum / count).toBeGreaterThan(55);
+  });
+
   it('麦麦聊天页头像无框、无隐私提示横幅模块', () => {
     const src = readFileSync(join(mobileRoot, 'src/app/mamai/index.tsx'), 'utf8');
     expect(src).not.toContain('这段聊天只对你自己可见');
