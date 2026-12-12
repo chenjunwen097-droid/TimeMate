@@ -50,7 +50,6 @@ class SpeechToTextProvider(Protocol):
 Transport = Callable[[Request, float], bytes]
 
 
-
 class UnavailableSpeechToTextProvider:
     def transcribe(self, _audio: bytes, _content_type: str) -> TranscriptResult:
         raise RuntimeError("Speech-to-text service is not configured")
