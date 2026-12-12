@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 
-// 麦麦 3D 版资产红检查：单只头像高清透明底、双只组合资产存在且被空态引用。
+// 麦麦 3D 版资产红检查：单只头像高清透明底、空态卡不放双只大图。
 const mobileRoot = join(__dirname, '..', '..');
 
 function pngSize(path: string) {
@@ -19,18 +19,12 @@ describe('麦麦 3D 形象资产', () => {
     expect(width).toBe(height);
   });
 
-  it('双只组合资产存在且宽高比横向', () => {
-    const pair = join(mobileRoot, 'assets/images/mamai-pair.png');
-    expect(existsSync(pair)).toBe(true);
-    const { width, height } = pngSize(pair);
-    expect(width).toBeGreaterThan(height * 1.4);
-  });
-
-  it('空态提示卡引用双只组合形象', () => {
+  it('双只组合资产已删除、空态提示卡不引用', () => {
+    expect(existsSync(join(mobileRoot, 'assets/images/mamai-pair.png'))).toBe(false);
     const src = readFileSync(
       join(mobileRoot, 'src/mamai/MaMaiPromptCards.tsx'),
       'utf8',
     );
-    expect(src).toContain('mamai-pair.png');
+    expect(src).not.toContain('mamai-pair');
   });
 });

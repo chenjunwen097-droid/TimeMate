@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { GlassCard } from '@/components/ui/GlassCard';
 import { fonts, spacing, type ThemeColors } from '@/theme';
@@ -24,12 +24,6 @@ export function MaMaiPromptCards({
 
   return (
     <View style={styles.wrapper}>
-      <Image
-        accessibilityLabel="麦麦 3D 双只形象"
-        source={require('../../assets/images/mamai-pair.png')}
-        style={styles.pairArt}
-        resizeMode="contain"
-      />
       <View style={styles.topRow}>
         <Text style={styles.heading}>{heading}</Text>
         {onRefreshPrompts ? (
@@ -74,11 +68,6 @@ const createStyles = (colors: ThemeColors) =>
     wrapper: {
       gap: spacing.x2,
       marginTop: spacing.x1,
-    },
-    pairArt: {
-      width: 190,
-      height: 94,
-      alignSelf: 'center',
     },
     topRow: {
       flexDirection: 'row',
