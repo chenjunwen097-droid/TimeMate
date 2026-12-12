@@ -316,3 +316,22 @@ describe('票03 灯语页卡片行为', () => {
     expect(glowOpacity()).toBeGreaterThan(before);
   });
 });
+
+describe('2026-12-12 真机反馈：状态卡文字右移且 8 卡对齐', () => {
+  it('8 卡光点定宽槽同宽，文字从固定位置开始（含守夜）', async () => {
+    const view = await renderScreen();
+    const slotWidths = DOLL_PRESENCE_LIST.map((item) => {
+      const slot = StyleSheet.flatten(
+        view.getByTestId(`doll-dot-slot-${item.state}`).props.style,
+      ) as { width?: number; alignItems?: string };
+      expect(slot.alignItems).toBe('center');
+      return slot.width;
+    });
+    // 定宽槽：8 卡全同宽，文字起始 x = 卡内边距 + 槽宽 + gap，严格对齐。
+    expect(new Set(slotWidths).size).toBe(1);
+    expect(slotWidths[0]).toBeGreaterThanOrEqual(42);
+    for (const item of DOLL_PRESENCE_LIST) {
+      expect(view.getByTestId(`doll-label-${item.state}`)).toBeTruthy();
+    }
+  });
+});

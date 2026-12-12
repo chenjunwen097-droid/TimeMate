@@ -402,17 +402,24 @@ export default function DollLightScreen() {
                   pressed && pressable && styles.pressed,
                 ]}
               >
-                <DollGlowDot
-                  testID={`doll-dot-${item.state}`}
-                  state={item.state}
-                  color={stateColor}
-                  {...dollDotColors(isDark, item.state)}
-                  breath={breath}
-                  missProgress={missProgress}
-                  brightness={brightnessShared}
-                  coreBorderColor={theme.border.subtle}
-                />
+                {/* 2026-12-12 真机反馈：光点定宽槽，文字右移且 8 卡起始 x 对齐。 */}
+                <View
+                  testID={`doll-dot-slot-${item.state}`}
+                  style={styles.stateDotSlot}
+                >
+                  <DollGlowDot
+                    testID={`doll-dot-${item.state}`}
+                    state={item.state}
+                    color={stateColor}
+                    {...dollDotColors(isDark, item.state)}
+                    breath={breath}
+                    missProgress={missProgress}
+                    brightness={brightnessShared}
+                    coreBorderColor={theme.border.subtle}
+                  />
+                </View>
                 <Text
+                  testID={`doll-label-${item.state}`}
                   numberOfLines={1}
                   style={[
                     styles.stateLabel,
@@ -596,7 +603,13 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+  },
+  // 光点定宽槽（光点本体 30 居中，光晕溢出可见）：文字起始位置固定对齐。
+  stateDotSlot: {
+    width: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   stateLabel: {
     flex: 1,
