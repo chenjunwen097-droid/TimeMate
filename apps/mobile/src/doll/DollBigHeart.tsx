@@ -169,6 +169,14 @@ export function dollHeartGainAt(
     if (missProgress01 < 0) return 0.55;
     return missPulseGainAt(missProgress01 * DOLL_MISS_EVENT_DURATION_MS);
   }
+  if (state === 'sleep') {
+    // 入睡余烬（2026-12-12：删心内三点）：同一呼吸时钟同相位，
+    // 幅度压缩一半——更暗、起伏更缓，配合心体缩小表达余烬感。
+    const gain = breathGainAt(breath01);
+    return (
+      DOLL_UNIFIED_BREATH_FLOOR + (gain - DOLL_UNIFIED_BREATH_FLOOR) * 0.5
+    );
+  }
   return breathGainAt(breath01);
 }
 
@@ -218,35 +226,28 @@ function rangeScatterSizeFor(state: DollPresenceState): number {
   return 1;
 }
 
-/** 把 #RRGGBB 解析为 [r,g,b]（渲染期渐变色计算，非 worklet）。 */
-function parseHex(hex: string): [number, number, number] | null {
-  const match = /^#([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!match) return null;
-  const value = match[1];
-  return [
-    Number.parseInt(value.slice(0, 2), 16),
-    Number.parseInt(value.slice(2, 4), 16),
-    Number.parseInt(value.slice(4, 6), 16),
-  ];
-}
-
-/** 两种 #RRGGBB 按 t 线性混合（RGB 空间，渲染期用）。 */
-function mixColor(hexA: string, hexB: string, t: number): string {
-  const a = parseHex(hexA);
-  const b = parseHex(hexB);
-  if (!a || !b) return hexA;
-  const clamped = Math.max(0, Math.min(1, t));
-  const r = Math.round(a[0] + (b[0] - a[0]) * clamped);
-  const g = Math.round(a[1] + (b[1] - a[1]) * clamped);
-  const bl = Math.round(a[2] + (b[2] - a[2]) * clamped);
-  return `rgb(${r}, ${g}, ${bl})`;
-}
-
 const STAGE_SIZE = 248;
 // 羽化资产的可见轮廓比几何边界内收，舞台内放大一档补偿（旧 192）。
 const HEART_SIZE = 224;
 
 const HEART_FEATHERED = require('../../assets/doll/heart-feathered.png');
+
+/**
+ * 3D 柔光心体资产（2026-12-12 新方向）：灰度体积光影场（穹顶+
+ * 中心亮核+双瓣高光+上缘 rim+边缘羽化）按状态色预烘焙五色——
+ * tintColor 是 alpha 蒙版染色会丢光影，故心体不用 tint，核心向白
+ * 提亮但色相跟随状态色。外层散光仍用羽化资产 tint 状态色。
+ */
+const HEART_3D: Record<DollPresenceState, number> = {
+  home: require('../../assets/doll/heart-3d-amber.png'),
+  idle: require('../../assets/doll/heart-3d-amber.png'),
+  sleep: require('../../assets/doll/heart-3d-amber.png'),
+  out: require('../../assets/doll/heart-3d-mint.png'),
+  presleep: require('../../assets/doll/heart-3d-blue.png'),
+  miss: require('../../assets/doll/heart-3d-pink.png'),
+  lost: require('../../assets/doll/heart-3d-grey.png'),
+  dnd: require('../../assets/doll/heart-3d-grey.png'),
+};
 
 /** 饱满爱心路径（viewBox 200×200）：双瓣圆润、底部收尖不扎人。 */
 const HEART_PATH =
@@ -331,6 +332,7 @@ function HeartFace({
         {
           scale:
             (0.96 + 0.07 * gain) *
+            (state === 'sleep' ? 0.84 : 1) *
             (state === 'dnd' ? 1 : 1 + 0.1 * (boost - 1) * 2),
         },
       ],
@@ -353,14 +355,13 @@ function HeartFace({
         {
           scale:
             (0.96 + 0.07 * gain) *
+            (state === 'sleep' ? 0.84 : 1) *
             1.16 *
             (state === 'dnd' ? 1 : 1 + 0.1 * (boost - 1) * 2),
         },
       ],
     };
   });
-
-  const brightCore = mixColor(color, '#FFF3E0', 0.18);
 
   return (
     <>
@@ -403,26 +404,11 @@ function HeartFace({
         ) : (
           <Image
             testID={isCurrent ? 'heart-body-image' : undefined}
-            source={HEART_FEATHERED}
-            style={{
-              width: HEART_SIZE,
-              height: HEART_SIZE,
-              tintColor: brightCore,
-            }}
+            source={HEART_3D[state]}
+            style={{ width: HEART_SIZE, height: HEART_SIZE }}
             resizeMode="contain"
           />
         )}
-        {range === 'ember' ? (
-          <View
-            testID={isCurrent ? 'heart-ember' : 'heart-ember-prev'}
-            pointerEvents="none"
-            style={styles.emberCluster}
-          >
-            <View style={[styles.emberDot, styles.emberDotMain, { backgroundColor: color, shadowColor: color }]} />
-            <View style={[styles.emberDot, styles.emberDotSide, { backgroundColor: color, shadowColor: color }]} />
-            <View style={[styles.emberDot, styles.emberDotSide, { backgroundColor: color, shadowColor: color }]} />
-          </View>
-        ) : null}
         {range === 'scattered' ? (
           <View
             testID={isCurrent ? 'heart-scattered-dots' : 'heart-scattered-dots-prev'}
@@ -656,27 +642,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     // 无 shadow：旧 shadowOpacity 0.28 在心外形成暗晕描出轮廓
     // （排查报告根因之一），羽化只靠资产 alpha。
-  },
-  emberCluster: {
-    position: 'absolute',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  emberDot: {
-    shadowOpacity: 0.9,
-    shadowRadius: 9,
-    shadowOffset: { width: 0, height: 0 },
-  },
-  emberDotMain: {
-    width: 13,
-    height: 13,
-    borderRadius: 7,
-  },
-  emberDotSide: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
   },
   scatteredDots: {
     position: 'absolute',

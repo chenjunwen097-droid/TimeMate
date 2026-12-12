@@ -75,7 +75,7 @@ describe('1. 双胶囊自适应宽 + 凸面玻璃', () => {
     const pillStyle = /dollPill: \{([\s\S]*?)\n  \},/.exec(home)?.[1] ?? '';
     expect(pillStyle).not.toMatch(/width:\s*120/);
     expect(pillStyle).not.toMatch(/^\s*width:/m);
-    expect(pillStyle).toMatch(/alignSelf: 'flex-start'/);
+    expect(pillStyle).toMatch(/alignSelf: 'stretch'/); // 双胶囊等宽（2026-12-12）
     // 内容内边距收紧（左 10 容光晕、右 12 文字呼吸），右侧不再空一大截。
     const content = /dollPillContent: \{([^}]*)\}/.exec(home)?.[1] ?? '';
     expect(content).toMatch(/paddingLeft:/);

@@ -91,7 +91,7 @@ describe('2. 大爱心预烘焙羽化资产（方案 A）', () => {
     // 守夜轮廓 / 散点 / 余烬保留。
     expect(heart).toMatch(/heart-outline/);
     expect(heart).toMatch(/heart-scattered-dots/);
-    expect(heart).toMatch(/heart-ember/);
+    expect(heart).not.toMatch(/heart-ember/);
   });
 });
 

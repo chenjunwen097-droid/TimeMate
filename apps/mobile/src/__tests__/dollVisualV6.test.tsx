@@ -1,0 +1,225 @@
+/// <reference types="node" />
+/**
+ * 灯语视觉新方向（2026-12-12 Williams 定，取代「灯点无实心芯、
+ * 爱心纯羽化糊边」旧口径）：大爱心改 3D 柔光体积资产（灰度光影
+ * 烘焙、运行时染色、核心跟随状态色更亮、顶部高光、边缘羽化）；
+ * 入睡删心内三点，余烬靠更暗更小、呼吸幅度压缩；8 灯点中心核
+ * 更清晰明亮+外围光晕；首页双胶囊等宽。守夜全黑、失联暗灰、
+ * 同一呼吸时钟、想念双脉语义不变。
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
+
+import { dollHeartGainAt } from '@/doll/DollBigHeart';
+import { DOLL_GLOW_KERNEL } from '@/doll/DollGlowDot';
+
+function decodePngRgba(buffer: Buffer): {
+  width: number;
+  height: number;
+  data: Uint8Array;
+} {
+  let width = 0;
+  let height = 0;
+  const idat: Buffer[] = [];
+  let offset = 8;
+  while (offset < buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    const chunk = buffer.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR') {
+      width = chunk.readUInt32BE(0);
+      height = chunk.readUInt32BE(4);
+      if (chunk[8] !== 8 || chunk[9] !== 6 || chunk[12] !== 0) {
+        throw new Error('不支持的 PNG 格式（期望 8-bit RGBA 非隔行）');
+      }
+    } else if (type === 'IDAT') {
+      idat.push(Buffer.from(chunk));
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * 4;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)];
+    const rowStart = y * (stride + 1) + 1;
+    for (let i = 0; i < stride; i += 1) {
+      const left = i >= 4 ? data[y * stride + i - 4] : 0;
+      const up = y > 0 ? data[(y - 1) * stride + i] : 0;
+      const upLeft = y > 0 && i >= 4 ? data[(y - 1) * stride + i - 4] : 0;
+      let predictor = 0;
+      if (filter === 1) predictor = left;
+      else if (filter === 2) predictor = up;
+      else if (filter === 3) predictor = Math.floor((left + up) / 2);
+      else if (filter === 4) {
+        const pp = left + up - upLeft;
+        const pa = Math.abs(pp - left);
+        const pb = Math.abs(pp - up);
+        const pc = Math.abs(pp - upLeft);
+        predictor = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
+      } else if (filter !== 0) {
+        throw new Error(`不支持的 PNG 行过滤器 ${filter}`);
+      }
+      data[y * stride + i] = (raw[rowStart + i] + predictor) & 0xff;
+    }
+  }
+  return { width, height, data };
+}
+
+const mobileRoot = join(__dirname, '..', '..');
+
+describe('3D 柔光爱心资产', () => {
+  const assetPath = join(mobileRoot, 'assets/doll/heart-3d-amber.png');
+
+  it('五色资产齐全（tintColor 丢光影，按状态色预烘焙）', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink', 'grey']) {
+      expect(
+        existsSync(join(mobileRoot, `assets/doll/heart-3d-${name}.png`)),
+      ).toBe(true);
+    }
+    const png = decodePngRgba(readFileSync(assetPath));
+    expect(png.width).toBeGreaterThanOrEqual(512);
+  });
+
+  it('体积感：中心核心比底部尖端亮、顶部瓣面有高光、凹口清晰、边缘羽化无硬边', () => {
+    const png = decodePngRgba(readFileSync(assetPath));
+    const { width: w, height: h, data } = png;
+    const lumAt = (x: number, y: number) =>
+      0.299 * data[(y * w + x) * 4] +
+      0.587 * data[(y * w + x) * 4 + 1] +
+      0.114 * data[(y * w + x) * 4 + 2];
+    const alphaAt = (x: number, y: number) => data[(y * w + x) * 4 + 3] / 255;
+    const meanLum = (cx: number, cy: number, r: number) => {
+      let sum = 0;
+      let count = 0;
+      for (let y = cy - r; y <= cy + r; y += 4) {
+        for (let x = cx - r; x <= cx + r; x += 4) {
+          if (alphaAt(x, y) > 0.5) {
+            sum += lumAt(x, y);
+            count += 1;
+          }
+        }
+      }
+      return count ? sum / count : 0;
+    };
+    const cx = Math.floor(w / 2);
+    // 中心核心（几何中心略上）明显亮于底部尖端区。
+    const core = meanLum(cx, Math.floor(h * 0.44), Math.floor(w * 0.07));
+    const tip = meanLum(cx, Math.floor(h * 0.78), Math.floor(w * 0.05));
+    expect(core - tip).toBeGreaterThanOrEqual(25);
+    // 顶部左瓣高光亮于左侧中段。
+    const lobe = meanLum(
+      Math.floor(w * 0.33),
+      Math.floor(h * 0.27),
+      Math.floor(w * 0.06),
+    );
+    const side = meanLum(
+      Math.floor(w * 0.2),
+      Math.floor(h * 0.52),
+      Math.floor(w * 0.05),
+    );
+    expect(lobe - side).toBeGreaterThanOrEqual(12);
+    // 凹口：alpha 0.5 轮廓中心比瓣顶深 ≥40 资产 px。
+    const topContour = (x: number) => {
+      for (let y = 0; y < h; y += 1) {
+        if (alphaAt(x, y) > 0.5) return y;
+      }
+      return h;
+    };
+    const lobeTop = Math.min(
+      topContour(cx - Math.floor(w * 0.16)),
+      topContour(cx + Math.floor(w * 0.16)),
+    );
+    expect(topContour(cx) - lobeTop).toBeGreaterThanOrEqual(40);
+    // 边缘羽化：相邻像素 alpha 跳变 ≤0.12（无硬边）。
+    let maxJump = 0;
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 1; x < w; x += 2) {
+        maxJump = Math.max(maxJump, Math.abs(alphaAt(x, y) - alphaAt(x - 1, y)));
+      }
+    }
+    expect(maxJump).toBeLessThanOrEqual(0.12);
+  });
+});
+
+describe('入睡余烬与心体接线', () => {
+  const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
+
+  it('心体用 3D 资产，入睡三点已删', () => {
+    expect(heart).toMatch(/heart-3d-amber\.png/);
+    expect(heart).not.toMatch(/heart-ember/);
+    expect(heart).not.toMatch(/emberDot/);
+  });
+
+  it('入睡呼吸增益压缩：峰值明显低于在家、谷值不全黑', () => {
+    const sleepPeak = dollHeartGainAt('sleep', 1, -1);
+    const homePeak = dollHeartGainAt('home', 1, -1);
+    expect(sleepPeak).toBeLessThan(homePeak * 0.78);
+    expect(sleepPeak).toBeGreaterThan(0.3);
+    expect(dollHeartGainAt('sleep', 0, -1)).toBeGreaterThanOrEqual(0.15);
+    // 其余态增益不变（同一时钟语义）。
+    expect(dollHeartGainAt('out', 1, -1)).toBe(homePeak);
+    expect(dollHeartGainAt('dnd', 1, -1)).toBe(0);
+  });
+});
+
+describe('8 灯点亮核', () => {
+  it('中心核更亮更清晰，亮核资产存在', () => {
+    expect(DOLL_GLOW_KERNEL.maxOpacity).toBeGreaterThanOrEqual(0.98);
+    expect(DOLL_GLOW_KERNEL.minOpacity).toBeGreaterThanOrEqual(0.5);
+    expect(existsSync(join(mobileRoot, 'assets/doll/glow-dot.png'))).toBe(true);
+    const dot = readFileSync(join(__dirname, '../doll/DollGlowDot.tsx'), 'utf8');
+    expect(dot).toMatch(/glow-dot\.png/);
+    // 守夜黑芯语义保留。
+    expect(dot).toMatch(/black-core/);
+  });
+});
+
+describe('首页双胶囊等宽', () => {
+  it('胶囊 stretch 到容器宽（=较宽一枚），不再贴合各自内容', () => {
+    const home = readFileSync(
+      join(__dirname, '../app/(tabs)/index.tsx'),
+      'utf8',
+    );
+    const pillStyle = /dollPill: \{([\s\S]*?)\n  \},/.exec(home)?.[1] ?? '';
+    expect(pillStyle).toMatch(/alignSelf: 'stretch'/);
+    expect(pillStyle).not.toMatch(/alignSelf: 'flex-start'/);
+  });
+});
+
+describe('首页 hero 双玩偶接缝瑕疵', () => {
+  it('深浅两版接缝上下端无棕色残留三角/缺口', () => {
+    for (const name of ['light', 'dark']) {
+      const png = decodePngRgba(
+        readFileSync(join(mobileRoot, `assets/home/hero-scene-${name}.png`)),
+      );
+      const { width: w, data } = png;
+      let residual = 0;
+      // 接缝上端（x338-382,y232-262）与下端（x332-392,y425-465）。
+      for (const [x0, x1, y0, y1] of [
+        [338, 382, 232, 262],
+        [332, 392, 425, 465],
+      ]) {
+        for (let y = y0; y < y1; y += 1) {
+          for (let x = x0; x < x1; x += 1) {
+            const i = (y * w + x) * 4;
+            const [r, g, b, a] = [data[i], data[i + 1], data[i + 2], data[i + 3]];
+            if (
+              a > 100 &&
+              r >= 90 && r <= 175 &&
+              g >= 55 && g <= 125 &&
+              b >= 30 && b <= 95 &&
+              r > g && g > b
+            ) {
+              residual += 1;
+            }
+          }
+        }
+      }
+      expect(residual).toBe(0);
+    }
+  });
+});

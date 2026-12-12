@@ -46,7 +46,7 @@ function HeartHarness({ state, color }: { state: DollPresenceState; color: strin
 }
 
 describe('v5 fixup', () => {
-  it('入睡/失联峰值亮度=全板态（心体与散光都不乘范围系数）', async () => {
+  it('失联峰值=全板态；入睡余烬更暗（2026-12-12 新口径，幅度压缩）', async () => {
     const opacities: Record<string, { body: number; scatter: number }> = {};
     for (const [state, color] of [
       ['home', '#FFB067'],
@@ -61,9 +61,10 @@ describe('v5 fixup', () => {
           .opacity as number,
       };
     }
-    expect(opacities.sleep.body).toBeCloseTo(opacities.home.body, 6);
+    // 入睡删三点后余烬靠更暗：心体与散光峰值都低于在家。
+    expect(opacities.sleep.body).toBeLessThan(opacities.home.body);
     expect(opacities.lost.body).toBeCloseTo(opacities.home.body, 6);
-    expect(opacities.sleep.scatter).toBeCloseTo(opacities.home.scatter, 6);
+    expect(opacities.sleep.scatter).toBeLessThan(opacities.home.scatter);
     expect(opacities.lost.scatter).toBeCloseTo(opacities.home.scatter, 6);
     // 范围大小差异保留：源码以尺寸系数收窄光晕而非压亮度。
     const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
@@ -96,9 +97,9 @@ describe('v5 fixup', () => {
 
   it('爱心核心高不透明、少混白，深浅同色观感拉近且羽化保留', () => {
     const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
-    // 光晕修复批：内层亮核混白 0.18（浅色不再发白发淡），
-    // 外层纯状态色；心体基础不透明度 0.62 起。
-    expect(heart).toMatch(/mixColor\(color, '#FFF3E0', 0\.18\)/);
+    // 2026-12-12 新方向：心体 3D 体积资产按状态色预烘焙（核心
+    // 提亮烘进资产），外层散光纯状态色；基础不透明度 0.62 起。
+    expect(heart).toMatch(/heart-3d-amber\.png/);
     expect(heart).toMatch(/0\.62 \+ 0\.38 \* gain \* brightness\.value/);
     // 羽化由预烘焙资产 alpha 承担，旧径向渐变心体已删；
     // 散光层末端仍羽化到 0。

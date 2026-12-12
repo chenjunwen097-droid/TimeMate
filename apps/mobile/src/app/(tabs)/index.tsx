@@ -1028,9 +1028,10 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   dollPill: {
-    // 宽度贴合内容自适应（Williams：去掉内部右边留白，不固定 120）；
+    // 双胶囊等宽（2026-12-12 Williams）：stretch 到容器宽，容器宽
+    // 由较宽一枚内容决定，两枚一致、灯点文字左对齐。
     // 投影只留 GlassSurface 的 theme.shadow.card 一层（审查：勿双重投影）。
-    alignSelf: 'flex-start',
+    alignSelf: 'stretch',
     height: 30,
     justifyContent: 'center',
     borderRadius: radius.pill,

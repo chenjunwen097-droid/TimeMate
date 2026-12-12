@@ -42,6 +42,8 @@ import {
 } from './protocol';
 
 const AMBER_GLOW_SOFT = require('../../assets/home/amber-glow-soft.png');
+/** 亮核光团资产（2026-12-12 新方向）：中心明亮核平台+柔和光晕尾的 alpha 剖面。 */
+const GLOW_DOT = require('../../assets/doll/glow-dot.png');
 
 /** 外环 Halo：与四组件 BreathingFeatheredAsset 外环同数值。 */
 export const DOLL_GLOW_HALO = {
@@ -64,10 +66,10 @@ export const DOLL_GLOW_CORE = {
  * 只是渐变光团中心，不是纯色圆盘。
  */
 export const DOLL_GLOW_KERNEL = {
-  minOpacity: 0.35,
-  maxOpacity: 0.95,
-  minScale: 0.8,
-  maxScale: 1.1,
+  minOpacity: 0.55,
+  maxOpacity: 1,
+  minScale: 0.85,
+  maxScale: 1.08,
 } as const;
 
 /** 失联弱光系数：灰光比正常态弱一档（说明书 lost 散点弱光）。 */
@@ -142,6 +144,8 @@ interface GlowLayerProps {
   webMidAlpha: number;
   blurPx: number;
   spec: GlowLayerSpec;
+  /** 原生资产（默认柔光晕；亮核层传 glow-dot）。 */
+  asset?: number;
   state: DollPresenceState;
   breath: SharedValue<number>;
   missProgress: SharedValue<number>;
@@ -157,6 +161,7 @@ function GlowLayer({
   webMidAlpha,
   blurPx,
   spec,
+  asset,
   state,
   breath,
   missProgress,
@@ -207,7 +212,7 @@ function GlowLayer({
       {Platform.OS !== 'web' ? (
         <Image
           testID={`${testID}-image`}
-          source={AMBER_GLOW_SOFT}
+          source={asset ?? AMBER_GLOW_SOFT}
           style={{ width: size, height: size, tintColor: color }}
           resizeMode="contain"
         />
@@ -279,8 +284,8 @@ export function DollGlowDot({
   }, [selfManagedMiss, state, internalMissProgress]);
 
   const coreSize = Math.round(glowSize * 0.72);
-  const kernelSize = Math.round(glowSize * 0.36);
-  const kernelColor = brighten(color, 0.3);
+  const kernelSize = Math.round(glowSize * 0.44);
+  const kernelColor = brighten(color, 0.45);
 
   return (
     <View
@@ -341,9 +346,10 @@ export function DollGlowDot({
           size={kernelSize}
           color={kernelColor}
           webCenterAlpha={1}
-          webMidAlpha={0.65}
-          blurPx={2}
+          webMidAlpha={0.8}
+          blurPx={1}
           spec={DOLL_GLOW_KERNEL}
+          asset={GLOW_DOT}
           state={state}
           breath={breath}
           missProgress={missProgress}

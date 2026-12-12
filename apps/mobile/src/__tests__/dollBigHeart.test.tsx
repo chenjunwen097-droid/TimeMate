@@ -222,8 +222,8 @@ describe('票04 大爱心渲染：羽化资产 / 无光环 / 同一时钟', () =
       await fireEvent.press(view.getByLabelText(label));
       expect(heartColor()).toBe(SPEC_COLORS[label]);
     }
-    // 入睡：心口余烬小簇出现。
-    expect(view.getByTestId('heart-ember')).toBeTruthy();
+    // 入睡：心内三点已删（2026-12-12），余烬靠更暗更小。
+    expect(view.queryByTestId('heart-ember')).toBeNull();
     await fireEvent.press(view.getByLabelText('守夜'));
     expect(heartColor()).toBe(SPEC_COLORS['守夜']);
     // 守夜全黑：散光全灭，只留渐变轮廓。
@@ -298,15 +298,17 @@ describe('光晕修复批 大爱心边缘羽化（方案 A 预烘焙资产）', 
     const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
     expect(heart).toMatch(/heart-feathered\.png/);
     expect(heart).toMatch(/heart-feather-outer/);
-    expect(heart).toMatch(/tintColor: brightCore/);
+    // 2026-12-12 新方向：心体为 3D 体积资产（按状态色预烘焙，不用 tint）。
+    expect(heart).toMatch(/heart-3d-amber\.png/);
+    expect(heart).not.toMatch(/tintColor: brightCore/);
     // 旧根因全删：r=95% 径向心体、宽描边晕、face 阴影暗晕。
     expect(heart).not.toMatch(/r="95%"/);
     expect(heart).not.toMatch(/strokeWidth=\{28\}/);
     expect(heart).not.toMatch(/shadowOpacity: 0\.28/);
     expect(heart).not.toMatch(/shadowRadius: 24/);
-    // 守夜轮廓 / 散点 / 余烬保留。
+    // 守夜轮廓 / 散点保留；入睡三点已删。
     expect(heart).toMatch(/heart-outline/);
     expect(heart).toMatch(/heart-scattered-dots/);
-    expect(heart).toMatch(/heart-ember/);
+    expect(heart).not.toMatch(/heart-ember/);
   });
 });
