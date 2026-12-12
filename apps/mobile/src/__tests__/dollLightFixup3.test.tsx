@@ -38,7 +38,8 @@ describe('真机反馈修复批', () => {
   });
 
   it('大爱心呼吸缩放', () => {
-    expect(heart).toMatch(/0\.96 \+ 0\.07 \* gain/);
+    expect(heart).toMatch(/dollHeartBodyScaleAt\(gain\)/); // 小熊式：心体基本不动
+    expect(heart).toMatch(/dollHeartGlowScaleAt\(gain\)/); // 光晕胀缩扩散
   });
 
   it('轻拍亮度冲到150%再回落', () => {

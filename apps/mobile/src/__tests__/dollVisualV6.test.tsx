@@ -107,10 +107,12 @@ describe('3D 柔光爱心资产', () => {
       return count ? sum / count : 0;
     };
     const cx = Math.floor(w / 2);
-    // 中心核心（几何中心略上）明显亮于底部尖端区。
+    // 中心核心（几何中心略上）明显亮于底部尖端区。本体已与浅色
+    // 一致（2026-12-12 晚），核心-尖端差同浅色口径 ≥15（旧深色
+    // 压暗版 ≥25）。
     const core = meanLum(cx, Math.floor(h * 0.44), Math.floor(w * 0.07));
     const tip = meanLum(cx, Math.floor(h * 0.78), Math.floor(w * 0.05));
-    expect(core - tip).toBeGreaterThanOrEqual(25);
+    expect(core - tip).toBeGreaterThanOrEqual(15);
     // 顶部左瓣高光亮于左侧中段。
     const lobe = meanLum(
       Math.floor(w * 0.33),
@@ -176,16 +178,17 @@ describe('浅色模式爱心资产（2026-12-12 Williams：深色版在白底暗
     };
   };
 
-  it('五色浅色版资产齐全，且整体与边缘明度显著高于深色版（白底不暗沉）', () => {
+  it('五色浅色版资产齐全，且深浅本体明度一致（2026-12-12 晚 Williams 改口径：深色第二层偏暗，效果要和浅色一样）', () => {
     for (const name of ['amber', 'mint', 'blue', 'pink', 'grey']) {
       expect(
         existsSync(join(mobileRoot, `assets/doll/heart-3d-${name}-light.png`)),
       ).toBe(true);
       const dark = stats(`heart-3d-${name}`);
       const light = stats(`heart-3d-${name}-light`);
-      // 深色版边缘明度仅 30–64，贴近白底形成暗边；浅色版须大幅抬升。
-      expect(light.bodyMean - dark.bodyMean).toBeGreaterThanOrEqual(35);
-      expect(light.edgeMean - dark.edgeMean).toBeGreaterThanOrEqual(45);
+      // 旧口径深色版 body 95–152、边缘 40–86，第二层偏暗；
+      // 新口径深色本体与浅色同明度同鲜艳，差距只许小容差。
+      expect(Math.abs(light.bodyMean - dark.bodyMean)).toBeLessThanOrEqual(8);
+      expect(Math.abs(light.edgeMean - dark.edgeMean)).toBeLessThanOrEqual(8);
     }
   });
 
@@ -341,12 +344,13 @@ describe('深浅形态统一与浅色再变浅（2026-12-12 Williams：内部光
       return { bodyMean: bodySum / bodyCount, edgeMean: edgeSum / edgeCount };
     };
     // 2026-12-12 晚 Williams 再反馈：浅色粉彩版不够鲜艳，增艳优先于
-    // 继续变浅；body 明度门槛由 225 放宽到 208（仍远高于深色版
-    // 132–155，白底不暗沉），饱和度另有专项检查。
+    // 继续变浅；body 明度门槛由 225 放宽到 208（白底不暗沉），
+    // 饱和度另有专项检查。同日晚深色本体已换浅色版，深浅同门槛。
     for (const name of ['amber', 'mint', 'blue', 'pink']) {
       const light = stats(`heart-3d-${name}-light`);
       expect(light.bodyMean).toBeGreaterThanOrEqual(208);
-      expect(light.edgeMean).toBeGreaterThanOrEqual(185);
+      // 小熊式边缘带含扩散光晕 alpha 带，边缘明度门槛 185→175。
+      expect(light.edgeMean).toBeGreaterThanOrEqual(175);
     }
     const grey = stats('heart-3d-grey-light');
     expect(grey.bodyMean).toBeGreaterThanOrEqual(195);
@@ -475,7 +479,9 @@ describe('浅色增艳与光点-爱心中心同色（2026-12-12 Williams：浅�
         lumSum += 0.299 * r + 0.587 * g + 0.114 * b;
         count += 1;
       }
-      expect(satSum / count).toBeGreaterThanOrEqual(0.19);
+      // 小熊式核心近白拉低整体饱和，鲜艳度以边缘带专项检查为准，
+      // 整体门槛 0.19→0.15（仍高于粉彩版 0.07–0.13）。
+      expect(satSum / count).toBeGreaterThanOrEqual(0.15);
       expect(lumSum / count).toBeGreaterThanOrEqual(208);
     }
   });
@@ -518,5 +524,151 @@ describe('浅色增艳与光点-爱心中心同色（2026-12-12 Williams：浅�
       'utf8',
     );
     expect(home).toMatch(/dollDotColors/);
+  });
+});
+
+describe('深色爱心本体与浅色一致（2026-12-12 晚 Williams：深色第二层偏暗，效果要和浅色一样）', () => {
+  const load = (name: string) =>
+    decodePngRgba(readFileSync(join(mobileRoot, `assets/doll/${name}.png`)));
+  const lumOf = (data: Uint8Array, i: number) =>
+    0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+
+  // 第二层 = 核心外、边缘内的中间明度带（环带采样）。
+  const ringMean = (name: string) => {
+    const { width: w, height: h, data } = load(name);
+    const cx = w / 2;
+    const cy = h * 0.47;
+    let sum = 0;
+    let count = 0;
+    for (let y = 0; y < h; y += 2) {
+      for (let x = 0; x < w; x += 2) {
+        const i = y * w + x;
+        if (data[i * 4 + 3] / 255 <= 0.9) continue;
+        const d = Math.hypot(x - cx, y - cy);
+        if (d <= 0.18 * w || d >= 0.3 * w) continue;
+        sum += lumOf(data, i);
+        count += 1;
+      }
+    }
+    return sum / count;
+  };
+
+  it('深色第二层不再偏暗：环带明度与浅色同色差距在小容差内', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink', 'grey']) {
+      const darkRing = ringMean(`heart-3d-${name}`);
+      const lightRing = ringMean(`heart-3d-${name}-light`);
+      // 旧深色环带 105–163 vs 浅色 218–226，差 60–117。
+      expect(Math.abs(lightRing - darkRing)).toBeLessThanOrEqual(8);
+      expect(darkRing).toBeGreaterThanOrEqual(200);
+    }
+  });
+
+  it('深色爱心鲜艳度与浅色同口径：饱和度与明度达浅色门槛', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink']) {
+      const { width: w, height: h, data } = load(`heart-3d-${name}`);
+      let satSum = 0;
+      let lumSum = 0;
+      let count = 0;
+      for (let i = 0; i < w * h; i += 1) {
+        if (data[i * 4 + 3] / 255 <= 0.5) continue;
+        const r = data[i * 4];
+        const g = data[i * 4 + 1];
+        const b = data[i * 4 + 2];
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        satSum += mx > 0 ? (mx - mn) / mx : 0;
+        lumSum += lumOf(data, i);
+        count += 1;
+      }
+      // 小熊式核心近白拉低整体饱和，鲜艳度以边缘带专项检查为准，
+      // 整体门槛 0.19→0.15（仍高于粉彩版 0.07–0.13）。
+      expect(satSum / count).toBeGreaterThanOrEqual(0.15);
+      expect(lumSum / count).toBeGreaterThanOrEqual(208);
+    }
+  });
+
+  it('深色光点双色与浅色一致（核心=新爱心中心，芯层同增艳）', () => {
+    expect(DOLL_CORE_COLORS.dark).toEqual(DOLL_CORE_COLORS.light);
+  });
+});
+
+describe('小熊式灯光（2026-12-12 Williams 看对比图批准，深浅统一）', () => {
+  const load = (name: string) =>
+    decodePngRgba(readFileSync(join(mobileRoot, `assets/doll/${name}.png`)));
+
+  it('深浅资产字节一致（同一套本体）', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink', 'grey']) {
+      const dark = readFileSync(join(mobileRoot, `assets/doll/heart-3d-${name}.png`));
+      const light = readFileSync(
+        join(mobileRoot, `assets/doll/heart-3d-${name}-light.png`),
+      );
+      expect(dark.equals(light)).toBe(true);
+    }
+  });
+
+  it('核心近白：中心区明度与各通道接近白（带状态色 tint）', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink']) {
+      const { width: w, data } = load(`heart-3d-${name}`);
+      const sum = [0, 0, 0];
+      let count = 0;
+      for (let y = 460; y < 560; y += 2) {
+        for (let x = 460; x < 560; x += 2) {
+          const i = (y * w + x) * 4;
+          if (data[i + 3] / 255 <= 0.9) continue;
+          sum[0] += data[i];
+          sum[1] += data[i + 1];
+          sum[2] += data[i + 2];
+          count += 1;
+        }
+      }
+      const mean = sum.map((s) => s / count);
+      const lum = 0.299 * mean[0] + 0.587 * mean[1] + 0.114 * mean[2];
+      expect(lum).toBeGreaterThanOrEqual(238); // 蓝 tint 中心实测 239.2
+      expect(Math.min(...mean)).toBeGreaterThanOrEqual(225);
+    }
+  });
+
+  it('状态色集中在边缘带且鲜艳：高饱和像素带饱和度达标', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink']) {
+      const { width: w, height: h, data } = load(`heart-3d-${name}`);
+      const sats: number[] = [];
+      for (let i = 0; i < w * h; i += 1) {
+        if (data[i * 4 + 3] / 255 <= 0.9) continue;
+        const r = data[i * 4];
+        const g = data[i * 4 + 1];
+        const b = data[i * 4 + 2];
+        const mx = Math.max(r, g, b);
+        sats.push(mx > 0 ? (mx - Math.min(r, g, b)) / mx : 0);
+      }
+      sats.sort((a, b) => b - a);
+      const top = sats.slice(0, Math.floor(sats.length * 0.1));
+      const mean = top.reduce((s, v) => s + v, 0) / top.length;
+      expect(mean).toBeGreaterThanOrEqual(0.28);
+    }
+  });
+
+  it('外层光晕超出轮廓扩散：轮廓外 60px 仍有光、向外衰减', () => {
+    const { width: w, height: h, data } = load('heart-3d-amber');
+    const alphaAt = (x: number, y: number) => data[(y * w + x) * 4 + 3] / 255;
+    const y = Math.floor(h * 0.47);
+    let contour = 0;
+    for (let x = 0; x < w / 2; x += 1) {
+      if (alphaAt(x, y) > 0.5) {
+        contour = x;
+        break;
+      }
+    }
+    expect(contour).toBeGreaterThan(80);
+    const near = alphaAt(contour - 30, y);
+    const far = alphaAt(contour - 90, y);
+    expect(near).toBeGreaterThanOrEqual(0.08);
+    expect(far).toBeGreaterThan(0.01);
+    expect(far).toBeLessThan(near);
+  });
+
+  it('呼吸小熊式：心体基本不动、光晕胀缩扩散', () => {
+    const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
+    expect(heart).toMatch(/dollHeartBodyScaleAt/);
+    expect(heart).toMatch(/dollHeartGlowScaleAt/);
   });
 });

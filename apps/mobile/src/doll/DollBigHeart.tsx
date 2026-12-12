@@ -123,6 +123,21 @@ export function breathGainAt(breath01: number): number {
 }
 
 /**
+ * 小熊式呼吸（2026-12-12 Williams 批准对比图）：心体基本不动
+ * （缩放幅度 1.2%），呼吸主要由光晕半径胀缩向外扩散表达。
+ */
+export function dollHeartBodyScaleAt(gain: number): number {
+  'worklet';
+  return 0.995 + 0.012 * gain;
+}
+
+/** 光晕扩散缩放：随同一呼吸增益 0.92→1.12 胀缩。 */
+export function dollHeartGlowScaleAt(gain: number): number {
+  'worklet';
+  return 0.92 + 0.2 * gain;
+}
+
+/**
  * 想念事件波形（说明书，总时长 8s 整）：0–300ms 第一次脉亮、
  * 300–550ms 回落、550–900ms 第二次脉亮、900ms–6s 常量保持
  * 0.45、6–8s 缓慢融回下限，8s 到点由调用方切回原状态且不再
@@ -235,10 +250,10 @@ const HEART_SIZE = 224;
 const HEART_FEATHERED = require('../../assets/doll/heart-feathered.png');
 
 /**
- * 3D 柔光心体资产（2026-12-12 新方向）：灰度体积光影场（穹顶+
- * 中心亮核+双瓣高光+上缘 rim+边缘羽化）按状态色预烘焙五色——
- * tintColor 是 alpha 蒙版染色会丢光影，故心体不用 tint，核心向白
- * 提亮但色相跟随状态色。外层散光仍用羽化资产 tint 状态色。
+ * 小熊式心体资产（2026-12-12 Williams 看对比图批准）：核心近白
+ * 带状态色 tint、状态色集中在边缘带、外层光晕溢出轮廓扩散，
+ * 按状态色预烘焙五色（tintColor 丢光影，心体不用 tint）。
+ * 外层散光仍用羽化资产 tint 状态色，呼吸为光晕胀缩扩散。
  */
 const HEART_3D: Record<DollPresenceState, number> = {
   home: require('../../assets/doll/heart-3d-amber.png'),
@@ -252,9 +267,8 @@ const HEART_3D: Record<DollPresenceState, number> = {
 };
 
 /**
- * 浅色模式心体（2026-12-12 Williams：深色版贴白底暗沉）：同几何
- * 同 alpha，只换光影场——明度地板抬升、底部收暗减弱、核心更亮、
- * 基色向白提亮，深色版资产与渲染不动。
+ * 浅色模式心体：小熊式深浅同一套资产字节一致，差异只剩舞台
+ * 底色与外层散光系数；保留两套文件为将来深色单独微调留口。
  */
 const HEART_3D_LIGHT: Record<DollPresenceState, number> = {
   home: require('../../assets/doll/heart-3d-amber-light.png'),
@@ -306,7 +320,7 @@ export interface DollBigHeartProps {
 interface HeartFaceProps {
   state: DollPresenceState;
   color: string;
-  /** 深色用原版心体资产，浅色用 -light 版（白底不暗沉）。 */
+  /** 深浅心体本体一致（2026-12-12 晚定），仅散光系数分模式。 */
   isDark: boolean;
   breath: SharedValue<number>;
   missProgress: SharedValue<number>;
@@ -346,13 +360,13 @@ function HeartFace({
         ? 1
         : Math.min(1, (0.62 + 0.38 * gain * brightness.value) * boost);
     const cross = isCurrent ? transition.value : 1 - transition.value;
-    // 呼吸大小动态变化（真机反馈固定大小）：随同一呼吸增益缩放。
+    // 小熊式呼吸：心体基本不动，扩散在光晕层。
     return {
       opacity: body * cross,
       transform: [
         {
           scale:
-            (0.96 + 0.07 * gain) *
+            dollHeartBodyScaleAt(gain) *
             (state === 'sleep' ? 0.84 : 1) *
             (state === 'dnd' ? 1 : 1 + 0.1 * (boost - 1) * 2),
         },
@@ -376,7 +390,7 @@ function HeartFace({
       transform: [
         {
           scale:
-            (0.96 + 0.07 * gain) *
+            dollHeartGlowScaleAt(gain) *
             (state === 'sleep' ? 0.84 : 1) *
             1.16 *
             (state === 'dnd' ? 1 : 1 + 0.1 * (boost - 1) * 2),
@@ -506,7 +520,12 @@ function ScatterLayer({
       state === 'dnd' ? 1 : patBrightnessBoostAt(patProgress.value);
     return {
       opacity: Math.min(1, ambience + pat * 1.5),
-      transform: [{ scale: 1 + 0.35 * (boost - 1) * 2 }],
+      transform: [
+        {
+          scale:
+            dollHeartGlowScaleAt(gain) * (1 + 0.35 * (boost - 1) * 2),
+        },
+      ],
     };
   });
 

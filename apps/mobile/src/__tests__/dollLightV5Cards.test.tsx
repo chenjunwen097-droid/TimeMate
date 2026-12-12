@@ -22,6 +22,7 @@ import {
   DOLL_UNIFIED_BREATH_PERIOD_SECONDS,
   isDollPresencePressable,
 } from '@/doll/protocol';
+import { DOLL_GLOW_COLORS } from '@/doll/coreColors';
 import { DollProvider } from '@/doll/DollProvider';
 import { ThemeProvider } from '@/theme/ThemeContext';
 import { DARK_THEME, LIGHT_THEME } from '@/theme/themeTokens';
@@ -272,7 +273,7 @@ describe('票03 灯语页卡片行为', () => {
     }
   });
 
-  it('灯点：守夜无光（双层光晕 0、黑芯保留），其余为双层光团染说明书色', async () => {
+  it('灯点：守夜无光（双层光晕 0、黑芯保留），其余为双层光团染增艳色', async () => {
     const view = await renderScreen();
     for (const layer of ['halo', 'core']) {
       const dndGlow = StyleSheet.flatten(
@@ -284,12 +285,16 @@ describe('票03 灯语页卡片行为', () => {
       view.getByTestId('doll-dot-dnd-black-core').props.style,
     ) as { backgroundColor?: unknown };
     expect(dndCore.backgroundColor).toBe('#000000');
-    for (const [state, hex] of Object.entries(EXPECTED_LIGHTS)) {
-      // 无实心芯：内核光晕图 tintColor 为说明书色。
+    for (const state of Object.keys(EXPECTED_LIGHTS)) {
+      // 无实心芯：芯层光晕图 tintColor 为增艳色（2026-12-12
+      // 小熊式深浅统一，coreColors 单一事实源；说明书色表本身
+      // 仍由上面 dollLights 断言守卫）。
       const coreImage = StyleSheet.flatten(
         view.getByTestId(`doll-dot-${state}-core-image`).props.style,
       ) as { tintColor?: unknown };
-      expect(coreImage.tintColor).toBe(hex);
+      expect(coreImage.tintColor).toBe(
+        DOLL_GLOW_COLORS.dark[state as keyof typeof EXPECTED_LIGHTS],
+      );
       const glow = StyleSheet.flatten(
         view.getByTestId(`doll-dot-${state}-halo`).props.style,
       ) as { opacity?: number };

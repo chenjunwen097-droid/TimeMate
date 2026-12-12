@@ -578,17 +578,17 @@ describe('票05 首页胶囊各态', () => {
     dot: string;
     side: 'left' | 'right';
   }[] = [
-    { name: '在家', initial: { myState: 'home' }, text: '你·在家', side: 'right', dot: '#FFB067' },
-    { name: '出门', initial: { myState: 'out' }, text: '你·出门', side: 'right', dot: '#6FCB9A' },
-    { name: '睡前', initial: { myState: 'presleep' }, text: '你·睡前', side: 'right', dot: '#7C9FD6' },
-    { name: '入睡', initial: { myState: 'sleep' }, text: '你·入睡', side: 'right', dot: '#FFB067' },
+    { name: '在家', initial: { myState: 'home' }, text: '你·在家', side: 'right', dot: '#FF9E45' },
+    { name: '出门', initial: { myState: 'out' }, text: '你·出门', side: 'right', dot: '#3ED598' },
+    { name: '睡前', initial: { myState: 'presleep' }, text: '你·睡前', side: 'right', dot: '#5E9BEA' },
+    { name: '入睡', initial: { myState: 'sleep' }, text: '你·入睡', side: 'right', dot: '#FF9E45' },
     {
       name: '守夜黑点',
       initial: { myState: 'sleep', myDnd: true },
       text: '你·守夜', side: 'right',
       dot: '#000000',
     },
-    { name: '待配对', initial: { myState: null }, text: '你·待配对', side: 'right', dot: '#FFB067' },
+    { name: '待配对', initial: { myState: null }, text: '你·待配对', side: 'right', dot: '#FF9E45' },
     {
       name: '想念双脉',
       initial: {
@@ -596,7 +596,7 @@ describe('票05 首页胶囊各态', () => {
         incomingMiss: { id: 'm1', receivedAtMs: Date.now() },
       },
       text: 'TA·想念', side: 'left',
-      dot: '#FF9AB0',
+      dot: '#FF7D9C',
     },
   ];
 
