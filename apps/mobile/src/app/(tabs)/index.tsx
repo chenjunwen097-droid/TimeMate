@@ -32,6 +32,7 @@ import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import { TimeMateBrandMark } from '@/components/TimeMateBrandMark';
 import { GlassSurface } from '@/components/ui/GlassSurface';
 import { DollGlowDot } from '@/doll/DollGlowDot';
+import { dollDotColors } from '@/doll/coreColors';
 import { useDoll } from '@/doll/DollProvider';
 import type { DollPresenceState } from '@/doll/protocol';
 import type { TimeMateTheme } from '@/theme/themeTokens';
@@ -223,6 +224,7 @@ function DollStatusPill({
           testID={dotTestID}
           state={state}
           color={color}
+          {...dollDotColors(theme.mode === 'dark', state)}
           size={18}
           glowSize={46}
           coreBorderColor={coreBorderColor}

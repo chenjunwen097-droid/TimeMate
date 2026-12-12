@@ -223,8 +223,15 @@ function GlowLayer({
 
 export interface DollGlowDotProps {
   state: DollPresenceState;
-  /** 状态色（theme.dollLights[state]）。 */
+  /** 状态色（theme.dollLights[state]），外环光晕用。 */
   color: string;
+  /**
+   * 内核色 = 爱心中心色（coreColors 单一事实源，与大爱心中心
+   * 同色）；不传回退状态色向暖白提亮。
+   */
+  coreColor?: string;
+  /** 芯层增艳色（coreColors）；不传用状态色。 */
+  glowColor?: string;
   /** 布局占位边长（默认 30，灯语页状态卡）。 */
   size?: number;
   /** 外环光晕直径（默认 48；首页胶囊传 40）。 */
@@ -246,6 +253,8 @@ export interface DollGlowDotProps {
 export function DollGlowDot({
   state,
   color,
+  coreColor,
+  glowColor,
   size = 30,
   glowSize = 48,
   breath: breathProp,
@@ -285,7 +294,7 @@ export function DollGlowDot({
 
   const coreSize = Math.round(glowSize * 0.72);
   const kernelSize = Math.round(glowSize * 0.44);
-  const kernelColor = brighten(color, 0.45);
+  const kernelColor = coreColor ?? brighten(color, 0.45);
 
   return (
     <View
@@ -311,7 +320,7 @@ export function DollGlowDot({
         testID={`${baseTestID}-core`}
         wrapSize={size}
         size={coreSize}
-        color={color}
+        color={glowColor ?? color}
         webCenterAlpha={1}
         webMidAlpha={0.5}
         blurPx={Math.round(glowSize * 0.11)}

@@ -17,6 +17,7 @@ import { GlassCard } from '@/components/ui/GlassCard';
 import { useDollBreathClock } from '@/doll/breathClock';
 import { DollBigHeart, PAT_SCATTER_DURATION_MS } from '@/doll/DollBigHeart';
 import { DollGlowDot } from '@/doll/DollGlowDot';
+import { dollDotColors } from '@/doll/coreColors';
 import { useDoll } from '@/doll/DollProvider';
 import {
   DOLL_MISS_EVENT_DURATION_MS,
@@ -405,6 +406,7 @@ export default function DollLightScreen() {
                   testID={`doll-dot-${item.state}`}
                   state={item.state}
                   color={stateColor}
+                  {...dollDotColors(isDark, item.state)}
                   breath={breath}
                   missProgress={missProgress}
                   brightness={brightnessShared}

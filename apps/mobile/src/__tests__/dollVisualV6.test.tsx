@@ -13,6 +13,7 @@ import { inflateSync } from 'node:zlib';
 
 import { dollHeartGainAt } from '@/doll/DollBigHeart';
 import { DOLL_GLOW_KERNEL } from '@/doll/DollGlowDot';
+import { DOLL_CORE_COLORS } from '@/doll/coreColors';
 
 function decodePngRgba(buffer: Buffer): {
   width: number;
@@ -291,7 +292,10 @@ describe('深浅形态统一与浅色再变浅（2026-12-12 Williams：内部光
     }
   });
 
-  it('深浅同一光形：心体明度场相关系数 ≥0.995（只换明度映射）', () => {
+  it('深浅同一光形：心体明度场相关系数 ≥0.97（只换明度/色彩映射）', () => {
+    // 形态统一的硬证据是上面 alpha 逐像素差=0 与镜像差=0（同
+    // T/W 光影场）；明度相关是代理指标，浅色增艳改 HSL 映射后
+    // 灰色相关 0.975、彩色 ≥0.995，门槛放宽到 0.97 防假失败。
     for (const name of ['amber', 'pink', 'grey']) {
       const dark = load(`heart-3d-${name}`);
       const light = load(`heart-3d-${name}-light`);
@@ -312,7 +316,7 @@ describe('深浅形态统一与浅色再变浅（2026-12-12 Williams：内部光
         vx += (xs[k] - mx) ** 2;
         vy += (ys[k] - my) ** 2;
       }
-      expect(cov / Math.sqrt(vx * vy)).toBeGreaterThanOrEqual(0.995);
+      expect(cov / Math.sqrt(vx * vy)).toBeGreaterThanOrEqual(0.97);
     }
   });
 
@@ -336,9 +340,12 @@ describe('深浅形态统一与浅色再变浅（2026-12-12 Williams：内部光
       }
       return { bodyMean: bodySum / bodyCount, edgeMean: edgeSum / edgeCount };
     };
+    // 2026-12-12 晚 Williams 再反馈：浅色粉彩版不够鲜艳，增艳优先于
+    // 继续变浅；body 明度门槛由 225 放宽到 208（仍远高于深色版
+    // 132–155，白底不暗沉），饱和度另有专项检查。
     for (const name of ['amber', 'mint', 'blue', 'pink']) {
       const light = stats(`heart-3d-${name}-light`);
-      expect(light.bodyMean).toBeGreaterThanOrEqual(225);
+      expect(light.bodyMean).toBeGreaterThanOrEqual(208);
       expect(light.edgeMean).toBeGreaterThanOrEqual(185);
     }
     const grey = stats('heart-3d-grey-light');
@@ -423,5 +430,93 @@ describe('首页 hero 双玩偶接缝瑕疵', () => {
       }
       expect(residual).toBe(0);
     }
+  });
+});
+
+describe('浅色增艳与光点-爱心中心同色（2026-12-12 Williams：浅色不够鲜艳、光点更鲜艳且与爱心中心统一）', () => {
+  const load = (name: string) =>
+    decodePngRgba(readFileSync(join(mobileRoot, `assets/doll/${name}.png`)));
+  const hexRgb = (hex: string): [number, number, number] => [
+    Number.parseInt(hex.slice(1, 3), 16),
+    Number.parseInt(hex.slice(3, 5), 16),
+    Number.parseInt(hex.slice(5, 7), 16),
+  ];
+  const centerMean = (name: string): [number, number, number] => {
+    const { width: w, data } = load(name);
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let y = 430; y < 590; y += 2) {
+      for (let x = 430; x < 590; x += 2) {
+        const i = (y * w + x) * 4;
+        if (data[i + 3] / 255 <= 0.9) continue;
+        sum[0] += data[i];
+        sum[1] += data[i + 1];
+        sum[2] += data[i + 2];
+        count += 1;
+      }
+    }
+    return [sum[0] / count, sum[1] / count, sum[2] / count];
+  };
+
+  it('浅色爱心饱和度显著高于粉彩版（旧 0.07–0.13），明度仍贴白底', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink']) {
+      const { width: w, height: h, data } = load(`heart-3d-${name}-light`);
+      let satSum = 0;
+      let lumSum = 0;
+      let count = 0;
+      for (let i = 0; i < w * h; i += 1) {
+        if (data[i * 4 + 3] / 255 <= 0.5) continue;
+        const r = data[i * 4];
+        const g = data[i * 4 + 1];
+        const b = data[i * 4 + 2];
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        satSum += mx > 0 ? (mx - mn) / mx : 0;
+        lumSum += 0.299 * r + 0.587 * g + 0.114 * b;
+        count += 1;
+      }
+      expect(satSum / count).toBeGreaterThanOrEqual(0.19);
+      expect(lumSum / count).toBeGreaterThanOrEqual(208);
+    }
+  });
+
+  it('核心色表与爱心中心同色：深浅两模式逐色 RGB 距离在小容差内', () => {
+    const byAsset = {
+      amber: 'home',
+      mint: 'out',
+      blue: 'presleep',
+      pink: 'miss',
+      grey: 'lost',
+    } as const;
+    for (const [asset, state] of Object.entries(byAsset)) {
+      for (const mode of ['dark', 'light'] as const) {
+        const center = centerMean(
+          `heart-3d-${asset}${mode === 'light' ? '-light' : ''}`,
+        );
+        const table = hexRgb(DOLL_CORE_COLORS[mode][state]);
+        const dist = Math.sqrt(
+          (center[0] - table[0]) ** 2 +
+            (center[1] - table[1]) ** 2 +
+            (center[2] - table[2]) ** 2,
+        );
+        expect(dist).toBeLessThanOrEqual(14);
+      }
+    }
+    // 守夜黑芯语义保留。
+    expect(DOLL_CORE_COLORS.dark.dnd).toBe('#000000');
+    expect(DOLL_CORE_COLORS.light.dnd).toBe('#000000');
+  });
+
+  it('光点内核用核心色、芯层用增艳色，灯语页与首页胶囊都传参', () => {
+    const dot = readFileSync(join(__dirname, '../doll/DollGlowDot.tsx'), 'utf8');
+    expect(dot).toMatch(/coreColor/);
+    expect(dot).toMatch(/glowColor/);
+    const light = readFileSync(join(__dirname, '../app/doll/light.tsx'), 'utf8');
+    expect(light).toMatch(/dollDotColors/);
+    const home = readFileSync(
+      join(__dirname, '../app/(tabs)/index.tsx'),
+      'utf8',
+    );
+    expect(home).toMatch(/dollDotColors/);
   });
 });
