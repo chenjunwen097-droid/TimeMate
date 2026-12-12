@@ -503,7 +503,7 @@ export default function MaMaiChatScreen() {
           <BackButton onPress={() => router.back()} />
           <View style={styles.identity}>
             <View style={styles.mamaiAvatar}>
-              <MaMaiAvatar size={40} />
+              <MaMaiAvatar size={40} frameless />
               <View style={styles.onlineDot} />
             </View>
             <View>
@@ -557,12 +557,6 @@ export default function MaMaiChatScreen() {
           </View>
         </View>
 
-        <View style={styles.privateBanner}>
-          <Ionicons name="lock-closed-outline" size={14} color={theme.text.accent} />
-          <Text style={styles.privateText}>
-            这段聊天只对你自己可见，不会自动通知{partnerName}
-          </Text>
-        </View>
         </View>
 
         {view === 'preferences' && mamaiTransport ? (
@@ -612,7 +606,7 @@ export default function MaMaiChatScreen() {
                   {streamingReply !== null ? (
                     <View style={styles.mamaiBlock}>
                       <View style={styles.mamaiSenderRow}>
-                        <MaMaiAvatar size={18} />
+                        <MaMaiAvatar size={18} frameless />
                         <Text style={styles.mamaiSenderName}>麦麦</Text>
                       </View>
                       <View style={[styles.bubble, styles.mamaiBubble]}>
@@ -661,7 +655,7 @@ export default function MaMaiChatScreen() {
                       {!mine ? (
                         <View style={styles.mamaiBlock}>
                           <View style={styles.mamaiSenderRow}>
-                            <MaMaiAvatar size={18} />
+                            <MaMaiAvatar size={18} frameless />
                             <Text style={styles.mamaiSenderName}>麦麦</Text>
                           </View>
                           <View style={[styles.bubble, styles.mamaiBubble]}>
@@ -829,7 +823,7 @@ export default function MaMaiChatScreen() {
                     style={styles.mamaiBlock}
                   >
                     <View style={styles.mamaiSenderRow}>
-                      <MaMaiAvatar size={18} />
+                      <MaMaiAvatar size={18} frameless />
                       <Text style={styles.mamaiSenderName}>麦麦</Text>
                     </View>
                     <View
@@ -1078,24 +1072,6 @@ const createStyles = (colors: ThemeColors, isDark: boolean, theme: TimeMateTheme
     color: colors.inkSoft,
     fontFamily: fonts.body,
     fontSize: 10,
-  },
-  privateBanner: {
-    // P4：隐私声明横幅归入 L1 静谧条：均匀玻璃底 + 细边，无高亮光团。
-    minHeight: 38,
-    marginHorizontal: spacing.x4,
-    borderRadius: 12,
-    paddingHorizontal: spacing.x3,
-    backgroundColor: theme.surface.l1,
-    borderWidth: 1,
-    borderColor: theme.border.subtle,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x2,
-  },
-  privateText: {
-    color: theme.text.accent,
-    fontFamily: fonts.body,
-    fontSize: 11,
   },
   preferencesContent: {
     padding: spacing.x4,

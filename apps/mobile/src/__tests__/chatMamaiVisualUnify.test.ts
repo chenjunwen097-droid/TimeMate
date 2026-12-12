@@ -94,11 +94,10 @@ describe('票06 聊天与麦麦视觉统一', () => {
     }
   });
 
-  it('胶囊按钮/隐私横幅/输入框/2×2 卡片统一 L1（surface.l1 + border.subtle）', () => {
+  it('胶囊按钮/输入框/2×2 卡片统一 L1（surface.l1 + border.subtle）', () => {
     const l1Styles: [string, string][] = [
       [CONVERSATION, 'headerButton'],
       [MAMAI, 'headerPill'],
-      [MAMAI, 'privateBanner'],
       [COMPOSER, 'composerShell'],
       [COMPOSER, 'addAction'],
     ];
