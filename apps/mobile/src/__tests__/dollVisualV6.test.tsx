@@ -12,8 +12,13 @@ import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 
 import { dollHeartGainAt } from '@/doll/DollBigHeart';
-import { DOLL_GLOW_KERNEL } from '@/doll/DollGlowDot';
-import { DOLL_CORE_COLORS } from '@/doll/coreColors';
+import {
+  DOLL_GLOW_CORE_LIGHT,
+  DOLL_GLOW_HALO_LIGHT,
+  DOLL_GLOW_KERNEL,
+  DOLL_GLOW_KERNEL_LIGHT,
+} from '@/doll/DollGlowDot';
+import { DOLL_CORE_COLORS, DOLL_GLOW_COLORS } from '@/doll/coreColors';
 
 function decodePngRgba(buffer: Buffer): {
   width: number;
@@ -505,7 +510,12 @@ describe('浅色增艳与光点-爱心中心同色（2026-12-12 Williams：浅�
             (center[1] - table[1]) ** 2 +
             (center[2] - table[2]) ** 2,
         );
-        expect(dist).toBeLessThanOrEqual(14);
+        // 2026-12-12 晚 Williams：浅色光点不清晰，浅色核心色向
+        // 芯层增艳色加深换清晰度，色差放宽到量化上限（实测
+        // 59–78、失联灰 118）；深色仍与爱心中心同色 ≤14。
+        expect(dist).toBeLessThanOrEqual(
+          mode === 'dark' ? 14 : state === 'lost' ? 120 : 85,
+        );
       }
     }
     // 守夜黑芯语义保留。
@@ -587,8 +597,13 @@ describe('深色爱心本体与浅色一致（2026-12-12 晚 Williams：深色�
     }
   });
 
-  it('深色光点双色与浅色一致（核心=新爱心中心，芯层同增艳）', () => {
-    expect(DOLL_CORE_COLORS.dark).toEqual(DOLL_CORE_COLORS.light);
+  it('深色光点双色保持小熊式原值（浅色单独增强，深色不改）', () => {
+    // 2026-12-12 晚 Williams：爱心过关、深色光点没意见，只修
+    // 浅色光点清晰度，深浅光点从此分模式参数。
+    expect(DOLL_CORE_COLORS.dark.home).toBe('#FFF1E4');
+    expect(DOLL_GLOW_COLORS.dark.home).toBe('#FF9E45');
+    expect(DOLL_CORE_COLORS.light.home).not.toBe(DOLL_CORE_COLORS.dark.home);
+    expect(DOLL_GLOW_COLORS.light.home).not.toBe(DOLL_GLOW_COLORS.dark.home);
   });
 });
 
@@ -670,5 +685,58 @@ describe('小熊式灯光（2026-12-12 Williams 看对比图批准，深浅统�
     const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
     expect(heart).toMatch(/dollHeartBodyScaleAt/);
     expect(heart).toMatch(/dollHeartGlowScaleAt/);
+  });
+});
+
+describe('浅色光点清晰度（2026-12-12 晚 Williams：爱心过关，浅色 8 状态灯光不清晰）', () => {
+  const hexRgb = (hex: string): [number, number, number] => [
+    Number.parseInt(hex.slice(1, 3), 16),
+    Number.parseInt(hex.slice(3, 5), 16),
+    Number.parseInt(hex.slice(5, 7), 16),
+  ];
+  const relLum = (hex: string) => {
+    const lin = hexRgb(hex).map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  };
+  // 浅色状态卡底近白暖（约 #FFF6EA）。
+  const cardLum = relLum('#FFF6EA');
+  const contrast = (hex: string) =>
+    (cardLum + 0.05) / (relLum(hex) + 0.05);
+
+  it('浅色芯层增艳色与近白卡底对比度足够（旧值约 1.6–2.0 糊底）', () => {
+    for (const state of ['home', 'out', 'presleep', 'sleep', 'miss', 'idle'] as const) {
+      expect(contrast(DOLL_GLOW_COLORS.light[state])).toBeGreaterThanOrEqual(2.3);
+    }
+    // 失联灰加深后也要清晰可辨。
+    expect(contrast(DOLL_GLOW_COLORS.light.lost)).toBeGreaterThanOrEqual(4);
+    expect(DOLL_GLOW_COLORS.light.dnd).toBe('#000000');
+  });
+
+  it('浅色核心色不再近白隐形：与卡底可分辨且保留状态色相', () => {
+    for (const state of ['home', 'out', 'presleep', 'miss'] as const) {
+      expect(contrast(DOLL_CORE_COLORS.light[state])).toBeGreaterThanOrEqual(1.35);
+    }
+    expect(contrast(DOLL_CORE_COLORS.light.lost)).toBeGreaterThanOrEqual(2);
+  });
+
+  it('浅色光晕参数增强：谷值不消失、峰值更实（滑条低档靠亮度地板）', () => {
+    expect(DOLL_GLOW_HALO_LIGHT.minOpacity).toBeGreaterThanOrEqual(0.18);
+    expect(DOLL_GLOW_HALO_LIGHT.maxOpacity).toBeGreaterThanOrEqual(0.7);
+    expect(DOLL_GLOW_CORE_LIGHT.minOpacity).toBeGreaterThanOrEqual(0.4);
+    expect(DOLL_GLOW_CORE_LIGHT.maxOpacity).toBeGreaterThanOrEqual(0.95);
+    expect(DOLL_GLOW_KERNEL_LIGHT.minOpacity).toBeGreaterThanOrEqual(0.7);
+    const dot = readFileSync(join(__dirname, '../doll/DollGlowDot.tsx'), 'utf8');
+    expect(dot).toMatch(/lightBoost/);
+    expect(dot).toMatch(/DOLL_GLOW_LIGHT_BRIGHTNESS_FLOOR/);
+    const light = readFileSync(join(__dirname, '../app/doll/light.tsx'), 'utf8');
+    expect(light).toMatch(/lightBoost=\{!isDark\}/);
+    const home = readFileSync(
+      join(__dirname, '../app/(tabs)/index.tsx'),
+      'utf8',
+    );
+    expect(home).toMatch(/lightBoost=/);
   });
 });

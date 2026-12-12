@@ -225,6 +225,7 @@ function DollStatusPill({
           state={state}
           color={color}
           {...dollDotColors(theme.mode === 'dark', state)}
+          lightBoost={theme.mode !== 'dark'}
           size={18}
           glowSize={46}
           coreBorderColor={coreBorderColor}

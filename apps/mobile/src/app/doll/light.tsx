@@ -412,6 +412,7 @@ export default function DollLightScreen() {
                     state={item.state}
                     color={stateColor}
                     {...dollDotColors(isDark, item.state)}
+                    lightBoost={!isDark}
                     breath={breath}
                     missProgress={missProgress}
                     brightness={brightnessShared}

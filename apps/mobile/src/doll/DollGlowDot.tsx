@@ -72,6 +72,36 @@ export const DOLL_GLOW_KERNEL = {
   maxScale: 1.08,
 } as const;
 
+/**
+ * 浅色模式光点增强（2026-12-12 晚 Williams：爱心过关，浅色
+ * 8 状态灯光不清晰）。近白核贴近白底隐形、呼吸谷值光晕消失，
+ * 故浅色单独抬谷值/峰值不透明度、加大芯层与内核、加状态色
+ * 微描边环定形；深色参数保持原值不改。
+ */
+export const DOLL_GLOW_HALO_LIGHT = {
+  minOpacity: 0.2,
+  maxOpacity: 0.72,
+  minScale: 0.74,
+  maxScale: 1.16,
+} as const;
+
+export const DOLL_GLOW_CORE_LIGHT = {
+  minOpacity: 0.42,
+  maxOpacity: 0.98,
+  minScale: 0.82,
+  maxScale: 1.08,
+} as const;
+
+export const DOLL_GLOW_KERNEL_LIGHT = {
+  minOpacity: 0.75,
+  maxOpacity: 1,
+  minScale: 0.88,
+  maxScale: 1.1,
+} as const;
+
+/** 浅色光点亮度地板：滑条低档（约 30%）时光点仍可辨认状态。 */
+export const DOLL_GLOW_LIGHT_BRIGHTNESS_FLOOR = 0.55;
+
 /** 失联弱光系数：灰光比正常态弱一档（说明书 lost 散点弱光）。 */
 const LOST_GLOW_FACTOR = 0.6;
 
@@ -146,6 +176,8 @@ interface GlowLayerProps {
   spec: GlowLayerSpec;
   /** 原生资产（默认柔光晕；亮核层传 glow-dot）。 */
   asset?: number;
+  /** 浅色增强：亮度地板，滑条低档光点不消失。 */
+  lightBoost?: boolean;
   state: DollPresenceState;
   breath: SharedValue<number>;
   missProgress: SharedValue<number>;
@@ -162,6 +194,7 @@ function GlowLayer({
   blurPx,
   spec,
   asset,
+  lightBoost,
   state,
   breath,
   missProgress,
@@ -174,11 +207,14 @@ function GlowLayer({
     const gain = dollGlowGainAt(state, breath.value, missProgress.value);
     const t = glowProgressAt(gain);
     const weak = state === 'lost' ? LOST_GLOW_FACTOR : 1;
+    const effectiveBrightness = lightBoost
+      ? Math.max(brightness.value, DOLL_GLOW_LIGHT_BRIGHTNESS_FLOOR)
+      : brightness.value;
     return {
       opacity:
         (spec.minOpacity + (spec.maxOpacity - spec.minOpacity) * t) *
         weak *
-        brightness.value,
+        effectiveBrightness,
       transform: [
         { scale: spec.minScale + (spec.maxScale - spec.minScale) * t },
       ],
@@ -223,6 +259,8 @@ function GlowLayer({
 
 export interface DollGlowDotProps {
   state: DollPresenceState;
+  /** 浅色模式增强清晰度（参数/尺寸/描边环/亮度地板）；深色不传。 */
+  lightBoost?: boolean;
   /** 状态色（theme.dollLights[state]），外环光晕用。 */
   color: string;
   /**
@@ -252,6 +290,7 @@ export interface DollGlowDotProps {
 
 export function DollGlowDot({
   state,
+  lightBoost,
   color,
   coreColor,
   glowColor,
@@ -292,9 +331,10 @@ export function DollGlowDot({
     return () => cancelAnimation(internalMissProgress);
   }, [selfManagedMiss, state, internalMissProgress]);
 
-  const coreSize = Math.round(glowSize * 0.72);
-  const kernelSize = Math.round(glowSize * 0.44);
+  const coreSize = Math.round(glowSize * (lightBoost ? 0.82 : 0.72));
+  const kernelSize = Math.round(glowSize * (lightBoost ? 0.52 : 0.44));
   const kernelColor = coreColor ?? brighten(color, 0.45);
+  const ringSize = Math.round(glowSize * 0.58);
 
   return (
     <View
@@ -310,7 +350,8 @@ export function DollGlowDot({
         webCenterAlpha={0.75}
         webMidAlpha={0.32}
         blurPx={Math.round(glowSize * 0.16)}
-        spec={DOLL_GLOW_HALO}
+        spec={lightBoost ? DOLL_GLOW_HALO_LIGHT : DOLL_GLOW_HALO}
+        lightBoost={lightBoost}
         state={state}
         breath={breath}
         missProgress={missProgress}
@@ -324,7 +365,8 @@ export function DollGlowDot({
         webCenterAlpha={1}
         webMidAlpha={0.5}
         blurPx={Math.round(glowSize * 0.11)}
-        spec={DOLL_GLOW_CORE}
+        spec={lightBoost ? DOLL_GLOW_CORE_LIGHT : DOLL_GLOW_CORE}
+        lightBoost={lightBoost}
         state={state}
         breath={breath}
         missProgress={missProgress}
@@ -349,21 +391,41 @@ export function DollGlowDot({
           ]}
         />
       ) : (
-        <GlowLayer
-          testID={`${baseTestID}-kernel`}
-          wrapSize={size}
-          size={kernelSize}
-          color={kernelColor}
-          webCenterAlpha={1}
-          webMidAlpha={0.8}
-          blurPx={1}
-          spec={DOLL_GLOW_KERNEL}
-          asset={GLOW_DOT}
-          state={state}
-          breath={breath}
-          missProgress={missProgress}
-          brightness={brightness}
-        />
+        <>
+          <GlowLayer
+            testID={`${baseTestID}-kernel`}
+            wrapSize={size}
+            size={kernelSize}
+            color={kernelColor}
+            webCenterAlpha={1}
+            webMidAlpha={0.8}
+            blurPx={1}
+            spec={lightBoost ? DOLL_GLOW_KERNEL_LIGHT : DOLL_GLOW_KERNEL}
+            lightBoost={lightBoost}
+            asset={GLOW_DOT}
+            state={state}
+            breath={breath}
+            missProgress={missProgress}
+            brightness={brightness}
+          />
+          {lightBoost ? (
+            // 浅色状态色微描边环：给光团定形，贴近白底不糊边。
+            <View
+              testID={`${baseTestID}-light-ring`}
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                width: ringSize,
+                height: ringSize,
+                borderRadius: ringSize / 2,
+                borderWidth: 1.5,
+                borderColor: toRgba(glowColor ?? color, 0.5),
+                left: (size - ringSize) / 2,
+                top: (size - ringSize) / 2,
+              }}
+            />
+          ) : null}
+        </>
       )}
     </View>
   );

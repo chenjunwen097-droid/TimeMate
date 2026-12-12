@@ -11,8 +11,11 @@
  *
  * 2026-12-12 晚 Williams 定小熊式灯光（看对比图批准）：核心
  * 近白、状态色在边缘带、光晕溢出轮廓扩散，深浅同一套资产
- * 字节一致，双色表统一。保留 dark/light 两键是为将来深色
- * 单独微调留口，现值必须相等（像素检查守卫）。
+ * 字节一致。随后 Williams 反馈爱心过关、浅色 8 状态光点不
+ * 清晰（近白核贴近白底隐形）：浅色光点单独增强——核心色向
+ * 芯层增艳色加深（与爱心中心色差实测 59–79、失联灰 118，
+ * 清晰优先）、芯层增艳色再加深增饱和；深色双色保持小熊式
+ * 原值不改。爱心本体深浅统一不动。
  */
 import type { DollPresenceState } from './protocol';
 
@@ -30,14 +33,16 @@ export const DOLL_CORE_COLORS: Record<
     idle: '#FFF1E4',
     dnd: '#000000',
   },
+  // 浅色核心色 = 爱心中心色向浅色芯层色混合约 30–35%（失联
+  // 55%），贴近白底可分辨；与爱心中心色差见文件头说明。
   light: {
-    home: '#FFF1E4',
-    out: '#E3F9F0',
-    presleep: '#E8F0FC',
-    sleep: '#FFF1E4',
-    miss: '#FFECF1',
-    lost: '#F0F0F0',
-    idle: '#FFF1E4',
+    home: '#FACB9F',
+    out: '#A6E0C7',
+    presleep: '#B5CDF1',
+    sleep: '#FACB9F',
+    miss: '#FDBDCE',
+    lost: '#ACACAC',
+    idle: '#FACB9F',
     dnd: '#000000',
   },
 };
@@ -56,14 +61,16 @@ export const DOLL_GLOW_COLORS: Record<
     idle: '#FF9E45',
     dnd: '#000000',
   },
+  // 浅色芯层加深增饱和：与近白卡底对比度 ≥2.3（旧值约
+  // 1.6–2.0 糊底），失联灰加深到清晰可辨。
   light: {
-    home: '#FF9E45',
-    out: '#3ED598',
-    presleep: '#5E9BEA',
-    sleep: '#FF9E45',
-    miss: '#FF7D9C',
-    lost: '#9A9A9A',
-    idle: '#FF9E45',
+    home: '#F0831F',
+    out: '#17A668',
+    presleep: '#3E7CD6',
+    sleep: '#F0831F',
+    miss: '#F94F7C',
+    lost: '#5F5F5F',
+    idle: '#F0831F',
     dnd: '#000000',
   },
 };
