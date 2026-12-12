@@ -6,7 +6,7 @@ from uuid import uuid4
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.ai.verifier import validate_safe_output
+from app.ai.verifier import sanitize_summary, validate_safe_output
 from app.models.monitoring import RelationshipEvaluation, UserPrivateMemory
 
 MAX_PRIVATE_MEMORIES = 15
@@ -268,7 +268,11 @@ class MemoryManager:
         if not rows:
             return None
         lines = [
-            f"[{row.state}] {row.rolling_summary.strip()[:120]}"
+            f"[{row.state}] "
+            + sanitize_summary(
+                row.rolling_summary.strip()[:120],
+                fallback="近期授权沟通整体平稳，双方保持了双向互动。",
+            )
             for row in reversed(rows)
             if row.rolling_summary.strip()
         ]

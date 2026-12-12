@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.ai.harness import MaMaiHarness
 from app.ai.memory import L3_RETENTION_TTL, MemoryManager
 from app.ai.skills import SAFETY_SUPPORT_MESSAGE
+from app.ai.verifier import sanitize_summary
 from app.errors import APIError
 from app.models import (
     AssistantEpisode,
@@ -94,19 +95,20 @@ class MonitoringService:
 
         now = as_utc(self.clock())
 
-        # Stage L0 / L0.5: Safety fast-path (ADR-0003) bypasses 5-round cadence privately.
-        if verify_safety_event(message.content, router=self.harness.router):
-            self._append_system_card(
-                user_id=message.sender_id,
-                content=SAFETY_SUPPORT_MESSAGE,
-                metadata={
-                    "card_type": "safety_support",
-                    "skill_used": "safety-support",
-                    "safety_triggered": True,
-                    "source_message_id": message.id,
-                },
-                now=now,
+        # Stage L0 / L0.5: Safety fast-path (ADR-0003) bypasses 5-round cadence
+        # privately, covering text plus any already-persisted transcript/caption.
+        meta = message.message_metadata
+        combined = "\n".join(
+            part
+            for part in (
+                message.content,
+                str(meta.get("transcript") or ""),
+                str(meta.get("caption") or ""),
             )
+            if part.strip()
+        )
+        if verify_safety_event(combined, router=self.harness.router):
+            self._append_safety_card_once(message=message, now=now)
             self.session.commit()
             return None
 
@@ -163,7 +165,10 @@ class MonitoringService:
             state=sentinel_result.state,
             confidence=sentinel_result.confidence,
             signals=sentinel_result.signals,
-            rolling_summary=sentinel_result.rolling_summary,
+            rolling_summary=sanitize_summary(
+                sentinel_result.rolling_summary,
+                fallback="近期授权沟通整体平稳，双方保持了双向互动。",
+            ),
             should_notify=notify,
             notified_at=now if notify else None,
             window_start_at=window.window_start_at,
@@ -215,6 +220,70 @@ class MonitoringService:
                 },
             )
         return evaluation
+
+    def on_multimodal_metadata_persisted(
+        self,
+        message_id: str,
+        *,
+        text: str,
+        source: str,
+    ) -> bool:
+        """Re-run the Safety Event gate when lazy transcription or image
+        captioning first persists metadata (ADR-0020).
+
+        Only under mutual Agent Monitoring Consent and only for messages
+        created after consent activated; Private Vent never reaches here.
+        Returns True when a private safety card was appended (deduped per
+        source message).
+        """
+        if source not in {"transcript", "caption"} or not text.strip():
+            return False
+        message = self.session.get(Message, message_id)
+        if message is None or message.recalled_at is not None:
+            return False
+        couple = self.session.get(Couple, message.couple_id)
+        if couple is None or couple.unlinked_at is not None:
+            return False
+        members = self.session.scalars(
+            select(CoupleMember).where(CoupleMember.couple_id == couple.id)
+        ).all()
+        if len(members) != 2 or any(m.monitoring_consent_at is None for m in members):
+            return False
+        active_since = max(
+            as_utc(m.monitoring_consent_at) for m in members if m.monitoring_consent_at is not None
+        )
+        if as_utc(message.created_at) < active_since:
+            return False
+        if not verify_safety_event(text, router=self.harness.router):
+            return False
+        appended = self._append_safety_card_once(message=message, now=as_utc(self.clock()))
+        if appended:
+            self.session.commit()
+        return appended
+
+    def _append_safety_card_once(self, *, message: Message, now: datetime) -> bool:
+        marker = f'"source_message_id":"{message.id}"'
+        existing = self.session.scalar(
+            select(AssistantMessage.id).where(
+                AssistantMessage.user_id == message.sender_id,
+                AssistantMessage.role == "system_card",
+                AssistantMessage.metadata_json.contains(marker),
+            )
+        )
+        if existing is not None:
+            return False
+        self._append_system_card(
+            user_id=message.sender_id,
+            content=SAFETY_SUPPORT_MESSAGE,
+            metadata={
+                "card_type": "safety_support",
+                "skill_used": "safety-support",
+                "safety_triggered": True,
+                "source_message_id": message.id,
+            },
+            now=now,
+        )
+        return True
 
     def list_evaluations(self, *, user_id: str) -> RelationshipEvaluationListResponse:
         couple, _ = self._require_active_couple(user_id=user_id)

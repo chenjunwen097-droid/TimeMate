@@ -100,7 +100,9 @@ def build_messages(
 
     memory_lines: list[str] = []
     if episode_summary and episode_summary.strip():
-        memory_lines.append(f"前序对话摘要：{episode_summary.strip()[:400]}")
+        memory_lines.append(
+            f"前序对话摘要：{escape_untrusted_delimiters(episode_summary.strip()[:400])}"
+        )
     if memory_items:
         trimmed = [item.strip()[:160] for item in memory_items[:8] if item.strip()]
         if trimmed:

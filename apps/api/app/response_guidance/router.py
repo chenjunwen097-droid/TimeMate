@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request
 
 from app.auth.dependencies import CurrentUser, SessionDependency
+from app.monitoring.service import MonitoringService
 from app.providers.text_analysis import ResponseGuidanceProvider
 from app.response_guidance.schemas import (
     CheckResponseDraftRequest,
@@ -23,11 +24,19 @@ def generate_response_guidance(
     request: Request,
 ) -> ResponseGuidanceResponse:
     provider: ResponseGuidanceProvider = request.app.state.response_guidance_provider
+    monitoring = MonitoringService(
+        session,
+        request.app.state.ai_harness,
+        clock=getattr(request.app.state, "monitoring_clock", None),
+    )
     message, result = ResponseGuidanceService(
         session,
         provider,
         audio_storage=getattr(request.app.state, "private_audio_storage", None),
         speech_provider=getattr(request.app.state, "speech_to_text_provider", None),
+        on_transcript_persisted=lambda mid, text: monitoring.on_multimodal_metadata_persisted(
+            mid, text=text, source="transcript"
+        ),
     ).generate(
         user_id=user.id,
         message_id=message_id,

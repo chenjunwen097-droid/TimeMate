@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -251,6 +252,7 @@ class MessageService:
         message_id: str,
         audio_storage: Any,
         speech_provider: Any,
+        on_transcript_persisted: Callable[[str, str], None] | None = None,
     ) -> str:
         message = self._message_for_member(user_id, message_id)
         if message.recalled_at is not None or message.message_type != "voice":
@@ -306,6 +308,11 @@ class MessageService:
             separators=(",", ":"),
         )
         self.session.commit()
+        if on_transcript_persisted is not None:
+            try:
+                on_transcript_persisted(message.id, text)
+            except Exception:
+                pass
         return text
 
     def _require_membership(self, user_id: str) -> CoupleMember:

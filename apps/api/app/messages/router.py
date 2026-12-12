@@ -382,11 +382,19 @@ def transcribe_voice_message(
     session: SessionDependency,
     request: Request,
 ) -> MessageTranscriptResponse:
+    monitoring = MonitoringService(
+        session,
+        request.app.state.ai_harness,
+        clock=getattr(request.app.state, "monitoring_clock", None),
+    )
     transcript = MessageService(session).transcribe_voice_message(
         user_id=user.id,
         message_id=message_id,
         audio_storage=getattr(request.app.state, "private_audio_storage", None),
         speech_provider=getattr(request.app.state, "speech_to_text_provider", None),
+        on_transcript_persisted=lambda mid, text: monitoring.on_multimodal_metadata_persisted(
+            mid, text=text, source="transcript"
+        ),
     )
     return MessageTranscriptResponse(
         message_id=message_id,

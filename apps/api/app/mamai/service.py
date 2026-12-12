@@ -757,6 +757,8 @@ class MaMaiService:
             return None
         meta["transcript"] = text
         message.metadata_json = self._dump_meta(meta)
+        self.session.flush()
+        self._multimodal_safety_recheck(message.id, text=text, source="transcript")
         return text
 
     def _describe_message_image(self, message: Message) -> str | None:
@@ -774,7 +776,20 @@ class MaMaiService:
             raw_bytes = obj["Body"].read()
         except Exception:
             return None
-        return self.harness.router.describe_image(raw_bytes, safe_type)
+        caption = self.harness.router.describe_image(raw_bytes, safe_type)
+        if caption:
+            self._multimodal_safety_recheck(message.id, text=caption, source="caption")
+        return caption
+
+    def _multimodal_safety_recheck(self, message_id: str, *, text: str, source: str) -> None:
+        try:
+            from app.monitoring.service import MonitoringService
+
+            MonitoringService(
+                self.session, self.harness, clock=self.clock
+            ).on_multimodal_metadata_persisted(message_id, text=text, source=source)
+        except Exception:
+            pass
 
     @staticmethod
     def _episode_selected_context(episode: AssistantEpisode) -> str | None:

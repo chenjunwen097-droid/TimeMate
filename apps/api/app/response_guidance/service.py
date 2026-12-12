@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import select
@@ -21,11 +22,13 @@ class ResponseGuidanceService:
         *,
         audio_storage: Any = None,
         speech_provider: Any = None,
+        on_transcript_persisted: Callable[[str, str], None] | None = None,
     ) -> None:
         self.session = session
         self.provider = provider
         self.audio_storage = audio_storage
         self.speech_provider = speech_provider
+        self.on_transcript_persisted = on_transcript_persisted
 
     def generate(
         self,
@@ -42,6 +45,7 @@ class ResponseGuidanceService:
                     message_id=message_id,
                     audio_storage=self.audio_storage,
                     speech_provider=self.speech_provider,
+                    on_transcript_persisted=self.on_transcript_persisted,
                 )
                 if transcript:
                     received_text = f"[伴侣发来了一条语音消息，转写内容：{transcript}]"

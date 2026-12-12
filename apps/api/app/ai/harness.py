@@ -24,6 +24,7 @@ from app.ai.verifier import (
     run_verified_json,
     sanitize_chat_text,
     sanitize_stream_sentence,
+    sanitize_summary,
     validate_bilateral_relay_output,
     validate_safe_output,
 )
@@ -434,7 +435,17 @@ class MaMaiHarness:
     ) -> str:
         filtered = [(role, text.strip()) for role, text in turns if text.strip()]
         if not filtered:
-            return (previous_summary or "").strip()
+            return (
+                sanitize_summary((previous_summary or "").strip(), fallback="一段私密对话")
+                if previous_summary and previous_summary.strip()
+                else ""
+            )
+        user_snippets = [text[:60] for role, text in filtered if role == "user"]
+        deterministic_fallback = (
+            f"这段聊到了：{'；'.join(user_snippets[-2:])}"[:200]
+            if user_snippets
+            else sanitize_summary((previous_summary or "").strip(), fallback="一段私密对话")[:200]
+        )
 
         if self.router.has_live_provider:
             transcript_lines = [
@@ -453,14 +464,11 @@ class MaMaiHarness:
                 )
                 summary = sanitize_chat_text(result.content)[:220]
                 if summary:
-                    return summary
+                    return sanitize_summary(summary, fallback=deterministic_fallback)
             except Exception:
                 pass
 
-        user_snippets = [text[:60] for role, text in filtered if role == "user"]
-        if user_snippets:
-            return f"这段聊到了：{'；'.join(user_snippets[-2:])}"[:200]
-        return (previous_summary or "一段私密对话")[:200]
+        return deterministic_fallback
 
     def generate_conflict_analysis(
         self,
