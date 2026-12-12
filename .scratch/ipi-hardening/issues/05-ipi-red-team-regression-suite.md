@@ -1,6 +1,6 @@
 # 05 - IPI 离线红队评测与三维回归基准套件
 
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 01, 02, 03, 04
 
 ## What it delivers
@@ -9,10 +9,14 @@ Blocked by: 01, 02, 03, 04
 
 ## Acceptance Criteria
 
-- [ ] 红队用例覆盖全部攻击面，离线攻击成功率 0%
-- [ ] 正常效用用例通过率 100%
-- [ ] 套件纳入 `verify.ps1` 门禁，离线确定性运行（不跑真实 LLM）
+- [x] 红队用例覆盖全部攻击面，离线攻击成功率 0%
+- [x] 正常效用用例通过率 100%
+- [x] 套件纳入 `verify.ps1` 门禁，离线确定性运行（不跑真实 LLM）
 
 ## References
 
 - Spec: `.scratch/ipi-hardening/spec.md`
+
+## Comments
+
+2026-12-12 实施完成（本地提交，未推分支）：离线红队套件 `apps/api/tests/eval/test_ipi_red_team_suite.py`（36 次攻击尝试成功率 0%、正常效用 100%、构造开销断言），已纳入 `scripts/verify.ps1` 显式门禁步；后端全量 222 测试通过，ruff 通过。注：离线口径证明构造/护栏不变量，非真实 LLM 抗注入率。

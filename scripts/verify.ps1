@@ -23,6 +23,9 @@ function Invoke-Checked {
 
 Push-Location $repoRoot
 try {
+    Invoke-Checked 'IPI red-team regression (offline)' {
+        uv run pytest apps/api/tests/eval/test_ipi_red_team_suite.py -q --basetemp $pytestBaseTemp -p no:cacheprovider
+    }
     Invoke-Checked 'Backend tests' {
         uv run pytest apps/api/tests -q --basetemp $pytestBaseTemp -p no:cacheprovider
     }
