@@ -241,6 +241,112 @@ describe('浅色模式爱心资产（2026-12-12 Williams：深色版在白底暗
   });
 });
 
+describe('深浅形态统一与浅色再变浅（2026-12-12 Williams：内部光形不规则、深浅形态不统一、浅色仍太深）', () => {
+  const load = (name: string) =>
+    decodePngRgba(readFileSync(join(mobileRoot, `assets/doll/${name}.png`)));
+  const lumOf = (data: Uint8Array, i: number) =>
+    0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+
+  it('深浅同几何同 alpha：逐像素 alpha 差异为 0', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink', 'grey']) {
+      const dark = load(`heart-3d-${name}`);
+      const light = load(`heart-3d-${name}-light`);
+      expect(light.width).toBe(dark.width);
+      expect(light.height).toBe(dark.height);
+      let maxDiff = 0;
+      for (let i = 0; i < dark.width * dark.height; i += 1) {
+        maxDiff = Math.max(
+          maxDiff,
+          Math.abs(dark.data[i * 4 + 3] - light.data[i * 4 + 3]),
+        );
+      }
+      expect(maxDiff).toBe(0);
+    }
+  });
+
+  it('内部光形左右对称：镜像差均值与 p99 在容差内（深浅五色）', () => {
+    for (const name of ['amber', 'mint', 'blue', 'pink', 'grey']) {
+      for (const suffix of ['', '-light']) {
+        const { width: w, height: h, data } = load(`heart-3d-${name}${suffix}`);
+        const diffs: number[] = [];
+        for (let y = 0; y < h; y += 2) {
+          for (let x = 0; x < w; x += 2) {
+            const i = y * w + x;
+            if (data[i * 4 + 3] / 255 <= 0.5) continue;
+            const j = y * w + (w - 1 - x);
+            diffs.push(
+              (Math.abs(data[i * 4] - data[j * 4]) +
+                Math.abs(data[i * 4 + 1] - data[j * 4 + 1]) +
+                Math.abs(data[i * 4 + 2] - data[j * 4 + 2])) /
+                3,
+            );
+          }
+        }
+        diffs.sort((a, b) => a - b);
+        const mean = diffs.reduce((s, d) => s + d, 0) / diffs.length;
+        const p99 = diffs[Math.floor(diffs.length * 0.99)];
+        expect(mean).toBeLessThanOrEqual(0.6);
+        expect(p99).toBeLessThanOrEqual(4);
+      }
+    }
+  });
+
+  it('深浅同一光形：心体明度场相关系数 ≥0.995（只换明度映射）', () => {
+    for (const name of ['amber', 'pink', 'grey']) {
+      const dark = load(`heart-3d-${name}`);
+      const light = load(`heart-3d-${name}-light`);
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let i = 0; i < dark.width * dark.height; i += 3) {
+        if (dark.data[i * 4 + 3] / 255 <= 0.5) continue;
+        xs.push(lumOf(dark.data, i));
+        ys.push(lumOf(light.data, i));
+      }
+      const mx = xs.reduce((s, v) => s + v, 0) / xs.length;
+      const my = ys.reduce((s, v) => s + v, 0) / ys.length;
+      let cov = 0;
+      let vx = 0;
+      let vy = 0;
+      for (let k = 0; k < xs.length; k += 1) {
+        cov += (xs[k] - mx) * (ys[k] - my);
+        vx += (xs[k] - mx) ** 2;
+        vy += (ys[k] - my) ** 2;
+      }
+      expect(cov / Math.sqrt(vx * vy)).toBeGreaterThanOrEqual(0.995);
+    }
+  });
+
+  it('浅色版粉彩化：整体与边缘明度再抬一截（上一版 body 192–208 仍被嫌深）', () => {
+    const stats = (name: string) => {
+      const { width: w, height: h, data } = load(name);
+      let bodySum = 0;
+      let bodyCount = 0;
+      let edgeSum = 0;
+      let edgeCount = 0;
+      for (let i = 0; i < w * h; i += 1) {
+        const alpha = data[i * 4 + 3] / 255;
+        if (alpha > 0.5) {
+          bodySum += lumOf(data, i);
+          bodyCount += 1;
+        }
+        if (alpha > 0.35 && alpha < 0.65) {
+          edgeSum += lumOf(data, i);
+          edgeCount += 1;
+        }
+      }
+      return { bodyMean: bodySum / bodyCount, edgeMean: edgeSum / edgeCount };
+    };
+    for (const name of ['amber', 'mint', 'blue', 'pink']) {
+      const light = stats(`heart-3d-${name}-light`);
+      expect(light.bodyMean).toBeGreaterThanOrEqual(225);
+      expect(light.edgeMean).toBeGreaterThanOrEqual(185);
+    }
+    const grey = stats('heart-3d-grey-light');
+    expect(grey.bodyMean).toBeGreaterThanOrEqual(195);
+    expect(grey.edgeMean).toBeGreaterThanOrEqual(160);
+  });
+});
+
 describe('入睡余烬与心体接线', () => {
   const heart = readFileSync(join(__dirname, '../doll/DollBigHeart.tsx'), 'utf8');
 
