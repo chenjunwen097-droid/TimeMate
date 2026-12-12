@@ -565,12 +565,18 @@ def test_mamai_chat_preserves_anchor_sender_role_for_self_and_partner_messages(
         msgs for msgs in captured_prompts if any("mamai-chat" in str(m["content"]) for m in msgs)
     ]
     assert len(chat_prompts) == 3
+    # ADR-0020: anchored couple messages are read-only data in the user
+    # message, never system instructions; sender attribution is preserved.
     turn2_sys = "\n".join(m["content"] for m in chat_prompts[1] if m["role"] == "system")
-    assert "我发给伴侣的消息：明天得下功夫去做啦" in turn2_sys
-    assert "伴侣发来的消息" not in turn2_sys
+    turn2_user = "\n".join(m["content"] for m in chat_prompts[1] if m["role"] == "user")
+    assert "我发给伴侣的消息：明天得下功夫去做啦" in turn2_user
+    assert "我发给伴侣的消息：明天得下功夫去做啦" not in turn2_sys
+    assert "伴侣发来的消息" not in turn2_user
 
     turn3_sys = "\n".join(m["content"] for m in chat_prompts[2] if m["role"] == "system")
-    assert "伴侣发来的消息：抱抱老公" in turn3_sys
+    turn3_user = "\n".join(m["content"] for m in chat_prompts[2] if m["role"] == "user")
+    assert "伴侣发来的消息：抱抱老公" in turn3_user
+    assert "伴侣发来的消息：抱抱老公" not in turn3_sys
     engine.dispose()
 
 

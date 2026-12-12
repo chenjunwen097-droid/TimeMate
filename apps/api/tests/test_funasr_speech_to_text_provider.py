@@ -71,3 +71,30 @@ def test_normalize_audio_for_funasr_transcodes_non_wav_with_ffmpeg(
 
     assert audio == b"RIFFnormalized-wav"
     assert content_type == "audio/wav"
+
+
+def test_funasr_provider_strips_sensevoice_control_tags() -> None:
+    provider = FunAsrSpeechToTextProvider(
+        base_url="http://stt:8000",
+        transport=lambda _r, _t: (
+            '{"text":"<|zh|><|ANGRY|><|Speech|><|withitn|>我真的很生气，你能不能提前说一声？"}'
+        ).encode(),
+    )
+    assert provider.transcribe(b"voice", "audio/m4a").text == "我真的很生气，你能不能提前说一声？"
+
+
+def test_funasr_provider_preserves_multilingual_punctuation() -> None:
+    provider = FunAsrSpeechToTextProvider(
+        base_url="http://stt:8000",
+        transport=lambda _r, _t: '{"text":"<|en|><|NEUTRAL|>I miss you, 真的。"}'.encode(),
+    )
+    assert provider.transcribe(b"voice", "audio/m4a").text == "I miss you, 真的。"
+
+
+def test_funasr_provider_rejects_tags_only_transcript() -> None:
+    provider = FunAsrSpeechToTextProvider(
+        base_url="http://stt:8000",
+        transport=lambda _r, _t: b'{"text":"<|zh|><|Speech|>"}',
+    )
+    with pytest.raises(ValueError, match="empty transcript"):
+        provider.transcribe(b"voice", "audio/m4a")
