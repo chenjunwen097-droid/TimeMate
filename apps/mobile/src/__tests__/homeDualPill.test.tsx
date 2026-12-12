@@ -81,8 +81,8 @@ describe('首页双胶囊上下排', () => {
     expect(view.getByText('你·在家')).toBeTruthy();
     expect(view.getByTestId('doll-pill-ta')).toBeTruthy();
     expect(view.getByTestId('doll-pill-you')).toBeTruthy();
-    expect(dotColor(view, 'left')).toBe('#3ED598');
-    expect(dotColor(view, 'right')).toBe('#FF9E45');
+    expect(dotColor(view, 'left')).toBe('#86E4BE');
+    expect(dotColor(view, 'right')).toBe('#FFC28A');
     // 双层光晕（外环+内核）+ 高亮核，无实心芯。
     for (const side of ['left', 'right']) {
       expect(view.getByTestId(`doll-pill-dot-${side}-halo`)).toBeTruthy();
@@ -100,8 +100,8 @@ describe('首页双胶囊上下排', () => {
     });
     await waitFor(() => expect(view.getByText('TA·失联')).toBeTruthy());
     expect(view.getByText('你·睡前')).toBeTruthy();
-    expect(dotColor(view, 'left')).toBe('#9A9A9A');
-    expect(dotColor(view, 'right')).toBe('#5E9BEA');
+    expect(dotColor(view, 'left')).toBe('#BFBFBF');
+    expect(dotColor(view, 'right')).toBe('#9AC0F1');
   });
 
   it('对方想念：上枚粉色双脉，下枚仍本机态', async () => {
@@ -112,8 +112,8 @@ describe('首页双胶囊上下排', () => {
     });
     await waitFor(() => expect(view.getByText('TA·想念')).toBeTruthy());
     expect(view.getByText('你·出门')).toBeTruthy();
-    expect(dotColor(view, 'left')).toBe('#FF7D9C');
-    expect(dotColor(view, 'right')).toBe('#3ED598');
+    expect(dotColor(view, 'left')).toBe('#FFADC1');
+    expect(dotColor(view, 'right')).toBe('#86E4BE');
   });
 
   it('点任一枚胶囊进灯语页', async () => {

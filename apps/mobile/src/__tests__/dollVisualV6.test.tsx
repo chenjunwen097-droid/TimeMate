@@ -18,7 +18,11 @@ import {
   DOLL_GLOW_KERNEL,
   DOLL_GLOW_KERNEL_LIGHT,
 } from '@/doll/DollGlowDot';
-import { DOLL_CORE_COLORS, DOLL_GLOW_COLORS } from '@/doll/coreColors';
+import {
+  DOLL_CORE_COLORS,
+  DOLL_GLOW_COLORS,
+  DOLL_STATE_LIGHT_COLORS,
+} from '@/doll/coreColors';
 
 function decodePngRgba(buffer: Buffer): {
   width: number;
@@ -450,22 +454,6 @@ describe('浅色增艳与光点-爱心中心同色（2026-12-12 Williams：浅�
     Number.parseInt(hex.slice(3, 5), 16),
     Number.parseInt(hex.slice(5, 7), 16),
   ];
-  const centerMean = (name: string): [number, number, number] => {
-    const { width: w, data } = load(name);
-    const sum = [0, 0, 0];
-    let count = 0;
-    for (let y = 430; y < 590; y += 2) {
-      for (let x = 430; x < 590; x += 2) {
-        const i = (y * w + x) * 4;
-        if (data[i + 3] / 255 <= 0.9) continue;
-        sum[0] += data[i];
-        sum[1] += data[i + 1];
-        sum[2] += data[i + 2];
-        count += 1;
-      }
-    }
-    return [sum[0] / count, sum[1] / count, sum[2] / count];
-  };
 
   it('浅色爱心饱和度显著高于粉彩版（旧 0.07–0.13），明度仍贴白底', () => {
     for (const name of ['amber', 'mint', 'blue', 'pink']) {
@@ -491,7 +479,34 @@ describe('浅色增艳与光点-爱心中心同色（2026-12-12 Williams：浅�
     }
   });
 
-  it('核心色表与爱心中心同色：深浅两模式逐色 RGB 距离在小容差内', () => {
+  const edgeMean = (name: string): [number, number, number] => {
+    // 中下部边缘采样：y 680..880 每行 alpha>0.9 最左/最右像素
+    // 内缩 18px（与 gen_assets_bear.py edge_sample 同算法）。
+    const { width: w, data } = load(name);
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let y = 680; y < 884; y += 4) {
+      let minX = -1;
+      let maxX = -1;
+      for (let x = 0; x < w; x += 1) {
+        if (data[(y * w + x) * 4 + 3] / 255 > 0.9) {
+          if (minX < 0) minX = x;
+          maxX = x;
+        }
+      }
+      if (minX < 0 || maxX - minX < 80) continue;
+      for (const x of [minX + 18, maxX - 18]) {
+        const i = (y * w + x) * 4;
+        sum[0] += data[i];
+        sum[1] += data[i + 1];
+        sum[2] += data[i + 2];
+        count += 1;
+      }
+    }
+    return [sum[0] / count, sum[1] / count, sum[2] / count];
+  };
+
+  it('状态光色表与爱心中下部边缘同色（2026-12-12 晚 Williams 重新定义：状态光不是爱心内部色，而是中下部边缘色，深浅都改）', () => {
     const byAsset = {
       amber: 'home',
       mint: 'out',
@@ -500,27 +515,30 @@ describe('浅色增艳与光点-爱心中心同色（2026-12-12 Williams：浅�
       grey: 'lost',
     } as const;
     for (const [asset, state] of Object.entries(byAsset)) {
-      for (const mode of ['dark', 'light'] as const) {
-        const center = centerMean(
-          `heart-3d-${asset}${mode === 'light' ? '-light' : ''}`,
+      const edge = edgeMean(`heart-3d-${asset}`);
+      const distTo = (hex: string) => {
+        const t = hexRgb(hex);
+        return Math.sqrt(
+          (edge[0] - t[0]) ** 2 + (edge[1] - t[1]) ** 2 + (edge[2] - t[2]) ** 2,
         );
-        const table = hexRgb(DOLL_CORE_COLORS[mode][state]);
-        const dist = Math.sqrt(
-          (center[0] - table[0]) ** 2 +
-            (center[1] - table[1]) ** 2 +
-            (center[2] - table[2]) ** 2,
-        );
-        // 2026-12-12 晚 Williams：浅色光点不清晰，浅色核心色向
-        // 芯层增艳色加深换清晰度，色差放宽到量化上限（实测
-        // 59–78、失联灰 118）；深色仍与爱心中心同色 ≤14。
-        expect(dist).toBeLessThanOrEqual(
-          mode === 'dark' ? 14 : state === 'lost' ? 120 : 85,
-        );
-      }
+      };
+      // 状态光定义色 = 边缘采样色。
+      expect(distTo(DOLL_STATE_LIGHT_COLORS[state])).toBeLessThanOrEqual(12);
+      // 深色光点核心/芯层与边缘色统一。
+      expect(distTo(DOLL_CORE_COLORS.dark[state])).toBeLessThanOrEqual(14);
+      expect(distTo(DOLL_GLOW_COLORS.dark[state])).toBeLessThanOrEqual(14);
+      // 浅色清晰度增强保留：核心向深色方向混、芯层加深，色相
+      // 基准为边缘色，色差量化上限守卫（实测核心 38–55、
+      // 芯层 110–159）。
+      expect(distTo(DOLL_CORE_COLORS.light[state])).toBeLessThanOrEqual(65);
+      expect(distTo(DOLL_GLOW_COLORS.light[state])).toBeLessThanOrEqual(
+        state === 'lost' ? 170 : 155,
+      );
     }
     // 守夜黑芯语义保留。
     expect(DOLL_CORE_COLORS.dark.dnd).toBe('#000000');
     expect(DOLL_CORE_COLORS.light.dnd).toBe('#000000');
+    expect(DOLL_STATE_LIGHT_COLORS.dnd).toBe('#000000');
   });
 
   it('光点内核用核心色、芯层用增艳色，灯语页与首页胶囊都传参', () => {
@@ -597,11 +615,11 @@ describe('深色爱心本体与浅色一致（2026-12-12 晚 Williams：深色�
     }
   });
 
-  it('深色光点双色保持小熊式原值（浅色单独增强，深色不改）', () => {
-    // 2026-12-12 晚 Williams：爱心过关、深色光点没意见，只修
-    // 浅色光点清晰度，深浅光点从此分模式参数。
-    expect(DOLL_CORE_COLORS.dark.home).toBe('#FFF1E4');
-    expect(DOLL_GLOW_COLORS.dark.home).toBe('#FF9E45');
+  it('深色光点双色与状态光定义色统一（中下部边缘色）', () => {
+    // 2026-12-12 晚 Williams 重新定义状态光：不是爱心内部色，
+    // 而是中下部边缘色，深浅都改；深色核心/芯层直接用定义色。
+    expect(DOLL_CORE_COLORS.dark.home).toBe(DOLL_STATE_LIGHT_COLORS.home);
+    expect(DOLL_GLOW_COLORS.dark.home).toBe(DOLL_STATE_LIGHT_COLORS.home);
     expect(DOLL_CORE_COLORS.light.home).not.toBe(DOLL_CORE_COLORS.dark.home);
     expect(DOLL_GLOW_COLORS.light.home).not.toBe(DOLL_GLOW_COLORS.dark.home);
   });
@@ -738,5 +756,15 @@ describe('浅色光点清晰度（2026-12-12 晚 Williams：爱心过关，浅�
       'utf8',
     );
     expect(home).toMatch(/lightBoost=/);
+  });
+});
+
+
+describe('光点描边环删除（2026-12-12 晚 Williams 真机截图：状态光点外围圆环描边像圈圈，是 bug）', () => {
+  it('DollGlowDot 无描边环（浅色微描边环已删，深色同查无环）', () => {
+    const dot = readFileSync(join(__dirname, '../doll/DollGlowDot.tsx'), 'utf8');
+    expect(dot).not.toMatch(/light-ring/);
+    expect(dot).not.toMatch(/ringSize/);
+    expect(dot).not.toMatch(/borderWidth: 1\.5/);
   });
 });

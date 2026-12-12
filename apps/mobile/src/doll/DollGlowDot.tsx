@@ -75,8 +75,9 @@ export const DOLL_GLOW_KERNEL = {
 /**
  * 浅色模式光点增强（2026-12-12 晚 Williams：爱心过关，浅色
  * 8 状态灯光不清晰）。近白核贴近白底隐形、呼吸谷值光晕消失，
- * 故浅色单独抬谷值/峰值不透明度、加大芯层与内核、加状态色
- * 微描边环定形；深色参数保持原值不改。
+ * 故浅色单独抬谷值/峰值不透明度、加大芯层与内核；深色参数
+ * 保持原值不改。（微描边环曾加过，Williams 真机看像圈圈，
+ * 2026-12-12 晚已删，清晰度靠芯层加深/尺寸/alpha/亮度地板。）
  */
 export const DOLL_GLOW_HALO_LIGHT = {
   minOpacity: 0.2,
@@ -259,13 +260,13 @@ function GlowLayer({
 
 export interface DollGlowDotProps {
   state: DollPresenceState;
-  /** 浅色模式增强清晰度（参数/尺寸/描边环/亮度地板）；深色不传。 */
+  /** 浅色模式增强清晰度（参数/尺寸/亮度地板）；深色不传。 */
   lightBoost?: boolean;
   /** 状态色（theme.dollLights[state]），外环光晕用。 */
   color: string;
   /**
-   * 内核色 = 爱心中心色（coreColors 单一事实源，与大爱心中心
-   * 同色）；不传回退状态色向暖白提亮。
+   * 内核色以状态光定义色（爱心中下部边缘色，coreColors 单一
+   * 事实源）为基准；不传回退状态色向暖白提亮。
    */
   coreColor?: string;
   /** 芯层增艳色（coreColors）；不传用状态色。 */
@@ -334,7 +335,6 @@ export function DollGlowDot({
   const coreSize = Math.round(glowSize * (lightBoost ? 0.82 : 0.72));
   const kernelSize = Math.round(glowSize * (lightBoost ? 0.52 : 0.44));
   const kernelColor = coreColor ?? brighten(color, 0.45);
-  const ringSize = Math.round(glowSize * 0.58);
 
   return (
     <View
@@ -408,23 +408,6 @@ export function DollGlowDot({
             missProgress={missProgress}
             brightness={brightness}
           />
-          {lightBoost ? (
-            // 浅色状态色微描边环：给光团定形，贴近白底不糊边。
-            <View
-              testID={`${baseTestID}-light-ring`}
-              pointerEvents="none"
-              style={{
-                position: 'absolute',
-                width: ringSize,
-                height: ringSize,
-                borderRadius: ringSize / 2,
-                borderWidth: 1.5,
-                borderColor: toRgba(glowColor ?? color, 0.5),
-                left: (size - ringSize) / 2,
-                top: (size - ringSize) / 2,
-              }}
-            />
-          ) : null}
         </>
       )}
     </View>
