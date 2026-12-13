@@ -15,8 +15,8 @@ from app.auth.schemas import (
 from app.auth.service import AuthService
 from app.errors import APIError
 from app.media.schemas import MediaUploadResponse
-from app.storage.object_keys import is_avatar_key
 from app.rate_limit import client_ip, enforce_rate_limit, login_identity
+from app.storage.object_keys import is_avatar_key
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

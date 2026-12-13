@@ -10,9 +10,9 @@ from app.couples.schemas import (
     UpdateMonitoringConsentRequest,
 )
 from app.couples.service import CoupleService, CurrentCouple
-from app.storage.object_keys import is_avatar_key
 from app.errors import APIError
 from app.rate_limit import client_ip, rate_limited_error
+from app.storage.object_keys import is_avatar_key
 
 router = APIRouter(prefix="/couples", tags=["couples"])
 
