@@ -2,7 +2,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from app.doll_light.schemas import (
@@ -24,6 +25,10 @@ SLEEP_FRESHNESS = timedelta(hours=14)
 # An unacknowledged miss (live or stored) expires after 24h.
 MISS_EXPIRY = timedelta(hours=24)
 DEFAULT_BRIGHTNESS_PERCENT = 68
+MISS_RATE_LIMIT = 5
+MISS_RATE_WINDOW = timedelta(seconds=60)
+MISS_PENDING_LIMIT = 50
+MISS_UNACKED_LIMIT = 20
 
 # Publishes a realtime event to a couple's existing /live channel:
 # publish(couple_id, {"type": "doll_light", "data": {...}}).
@@ -57,11 +62,12 @@ class DollLightService:
         return self._my_response(user_id)
 
     def heartbeat(self, *, user_id: str) -> MyDollLightResponse:
-        self._require_membership(user_id)
+        membership = self._require_membership(user_id)
         now = self._now()
         row = self._state_row(user_id, now)
         row.heartbeat_at = now
         self.session.commit()
+        self._publish_state(membership.couple_id, user_id, kind="heartbeat")
         return self._my_response(user_id)
 
     def update_dnd(self, *, user_id: str, dnd_enabled: bool) -> MyDollLightResponse:
@@ -69,7 +75,19 @@ class DollLightService:
         now = self._now()
         row = self._state_row(user_id, now)
         row.dnd_enabled = dnd_enabled
-        row.updated_at = now
+        # Deliberately do not touch updated_at/heartbeat_at: toggling dnd
+        # must not revive a lost (stale) state or extend sleep freshness.
+        if not dnd_enabled:
+            self.session.execute(
+                update(DollMissEvent)
+                .where(
+                    DollMissEvent.couple_id == membership.couple_id,
+                    DollMissEvent.sender_user_id != user_id,
+                    DollMissEvent.status == "stored",
+                    DollMissEvent.acknowledged_at.is_(None),
+                )
+                .values(status="live")
+            )
         self.session.commit()
         self._publish_state(membership.couple_id, user_id, kind="dnd")
         return self._my_response(user_id)
@@ -84,7 +102,7 @@ class DollLightService:
         now = self._now()
         row = self._state_row(user_id, now)
         row.brightness_percent = brightness_percent
-        row.updated_at = now
+        # No updated_at refresh: brightness must not extend freshness.
         self.session.commit()
         return self._my_response(user_id)
 
@@ -96,10 +114,7 @@ class DollLightService:
     ) -> MyDollLightResponse:
         membership = self._require_membership(user_id)
         now = self._now()
-        binding = self.session.get(DollBinding, user_id)
-        if binding is None:
-            binding = DollBinding(user_id=user_id, bound=False)
-            self.session.add(binding)
+        binding = self._binding_row(user_id)
         if payload.bound:
             if not binding.bound or binding.bound_at is None:
                 binding.bound_at = now
@@ -136,14 +151,19 @@ class DollLightService:
         binding = self.session.get(DollBinding, partner_id)
         bound = binding is not None and binding.bound
         row = self.session.get(DollLightState, partner_id)
+        effective = self._effective_state(bound=bound, row=row, now=self._now())
+        lost = effective == "lost"
         return PartnerDollLightResponse(
-            effective_state=self._effective_state(bound=bound, row=row, now=self._now()),
-            state=None if row is None else row.state,
+            effective_state=effective,
+            # Lost hides raw state/timestamps: partner only learns "lost".
+            state=None if row is None or lost else row.state,
             bound=bound,
             dnd_enabled=False if row is None else row.dnd_enabled,
-            updated_at=None if row is None else self._as_utc(row.updated_at),
+            updated_at=None if row is None or lost else self._as_utc(row.updated_at),
             heartbeat_at=(
-                None if row is None or row.heartbeat_at is None else self._as_utc(row.heartbeat_at)
+                None
+                if row is None or row.heartbeat_at is None or lost
+                else self._as_utc(row.heartbeat_at)
             ),
         )
 
@@ -154,6 +174,26 @@ class DollLightService:
             # Single-member couple: nobody can receive the miss, so an
             # explicit conflict beats a fake "live" receipt.
             raise APIError(409, "partner_missing", "Partner is missing")
+        now = self._now()
+        recent_count = self.session.scalar(
+            select(func.count())
+            .select_from(DollMissEvent)
+            .where(
+                DollMissEvent.sender_user_id == user_id,
+                DollMissEvent.created_at >= now - MISS_RATE_WINDOW,
+            )
+        )
+        unacked_count = self.session.scalar(
+            select(func.count())
+            .select_from(DollMissEvent)
+            .where(
+                DollMissEvent.sender_user_id == user_id,
+                DollMissEvent.acknowledged_at.is_(None),
+                DollMissEvent.status != "expired",
+            )
+        )
+        if (recent_count or 0) >= MISS_RATE_LIMIT or (unacked_count or 0) >= MISS_UNACKED_LIMIT:
+            raise APIError(429, "miss_rate_limited", "Too many miss events; try again later")
         partner_row = self.session.get(DollLightState, partner.user_id)
         # 守夜寄存: a miss never lights the partner up during dnd, and it
         # never writes the state table or changes effective state.
@@ -162,7 +202,7 @@ class DollLightService:
             sender_user_id=user_id,
             couple_id=membership.couple_id,
             status=status,
-            created_at=self._now(),
+            created_at=now,
             acknowledged_at=None,
         )
         self.session.add(event)
@@ -193,17 +233,23 @@ class DollLightService:
                     DollMissEvent.status != "expired",
                 )
                 .order_by(DollMissEvent.created_at)
+                .limit(MISS_PENDING_LIMIT)
             )
         )
+        my_row = self.session.get(DollLightState, user_id)
+        receiver_in_dnd = my_row is not None and my_row.dnd_enabled
         pending = []
-        expired_any = False
+        changed = False
         for row in rows:
             if now - self._as_utc(row.created_at) > MISS_EXPIRY:
                 row.status = "expired"
-                expired_any = True
+                changed = True
             else:
+                if row.status == "stored" and not receiver_in_dnd:
+                    row.status = "live"
+                    changed = True
                 pending.append(row)
-        if expired_any:
+        if changed:
             self.session.commit()
         return DollMissPendingResponse(items=[self._miss_response(row) for row in pending])
 
@@ -226,8 +272,20 @@ class DollLightService:
                 event.status = "expired"
                 self.session.commit()
             raise APIError(404, "miss_event_not_found", "Miss event was not found")
-        event.acknowledged_at = now
+        result = self.session.execute(
+            update(DollMissEvent)
+            .where(
+                DollMissEvent.id == miss_id,
+                DollMissEvent.acknowledged_at.is_(None),
+            )
+            .values(acknowledged_at=now)
+        )
         self.session.commit()
+        if result.rowcount != 1:
+            # Concurrent ack won; idempotent replay without re-broadcast.
+            self.session.refresh(event)
+            return self._miss_response(event)
+        event.acknowledged_at = now
         response = self._miss_response(event)
         self._publish(
             membership.couple_id,
@@ -277,18 +335,16 @@ class DollLightService:
         row = self.session.get(DollLightState, user_id)
         binding = self.session.get(DollBinding, user_id)
         bound = binding is not None and binding.bound
-        updated_at = None if row is None else self._as_utc(row.updated_at)
+        effective = self._effective_state(bound=bound, row=row, now=self._now())
+        lost = effective == "lost"
+        updated_at = None if row is None or lost else self._as_utc(row.updated_at)
         self._publish(
             couple_id,
             {
                 "kind": kind,
                 "user_id": user_id,
-                "state": None if row is None else row.state,
-                "effective_state": self._effective_state(
-                    bound=bound,
-                    row=row,
-                    now=self._now(),
-                ),
+                "state": None if row is None or lost else row.state,
+                "effective_state": effective,
                 "dnd_enabled": False if row is None else row.dnd_enabled,
                 "bound": bound,
                 "updated_at": None if updated_at is None else self._iso(updated_at),
@@ -316,19 +372,45 @@ class DollLightService:
         window = PRESLEEP_FRESHNESS if row.state == "presleep" else ACTIVITY_FRESHNESS
         return "lost" if now - heartbeat_at > window else row.state
 
+    def _insert_ignore(self, model, values: dict) -> None:
+        dialect = self.session.bind.dialect.name if self.session.bind else "sqlite"
+        insert = postgresql.insert if dialect == "postgresql" else sqlite.insert
+        self.session.execute(
+            insert(model).values(**values).on_conflict_do_nothing(index_elements=["user_id"])
+        )
+
     def _state_row(self, user_id: str, now: datetime) -> DollLightState:
         row = self.session.get(DollLightState, user_id)
         if row is None:
-            row = DollLightState(
-                user_id=user_id,
-                state=None,
-                dnd_enabled=False,
-                brightness_percent=DEFAULT_BRIGHTNESS_PERCENT,
-                updated_at=now,
-                heartbeat_at=None,
+            # ON CONFLICT DO NOTHING: concurrent first writes don't PK-crash
+            # or clobber the winner's row.
+            self._insert_ignore(
+                DollLightState,
+                {
+                    "user_id": user_id,
+                    "state": None,
+                    "dnd_enabled": False,
+                    "brightness_percent": DEFAULT_BRIGHTNESS_PERCENT,
+                    "updated_at": now,
+                    "heartbeat_at": None,
+                },
             )
-            self.session.add(row)
+            self.session.flush()
+            row = self.session.get(DollLightState, user_id)
+            assert row is not None
         return row
+
+    def _binding_row(self, user_id: str) -> DollBinding:
+        binding = self.session.get(DollBinding, user_id)
+        if binding is None:
+            self._insert_ignore(
+                DollBinding,
+                {"user_id": user_id, "bound": False, "bound_at": None, "device_label": None},
+            )
+            self.session.flush()
+            binding = self.session.get(DollBinding, user_id)
+            assert binding is not None
+        return binding
 
     def _my_response(self, user_id: str) -> MyDollLightResponse:
         row = self.session.get(DollLightState, user_id)

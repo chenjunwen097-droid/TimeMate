@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     false,
@@ -94,6 +95,14 @@ class DollMissEvent(Base):
             "status IN ('live', 'stored', 'expired')",
             name="ck_doll_miss_events_status",
         ),
+        Index(
+            "ix_doll_miss_couple_sender_ack_created",
+            "couple_id",
+            "sender_user_id",
+            "acknowledged_at",
+            "created_at",
+        ),
+        Index("ix_doll_miss_sender_created", "sender_user_id", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(

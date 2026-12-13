@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
+import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -31,6 +33,7 @@ from app.monitoring.schemas import (
     RelationshipEvaluationResponse,
 )
 from app.monitoring.sentinel import (
+    EVIDENCE_WINDOW,
     EvidenceWindow,
     as_utc,
     compute_evidence_window,
@@ -39,6 +42,17 @@ from app.monitoring.sentinel import (
     verify_safety_event,
 )
 from app.realtime.broker import CoupleEventBroker
+
+logger = logging.getLogger(__name__)
+_MAX_WINDOW_MESSAGES = 1000
+_couple_locks: dict[str, threading.Lock] = {}
+_couple_locks_guard = threading.Lock()
+
+
+def _couple_lock(couple_id: str) -> threading.Lock:
+    with _couple_locks_guard:
+        return _couple_locks.setdefault(couple_id, threading.Lock())
+
 
 _STATE_LABELS = {
     "warning": "留意",
@@ -62,6 +76,27 @@ class MonitoringService:
         self.clock = clock or (lambda: datetime.now(UTC))
 
     def on_authorized_message_saved(
+        self,
+        message_id: str,
+        *,
+        broker: CoupleEventBroker | None = None,
+    ) -> RelationshipEvaluation | None:
+        message = self.session.get(Message, message_id)
+        if message is None:
+            return None
+        lock = _couple_lock(message.couple_id)
+        if not lock.acquire(blocking=False):
+            logger.info(
+                "monitoring evaluation skipped: couple %s already evaluating",
+                message.couple_id,
+            )
+            return None
+        try:
+            return self._on_authorized_message_saved_locked(message_id, broker=broker)
+        finally:
+            lock.release()
+
+    def _on_authorized_message_saved_locked(
         self,
         message_id: str,
         *,
@@ -119,8 +154,12 @@ class MonitoringService:
             limit=10,
         )
         last_consumed_at = (
-            as_utc(recent_evaluations[0].window_end_at) if recent_evaluations else None
+            max(as_utc(ev.window_end_at) for ev in recent_evaluations)
+            if recent_evaluations
+            else None
         )
+        if last_consumed_at is not None and as_utc(message.created_at) <= last_consumed_at:
+            return None  # already consumed by a prior evaluation; no re-publish
         window = self._compute_couple_window(
             couple_id=couple.id,
             member_a_id=members[0].user_id,
@@ -285,12 +324,15 @@ class MonitoringService:
         )
         return True
 
-    def list_evaluations(self, *, user_id: str) -> RelationshipEvaluationListResponse:
+    def list_evaluations(
+        self, *, user_id: str, limit: int = 50
+    ) -> RelationshipEvaluationListResponse:
         couple, _ = self._require_active_couple(user_id=user_id)
         rows = MemoryManager.list_couple_timeline(
             self.session,
             couple_id=couple.id,
             now=self.clock(),
+            limit=max(1, min(limit, 100)),
         )
         return RelationshipEvaluationListResponse(
             items=[
@@ -407,7 +449,9 @@ class MonitoringService:
         self.session.commit()
         return self._to_analysis_response(record)
 
-    def list_conflict_analyses(self, *, user_id: str) -> ConflictAnalysisListResponse:
+    def list_conflict_analyses(
+        self, *, user_id: str, limit: int = 20
+    ) -> ConflictAnalysisListResponse:
         couple, _ = self._require_active_couple(user_id=user_id)
         now = as_utc(self.clock())
         rows = self.session.scalars(
@@ -418,7 +462,7 @@ class MonitoringService:
                 ConflictAnalysis.expires_at > now,
             )
             .order_by(ConflictAnalysis.created_at.desc(), ConflictAnalysis.id.desc())
-            .limit(20)
+            .limit(max(1, min(limit, 100)))
         ).all()
         return ConflictAnalysisListResponse(items=[self._to_analysis_response(r) for r in rows])
 
@@ -463,15 +507,23 @@ class MonitoringService:
         last_consumed_at: datetime | None,
         now: datetime,
     ) -> EvidenceWindow:
-        messages = self.session.scalars(
+        # Incremental window: never load full history. Sentinel only looks
+        # at max(active_since, now-7d) and strictly after last_consumed_at.
+        floor = max(as_utc(active_since), as_utc(now) - EVIDENCE_WINDOW)
+        if last_consumed_at is not None:
+            floor = max(floor, as_utc(last_consumed_at))
+        rows = self.session.scalars(
             select(Message)
             .where(
                 Message.couple_id == couple_id,
                 Message.recalled_at.is_(None),
-                Message.created_at >= as_utc(active_since),
+                Message.created_at >= floor,
+                Message.created_at <= as_utc(now) + timedelta(days=1),
             )
-            .order_by(Message.created_at.asc(), Message.id.asc())
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(_MAX_WINDOW_MESSAGES)
         ).all()
+        messages = list(reversed(rows))
         return compute_evidence_window(
             messages,
             member_a_id=member_a_id,

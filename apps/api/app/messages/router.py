@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import suppress
 from typing import Annotated, Any, Literal
 
@@ -30,11 +31,16 @@ from app.messages.schemas import (
 from app.messages.service import MessageService
 from app.models import CoupleMember
 from app.monitoring.service import MonitoringService
-from app.realtime.auth import authenticate_websocket
+from app.realtime.auth import (
+    authenticate_websocket_with_claims,
+    monitoring_consent_active,
+    websocket_still_authorized,
+)
 from app.realtime.broker import CoupleEventBroker
 from app.storage.object_keys import is_couple_shared_media_key
 from app.understanding_feedback.schemas import UnderstandingFeedbackResponse
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/messages", tags=["messages"])
 IdempotencyKey = Annotated[
     str,
@@ -118,9 +124,13 @@ def _read_event(read_event) -> dict[str, Any]:
 async def _forward_events(
     websocket: WebSocket,
     queue: asyncio.Queue[dict[str, Any]],
+    authorize_event=None,
 ) -> None:
     while True:
-        await websocket.send_json(await queue.get())
+        event = await queue.get()
+        if authorize_event is not None and not authorize_event(event):
+            continue
+        await websocket.send_json(event)
 
 
 @router.websocket("/live/{couple_id}")
@@ -136,7 +146,7 @@ async def live_messages(websocket: WebSocket, couple_id: str) -> None:
     )
     accepted_protocol = "timemate" if "timemate" in requested_protocols else None
     with session_factory() as session:
-        user = authenticate_websocket(
+        user, token_exp = authenticate_websocket_with_claims(
             session,
             websocket.app.state.settings,
             websocket.headers.get("authorization"),
@@ -154,16 +164,36 @@ async def live_messages(websocket: WebSocket, couple_id: str) -> None:
         return
 
     broker: CoupleEventBroker = websocket.app.state.realtime_broker
+    since_seq_raw = websocket.query_params.get("since_seq")
+    since_seq = int(since_seq_raw) if since_seq_raw and since_seq_raw.isdigit() else None
     # Subscribe before accept so events published in the window between the
     # client seeing the connection open and the handler resuming (message
     # and doll_light alike) are queued instead of dropped.
-    token, queue = broker.subscribe(couple_id, asyncio.get_running_loop())
+    token, queue = broker.subscribe(couple_id, asyncio.get_running_loop(), since_seq=since_seq)
+
+    def _authorize(event: dict[str, Any]) -> bool:
+        # Consent withdrawal mid-connection stops relationship cards.
+        if str(event.get("type", "")).startswith("relationship."):
+            return monitoring_consent_active(session_factory, couple_id=couple_id)
+        return True
+
     try:
         await websocket.accept(subprotocol=accepted_protocol)
-        sender = asyncio.create_task(_forward_events(websocket, queue))
+        sender = asyncio.create_task(_forward_events(websocket, queue, _authorize))
         try:
             while True:
-                payload = await websocket.receive_text()
+                try:
+                    payload = await asyncio.wait_for(websocket.receive_text(), timeout=30)
+                except TimeoutError:
+                    if not websocket_still_authorized(
+                        session_factory,
+                        user_id=user.id,
+                        couple_id=couple_id,
+                        token_exp=token_exp,
+                    ):
+                        await websocket.close(code=4401)
+                        return
+                    continue
                 if payload == "ping":
                     await websocket.send_json({"type": "pong"})
         except WebSocketDisconnect:
@@ -190,6 +220,7 @@ def _run_monitoring_hook(
                 broker=broker,
             )
     except Exception:
+        logger.exception("monitoring hook failed for message %s", message_id)
         return
 
 
@@ -206,7 +237,7 @@ def send_message(
     request: Request,
     background_tasks: BackgroundTasks,
 ) -> MessageResponse:
-    message = MessageService(session).send(
+    message, created = MessageService(session).send_result(
         user_id=user.id,
         content=payload.content,
         idempotency_key=idempotency_key,
@@ -215,18 +246,19 @@ def send_message(
         reply_to_id=payload.reply_to_id,
     )
     broker: CoupleEventBroker = request.app.state.realtime_broker
-    broker.publish(
-        message.couple_id,
-        _message_event(message, request.app.state.media_storage),
-    )
-    background_tasks.add_task(
-        _run_monitoring_hook,
-        request.app.state.session_factory,
-        request.app.state.ai_harness,
-        broker,
-        getattr(request.app.state, "monitoring_clock", None),
-        message.id,
-    )
+    if created:  # idempotent replay must not re-publish or re-trigger monitoring
+        broker.publish(
+            message.couple_id,
+            _message_event(message, request.app.state.media_storage),
+        )
+        background_tasks.add_task(
+            _run_monitoring_hook,
+            request.app.state.session_factory,
+            request.app.state.ai_harness,
+            broker,
+            getattr(request.app.state, "monitoring_clock", None),
+            message.id,
+        )
     return _message_response(
         message,
         include_feedback=False,

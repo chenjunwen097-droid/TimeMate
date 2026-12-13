@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from collections import deque
 from dataclasses import dataclass
 from threading import Lock
 from typing import Any
+
+logger = logging.getLogger(__name__)
+REPLAY_BUFFER_SIZE = 128
 
 
 @dataclass(frozen=True)
@@ -18,11 +23,15 @@ class CoupleEventBroker:
         self._lock = Lock()
         self._next_token = 0
         self._subscriptions: dict[str, dict[int, Subscription]] = {}
+        self._seq: dict[str, int] = {}
+        self._replay: dict[str, deque[dict[str, Any]]] = {}
 
     def subscribe(
         self,
         couple_id: str,
         loop: asyncio.AbstractEventLoop,
+        *,
+        since_seq: int | None = None,
     ) -> tuple[int, asyncio.Queue[dict[str, Any]]]:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=self._queue_size)
         with self._lock:
@@ -32,6 +41,13 @@ class CoupleEventBroker:
                 loop=loop,
                 queue=queue,
             )
+            replay = (
+                [e for e in self._replay.get(couple_id, ()) if e.get("seq", 0) > since_seq]
+                if since_seq is not None
+                else []
+            )
+        for event in replay:
+            self._deliver(queue, event)
         return token, queue
 
     def unsubscribe(self, couple_id: str, token: int) -> None:
@@ -45,6 +61,11 @@ class CoupleEventBroker:
 
     def publish(self, couple_id: str, event: dict[str, Any]) -> None:
         with self._lock:
+            seq = self._seq.get(couple_id, 0) + 1
+            self._seq[couple_id] = seq
+            event = {**event, "seq": seq}
+            buffer = self._replay.setdefault(couple_id, deque(maxlen=REPLAY_BUFFER_SIZE))
+            buffer.append(event)
             subscriptions = tuple(self._subscriptions.get(couple_id, {}).values())
 
         for subscription in subscriptions:
@@ -60,6 +81,11 @@ class CoupleEventBroker:
     @staticmethod
     def _deliver(queue: asyncio.Queue[dict[str, Any]], event: dict[str, Any]) -> None:
         if queue.full():
+            logger.warning(
+                "realtime queue full: dropping oldest event seq=%s type=%s",
+                event.get("seq"),
+                event.get("type"),
+            )
             queue.get_nowait()
         queue.put_nowait(event)
 

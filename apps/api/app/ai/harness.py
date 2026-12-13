@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
@@ -45,6 +46,9 @@ _MAMAI_BLOCKS_RE = re.compile(
     r"<mamai_blocks>\s*(\{.*?\})\s*</mamai_blocks>",
     re.DOTALL | re.IGNORECASE,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class _MaMaiRichBlocksPayload(BaseModel):
@@ -127,6 +131,7 @@ class MaMaiHarness:
                 allow_film=allow_film,
             )
         except Exception:
+            logger.warning("AI harness fallback (降级)", exc_info=True)
             return []
 
     def analyze_private_vent(self, text: str) -> TextAnalysisResult:
@@ -161,6 +166,7 @@ class MaMaiHarness:
                 max_repairs=1,
             )
         except (AICallError, VerificationFailedError, Exception):
+            logger.warning("AI harness fallback (降级)", exc_info=True)
             return self.fallback_text_provider.analyze(text)
 
     def build_response_guidance(
@@ -195,6 +201,7 @@ class MaMaiHarness:
                 max_repairs=1,
             )
         except (AICallError, VerificationFailedError, Exception):
+            logger.warning("AI harness fallback (降级)", exc_info=True)
             return self.fallback_guidance_provider.build_response_guidance(received_text)
 
     def check_response_draft(self, draft: str) -> ResponseDraftCheck:
@@ -294,6 +301,7 @@ class MaMaiHarness:
                 draft_cards=draft_cards,
             )
         except Exception:
+            logger.warning("AI harness fallback (降级)", exc_info=True)
             return self._fallback_chat_reply(
                 user_input=user_input,
                 selected_context=selected_context,
@@ -405,6 +413,7 @@ class MaMaiHarness:
                     rich_blocks_out["questions"] = list(parsed_blocks.questions)
                     rich_blocks_out["draft_cards"] = list(parsed_blocks.draft_cards)
             except Exception:
+                logger.warning("AI harness fallback (降级)", exc_info=True)
                 if not emitted_any:
                     fallback = self._fallback_chat_reply(
                         user_input=user_input,
@@ -466,6 +475,7 @@ class MaMaiHarness:
                 if summary:
                     return sanitize_summary(summary, fallback=deterministic_fallback)
             except Exception:
+                logger.warning("AI harness fallback (降级)", exc_info=True)
                 pass
 
         return deterministic_fallback
@@ -502,6 +512,7 @@ class MaMaiHarness:
                 max_repairs=1,
             )
         except (AICallError, VerificationFailedError, Exception):
+            logger.warning("AI harness fallback (降级)", exc_info=True)
             return self._fallback_conflict_analysis()
 
     @staticmethod
@@ -582,6 +593,7 @@ class MaMaiHarness:
                 can_send_original_directly=can_direct,
             )
         except (AICallError, VerificationFailedError, Exception):
+            logger.warning("AI harness fallback (降级)", exc_info=True)
             return self._fallback_bilateral_translation(cleaned_raw)
 
     @staticmethod
@@ -685,6 +697,7 @@ class MaMaiHarness:
                 if not validate_safe_output(candidate):
                     blocks = candidate
             except (ValueError, json.JSONDecodeError, ValidationError):
+                logger.warning("AI harness fallback (降级)", exc_info=True)
                 blocks = _MaMaiRichBlocksPayload()
         else:
             # Strip incomplete trailing <mamai_blocks> tag if any

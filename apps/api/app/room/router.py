@@ -10,8 +10,11 @@ from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.errors import APIError
 from app.media.schemas import MediaUploadResponse
-from app.models import CoupleMember
-from app.realtime.auth import authenticate_websocket
+from app.models import CoupleMember, User
+from app.realtime.auth import (
+    authenticate_websocket_with_claims,
+    websocket_still_authorized,
+)
 from app.realtime.broker import CoupleEventBroker, RoomPresenceTracker
 from app.room.schemas import (
     CreateDarkroomPrintRequest,
@@ -99,7 +102,7 @@ def create_darkroom_upload(
         raise APIError(403, "not_couple_member", "需要绑定伴侣后才能向暗房胶片导入照片")
     if payload.size_bytes > _MAX_PRINT_BYTES:
         raise APIError(413, "media_too_large", "照片超过 15 MB 上限")
-    normalized_type = payload.content_type.lower()
+    normalized_type = payload.content_type.split(";")[0].strip().lower()
     extension = _IMAGE_TYPES.get(normalized_type)
     if extension is None:
         raise APIError(422, "unsupported_media_type", "仅支持 jpeg、png、webp 或 heic 图片")
@@ -145,12 +148,17 @@ def delete_darkroom_print(
 async def _forward_room_events(
     websocket: WebSocket,
     queue: asyncio.Queue[dict[str, Any]],
+    copresence_enabled=None,
 ) -> None:
     while True:
         event = await queue.get()
         event_type = event.get("type", "")
-        if isinstance(event_type, str) and event_type.startswith("room."):
-            await websocket.send_json(event)
+        if not (isinstance(event_type, str) and event_type.startswith("room.")):
+            continue
+        if event_type == "room.copresence" and copresence_enabled is not None:
+            if not copresence_enabled():
+                continue
+        await websocket.send_json(event)
 
 
 @router.websocket("/live/{couple_id}")
@@ -166,7 +174,7 @@ async def live_room(websocket: WebSocket, couple_id: str) -> None:
     )
     accepted_protocol = "timemate" if "timemate" in requested_protocols else None
     with session_factory() as session:
-        user = authenticate_websocket(
+        user, token_exp = authenticate_websocket_with_claims(
             session,
             websocket.app.state.settings,
             websocket.headers.get("authorization"),
@@ -184,11 +192,22 @@ async def live_room(websocket: WebSocket, couple_id: str) -> None:
         await websocket.close(code=4403)
         return
 
-    await websocket.accept(subprotocol=accepted_protocol)
     broker: CoupleEventBroker = websocket.app.state.realtime_broker
     presence: RoomPresenceTracker = websocket.app.state.room_presence
-    token, queue = broker.subscribe(couple_id, asyncio.get_running_loop())
-    sender = asyncio.create_task(_forward_room_events(websocket, queue))
+    since_seq_raw = websocket.query_params.get("since_seq")
+    since_seq = int(since_seq_raw) if since_seq_raw and since_seq_raw.isdigit() else None
+    # Subscribe before accept: no lost-event window.
+    token, queue = broker.subscribe(couple_id, asyncio.get_running_loop(), since_seq=since_seq)
+    await websocket.accept(subprotocol=accepted_protocol)
+
+    def _copresence_enabled() -> bool:
+        with session_factory() as session:
+            fresh = session.get(User, user.id)
+            return bool(fresh and fresh.room_copresence_enabled)
+
+    sender = asyncio.create_task(
+        _forward_room_events(websocket, queue, copresence_enabled=_copresence_enabled)
+    )
 
     registered_presence = False
     if copresence_enabled:
@@ -204,7 +223,18 @@ async def live_room(websocket: WebSocket, couple_id: str) -> None:
 
     try:
         while True:
-            payload = await websocket.receive_text()
+            try:
+                payload = await asyncio.wait_for(websocket.receive_text(), timeout=30)
+            except TimeoutError:
+                if not websocket_still_authorized(
+                    session_factory,
+                    user_id=user.id,
+                    couple_id=couple_id,
+                    token_exp=token_exp,
+                ):
+                    await websocket.close(code=4401)
+                    return
+                continue
             if payload == "ping":
                 await websocket.send_json({"type": "pong"})
     except WebSocketDisconnect:

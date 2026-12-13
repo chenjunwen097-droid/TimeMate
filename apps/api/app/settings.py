@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     rag_min_keyword_score: float = 2.0
     rag_min_vector_similarity: float = 0.30
     ai_timeout_seconds: float = 25.0
+    # Hard cap across all provider candidates + repair rounds per call.
+    ai_total_deadline_seconds: float = 60.0
 
     # Rate limits (B6). Fixed-window counters in Redis, in-memory fallback.
     rate_limit_enabled: bool = True

@@ -17,13 +17,26 @@ class DiaryService:
     def __init__(self, session: Session) -> None:
         self.session = session
 
-    def list_diaries(self, *, user_id: str) -> list[DiaryResponse]:
+    def list_diaries(
+        self, *, user_id: str, limit: int = 100, cursor: str | None = None
+    ) -> tuple[list[DiaryResponse], str | None]:
+        bounded = max(1, min(limit, 200))
+        offset = 0
+        if cursor is not None:
+            try:
+                offset = max(0, int(cursor))
+            except ValueError as exc:
+                raise APIError(422, "invalid_cursor", "Diary cursor is invalid") from exc
         rows = self.session.scalars(
             select(Diary)
             .where(Diary.user_id == user_id)
             .order_by(Diary.entry_date.desc(), Diary.created_at.desc(), Diary.id.desc())
+            .offset(offset)
+            .limit(bounded + 1)
         ).all()
-        return [self._to_response(row) for row in rows]
+        has_more = len(rows) > bounded
+        items = [self._to_response(row) for row in rows[:bounded]]
+        return items, (str(offset + bounded) if has_more else None)
 
     def create_diary(self, *, user_id: str, payload: CreateDiaryRequest) -> DiaryResponse:
         now = datetime.now(UTC)

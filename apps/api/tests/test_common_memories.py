@@ -182,7 +182,7 @@ def test_either_partner_can_remove_capsule_memory_without_recalling_chat(
     messages = client.get("/api/v1/messages", headers=headers(alice)).json()["items"]
 
     assert removed.status_code == 204
-    assert memories == {"items": []}
+    assert memories == {"items": [], "next_cursor": None}
     assert [item["id"] for item in messages] == [capsule["id"]]
 
 
@@ -209,7 +209,7 @@ def test_common_memories_do_not_cross_couple_boundaries(
     )
 
     assert other.status_code == 200
-    assert other.json() == {"items": []}
+    assert other.json() == {"items": [], "next_cursor": None}
 
 
 def test_recalled_favorite_message_keeps_its_shared_memory_body(

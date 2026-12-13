@@ -25,23 +25,40 @@ class CommonMemoryService:
         *,
         user_id: str,
         filter_by: MemoryFilter,
-    ) -> list[CommonMemoryResponse]:
+        limit: int = 100,
+        cursor: str | None = None,
+    ) -> tuple[list[CommonMemoryResponse], str | None]:
         membership = self._require_membership(user_id)
+        bounded = max(1, min(limit, 200))
+        offset = 0
+        if cursor is not None:
+            try:
+                offset = max(0, int(cursor))
+            except ValueError as exc:
+                raise APIError(422, "invalid_cursor", "Memory cursor is invalid") from exc
+        # Bound each source query; merged page is sliced by cursor offset.
+        fetch = offset + bounded + 1
         status_cards = list(
             self.session.scalars(
-                select(StatusCard).where(
+                select(StatusCard)
+                .where(
                     StatusCard.couple_id == membership.couple_id,
                     StatusCard.memory_removed_at.is_(None),
                 )
+                .order_by(StatusCard.published_at.desc(), StatusCard.id.desc())
+                .limit(fetch)
             )
         )
         messages = list(
             self.session.scalars(
-                select(Message).where(
+                select(Message)
+                .where(
                     Message.couple_id == membership.couple_id,
                     Message.memory_removed_at.is_(None),
                     (Message.message_type == "capsule") | Message.favorite_at.is_not(None),
                 )
+                .order_by(Message.created_at.desc(), Message.id.desc())
+                .limit(fetch)
             )
         )
         owner_ids = {card.owner_id for card in status_cards} | {
@@ -62,7 +79,9 @@ class CommonMemoryService:
             and (filter_by != "favorite" or message.favorite_at is not None)
         )
         entries.sort(key=lambda item: (item.created_at, item.id), reverse=True)
-        return entries
+        page = entries[offset : offset + bounded]
+        has_more = len(entries) > offset + bounded
+        return page, (str(offset + bounded) if has_more else None)
 
     def set_favorite(
         self,

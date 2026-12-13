@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import logging
+import threading
 from typing import Any
 
 try:
@@ -10,6 +12,17 @@ except Exception:  # pragma: no cover - optional fallback if Pillow unavailable
     Image = None  # type: ignore[assignment]
     ImageEnhance = None  # type: ignore[assignment]
     ImageOps = None  # type: ignore[assignment]
+
+
+logger = logging.getLogger(__name__)
+MAX_NEGATIVE_PIXELS = 40_000_000  # 40MP decompression-bomb guard
+_key_locks: dict[str, threading.Lock] = {}
+_key_locks_guard = threading.Lock()
+
+
+def _key_lock(key: str) -> threading.Lock:
+    with _key_locks_guard:
+        return _key_locks.setdefault(key, threading.Lock())
 
 
 def negative_cache_key(source_object_key: str) -> str:
@@ -23,6 +36,10 @@ def render_film_negative_webp(image_bytes: bytes, *, max_width: int = 640) -> by
         raise RuntimeError("Pillow is not installed")
 
     with Image.open(io.BytesIO(image_bytes)) as raw:
+        if raw.width * raw.height > MAX_NEGATIVE_PIXELS:
+            raise ValueError(
+                f"Image {raw.width}x{raw.height} exceeds {MAX_NEGATIVE_PIXELS} pixel limit"
+            )
         img = ImageOps.exif_transpose(raw).convert("RGB")
         if img.width > max_width:
             new_height = max(1, round(img.height * (max_width / img.width)))
@@ -54,19 +71,21 @@ def ensure_negative_object_key(media_storage: Any, source_object_key: str) -> st
         return None
 
     target_key = negative_cache_key(source_object_key)
-    try:
-        if media_storage.object_exists(object_key=target_key):
-            return target_key
-        source_bytes = media_storage.get_bytes(object_key=source_object_key)
-        if not source_bytes:
+    with _key_lock(target_key):
+        try:
+            if media_storage.object_exists(object_key=target_key):
+                return target_key
+            source_bytes = media_storage.get_bytes(object_key=source_object_key)
+            if not source_bytes:
+                return None
+            negative_bytes = render_film_negative_webp(source_bytes)
+            if media_storage.put_bytes(
+                object_key=target_key,
+                data=negative_bytes,
+                content_type="image/webp",
+            ):
+                return target_key
+        except Exception:
+            logger.warning("film negative generation failed for %s", source_object_key)
             return None
-        negative_bytes = render_film_negative_webp(source_bytes)
-        if media_storage.put_bytes(
-            object_key=target_key,
-            data=negative_bytes,
-            content_type="image/webp",
-        ):
-            return target_key
-    except Exception:
-        return None
     return None

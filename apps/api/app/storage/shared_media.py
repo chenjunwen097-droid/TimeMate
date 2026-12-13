@@ -11,6 +11,16 @@ MAX_CACHED_DOWNLOAD_URLS = 1024
 
 
 class SharedMediaStorage(Protocol):
+    def delete_object(self, *, object_key: str) -> bool:
+        try:
+            self._get_internal_client().delete_object(
+                Bucket=self.settings.s3_bucket, Key=object_key
+            )
+            self._download_url_cache.pop(object_key, None)
+            return True
+        except Exception:
+            return False
+
     def create_upload_target(
         self,
         *,

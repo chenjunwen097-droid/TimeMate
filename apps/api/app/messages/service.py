@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.errors import APIError
-from app.models import CoupleMember, Message, MessageDeletion, MessageRead
+from app.models import AssistantEpisode, CoupleMember, Message, MessageDeletion, MessageRead
 from app.storage.object_keys import (
     is_couple_shared_media_key,
     sanitize_client_message_metadata,
@@ -30,6 +30,26 @@ class MessageService:
         metadata: dict[str, Any] | None = None,
         reply_to_id: str | None = None,
     ) -> Message:
+        message, _created = self.send_result(
+            user_id=user_id,
+            content=content,
+            idempotency_key=idempotency_key,
+            message_type=message_type,
+            metadata=metadata,
+            reply_to_id=reply_to_id,
+        )
+        return message
+
+    def send_result(
+        self,
+        *,
+        user_id: str,
+        content: str,
+        idempotency_key: str,
+        message_type: str = "text",
+        metadata: dict[str, Any] | None = None,
+        reply_to_id: str | None = None,
+    ) -> tuple[Message, bool]:
         membership = self._require_membership(user_id)
         normalized_metadata = sanitize_client_message_metadata(
             metadata, couple_id=membership.couple_id
@@ -44,12 +64,15 @@ class MessageService:
             )
         )
         if existing is not None:
-            return self._validate_replay(
-                existing,
-                content,
-                message_type,
-                normalized_metadata,
-                reply_to_id,
+            return (
+                self._validate_replay(
+                    existing,
+                    content,
+                    message_type,
+                    normalized_metadata,
+                    reply_to_id,
+                ),
+                False,
             )
 
         message = Message(
@@ -83,14 +106,17 @@ class MessageService:
                 raise APIError(
                     409, "message_conflict", "Message could not be stored"
                 ) from exception
-            return self._validate_replay(
-                existing,
-                content,
-                message_type,
-                normalized_metadata,
-                reply_to_id,
+            return (
+                self._validate_replay(
+                    existing,
+                    content,
+                    message_type,
+                    normalized_metadata,
+                    reply_to_id,
+                ),
+                False,
             )
-        return message
+        return message, True
 
     def list_page(
         self,
@@ -143,7 +169,13 @@ class MessageService:
         membership = self._require_membership(user_id)
         latest = self.session.scalar(
             select(Message)
-            .where(Message.couple_id == membership.couple_id)
+            .where(
+                Message.couple_id == membership.couple_id,
+                ~exists().where(
+                    MessageDeletion.message_id == Message.id,
+                    MessageDeletion.user_id == user_id,
+                ),
+            )
             .order_by(Message.created_at.desc(), Message.id.desc())
             .limit(1)
         )
@@ -165,6 +197,7 @@ class MessageService:
         )
         return latest, int(unread_count or 0)
 
+    # NOTE (挂起): edit 时间窗无产品定义，待 Williams 拍板；暂不限制。
     def edit(self, *, user_id: str, message_id: str, content: str) -> Message:
         message = self._message_for_member(user_id, message_id)
         self._require_sender(message, user_id)
@@ -181,6 +214,8 @@ class MessageService:
         self.session.commit()
         return message
 
+    # NOTE (挂起): favorite 现为共享字段（任一方取消对双方生效，且与共同
+    # 回忆共用 favorite_at）。个人化需新表+语义拍板，待 Williams 决定。
     def set_favorite(
         self,
         *,
@@ -196,7 +231,7 @@ class MessageService:
         return message
 
     def delete_for_me(self, *, user_id: str, message_id: str) -> None:
-        message = self._message_for_member(user_id, message_id)
+        message = self._message_for_member(user_id, message_id, include_deleted=True)
         deletion = self.session.get(MessageDeletion, (message.id, user_id))
         if deletion is not None:
             return
@@ -213,7 +248,7 @@ class MessageService:
             self.session.rollback()
 
     def recall(self, *, user_id: str, message_id: str) -> Message:
-        message = self._message_for_member(user_id, message_id)
+        message = self._message_for_member(user_id, message_id, include_deleted=True)
         self._require_sender(message, user_id)
         if message.recalled_at is None:
             if message.message_type == "capsule" or message.favorite_at is not None:
@@ -226,6 +261,17 @@ class MessageService:
                 )
             message.recalled_at = datetime.now(UTC)
             message.content = ""
+            # Anchor copies must not outlive a recall.
+            self.session.execute(
+                update(AssistantEpisode)
+                .where(AssistantEpisode.anchor_message_id == message.id)
+                .values(
+                    anchor_message_id=None,
+                    anchor_preview=None,
+                    anchor_sender_role=None,
+                    anchor_image_caption=None,
+                )
+            )
             self.session.commit()
         return message
 
@@ -326,18 +372,26 @@ class MessageService:
             raise APIError(403, "not_couple_member", "Couple membership is required")
         return membership
 
-    def _message_for_member(self, user_id: str, message_id: str) -> Message:
+    def _message_for_member(
+        self, user_id: str, message_id: str, *, include_deleted: bool = False
+    ) -> Message:
         membership = self.session.get(CoupleMember, user_id)
         if membership is None:
             raise self._message_not_found()
-        message = self.session.scalar(
-            select(Message)
-            .where(
-                Message.id == message_id,
-                Message.couple_id == membership.couple_id,
-            )
-            .options(selectinload(Message.understanding_feedback))
+        query = select(Message).where(
+            Message.id == message_id,
+            Message.couple_id == membership.couple_id,
         )
+        if not include_deleted:
+            # delete-for-me means invisible everywhere for that user
+            # (detail/edit/favorite/read/transcribe/reply target).
+            query = query.where(
+                ~exists().where(
+                    MessageDeletion.message_id == Message.id,
+                    MessageDeletion.user_id == user_id,
+                )
+            )
+        message = self.session.scalar(query.options(selectinload(Message.understanding_feedback)))
         if message is None:
             raise self._message_not_found()
         return message
@@ -350,6 +404,16 @@ class MessageService:
         metadata: dict[str, Any],
         reply_to_id: str | None,
     ) -> Message:
+        if message.recalled_at is not None or message.edited_at is not None:
+            # Content legitimately changed after first send; replaying the
+            # original payload is still the same message, not a conflict.
+            if message.message_type != message_type or message.reply_to_id != reply_to_id:
+                raise APIError(
+                    409,
+                    "idempotency_conflict",
+                    "Idempotency key was already used for different content",
+                )
+            return message
         if (
             message.content != content
             or message.message_type != message_type

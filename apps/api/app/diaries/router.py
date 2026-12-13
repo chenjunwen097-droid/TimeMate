@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response, status
 
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.diaries.schemas import (
@@ -13,9 +15,16 @@ router = APIRouter(prefix="/diaries", tags=["diaries"])
 
 
 @router.get("", response_model=DiaryListResponse)
-def list_diaries(user: CurrentUser, session: SessionDependency) -> DiaryListResponse:
-    items = DiaryService(session).list_diaries(user_id=user.id)
-    return DiaryListResponse(items=items)
+def list_diaries(
+    user: CurrentUser,
+    session: SessionDependency,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    cursor: str | None = None,
+) -> DiaryListResponse:
+    items, next_cursor = DiaryService(session).list_diaries(
+        user_id=user.id, limit=limit, cursor=cursor
+    )
+    return DiaryListResponse(items=items, next_cursor=next_cursor)
 
 
 @router.post("", response_model=DiaryResponse, status_code=status.HTTP_201_CREATED)
