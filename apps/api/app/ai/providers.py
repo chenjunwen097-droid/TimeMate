@@ -125,7 +125,6 @@ class AIProviderRouter:
         if remaining <= 0.05:
             return None
         return min(self.settings.ai_timeout_seconds, remaining)
->>>>>>> bugfix/backend
 
     @property
     def has_live_provider(self) -> bool:
@@ -534,12 +533,8 @@ class AIProviderRouter:
         json_mode: bool,
         temperature: float,
         max_tokens: int,
-<<<<<<< HEAD
-    ) -> tuple[str, dict | None]:
-=======
         timeout: float | None = None,
-    ) -> str:
->>>>>>> bugfix/backend
+    ) -> tuple[str, dict | None]:
         acquired = self._acquire_provider_slot(candidate.provider)
         try:
             request = self._build_request(
