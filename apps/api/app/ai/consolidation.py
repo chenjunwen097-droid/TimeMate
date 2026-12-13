@@ -10,14 +10,15 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.ai.memory import MemoryManager
-from app.models import AssistantMessage, Couple, Message, User
+from app.ai.memory import L3_RETENTION_TTL, MemoryManager
+from app.models import AssistantMessage, Couple, Message, RelationshipEvaluation, User
 from app.providers.speech_to_text import SpeechToTextProvider, TranscriptResult
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_SHARD_SLOTS = 24
 MAX_VOICES_PER_COUPLE_PER_RUN = 10
+BATCH_SIZE = 50
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -68,40 +69,56 @@ def run_staggered_consolidation(
 
     users_scanned = 0
     l2_memories_updated = 0
-    all_users = session.scalars(select(User)).all()
-    for user in all_users:
-        if compute_shard_slot(user.id, total_slots) != normalized_slot:
-            continue
-        users_scanned += 1
-        recent_turns = session.scalars(
-            select(AssistantMessage)
-            .where(
-                AssistantMessage.user_id == user.id,
-                AssistantMessage.role == "user",
-                AssistantMessage.created_at >= lookback_start,
-            )
-            .order_by(AssistantMessage.created_at.asc())
-            .limit(40)
-        ).all()
-        for turn in recent_turns:
-            saved = MemoryManager.extract_private_memories_from_turn(
-                session,
-                user_id=user.id,
-                user_text=turn.content,
-                now=current_time,
-            )
-            l2_memories_updated += len(saved)
+    # Batched by id (not full-table load), commit per batch, one user's
+    # failure does not roll back everyone else.
+    user_ids = [
+        uid
+        for uid in session.scalars(select(User.id).order_by(User.id)).all()
+        if compute_shard_slot(uid, total_slots) == normalized_slot
+    ]
+    for start in range(0, len(user_ids), BATCH_SIZE):
+        for user_id in user_ids[start : start + BATCH_SIZE]:
+            users_scanned += 1
+            try:
+                recent_turns = session.scalars(
+                    select(AssistantMessage)
+                    .where(
+                        AssistantMessage.user_id == user_id,
+                        AssistantMessage.role == "user",
+                        AssistantMessage.created_at >= lookback_start,
+                    )
+                    .order_by(AssistantMessage.created_at.asc())
+                    .limit(40)
+                ).all()
+                for turn in recent_turns:
+                    saved = MemoryManager.extract_private_memories_from_turn(
+                        session,
+                        user_id=user_id,
+                        user_text=turn.content,
+                        now=current_time,
+                    )
+                    l2_memories_updated += len(saved)
+            except Exception:
+                session.rollback()
+                logger.exception("consolidation L2 failed for user %s", user_id)
+        session.commit()
 
     couples_scanned = 0
     authorized_voices_analyzed = 0
     l3_summaries_recorded = 0
 
-    active_couples = session.scalars(
-        select(Couple).options(selectinload(Couple.members)).where(Couple.unlinked_at.is_(None))
-    ).all()
-
-    for couple in active_couples:
-        if compute_shard_slot(couple.id, total_slots) != normalized_slot:
+    couple_ids = [
+        cid
+        for cid in session.scalars(
+            select(Couple.id).where(Couple.unlinked_at.is_(None)).order_by(Couple.id)
+        ).all()
+        if compute_shard_slot(cid, total_slots) == normalized_slot
+    ]
+    for couple_id in couple_ids:
+        couple = session.scalar(
+            select(Couple).options(selectinload(Couple.members)).where(Couple.id == couple_id)
+        )
+        if couple is None:
             continue
         if len(couple.members) != 2 or any(
             member.monitoring_consent_at is None for member in couple.members
@@ -122,13 +139,15 @@ def run_staggered_consolidation(
                 Message.message_type == "voice",
                 Message.recalled_at.is_(None),
                 Message.created_at >= monitoring_enabled_at,
+                ~Message.metadata_json.contains('"background_vocal_emotion_checked":true'),
             )
-            .order_by(Message.created_at.desc())
-            .limit(30)
+            .order_by(Message.created_at.asc(), Message.id.asc())
+            .limit(MAX_VOICES_PER_COUPLE_PER_RUN)
         ).all()
 
         analyzed_for_couple = 0
         detected_emotions: list[str] = []
+        analyzed_times: list[datetime] = []
         for msg in voice_messages:
             if analyzed_for_couple >= MAX_VOICES_PER_COUPLE_PER_RUN:
                 break
@@ -159,20 +178,48 @@ def run_staggered_consolidation(
                 )
                 continue
 
-            if result.text and not meta.get("transcript"):
-                meta["transcript"] = result.text
+            # Re-read fresh metadata and merge only our keys so a
+            # concurrent transcript/caption write is not clobbered.
+            session.refresh(msg)
+            fresh = dict(msg.message_metadata)
+            if result.text and not fresh.get("transcript"):
+                fresh["transcript"] = result.text
             if result.vocal_emotion:
-                meta["vocal_emotion"] = result.vocal_emotion
+                fresh["vocal_emotion"] = result.vocal_emotion
                 detected_emotions.append(result.vocal_emotion)
-            meta["background_vocal_emotion_checked"] = True
-            msg.metadata_json = json.dumps(meta, ensure_ascii=False, separators=(",", ":"))
+            fresh["background_vocal_emotion_checked"] = True
+            msg.metadata_json = json.dumps(fresh, ensure_ascii=False, separators=(",", ":"))
             analyzed_for_couple += 1
             authorized_voices_analyzed += 1
+            analyzed_times.append(_as_utc(msg.created_at))
 
         if detected_emotions:
-            l3_summaries_recorded += 1
+            from collections import Counter
+            from uuid import uuid4
 
-    session.commit()
+            counts = Counter(detected_emotions)
+            distribution = "、".join(
+                f"{emotion}×{count}" for emotion, count in counts.most_common()
+            )
+            session.add(
+                RelationshipEvaluation(
+                    id=str(uuid4()),
+                    couple_id=couple.id,
+                    state="normal",
+                    confidence=0.7,
+                    signals=[f"vocal_emotion:{e}" for e in counts],
+                    rolling_summary=f"近期授权语音情绪分布：{distribution}。",
+                    should_notify=False,
+                    notified_at=None,
+                    window_start_at=min(analyzed_times) if analyzed_times else current_time,
+                    window_end_at=max(analyzed_times) if analyzed_times else current_time,
+                    rounds_analyzed=analyzed_for_couple,
+                    evaluated_at=current_time,
+                    expires_at=current_time + L3_RETENTION_TTL,
+                )
+            )
+            l3_summaries_recorded += 1
+        session.commit()  # per-couple transaction, not one giant batch
     return ConsolidationReport(
         slot=normalized_slot,
         total_slots=total_slots,

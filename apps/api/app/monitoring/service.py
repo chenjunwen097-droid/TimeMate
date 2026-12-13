@@ -154,7 +154,9 @@ class MonitoringService:
             limit=10,
         )
         last_consumed_at = (
-            as_utc(recent_evaluations[0].window_end_at) if recent_evaluations else None
+            max(as_utc(ev.window_end_at) for ev in recent_evaluations)
+            if recent_evaluations
+            else None
         )
         if last_consumed_at is not None and as_utc(message.created_at) <= last_consumed_at:
             return None  # already consumed by a prior evaluation; no re-publish
