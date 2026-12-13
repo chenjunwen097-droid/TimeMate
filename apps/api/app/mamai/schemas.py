@@ -17,6 +17,7 @@ class MaMaiSendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
     selected_message_id: str | None = Field(default=None, max_length=36)
     vocal_emotion: str | None = Field(default=None, max_length=24)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128)
 
     @field_validator("content")
     @classmethod

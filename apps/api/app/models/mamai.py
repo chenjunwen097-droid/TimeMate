@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -12,7 +12,16 @@ from app.db import Base
 
 class AssistantEpisode(Base):
     __tablename__ = "assistant_episodes"
-    __table_args__ = (Index("ix_assistant_episodes_user_status", "user_id", "status"),)
+    __table_args__ = (
+        Index("ix_assistant_episodes_user_status", "user_id", "status"),
+        Index(
+            "uq_assistant_episodes_one_active_per_user",
+            "user_id",
+            unique=True,
+            sqlite_where=text("status = 'active'"),
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     user_id: Mapped[str] = mapped_column(

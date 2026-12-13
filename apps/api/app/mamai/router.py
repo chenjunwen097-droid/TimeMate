@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Header, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.ai.harness import MaMaiHarness, MaMaiReplyResult
@@ -99,12 +99,14 @@ def send_mamai_message(
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> MaMaiSendMessageResponse:
     return _service(session, request).send_message(
         user_id=user.id,
         content=payload.content,
         selected_message_id=payload.selected_message_id,
         vocal_emotion=payload.vocal_emotion,
+        idempotency_key=idempotency_key or payload.idempotency_key,
     )
 
 
@@ -114,6 +116,7 @@ def stream_mamai_message(
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> StreamingResponse:
     service = _service(session, request)
     prepared = service.prepare_stream_message(
@@ -121,6 +124,7 @@ def stream_mamai_message(
         content=payload.content,
         selected_message_id=payload.selected_message_id,
         vocal_emotion=payload.vocal_emotion,
+        idempotency_key=idempotency_key or payload.idempotency_key,
     )
     harness: MaMaiHarness = request.app.state.ai_harness
     settings = request.app.state.settings
@@ -135,6 +139,23 @@ def stream_mamai_message(
                 "user_message": prepared.user_message.model_dump(mode="json"),
             },
         )
+        if prepared.existing_assistant is not None:
+            yield _sse_event("delta", {"text": prepared.existing_assistant.content})
+            with session_factory() as finalize_session:
+                done_response = MaMaiService(
+                    finalize_session, settings, harness, clock=clock
+                ).finalize_stream_message(
+                    user_id=user.id,
+                    episode_id=prepared.episode_id,
+                    user_message=prepared.user_message,
+                    assistant_text=prepared.existing_assistant.content,
+                    skill_used=prepared.existing_assistant.skill_used or "mamai-chat",
+                    provider_used="idempotent-replay",
+                    safety_triggered=prepared.existing_assistant.safety_triggered,
+                    has_anchor=prepared.has_anchor,
+                )
+            yield _sse_event("done", done_response.model_dump(mode="json"))
+            return
         rich_blocks_out: dict[str, Any] = {}
         skill_used, chunks = harness.stream_mamai_chat(
             user_input=payload.content,

@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.errors import APIError
-from app.models import CoupleMember, Message, MessageDeletion, MessageRead
+from app.models import AssistantEpisode, CoupleMember, Message, MessageDeletion, MessageRead
 
 
 class MessageService:
@@ -246,6 +246,17 @@ class MessageService:
                 )
             message.recalled_at = datetime.now(UTC)
             message.content = ""
+            # Anchor copies must not outlive a recall.
+            self.session.execute(
+                update(AssistantEpisode)
+                .where(AssistantEpisode.anchor_message_id == message.id)
+                .values(
+                    anchor_message_id=None,
+                    anchor_preview=None,
+                    anchor_sender_role=None,
+                    anchor_image_caption=None,
+                )
+            )
             self.session.commit()
         return message
 

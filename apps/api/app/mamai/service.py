@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -8,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.ai.harness import MaMaiHarness, MaMaiReplyResult
@@ -34,7 +37,9 @@ from app.providers.speech_to_text import VALID_VOCAL_EMOTIONS
 from app.settings import Settings
 from app.storage.s3_clients import build_internal_s3_client
 
+logger = logging.getLogger(__name__)
 EPISODE_SILENCE_TIMEOUT = timedelta(hours=6)
+_IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 COMPACTION_TURN_THRESHOLD = 12
 KEEP_RECENT_TURNS = 4
 
@@ -51,6 +56,8 @@ class PreparedStreamContext:
     rag_cards: list[RetrievedKnowledgeCard] = field(default_factory=list)
     memory_items: list[str] = field(default_factory=list)
     vocal_emotion: str | None = None
+    is_replay: bool = False
+    existing_assistant: MaMaiMessageResponse | None = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +92,7 @@ class MaMaiService:
     def get_history(self, *, user_id: str, limit: int = 60) -> MaMaiHistoryResponse:
         now = self.clock()
         episode = self._get_or_create_active_episode(user_id=user_id, now=now)
+        self._invalidate_recalled_anchor(episode)
         messages = self.session.scalars(
             select(AssistantMessage)
             .where(AssistantMessage.user_id == user_id)
@@ -171,6 +179,7 @@ class MaMaiService:
         selected_message_id: str | None = None,
         vocal_emotion: str | None = None,
         schedule_compaction: Callable[[str], None] | None = None,
+        idempotency_key: str | None = None,
     ) -> MaMaiSendMessageResponse:
         prepared = self.prepare_stream_message(
             user_id=user_id,
@@ -178,7 +187,19 @@ class MaMaiService:
             selected_message_id=selected_message_id,
             vocal_emotion=vocal_emotion,
             schedule_compaction=schedule_compaction,
+            idempotency_key=idempotency_key,
         )
+        if prepared.existing_assistant is not None:
+            return self.finalize_stream_message(
+                user_id=user_id,
+                episode_id=prepared.episode_id,
+                user_message=prepared.user_message,
+                assistant_text=prepared.existing_assistant.content,
+                skill_used=prepared.existing_assistant.skill_used or "mamai-chat",
+                provider_used="idempotent-replay",
+                safety_triggered=prepared.existing_assistant.safety_triggered,
+                has_anchor=prepared.has_anchor,
+            )
         reply = self.harness.reply_mamai_chat(
             user_input=content,
             episode_summary=prepared.episode_summary,
@@ -211,7 +232,14 @@ class MaMaiService:
         selected_message_id: str | None = None,
         vocal_emotion: str | None = None,
         schedule_compaction: Callable[[str], None] | None = None,
+        idempotency_key: str | None = None,
     ) -> PreparedStreamContext:
+        if idempotency_key is not None:
+            if not _IDEMPOTENCY_KEY_RE.fullmatch(idempotency_key):
+                raise APIError(422, "invalid_idempotency_key", "Invalid idempotency key")
+            replay = self._find_idempotent_replay(user_id=user_id, idempotency_key=idempotency_key)
+            if replay is not None:
+                return replay
         effective_vocal_emotion = self._resolve_effective_vocal_emotion(
             user_id=user_id,
             vocal_emotion=vocal_emotion,
@@ -223,6 +251,7 @@ class MaMaiService:
             now=now,
             schedule_compaction=schedule_compaction,
         )
+        self._invalidate_recalled_anchor(episode)
         prior_turns = self._episode_turns(episode.id)
         episode_summary, recent_turns = self._maybe_compact_active_window(
             episode,
@@ -256,6 +285,7 @@ class MaMaiService:
                 {
                     "anchor_message_id": episode.anchor_message_id,
                     "anchor_preview": episode.anchor_preview,
+                    "idempotency_key": idempotency_key,
                 }
             ),
             created_at=now,
@@ -301,6 +331,14 @@ class MaMaiService:
         )
         if episode is None:
             raise APIError(404, "episode_not_found", "Assistant episode not found")
+        existing_assistant = self._find_assistant_reply(user_message.id)
+        if existing_assistant is not None:
+            return MaMaiSendMessageResponse(
+                user_message=user_message,
+                assistant_message=self._to_message_response(existing_assistant),
+                active_episode=self._to_episode_response(episode),
+                quick_prompts=self.harness.suggest_prompts(has_anchor=has_anchor),
+            )
 
         effective_card_ids = [] if safety_triggered else list(rag_card_ids)
         effective_film_used = False if safety_triggered else bool(rag_film_used)
@@ -359,6 +397,7 @@ class MaMaiService:
                     "safety_triggered": safety_triggered,
                     "rag_card_ids": effective_card_ids,
                     "rag_film_used": effective_film_used,
+                    "in_reply_to_user_message_id": user_message.id,
                 }
             ),
             created_at=assistant_created,
@@ -448,6 +487,8 @@ class MaMaiService:
             return None
         return normalized
 
+    # NOTE (挂起): bilateral 把 partner 原话送外部模型的同意口径待 Williams
+    # 拍板（spec 挂起清单）；在此之前不改变现有行为。
     def translate_bilateral_message(
         self,
         *,
@@ -490,6 +531,60 @@ class MaMaiService:
             content,
             recent_couple_turns=recent_turns,
             vocal_emotion=effective_vocal_emotion,
+        )
+
+    def _invalidate_recalled_anchor(self, episode: AssistantEpisode) -> None:
+        if not episode.anchor_message_id:
+            return
+        anchor = self.session.get(Message, episode.anchor_message_id)
+        if anchor is None or anchor.recalled_at is not None:
+            episode.anchor_message_id = None
+            episode.anchor_preview = None
+            episode.anchor_sender_role = None
+            episode.anchor_image_caption = None
+
+    def _find_assistant_reply(self, user_message_id: str) -> AssistantMessage | None:
+        marker = f'"in_reply_to_user_message_id":"{user_message_id}"'
+        return self.session.scalar(
+            select(AssistantMessage)
+            .where(
+                AssistantMessage.role == "assistant",
+                AssistantMessage.metadata_json.contains(marker),
+            )
+            .order_by(AssistantMessage.created_at.asc(), AssistantMessage.id.asc())
+        )
+
+    def _find_idempotent_replay(
+        self, *, user_id: str, idempotency_key: str
+    ) -> PreparedStreamContext | None:
+        marker = f'"idempotency_key":"{idempotency_key}"'
+        user_msg = self.session.scalar(
+            select(AssistantMessage)
+            .where(
+                AssistantMessage.user_id == user_id,
+                AssistantMessage.role == "user",
+                AssistantMessage.metadata_json.contains(marker),
+            )
+            .order_by(AssistantMessage.created_at.asc(), AssistantMessage.id.asc())
+        )
+        if user_msg is None:
+            return None
+        episode = self.session.get(AssistantEpisode, user_msg.episode_id)
+        if episode is None:
+            return None
+        self._invalidate_recalled_anchor(episode)
+        assistant = self._find_assistant_reply(user_msg.id)
+        return PreparedStreamContext(
+            episode_id=episode.id,
+            user_message=self._to_message_response(user_msg),
+            episode_summary=episode.summary,
+            selected_context=self._episode_selected_context(episode),
+            recent_turns=self._episode_turns(episode.id),
+            has_anchor=episode.anchor_message_id is not None,
+            is_replay=True,
+            existing_assistant=(
+                self._to_message_response(assistant) if assistant is not None else None
+            ),
         )
 
     def _latest_active_episode(self, *, user_id: str) -> AssistantEpisode | None:
@@ -537,7 +632,14 @@ class MaMaiService:
             updated_at=now,
         )
         self.session.add(episode)
-        self.session.flush()
+        try:
+            self.session.flush()
+        except IntegrityError:
+            self.session.rollback()
+            current = self._latest_active_episode(user_id=user_id)
+            if current is None:
+                raise
+            return current
         return episode
 
     def _ensure_active_episode(
@@ -589,7 +691,14 @@ class MaMaiService:
             updated_at=now,
         )
         self.session.add(episode)
-        self.session.flush()
+        try:
+            self.session.flush()
+        except IntegrityError:
+            self.session.rollback()
+            current = self._latest_active_episode(user_id=user_id)
+            if current is None:
+                raise
+            return current
         return episode
 
     def _is_episode_stale(self, episode: AssistantEpisode, now: datetime) -> bool:
