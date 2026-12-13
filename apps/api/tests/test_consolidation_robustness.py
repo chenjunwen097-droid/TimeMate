@@ -45,7 +45,7 @@ def env():
 
 
 def voice(session, mid, when, checked=False):
-    meta = {"object_key": f"voice/{mid}.m4a", "content_type": "audio/m4a"}
+    meta = {"object_key": f"shared-media/c1/voice/{mid}.m4a", "content_type": "audio/m4a"}
     if checked:
         meta["background_vocal_emotion_checked"] = True
         meta["vocal_emotion"] = "calm"
