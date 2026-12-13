@@ -35,6 +35,7 @@ import type {
   MemoryEntry,
   StatusCard,
 } from './types';
+import { createPoller } from '@/utils/polling';
 import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
 
 interface PrototypeContextValue {
@@ -394,20 +395,31 @@ export function PrototypeProvider({
     [memorySync],
   );
 
+  const refreshMemoriesInFlightRef = useRef<Promise<void> | null>(null);
   const refreshCommonMemories = useCallback(async () => {
     if (!memorySync) return;
-    try {
-      const collection = await memorySync.load('all');
-      const nextSig = memoriesFingerprint(collection.items);
-      if (lastMemoriesSigRef.current !== nextSig) {
-        lastMemoriesSigRef.current = nextSig;
-        setCommonMemories(collection.items.map(toCommonMemory));
-      }
-      setCommonMemorySyncState('ready');
-    } catch {
-      setCommonMemorySyncState('error');
-      throw new Error('Common Memories could not be loaded');
+    // I14: concurrent callers share one in-flight load.
+    if (refreshMemoriesInFlightRef.current) {
+      return refreshMemoriesInFlightRef.current;
     }
+    const task = (async () => {
+      try {
+        const collection = await memorySync.load('all');
+        const nextSig = memoriesFingerprint(collection.items);
+        if (lastMemoriesSigRef.current !== nextSig) {
+          lastMemoriesSigRef.current = nextSig;
+          setCommonMemories(collection.items.map(toCommonMemory));
+        }
+        setCommonMemorySyncState('ready');
+      } catch {
+        setCommonMemorySyncState('error');
+        throw new Error('Common Memories could not be loaded');
+      } finally {
+        refreshMemoriesInFlightRef.current = null;
+      }
+    })();
+    refreshMemoriesInFlightRef.current = task;
+    return task;
   }, [memorySync]);
 
   useEffect(() => {
@@ -433,11 +445,11 @@ export function PrototypeProvider({
         }
       }
     };
-    void refresh();
-    const timer = setInterval(() => void refresh(), STATUS_REFRESH_MS);
+    const poller = createPoller(refresh, STATUS_REFRESH_MS);
+    poller.start();
     return () => {
       active = false;
-      clearInterval(timer);
+      poller.stop();
     };
   }, [memorySync]);
 
@@ -460,12 +472,15 @@ export function PrototypeProvider({
     };
 
     void refresh(true);
-    const timer = setInterval(() => {
-      void refresh(false);
-    }, STATUS_REFRESH_MS);
+    const poller = createPoller(
+      () => refresh(false),
+      STATUS_REFRESH_MS,
+      { runImmediately: false },
+    );
+    poller.start();
     return () => {
       active = false;
-      clearInterval(timer);
+      poller.stop();
     };
   }, [applySharedStatusCards, statusSync]);
 

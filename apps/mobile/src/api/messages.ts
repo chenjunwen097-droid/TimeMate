@@ -97,6 +97,16 @@ export function markTextMessageRead(
   );
 }
 
+export function markMessagesReadBatch(
+  request: AuthenticatedRequest,
+  messageIds: string[],
+): Promise<{ marked_message_ids: string[] }> {
+  return request<{ marked_message_ids: string[] }>('/api/v1/messages/read/batch', {
+    method: 'POST',
+    body: JSON.stringify({ message_ids: messageIds }),
+  });
+}
+
 export function getChatSummary(
   request: AuthenticatedRequest,
 ): Promise<ChatSummary> {

@@ -11,6 +11,7 @@ import {
 } from '@/api/couples';
 import { useAuth } from '@/auth/AuthContext';
 import { AuthApiError } from '@/auth/authClient';
+import { createPoller } from '@/utils/polling';
 import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
 
 export type CoupleStatus = 'loading' | 'unpaired' | 'paired' | 'error';
@@ -116,34 +117,42 @@ export function CoupleProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (authStatus !== 'authenticated' || status !== 'unpaired') return;
-    const timer = setInterval(() => {
-      void getCurrentCouple(request)
-        .then((current) => {
+    const poller = createPoller(
+      async () => {
+        try {
+          const current = await getCurrentCouple(request);
           setCouple((previous) => mergeStableCouple(previous, current));
           setStatus('paired');
           setSkippedPairing(false);
           setError(null);
-        })
-        .catch(() => {
+        } catch {
           // Keep the current unpaired screen during a transient polling failure.
-        });
-    }, 5000);
-    return () => clearInterval(timer);
+        }
+      },
+      5000,
+      { runImmediately: false },
+    );
+    poller.start();
+    return () => poller.stop();
   }, [authStatus, request, status]);
 
   useEffect(() => {
     if (authStatus !== 'authenticated' || status !== 'paired') return;
-    const timer = setInterval(() => {
-      void getCurrentCouple(request)
-        .then((current) => {
+    const poller = createPoller(
+      async () => {
+        try {
+          const current = await getCurrentCouple(request);
           setCouple((previous) => mergeStableCouple(previous, current));
           setError((previous) => (previous === null ? previous : null));
-        })
-        .catch(() => {
+        } catch {
           // Keep the last known partner profile during transient failures.
-        });
-    }, 15_000);
-    return () => clearInterval(timer);
+        }
+      },
+      15_000,
+      { runImmediately: false },
+    );
+    poller.start();
+    return () => poller.stop();
   }, [authStatus, request, status]);
 
   async function createInvitation() {

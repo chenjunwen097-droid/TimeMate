@@ -502,7 +502,7 @@ export function createRemoteDollTransport(
   const ensurePolling = () => {
     if (pollTimer || disposed) return;
     pollTimer = unrefTimer(setInterval(() => {
-      if (!socketOpen || snapshot.degraded) void refresh();
+      if (isForeground() && (!socketOpen || snapshot.degraded)) void refresh();
     }, pollIntervalMs));
   };
 

@@ -4,6 +4,7 @@ import {
   deleteMessage,
   editTextMessage,
   getMessagePage,
+  markMessagesReadBatch,
   markTextMessageRead,
   sendSharedMessage,
   setMessageFavorite,
@@ -114,6 +115,9 @@ export function createLiveConversationTransport({
     transcribeVoiceMessage: (messageId) =>
       transcribeVoiceMessage(request, messageId),
     markRead: (messageId) => markTextMessageRead(request, messageId),
+    markReadBatch: async (messageIds) => {
+      await markMessagesReadBatch(request, messageIds);
+    },
     subscribe(handlers: MessageEventHandlers) {
       if (!effectiveSocketFactory) {
         return () => undefined;
