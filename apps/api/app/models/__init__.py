@@ -8,6 +8,7 @@ from app.models.message import Message, MessageDeletion, MessageRead
 from app.models.monitoring import ConflictAnalysis, RelationshipEvaluation, UserPrivateMemory
 from app.models.private_vent import PrivateVentSession
 from app.models.private_vent_audio import PrivateVentAudioAttempt
+from app.models.push_device import PushDevice
 from app.models.refresh_token import RefreshToken
 from app.models.room import CoupleRoomState, RoomDarkroomPrint
 from app.models.status_card import StatusCard
@@ -32,6 +33,7 @@ __all__ = [
     "MessageDeletion",
     "MessageRead",
     "PrivateVentSession",
+    "PushDevice",
     "PrivateVentAudioAttempt",
     "RefreshToken",
     "RelationshipEvaluation",

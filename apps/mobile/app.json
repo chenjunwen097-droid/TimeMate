@@ -65,7 +65,14 @@
         }
       ],
       "./plugins/withCleartextTraffic",
-      "./plugins/withDarkSplash"
+      "./plugins/withDarkSplash",
+      [
+        "./plugins/withJPush",
+        {
+          "appKey": "4ec168590a8f626f303b4750",
+          "channel": "developer-default"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

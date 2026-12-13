@@ -19,6 +19,7 @@ import { DollProvider } from '@/doll/DollProvider';
 import { uploadLocalMedia } from '@/media/uploadLocalMedia';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 import type { CapsuleVoiceAudio } from '@/prototype/types';
+import { PushProvider } from '@/push/PushProvider';
 import { colors, fonts, spacing } from '@/theme';
 import { ThemeProvider, useTheme } from '@/theme/ThemeContext';
 import { DARK_THEME } from '@/theme/themeTokens';
@@ -66,7 +67,8 @@ export default function RootLayout() {
         <AppKeyboardProvider>
           <KeyboardHeightObserver />
           <AuthProvider>
-            <ThemeProvider>
+            <PushProvider>
+              <ThemeProvider>
               <DollProvider>
                 <CoupleBoundary>
                   <PrototypeBoundary>
@@ -75,7 +77,8 @@ export default function RootLayout() {
                   </PrototypeBoundary>
                 </CoupleBoundary>
               </DollProvider>
-            </ThemeProvider>
+              </ThemeProvider>
+            </PushProvider>
           </AuthProvider>
         </AppKeyboardProvider>
       </SafeAreaProvider>

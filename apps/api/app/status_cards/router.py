@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Request, Response, status
 
 from app.auth.dependencies import CurrentUser, SessionDependency
+from app.push.service import notify_partner_in_background
 from app.status_cards.schemas import (
     PublishStatusCardRequest,
     StatusCardCollectionResponse,
@@ -39,12 +40,23 @@ def publish_status_card(
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
+    background_tasks: BackgroundTasks,
 ) -> StatusCardResponse:
-    return StatusCardService(
+    card = StatusCardService(
         session,
         request.app.state.status_card_clock,
         media_storage=request.app.state.media_storage,
     ).publish(user_id=user.id, payload=payload)
+    broker = getattr(request.app.state, "realtime_broker", None)
+    background_tasks.add_task(
+        notify_partner_in_background,
+        request.app.state.session_factory,
+        request.app.state.push_sender,
+        sender_user_id=user.id,
+        kind="status",
+        is_online=None if broker is None else broker.has_user,
+    )
+    return card
 
 
 @router.delete(

@@ -33,6 +33,7 @@ from app.messages.schemas import (
 from app.messages.service import MessageService
 from app.models import CoupleMember
 from app.monitoring.service import MonitoringService
+from app.push.service import notify_partner_in_background
 from app.realtime.auth import (
     authenticate_websocket_with_claims,
     monitoring_consent_active,
@@ -218,7 +219,9 @@ async def live_messages(websocket: WebSocket, couple_id: str) -> None:
     # Subscribe before accept so events published in the window between the
     # client seeing the connection open and the handler resuming (message
     # and doll_light alike) are queued instead of dropped.
-    token, queue = broker.subscribe(couple_id, asyncio.get_running_loop(), since_seq=since_seq)
+    token, queue = broker.subscribe(
+        couple_id, asyncio.get_running_loop(), since_seq=since_seq, user_id=user.id
+    )
 
     def _authorize(event: dict[str, Any]) -> bool:
         # Consent withdrawal mid-connection stops relationship cards.
@@ -301,6 +304,14 @@ def send_message(
         broker.publish(
             message.couple_id,
             _message_event(message, request.app.state.media_storage),
+        )
+        background_tasks.add_task(
+            notify_partner_in_background,
+            request.app.state.session_factory,
+            request.app.state.push_sender,
+            sender_user_id=user.id,
+            kind="capsule" if message.message_type == "capsule" else "chat",
+            is_online=broker.has_user,
         )
         background_tasks.add_task(
             _run_monitoring_hook,

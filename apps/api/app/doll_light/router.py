@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, BackgroundTasks, Request, status
 
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.doll_light.schemas import (
@@ -14,8 +14,29 @@ from app.doll_light.schemas import (
     UpdateDollLightStateRequest,
 )
 from app.doll_light.service import DollLightService
+from app.push.service import notify_partner_in_background
 
 router = APIRouter(prefix="/doll-light", tags=["doll-light"])
+
+
+def _push_partner(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    *,
+    user_id: str,
+    kind: str,
+    state: str | None = None,
+) -> None:
+    broker = getattr(request.app.state, "realtime_broker", None)
+    background_tasks.add_task(
+        notify_partner_in_background,
+        request.app.state.session_factory,
+        request.app.state.push_sender,
+        sender_user_id=user_id,
+        kind=kind,
+        state=state,
+        is_online=None if broker is None else broker.has_user,
+    )
 
 
 def _service(request: Request, session: SessionDependency) -> DollLightService:
@@ -45,8 +66,15 @@ def update_my_doll_light_state(
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
+    background_tasks: BackgroundTasks,
 ) -> MyDollLightResponse:
-    return _service(request, session).update_state(user_id=user.id, state=payload.state)
+    service = _service(request, session)
+    response = service.update_state(user_id=user.id, state=payload.state)
+    if service.last_state_changed:
+        _push_partner(
+            request, background_tasks, user_id=user.id, kind="doll_state", state=payload.state
+        )
+    return response
 
 
 @router.post("/me/heartbeat", response_model=MyDollLightResponse)
@@ -112,8 +140,13 @@ def send_doll_miss(
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
+    background_tasks: BackgroundTasks,
 ) -> DollMissEventResponse:
-    return _service(request, session).send_miss(user_id=user.id)
+    response = _service(request, session).send_miss(user_id=user.id)
+    # Stored miss = recipient in 守夜： no push, it surfaces when dnd ends.
+    if response.status == "live":
+        _push_partner(request, background_tasks, user_id=user.id, kind="miss")
+    return response
 
 
 @router.get("/miss/pending", response_model=DollMissPendingResponse)
