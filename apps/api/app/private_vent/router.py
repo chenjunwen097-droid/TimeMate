@@ -142,5 +142,6 @@ def delete_private_vent(
     PrivateVentService(session, provider).delete(
         user_id=user.id,
         reflection_id=reflection_id,
+        storage=getattr(request.app.state, "private_audio_storage", None),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

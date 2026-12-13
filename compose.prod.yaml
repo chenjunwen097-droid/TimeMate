@@ -173,6 +173,33 @@ services:
       minio-init:
         condition: service_completed_successfully
 
+  # Periodic maintenance: couple retention purge (B3), private-vent
+  # retention, and staggered memory consolidation. All jobs are idempotent;
+  # hourly cadence keeps the 30-day deletion promise without a host cron.
+  jobs:
+    build: *api-build
+    image: timemate-api:prod
+    <<: [*restart, *logging]
+    env_file: .env.prod
+    environment: *api-environment
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        while true; do
+        python -m app.jobs --job all || true;
+        sleep 3600;
+        done
+    healthcheck:
+      disable: true
+    depends_on:
+      api-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
   # --- HTTPS (enable after ICP filing) ------------------------------------------------
   # 1. Point api.<domain> and media.<domain> A records at the ECS public IP.
   # 2. Create infra/caddy/Caddyfile:

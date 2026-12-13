@@ -21,6 +21,10 @@ class SharedMediaStorage(Protocol):
 
     def create_download_url(self, *, object_key: str) -> str: ...
 
+    def delete(self, object_key: str) -> None: ...
+
+    def list_object_keys(self, prefix: str) -> list[str]: ...
+
 
 class S3SharedMediaStorage:
     def __init__(self, settings: Settings) -> None:
@@ -53,6 +57,21 @@ class S3SharedMediaStorage:
             return response["Body"].read()
         except Exception:
             return None
+
+    def delete(self, object_key: str) -> None:
+        self._get_internal_client().delete_object(
+            Bucket=self.settings.s3_bucket,
+            Key=object_key,
+        )
+        self._download_url_cache.pop(object_key, None)
+
+    def list_object_keys(self, prefix: str) -> list[str]:
+        client = self._get_internal_client()
+        keys: list[str] = []
+        paginator = client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.settings.s3_bucket, Prefix=prefix):
+            keys.extend(item["Key"] for item in page.get("Contents", []))
+        return keys
 
     def put_bytes(self, *, object_key: str, data: bytes, content_type: str) -> bool:
         try:

@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import APIError
-from app.models import PrivateVentSession
+from app.models import PrivateVentAudioAttempt, PrivateVentSession
 from app.providers.text_analysis import TextAnalysisProvider, TextAnalysisResult
 
 PRIVATE_VENT_LIFETIME = timedelta(days=30)
@@ -93,8 +93,29 @@ class PrivateVentService:
             raise self._not_found()
         return reflection
 
-    def delete(self, *, user_id: str, reflection_id: str) -> None:
+    def delete(self, *, user_id: str, reflection_id: str, storage=None) -> None:
         reflection = self.get(user_id=user_id, reflection_id=reflection_id)
+        attempts = self.session.scalars(
+            select(PrivateVentAudioAttempt).where(
+                PrivateVentAudioAttempt.reflection_id == reflection.id,
+                PrivateVentAudioAttempt.user_id == user_id,
+            )
+        ).all()
+        # I2: remove the audio objects first. If storage fails, keep every
+        # row (attempt transcript included) so the user can retry instead
+        # of orphaning an object nobody can find again.
+        if storage is not None:
+            for attempt in attempts:
+                try:
+                    storage.delete(attempt.object_key)
+                except Exception as exception:
+                    raise APIError(
+                        502,
+                        "private_vent_delete_failed",
+                        "Private reflection could not be fully deleted; please retry",
+                    ) from exception
+        for attempt in attempts:
+            self.session.delete(attempt)
         self.session.delete(reflection)
         self.session.commit()
 

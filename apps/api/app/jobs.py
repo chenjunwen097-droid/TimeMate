@@ -7,12 +7,14 @@ from app.ai.consolidation import (
     ConsolidationReport,
     run_staggered_consolidation,
 )
+from app.couples.purge import PurgeReport, purge_expired_couples
 from app.db import build_engine, build_session_factory
 from app.private_vent.retention import RetentionReport, cleanup_private_vent_data
 from app.providers.speech_to_text import create_speech_to_text_provider
 from app.settings import get_settings
 from app.storage.private_audio import S3PrivateAudioStorage
 from app.storage.s3_clients import build_internal_s3_client
+from app.storage.shared_media import S3SharedMediaStorage
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +31,21 @@ def run_private_vent_retention() -> RetentionReport:
     finally:
         engine.dispose()
     logger.info("Private Vent retention completed: %s", report)
+    return report
+
+
+def run_couple_retention_purge() -> PurgeReport:
+    settings = get_settings()
+    engine = build_engine(settings.database_url)
+    session_factory = build_session_factory(engine)
+    try:
+        report = purge_expired_couples(
+            session_factory=session_factory,
+            storage=S3SharedMediaStorage(settings) if settings.s3_bucket else None,
+        )
+    finally:
+        engine.dispose()
+    logger.info("Couple retention purge completed: %s", report)
     return report
 
 
@@ -79,13 +96,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run TimeMate scheduled maintenance jobs.")
     parser.add_argument(
         "--job",
-        choices=("retention", "consolidation", "all"),
+        choices=("retention", "consolidation", "purge", "all"),
         default="retention",
     )
     parser.add_argument("--slot", type=int, default=None)
     parser.add_argument("--total-slots", type=int, default=DEFAULT_SHARD_SLOTS)
     args = parser.parse_args()
 
+    if args.job in ("purge", "all"):
+        run_couple_retention_purge()
     if args.job in ("retention", "all"):
         run_private_vent_retention()
     if args.job in ("consolidation", "all"):
