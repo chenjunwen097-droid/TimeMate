@@ -91,6 +91,21 @@ class Settings(BaseSettings):
     # instead of triggering family-wide reuse revocation.
     refresh_grace_seconds: int = 30
 
+    # Account system: email codes + SMTP (TIMEMATE_SMTP_*). Unset = log fallback.
+    email_verify_code_minutes: int = 10
+    password_reset_token_minutes: int = 30
+    account_code_max_attempts: int = 5
+    rate_limit_account_code_max: int = 5
+    rate_limit_account_code_window_seconds: int = 3600
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    smtp_use_tls: bool = True
+    # Dev only: log the code itself. Ignored in production.
+    email_dev_log_code: bool = False
+
     @property
     def is_production(self) -> bool:
         return self.environment.strip().lower() in ("production", "prod")

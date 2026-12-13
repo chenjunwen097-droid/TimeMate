@@ -35,6 +35,10 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (nickname: string, email: string, password: string) => Promise<void>;
   updateProfile: (changes: ProfileChanges) => Promise<AuthUser>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
+  resendEmailVerification: () => Promise<void>;
+  confirmEmailVerification: (code: string) => Promise<void>;
   logout: () => Promise<void>;
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
 }
@@ -248,6 +252,52 @@ export function AuthProvider({ children }: PropsWithChildren) {
     [commitSession, refreshSingleFlight],
   );
 
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      const activeSession = sessionRef.current;
+      if (!activeSession) throw new Error('Authentication is required');
+      const response = await authApi.changePassword(
+        activeSession.accessToken,
+        currentPassword,
+        newPassword,
+      );
+      await applyAuthResponse(response);
+    },
+    [applyAuthResponse],
+  );
+
+  const deleteAccount = useCallback(async (password: string) => {
+    const activeSession = sessionRef.current;
+    if (!activeSession) throw new Error('Authentication is required');
+    await authApi.deleteAccount(activeSession.accessToken, password);
+    try {
+      await authSessionStorage.clear();
+    } catch {
+      // Local state still cleared below.
+    }
+    clearMessageCaches();
+    setGuestMode(false);
+    commitSession(null);
+    setUser(null);
+    setStatus('anonymous');
+  }, [commitSession]);
+
+  const resendEmailVerification = useCallback(async () => {
+    if (!user) throw new Error('Authentication is required');
+    await authApi.requestEmailVerification(user.email);
+  }, [user]);
+
+  const confirmEmailVerification = useCallback(
+    async (code: string) => {
+      if (!user?.email) throw new Error('Authentication is required');
+      await authApi.confirmEmailVerification(user.email, code.trim());
+      const updated = { ...user, email_verified: true };
+      setUser(updated);
+      await authSessionStorage.saveUserCache(updated);
+    },
+    [user],
+  );
+
   const request = useCallback(
     async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
       const activeSession = sessionRef.current;
@@ -282,6 +332,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       login,
       register,
       updateProfile,
+      changePassword,
+      deleteAccount,
+      resendEmailVerification,
+      confirmEmailVerification,
       logout,
       request,
     }),
@@ -295,6 +349,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       login,
       register,
       updateProfile,
+      changePassword,
+      deleteAccount,
+      resendEmailVerification,
+      confirmEmailVerification,
       logout,
       request,
     ],

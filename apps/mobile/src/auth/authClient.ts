@@ -100,6 +100,67 @@ export const authApi = {
     );
   },
 
+  forgotPassword(email: string): Promise<{ message: string }> {
+    return requestJson('/api/v1/auth/password/forgot', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  resetPassword(
+    email: string,
+    token: string,
+    newPassword: string,
+  ): Promise<{ message: string }> {
+    return requestJson('/api/v1/auth/password/reset', {
+      method: 'POST',
+      body: JSON.stringify({ email, token, new_password: newPassword }),
+    });
+  },
+
+  requestEmailVerification(email: string): Promise<{ message: string }> {
+    return requestJson('/api/v1/auth/email-verification/request', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  confirmEmailVerification(
+    email: string,
+    code: string,
+  ): Promise<{ message: string }> {
+    return requestJson('/api/v1/auth/email-verification/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
+    });
+  },
+
+  changePassword(
+    accessToken: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<AuthResponse> {
+    return requestJson<AuthResponse>(
+      '/api/v1/auth/me/password',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      },
+      accessToken,
+    );
+  },
+
+  deleteAccount(accessToken: string, password: string): Promise<void> {
+    return requestJson<void>(
+      '/api/v1/auth/me',
+      { method: 'DELETE', body: JSON.stringify({ password }) },
+      accessToken,
+    );
+  },
+
   logout(accessToken: string, refreshToken: string): Promise<void> {
     return requestJson<void>(
       '/api/v1/auth/logout',

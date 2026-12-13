@@ -202,6 +202,27 @@ export default function ProfileScreen() {
           </GlassCard>
         </Pressable>
         <Pressable
+          accessibilityLabel="账号与安全"
+          accessibilityRole="button"
+          onPress={() => router.push((user ? '/profile/account' : '/login') as Href)}
+          style={({ pressed }) => [pressed && styles.pressed]}
+        >
+          <GlassCard variant="secondary" level={1} style={styles.settingCard}>
+            <View style={styles.settingIcon}>
+              <Ionicons name="key-outline" size={18} color={theme.text.accent} />
+            </View>
+            <View style={styles.settingCopy}>
+              <Text style={styles.settingTitle}>
+                账号与安全{user && user.email_verified === false ? ' · 邮箱待验证' : ''}
+              </Text>
+              <Text style={styles.settingBody}>
+                邮箱验证、修改密码与注销账号
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={themeColors.inkSoft} />
+          </GlassCard>
+        </Pressable>
+        <Pressable
           accessibilityLabel="连接玩偶"
           accessibilityRole="button"
           onPress={() => {
