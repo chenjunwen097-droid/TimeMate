@@ -13,8 +13,6 @@ import DiaryScreen from '@/app/emotion/diary';
 import TagsScreen from '@/app/emotion/tags';
 import CommonMemoriesScreen from '@/app/memories';
 import ProfileEditScreen from '@/app/profile/edit';
-import SandboxScreen from '@/app/relationship/sandbox';
-import StoryGameScreen from '@/app/relationship/story-game';
 import { AuthForm } from '@/components/AuthForm';
 import { PrivateVentScreen } from '@/privateVent/PrivateVentScreen';
 import { PrivateVentVoiceScreen } from '@/privateVent/VoiceScreen';
@@ -115,8 +113,6 @@ describe('Viewport bounds across non-chat and non-memories screens', () => {
     ['TagsScreen', () => <TagsScreen />],
     ['AssetsScreen', () => <AssetsScreen />],
     ['ProfileEditScreen', () => <ProfileEditScreen />],
-    ['SandboxScreen', () => <SandboxScreen />],
-    ['StoryGameScreen', () => <StoryGameScreen />],
     ['ExploreScreen', () => <ExploreScreen />],
     ['ProfileScreen', () => <ProfileScreen />],
     ['AuthForm login', () => <AuthForm mode="login" />],

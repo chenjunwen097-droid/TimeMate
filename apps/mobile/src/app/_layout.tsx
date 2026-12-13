@@ -200,8 +200,6 @@ function RootNavigator({
             <Stack.Screen name="memories/index" />
             <Stack.Screen name="private-vent/index" />
             <Stack.Screen name="private-vent/voice" />
-            <Stack.Screen name="relationship/story-game" />
-            <Stack.Screen name="relationship/sandbox" />
             <Stack.Screen name="emotion/card" />
             <Stack.Screen name="emotion/card-preview" />
             <Stack.Screen name="emotion/capsule" />
