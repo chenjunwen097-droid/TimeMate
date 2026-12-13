@@ -131,7 +131,7 @@ def create_avatar_upload(
 ) -> MediaUploadResponse:
     if payload.size_bytes > _MAX_AVATAR_BYTES:
         raise APIError(413, "media_too_large", "Avatar exceeds the 10 MB limit")
-    normalized_type = payload.content_type.lower()
+    normalized_type = payload.content_type.split(";")[0].strip().lower()
     extension = _AVATAR_TYPES.get(normalized_type)
     if extension is None:
         raise APIError(422, "unsupported_media_type", "Avatar must be jpeg, png, or webp")

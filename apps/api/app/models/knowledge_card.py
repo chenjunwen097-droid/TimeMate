@@ -72,6 +72,16 @@ _JSON_VARIANT = sa.JSON().with_variant(postgresql.JSONB(), "postgresql")
 
 class KnowledgeCard(Base):
     __tablename__ = "knowledge_cards"
+    __table_args__ = (
+        # Declared so autogenerate does not drop the migration-created
+        # HNSW index (0014). PostgreSQL-only options are ignored elsewhere.
+        sa.Index(
+            "ix_knowledge_cards_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(120), primary_key=True)
     category: Mapped[str] = mapped_column(String(24), index=True)

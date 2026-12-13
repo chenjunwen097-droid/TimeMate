@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Request
 
 from app.ai.harness import MaMaiHarness
 from app.auth.dependencies import CurrentUser, SessionDependency
@@ -26,8 +28,9 @@ def list_relationship_evaluations(
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> RelationshipEvaluationListResponse:
-    return _service(session, request).list_evaluations(user_id=user.id)
+    return _service(session, request).list_evaluations(user_id=user.id, limit=limit)
 
 
 @router.post("/conflict-analyses", response_model=ConflictAnalysisResponse)
@@ -49,8 +52,9 @@ def list_conflict_analyses(
     user: CurrentUser,
     session: SessionDependency,
     request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> ConflictAnalysisListResponse:
-    return _service(session, request).list_conflict_analyses(user_id=user.id)
+    return _service(session, request).list_conflict_analyses(user_id=user.id, limit=limit)
 
 
 @router.get("/conflict-analyses/{analysis_id}", response_model=ConflictAnalysisResponse)

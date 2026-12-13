@@ -324,12 +324,15 @@ class MonitoringService:
         )
         return True
 
-    def list_evaluations(self, *, user_id: str) -> RelationshipEvaluationListResponse:
+    def list_evaluations(
+        self, *, user_id: str, limit: int = 50
+    ) -> RelationshipEvaluationListResponse:
         couple, _ = self._require_active_couple(user_id=user_id)
         rows = MemoryManager.list_couple_timeline(
             self.session,
             couple_id=couple.id,
             now=self.clock(),
+            limit=max(1, min(limit, 100)),
         )
         return RelationshipEvaluationListResponse(
             items=[
@@ -441,7 +444,9 @@ class MonitoringService:
         self.session.commit()
         return self._to_analysis_response(record)
 
-    def list_conflict_analyses(self, *, user_id: str) -> ConflictAnalysisListResponse:
+    def list_conflict_analyses(
+        self, *, user_id: str, limit: int = 20
+    ) -> ConflictAnalysisListResponse:
         couple, _ = self._require_active_couple(user_id=user_id)
         now = as_utc(self.clock())
         rows = self.session.scalars(
@@ -452,7 +457,7 @@ class MonitoringService:
                 ConflictAnalysis.expires_at > now,
             )
             .order_by(ConflictAnalysis.created_at.desc(), ConflictAnalysis.id.desc())
-            .limit(20)
+            .limit(max(1, min(limit, 100)))
         ).all()
         return ConflictAnalysisListResponse(items=[self._to_analysis_response(r) for r in rows])
 

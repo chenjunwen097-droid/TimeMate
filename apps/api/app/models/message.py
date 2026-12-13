@@ -24,6 +24,7 @@ class Message(Base):
             name="uq_messages_sender_idempotency",
         ),
         Index("ix_messages_couple_created_at", "couple_id", "created_at"),
+        Index("ix_messages_couple_created_id", "couple_id", "created_at", "id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))

@@ -21,13 +21,15 @@ def list_common_memories(
     session: SessionDependency,
     request: Request,
     filter_by: Annotated[MemoryFilter, Query(alias="filter")] = "all",
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    cursor: str | None = None,
 ) -> CommonMemoryCollectionResponse:
-    items = CommonMemoryService(
+    items, next_cursor = CommonMemoryService(
         session,
         request.app.state.memory_clock,
         media_storage=request.app.state.media_storage,
-    ).list(user_id=user.id, filter_by=filter_by)
-    return CommonMemoryCollectionResponse(items=items)
+    ).list(user_id=user.id, filter_by=filter_by, limit=limit, cursor=cursor)
+    return CommonMemoryCollectionResponse(items=items, next_cursor=next_cursor)
 
 
 @router.patch("/{kind}/{source_id}/favorite", response_model=CommonMemoryResponse)

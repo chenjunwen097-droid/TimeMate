@@ -102,7 +102,7 @@ def create_darkroom_upload(
         raise APIError(403, "not_couple_member", "需要绑定伴侣后才能向暗房胶片导入照片")
     if payload.size_bytes > _MAX_PRINT_BYTES:
         raise APIError(413, "media_too_large", "照片超过 15 MB 上限")
-    normalized_type = payload.content_type.lower()
+    normalized_type = payload.content_type.split(";")[0].strip().lower()
     extension = _IMAGE_TYPES.get(normalized_type)
     if extension is None:
         raise APIError(422, "unsupported_media_type", "仅支持 jpeg、png、webp 或 heic 图片")

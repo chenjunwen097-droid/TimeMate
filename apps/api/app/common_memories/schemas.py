@@ -26,6 +26,7 @@ class CommonMemoryResponse(BaseModel):
 
 class CommonMemoryCollectionResponse(BaseModel):
     items: list[CommonMemoryResponse] = Field(default_factory=list)
+    next_cursor: str | None = None
 
 
 class MemoryFavoriteRequest(BaseModel):

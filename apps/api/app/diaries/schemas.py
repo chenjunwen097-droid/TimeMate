@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -21,6 +21,10 @@ def _validate_date(value: str | None) -> str | None:
     stripped = value.strip()
     if not _DATE_RE.fullmatch(stripped):
         raise ValueError("entry_date must be YYYY-MM-DD")
+    try:
+        date.fromisoformat(stripped)
+    except ValueError as exc:
+        raise ValueError("entry_date must be a real calendar date") from exc
     return stripped
 
 
@@ -90,3 +94,4 @@ class DiaryResponse(BaseModel):
 
 class DiaryListResponse(BaseModel):
     items: list[DiaryResponse]
+    next_cursor: str | None = None
