@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     glm_max_concurrency: int = 2
     rag_use_remote_embedding: bool = False
     ai_timeout_seconds: float = 25.0
+    # Hard cap across all provider candidates + repair rounds per call.
+    ai_total_deadline_seconds: float = 60.0
 
 
 @lru_cache

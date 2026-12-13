@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -12,6 +14,7 @@ from urllib.request import Request, urlopen
 
 from app.settings import Settings
 
+logger = logging.getLogger(__name__)
 ChatMessage = dict[str, Any]
 ProviderRoute = Literal["primary", "fast_async", "thinking", "vision"]
 SyncTransport = Callable[[Request, float], bytes]
@@ -88,6 +91,15 @@ class AIProviderRouter:
         self._stream_transport = stream_transport or self._default_stream_transport
         self._glm_semaphore = threading.BoundedSemaphore(max(1, settings.glm_max_concurrency))
 
+    def _deadline(self) -> float:
+        return time.monotonic() + max(0.1, self.settings.ai_total_deadline_seconds)
+
+    def _remaining_timeout(self, deadline: float) -> float | None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.05:
+            return None
+        return min(self.settings.ai_timeout_seconds, remaining)
+
     @property
     def has_live_provider(self) -> bool:
         return bool(self.settings.ai_enabled and (self._key("deepseek") or self._key("zhipu")))
@@ -108,6 +120,7 @@ class AIProviderRouter:
         json_mode: bool = False,
         temperature: float = 0.7,
         max_tokens: int = 1200,
+        deadline_at: float | None = None,
     ) -> ProviderResponse:
         candidates = self._route_candidates(route)
         if not candidates:
@@ -119,9 +132,14 @@ class AIProviderRouter:
 
         last_error: AICallError | None = None
         saturated_providers: set[str] = set()
+        deadline = deadline_at if deadline_at is not None else self._deadline()
         for candidate in candidates:
             if candidate.provider in saturated_providers:
                 continue
+            timeout = self._remaining_timeout(deadline)
+            if timeout is None:
+                logger.warning("AI chat total deadline exceeded before %s", candidate.provider)
+                break
             try:
                 content = self._call_candidate(
                     candidate,
@@ -129,6 +147,7 @@ class AIProviderRouter:
                     json_mode=json_mode,
                     temperature=temperature,
                     max_tokens=max_tokens,
+                    timeout=timeout,
                 )
                 return ProviderResponse(
                     content=content,
@@ -136,12 +155,21 @@ class AIProviderRouter:
                     provider=candidate.provider,
                 )
             except AICallError as error:
+                logger.warning(
+                    "AI candidate failed provider=%s model=%s: %s",
+                    candidate.provider,
+                    candidate.model,
+                    error,
+                )
                 if error.concurrency_limited:
                     saturated_providers.add(candidate.provider)
                 last_error = error
                 continue
 
-        assert last_error is not None
+        if last_error is None:
+            last_error = AICallError(
+                "AI total deadline exceeded", provider="none", retryable=True
+            )
         raise last_error
 
     def stream_chat(
@@ -162,9 +190,14 @@ class AIProviderRouter:
 
         last_error: AICallError | None = None
         saturated_providers: set[str] = set()
+        deadline = self._deadline()
         for candidate in candidates:
             if candidate.provider in saturated_providers:
                 continue
+            timeout = self._remaining_timeout(deadline)
+            if timeout is None:
+                logger.warning("AI stream total deadline exceeded before %s", candidate.provider)
+                break
             emitted_any = False
             try:
                 for chunk in self._stream_candidate(
@@ -172,6 +205,7 @@ class AIProviderRouter:
                     messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
+                    timeout=timeout,
                 ):
                     if chunk:
                         emitted_any = True
@@ -220,6 +254,7 @@ class AIProviderRouter:
         try:
             result = self.chat("vision", messages, temperature=0.2, max_tokens=200)
         except Exception:
+            logger.warning("AI vision describe_image fallback to None", exc_info=True)
             return None
         description = result.content.strip()
         return description or None
@@ -258,7 +293,8 @@ class AIProviderRouter:
                 if acquired:
                     self._glm_semaphore.release()
             payload = json.loads(raw.decode("utf-8"))
-        except (AICallError, UnicodeDecodeError, json.JSONDecodeError, Exception):
+        except Exception:
+            logger.warning("AI embedding fallback to None", exc_info=True)
             return None
 
         data = payload.get("data") if isinstance(payload, dict) else None
@@ -430,6 +466,7 @@ class AIProviderRouter:
         json_mode: bool,
         temperature: float,
         max_tokens: int,
+        timeout: float | None = None,
     ) -> str:
         acquired = self._acquire_provider_slot(candidate.provider)
         try:
@@ -441,7 +478,7 @@ class AIProviderRouter:
                 temperature=temperature,
                 max_tokens=max_tokens,
             )
-            raw = self._execute_sync(candidate.provider, request)
+            raw = self._execute_sync(candidate.provider, request, timeout=timeout)
         finally:
             if acquired:
                 self._glm_semaphore.release()
@@ -470,6 +507,7 @@ class AIProviderRouter:
         *,
         temperature: float,
         max_tokens: int,
+        timeout: float | None = None,
     ) -> Iterator[str]:
         acquired = self._acquire_provider_slot(candidate.provider)
         try:
@@ -481,15 +519,19 @@ class AIProviderRouter:
                 temperature=temperature,
                 max_tokens=max_tokens,
             )
-            raw_lines = self._execute_stream(candidate.provider, request)
+            raw_lines = self._execute_stream(candidate.provider, request, timeout=timeout)
             yield from self._iter_visible_sse_deltas(candidate.provider, raw_lines)
         finally:
             if acquired:
                 self._glm_semaphore.release()
 
-    def _execute_sync(self, provider: str, request: Request) -> bytes:
+    def _execute_sync(
+        self, provider: str, request: Request, *, timeout: float | None = None
+    ) -> bytes:
         try:
-            return self._transport(request, self.settings.ai_timeout_seconds)
+            return self._transport(
+                request, timeout if timeout is not None else self.settings.ai_timeout_seconds
+            )
         except HTTPError as exc:
             raise AICallError(
                 f"Provider returned HTTP {exc.code}",
@@ -504,9 +546,13 @@ class AIProviderRouter:
                 retryable=True,
             ) from exc
 
-    def _execute_stream(self, provider: str, request: Request) -> Iterator[bytes]:
+    def _execute_stream(
+        self, provider: str, request: Request, *, timeout: float | None = None
+    ) -> Iterator[bytes]:
         try:
-            return self._stream_transport(request, self.settings.ai_timeout_seconds)
+            return self._stream_transport(
+                request, timeout if timeout is not None else self.settings.ai_timeout_seconds
+            )
         except HTTPError as exc:
             raise AICallError(
                 f"Provider stream returned HTTP {exc.code}",

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -28,6 +30,9 @@ _SAFETY_RISK_RE = re.compile(
     r"不想活了?|活不下去了?|想去死|去死吧|想自杀|要自杀|自杀|自残|割腕|跳楼|吞药|轻生|"
     r"结束生命|离开这个世界|动手打我|打我了|家暴|殴打|掐我|砍我|威胁要杀|拿刀"
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class VerificationFailedError(RuntimeError):
@@ -215,13 +220,21 @@ def run_verified_json[TModel: BaseModel](
 ) -> TModel:
     conversation = list(messages)
     last_error = "Output failed verification"
+    # Repair round shares the same total deadline as the first attempt.
+    deadline_at = time.monotonic() + max(
+        0.1, router.settings.ai_total_deadline_seconds
+    )
 
     for attempt in range(max_repairs + 1):
+        if time.monotonic() >= deadline_at:
+            logger.warning("AI verified-json total deadline exceeded; fallback")
+            break
         response = router.chat(
             route,
             conversation,
             json_mode=True,
             temperature=temperature if attempt == 0 else 0.3,
+            deadline_at=deadline_at,
         )
         violations: list[str] = []
         try:
