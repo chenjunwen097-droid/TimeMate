@@ -1,5 +1,4 @@
 import re
-from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Request
@@ -20,10 +19,26 @@ MAX_MEDIA_BYTES_BY_KIND = {
 }
 
 
+def split_stem_ext(base: str) -> tuple[str, str]:
+    """Deterministic (stem, ext) split for a basename.
+
+    Path.stem/suffix changed in Python 3.14 for leading-dot names
+    (``...hidden`` stem ``..`` on 3.12, ``...hidden`` on 3.14), which
+    made CI (uv picks newest Python) disagree with prod (3.12).
+    A name whose pre-dot part is only dots has no usable stem.
+    """
+    if "." not in base:
+        return base, ""
+    head, _, tail = base.rpartition(".")
+    if not head.strip("."):
+        return "", f".{tail.lower()}" if tail else ""
+    return head, f".{tail.lower()}" if tail else ""
+
+
 def sanitize_file_stem(file_name: str) -> str:
     """Safe object-key stem: basename only, no traversal/separators/dots."""
     base = re.split(r"[/\\]", file_name or "")[-1]
-    stem = Path(base).stem
+    stem, _ext = split_stem_ext(base)
     stem = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff_-]+", "-", stem)
     stem = re.sub(r"-+", "-", stem).strip("-._")
     return stem[:80] or "attachment"
@@ -82,7 +97,7 @@ def create_media_upload(
     extension = ALLOWED_TYPES[payload.kind].get(content_type)
     if extension is None:
         raise APIError(422, "unsupported_media_type", "Media type is not supported")
-    file_ext = Path(re.split(r"[/\\]", payload.file_name)[-1]).suffix.lower()
+    _stem, file_ext = split_stem_ext(re.split(r"[/\\]", payload.file_name)[-1])
     if file_ext and file_ext not in set(ALLOWED_TYPES[payload.kind].values()):
         raise APIError(422, "media_type_mismatch", "File extension does not match media kind")
     safe_stem = sanitize_file_stem(payload.file_name)
