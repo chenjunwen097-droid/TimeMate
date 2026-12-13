@@ -52,6 +52,11 @@ def _message_response(
     metadata.pop("transcript", None)
     metadata.pop("vocal_emotion", None)
     metadata.pop("background_vocal_emotion_checked", None)
+    # Server-reserved fields: memory_body keeps a recalled favorite/capsule
+    # body for common memories only; it must never reach either partner via
+    # list/detail/summary/WS responses (B2).
+    metadata.pop("memory_body", None)
+    metadata.pop("caption", None)
     if media_storage is not None and isinstance(object_key, str) and object_key:
         metadata["url"] = media_storage.create_download_url(object_key=object_key)
     return MessageResponse(
