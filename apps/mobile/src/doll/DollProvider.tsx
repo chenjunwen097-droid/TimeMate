@@ -5,7 +5,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 
@@ -207,8 +206,8 @@ export function DollProvider({
   const authToken = auth?.accessToken;
   // I12: token refresh must not rebuild the transport (snapshot flashback
   // to home/lost + lost dirty/pending miss). Transport reads latest token.
-  const tokenRef = useRef<string | null>(authToken ?? null);
-  tokenRef.current = authToken ?? null;
+  const getAccessToken = auth?.getAccessToken;
+  const [initialToken] = useState(authToken ?? null);
   const hasToken = Boolean(authToken);
 
   const activeTransport = useMemo<DollTransport>(() => {
@@ -216,13 +215,13 @@ export function DollProvider({
     if (isRemote && authRequest && authUserId && hasToken) {
       return createRemoteDollTransport({
         request: authRequest,
-        accessToken: () => tokenRef.current,
+        accessToken: getAccessToken ?? (() => initialToken),
         userId: authUserId,
       });
     }
     // 访客/未登录：本地预览，零后端请求，对方固定失联。
     return createMockDollTransport();
-  }, [transport, isRemote, authRequest, authUserId, hasToken]);
+  }, [transport, isRemote, authRequest, authUserId, hasToken, getAccessToken, initialToken]);
 
   const snapshotOwner = transport
     ? 'injected'

@@ -311,7 +311,7 @@ function MaMaiSheetContent({
     return () => {
       cancelled = true;
     };
-  }, [mamaiTransport, scrollToEnd, visible]);
+  }, [mamaiTransport, scrollToEnd, visible, currentUserId]);
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {

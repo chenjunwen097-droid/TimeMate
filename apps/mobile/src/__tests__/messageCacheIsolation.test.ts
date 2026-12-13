@@ -20,7 +20,7 @@ const partnerItem = (id: string) => ({
   couple_id: 'c-1',
   sender_id: 'u-a',
   content: id,
-  message_type: 'text',
+  message_type: 'text' as const,
   created_at: '2026-12-13T00:00:00Z',
 });
 

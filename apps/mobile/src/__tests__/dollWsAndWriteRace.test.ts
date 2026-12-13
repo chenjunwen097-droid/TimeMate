@@ -83,12 +83,12 @@ describe('I16 doll write race', () => {
     });
     const snapshots: string[] = [];
     const unsub = transport.subscribe!((s) => snapshots.push(String(s.myState)));
-    await transport.refresh();
+    await transport.refresh!();
     expect(snapshots.at(-1)).toBe('home');
 
     const writePromise = transport.setMyPresence('out');
     // optimistic applied, write still in flight; poll sees stale 'home'
-    await transport.refresh();
+    await transport.refresh!();
     expect(snapshots.at(-1)).toBe('out');
     release();
     stateRef.holdWrite = undefined;

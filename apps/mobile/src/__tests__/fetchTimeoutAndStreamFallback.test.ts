@@ -39,7 +39,7 @@ describe('I15 MaMai stream fallback', () => {
   });
 
   it('fallback fires at most once and reuses the same client_request_id', async () => {
-    const instances: Array<Record<string, unknown>> = [];
+    const instances: Record<string, unknown>[] = [];
     class FakeXHR {
       onprogress: unknown = null;
       onload: (() => void) | null = null;
@@ -62,7 +62,7 @@ describe('I15 MaMai stream fallback', () => {
     }
     global.XMLHttpRequest = FakeXHR as unknown as typeof XMLHttpRequest;
 
-    const bodies: Array<Record<string, unknown>> = [];
+    const bodies: Record<string, unknown>[] = [];
     const request = jest.fn(async (_path: string, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body ?? '{}')));
       return {

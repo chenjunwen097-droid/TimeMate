@@ -261,15 +261,19 @@ class MessageService:
                 Message.sender_id != user_id,
             )
         ).all()
-        existing = {
-            row.message_id
-            for row in self.session.scalars(
-                select(MessageRead).where(
-                    MessageRead.reader_id == user_id,
-                    MessageRead.message_id.in_([m.id for m in messages]),
+        existing = (
+            {
+                row.message_id
+                for row in self.session.scalars(
+                    select(MessageRead).where(
+                        MessageRead.reader_id == user_id,
+                        MessageRead.message_id.in_([m.id for m in messages]),
+                    )
                 )
-            )
-        } if messages else set()
+            }
+            if messages
+            else set()
+        )
         now = datetime.now(UTC)
         created = [
             MessageRead(message_id=m.id, reader_id=user_id, read_at=now)

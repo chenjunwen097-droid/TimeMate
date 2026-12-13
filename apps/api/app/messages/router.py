@@ -370,9 +370,7 @@ def mark_messages_read_batch(
     broker: CoupleEventBroker = request.app.state.realtime_broker
     for read_event in created:
         broker.publish(couple_id, _read_event(read_event))
-    return BatchReadResponse(
-        marked_message_ids=[event.message_id for event in created]
-    )
+    return BatchReadResponse(marked_message_ids=[event.message_id for event in created])
 
 
 @router.post("/{message_id}/read", response_model=MessageReadResponse)

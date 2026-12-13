@@ -58,8 +58,7 @@ export const initialMessages: ChatMessage[] = [
 export const initialMyStatusCard: StatusCard = {
   id: 'status-me-current',
   ownerId: 'me',
-  ownerId: 'demo-me',
-    ownerName: '晚晚',
+  ownerName: '晚晚',
   ownerAvatarKey: 'peach',
   emotion: 'missing',
   note: '今天有点想你，也在认真过好自己的晚上。',
@@ -72,8 +71,7 @@ export const initialMyStatusCard: StatusCard = {
 export const initialPartnerStatusCard: StatusCard = {
   id: 'status-partner-current',
   ownerId: 'partner',
-  ownerId: 'demo-partner',
-    ownerName: '林屿',
+  ownerName: '林屿',
   ownerAvatarKey: 'sky',
   emotion: 'tired',
   note: '会议有点长，晚一点会把手机拿起来。',

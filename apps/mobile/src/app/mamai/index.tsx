@@ -183,7 +183,7 @@ export default function MaMaiChatScreen() {
       cancelled = true;
       cancelSchedule();
     };
-  }, [mamaiTransport]);
+  }, [mamaiTransport, user?.id]);
 
   const clearTimers = useCallback(() => {
     if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
@@ -277,7 +277,7 @@ export default function MaMaiChatScreen() {
         });
       }
     },
-    [mamaiTransport, scrollListToBottom, sendMaMaiMessage, sendingLive, transcribing],
+    [mamaiTransport, scrollListToBottom, sendMaMaiMessage, sendingLive, transcribing, user?.id],
   );
 
   const send = useCallback(() => {

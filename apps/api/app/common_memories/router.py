@@ -4,9 +4,9 @@ from fastapi import APIRouter, Query, Request, Response, status
 
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.common_memories.schemas import (
+    CapsuleStateRequest,
     CommonMemoryCollectionResponse,
     CommonMemoryResponse,
-    CapsuleStateRequest,
     MemoryFavoriteRequest,
     MemoryFilter,
     MemoryKind,

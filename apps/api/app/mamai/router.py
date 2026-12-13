@@ -138,9 +138,7 @@ def stream_mamai_message(
                     "user_message": prepared.user_message.model_dump(mode="json"),
                 },
             )
-            yield _sse_event(
-                "done", prepared.replay_response.model_dump(mode="json")
-            )
+            yield _sse_event("done", prepared.replay_response.model_dump(mode="json"))
             return
         yield _sse_event(
             "meta",

@@ -28,6 +28,8 @@ interface AuthContextValue {
   status: AuthStatus;
   user: AuthUser | null;
   accessToken: string | null;
+  /** Stable getter: latest token without rebuilding dependents on refresh. */
+  getAccessToken: () => string | null;
   guestMode: boolean;
   enterGuestMode: () => void;
   login: (email: string, password: string) => Promise<void>;
@@ -264,11 +266,17 @@ export function AuthProvider({ children }: PropsWithChildren) {
     [commitSession, refreshSingleFlight],
   );
 
+  const getAccessToken = useCallback(
+    () => sessionRef.current?.accessToken ?? null,
+    [],
+  );
+
   const value: AuthContextValue = useMemo(
     () => ({
       status,
       user,
       accessToken: session?.accessToken ?? null,
+      getAccessToken,
       guestMode,
       enterGuestMode,
       login,
@@ -281,6 +289,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       status,
       user,
       session?.accessToken,
+      getAccessToken,
       guestMode,
       enterGuestMode,
       login,
