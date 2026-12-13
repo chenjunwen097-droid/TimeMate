@@ -47,4 +47,8 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/api/v1/health', timeout=3)"
 
 # A single worker is required: realtime chat fan-out (CoupleEventBroker) is in-process.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Forwarded headers are only trusted from loopback by default (B5): direct
+# clients must not spoof X-Forwarded-For. When the Caddy HTTPS reverse proxy
+# is enabled, set TIMEMATE_FORWARDED_ALLOW_IPS to the proxy's address/subnet.
+ENV TIMEMATE_FORWARDED_ALLOW_IPS=127.0.0.1
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8001 --workers 1 --proxy-headers --forwarded-allow-ips \"$TIMEMATE_FORWARDED_ALLOW_IPS\""]

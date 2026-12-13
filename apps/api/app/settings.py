@@ -1,7 +1,10 @@
 from functools import lru_cache
+from urllib.parse import urlparse
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_PLACEHOLDER_MARKERS = ("development-only", "change-me", "changeme")
 
 
 class Settings(BaseSettings):
@@ -13,6 +16,7 @@ class Settings(BaseSettings):
     )
 
     service_name: str = "timemate-api"
+    log_level: str = "INFO"
     version: str = "0.1.0"
     environment: str = "development"
     database_url: str = "postgresql+psycopg://timemate:timemate@localhost:5432/timemate"
@@ -62,7 +66,66 @@ class Settings(BaseSettings):
     zhipu_embedding_model: str = "embedding-3"
     glm_max_concurrency: int = 2
     rag_use_remote_embedding: bool = False
+    rag_min_keyword_score: float = 2.0
+    rag_min_vector_similarity: float = 0.30
     ai_timeout_seconds: float = 25.0
+
+    # Rate limits (B6). Fixed-window counters in Redis, in-memory fallback.
+    rate_limit_enabled: bool = True
+    rate_limit_login_max: int = 10
+    rate_limit_login_window_seconds: int = 300
+    rate_limit_register_max: int = 20
+    rate_limit_register_email_max: int = 5
+    rate_limit_register_window_seconds: int = 3600
+    rate_limit_invite_failure_max: int = 5
+    rate_limit_invite_window_seconds: int = 900
+    rate_limit_ai_max: int = 90
+    rate_limit_stt_max: int = 60
+    rate_limit_miss_max: int = 60
+    rate_limit_quota_window_seconds: int = 3600
+
+    # Refresh-token rotation grace (I9): a just-rotated token replayed within
+    # this window (weak-network double submit) returns the same successor
+    # instead of triggering family-wide reuse revocation.
+    refresh_grace_seconds: int = 30
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() in ("production", "prod")
+
+    @model_validator(mode="after")
+    def _reject_default_secrets_in_production(self) -> "Settings":
+        if not self.is_production:
+            return self
+        insecure: list[str] = []
+
+        def is_placeholder(value: str | None) -> bool:
+            if not value:
+                return True
+            lowered = value.lower()
+            return any(marker in lowered for marker in _PLACEHOLDER_MARKERS)
+
+        if is_placeholder(self.jwt_secret):
+            insecure.append("jwt_secret")
+        if is_placeholder(self.invitation_secret):
+            insecure.append("invitation_secret")
+        if is_placeholder(self.s3_access_key) or self.s3_access_key == "timemate-local":
+            insecure.append("s3_access_key")
+        if is_placeholder(self.s3_secret_key) or self.s3_secret_key == "timemate-local-secret":
+            insecure.append("s3_secret_key")
+        db_password = urlparse(self.database_url).password
+        if not db_password or db_password == "timemate" or is_placeholder(db_password):
+            insecure.append("database_url")
+        redis_password = urlparse(self.redis_url).password
+        if not redis_password or is_placeholder(redis_password):
+            insecure.append("redis_url")
+        if insecure:
+            raise ValueError(
+                "Refusing to start in production with default/placeholder "
+                f"secrets for: {', '.join(insecure)}. Set real values via "
+                "TIMEMATE_* environment variables."
+            )
+        return self
 
 
 @lru_cache

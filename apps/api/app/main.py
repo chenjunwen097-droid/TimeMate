@@ -24,6 +24,7 @@ from app.mamai.router import router as mamai_router
 from app.media.router import router as media_router
 from app.messages.router import router as messages_router
 from app.monitoring.router import router as monitoring_router
+from app.observability import RequestIdMiddleware, configure_logging
 from app.private_vent.router import router as private_vent_router
 from app.providers.speech_to_text import (
     SpeechToTextProvider,
@@ -33,6 +34,7 @@ from app.providers.text_analysis import (
     ResponseGuidanceProvider,
     TextAnalysisProvider,
 )
+from app.rate_limit import QuotaMiddleware, RateLimiter
 from app.realtime.broker import CoupleEventBroker, RoomPresenceTracker
 from app.response_guidance.router import router as response_guidance_router
 from app.room.router import router as room_router
@@ -55,15 +57,22 @@ def create_app(
     speech_to_text_provider: SpeechToTextProvider | None = None,
     response_guidance_provider: ResponseGuidanceProvider | None = None,
     media_storage: SharedMediaStorage | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
+    configure_logging(app_settings.log_level)
     engine = auth_engine or build_engine(app_settings.database_url)
+    docs_enabled = not app_settings.is_production
     app = FastAPI(
         title="TimeMate API",
         version=app_settings.version,
         description="Backend API for TimeMate.",
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
     )
     app.state.settings = app_settings
+    app.state.rate_limiter = rate_limiter or RateLimiter(app_settings)
     app.state.dependency_probe = dependency_probe or ServiceDependencyProbe(app_settings)
     app.state.auth_engine = engine
     app.state.session_factory = build_session_factory(engine)
@@ -102,6 +111,11 @@ def create_app(
     app.state.media_storage = media_storage or S3SharedMediaStorage(app_settings)
 
     app.add_middleware(
+        QuotaMiddleware,
+        settings=app_settings,
+        limiter=app.state.rate_limiter,
+    )
+    app.add_middleware(
         CORSMiddleware,
         allow_origins=app_settings.cors_origins,
         allow_origin_regex=(
@@ -112,6 +126,7 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Accept", "Authorization", "Content-Type", "Idempotency-Key"],
     )
+    app.add_middleware(RequestIdMiddleware)
     register_exception_handlers(app)
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(couples_router, prefix="/api/v1")

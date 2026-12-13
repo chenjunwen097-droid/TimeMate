@@ -1,0 +1,78 @@
+name: CI
+
+# Test gate for master and pull requests (I25). The APK workflow stays
+# separate (ui-polish / manual) because it is slow and not a merge gate.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Backend tests
+        run: uv run pytest apps/api/tests -q
+
+      - name: Backend lint
+        run: uv run ruff check apps/api
+
+      - name: Backend format check
+        run: uv run ruff format --check apps/api
+
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Shanghai
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Mobile tests
+        run: npx jest --runInBand
+
+      - name: Mobile typecheck
+        run: npx tsc --noEmit
+
+      - name: Mobile lint
+        run: npx expo lint --no-cache
+
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # Smoke-builds the production API image; catches .dockerignore /
+      # Dockerfile drift (B9: knowledge/ was missing from the allowlist).
+      - name: Build API image
+        run: docker build -f apps/api/Dockerfile -t timemate-api:ci .

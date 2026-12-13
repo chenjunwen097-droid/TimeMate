@@ -136,7 +136,7 @@ def test_register_rejects_duplicate_email_with_normalized_case(
     )
 
     assert response.status_code == 409
-    assert response.json()["error"]["message"] == "Email is already registered"
+    assert response.json()["error"]["message"] == "Unable to register with this email"
 
 
 def test_login_uses_generic_failure_for_unknown_email_and_bad_password(
