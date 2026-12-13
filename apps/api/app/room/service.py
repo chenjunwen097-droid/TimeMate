@@ -27,6 +27,7 @@ from app.room.schemas import (
     RoomPreferencesResponse,
     RoomStateResponse,
 )
+from app.storage.object_keys import is_room_photo_key, require_room_photo_key
 
 MAX_DARKROOM_PRINTS = 18
 WALL_SLOT_COUNT = 7
@@ -191,6 +192,7 @@ class RoomService:
             len(existing) % WALL_SLOT_COUNT,
         )
 
+        require_room_photo_key(payload.photo_object_key, couple_id)
         negative_key = ensure_negative_object_key(self.media_storage, payload.photo_object_key)
         now = self._as_utc(self.clock())
         captured_date = (payload.captured_date or now.strftime("%Y-%m-%d")).strip()[:16]
@@ -289,7 +291,7 @@ class RoomService:
             if not key or key in seen_keys:
                 continue
             seen_keys.add(key)
-            photo_url = self._download_url(key)
+            photo_url = self._download_url(key, couple_id)
             if not photo_url:
                 continue
             neg_key = ensure_negative_object_key(self.media_storage, key)
@@ -303,7 +305,7 @@ class RoomService:
                         source_id=card.id,
                         photo_object_key=key,
                         photo_url=photo_url,
-                        negative_url=self._download_url(neg_key) if neg_key else None,
+                        negative_url=self._download_url(neg_key, couple_id) if neg_key else None,
                         caption=card.note or "",
                         mood_key=card.emotion,
                         captured_date=published.strftime("%Y-%m-%d"),
@@ -319,7 +321,7 @@ class RoomService:
             if not isinstance(key, str) or not key or key in seen_keys:
                 continue
             seen_keys.add(key)
-            photo_url = self._download_url(key)
+            photo_url = self._download_url(key, couple_id)
             if not photo_url:
                 continue
             neg_key = ensure_negative_object_key(self.media_storage, key)
@@ -336,7 +338,7 @@ class RoomService:
                         source_id=msg.id,
                         photo_object_key=key,
                         photo_url=photo_url,
-                        negative_url=self._download_url(neg_key) if neg_key else None,
+                        negative_url=self._download_url(neg_key, couple_id) if neg_key else None,
                         caption=caption,
                         mood_key=None,
                         captured_date=created.strftime("%Y-%m-%d"),
@@ -398,9 +400,9 @@ class RoomService:
             id=record.id,
             source_type=record.source_type,  # type: ignore[arg-type]
             source_id=record.source_id,
-            photo_url=self._download_url(record.photo_object_key) or "",
+            photo_url=self._download_url(record.photo_object_key, record.couple_id) or "",
             negative_url=(
-                self._download_url(record.negative_object_key)
+                self._download_url(record.negative_object_key, record.couple_id)
                 if record.negative_object_key
                 else None
             ),
@@ -412,8 +414,12 @@ class RoomService:
             created_at=self._as_utc(record.created_at),
         )
 
-    def _download_url(self, object_key: str | None) -> str | None:
-        if not object_key or self.media_storage is None:
+    def _download_url(self, object_key: str | None, couple_id: str) -> str | None:
+        if (
+            not object_key
+            or self.media_storage is None
+            or not is_room_photo_key(object_key, couple_id)
+        ):
             return None
         return self.media_storage.create_download_url(object_key=object_key)
 

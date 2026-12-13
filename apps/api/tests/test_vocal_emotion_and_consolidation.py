@@ -159,7 +159,10 @@ def test_staggered_consolidation_sharding_and_adr0001_consent_boundary(auth_runt
             message_type="voice",
             idempotency_key="voice-auth-1",
             metadata_json=json.dumps(
-                {"object_key": "voice/auth-1.m4a", "content_type": "audio/m4a"}
+                {
+                    "object_key": f"shared-media/{authorized_couple.id}/auth-1.m4a",
+                    "content_type": "audio/m4a",
+                }
             ),
             created_at=now - timedelta(minutes=10),
         )
@@ -171,7 +174,10 @@ def test_staggered_consolidation_sharding_and_adr0001_consent_boundary(auth_runt
             message_type="voice",
             idempotency_key="voice-pre-1",
             metadata_json=json.dumps(
-                {"object_key": "voice/pre-1.m4a", "content_type": "audio/m4a"}
+                {
+                    "object_key": f"shared-media/{authorized_couple.id}/pre-1.m4a",
+                    "content_type": "audio/m4a",
+                }
             ),
             created_at=now - timedelta(hours=3),
         )
@@ -182,7 +188,12 @@ def test_staggered_consolidation_sharding_and_adr0001_consent_boundary(auth_runt
             content="[语音消息]",
             message_type="voice",
             idempotency_key="voice-un-1",
-            metadata_json=json.dumps({"object_key": "voice/un-1.m4a", "content_type": "audio/m4a"}),
+            metadata_json=json.dumps(
+                {
+                    "object_key": f"shared-media/{unconsented_couple.id}/un-1.m4a",
+                    "content_type": "audio/m4a",
+                }
+            ),
             created_at=now - timedelta(minutes=5),
         )
         session.add_all([auth_voice, pre_consent_voice, unconsented_voice])

@@ -10,6 +10,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.errors import APIError
 from app.models import CoupleMember, Message, MessageDeletion, MessageRead
+from app.storage.object_keys import (
+    is_couple_shared_media_key,
+    sanitize_client_message_metadata,
+)
 
 
 class MessageService:
@@ -27,7 +31,9 @@ class MessageService:
         reply_to_id: str | None = None,
     ) -> Message:
         membership = self._require_membership(user_id)
-        normalized_metadata = metadata or {}
+        normalized_metadata = sanitize_client_message_metadata(
+            metadata, couple_id=membership.couple_id
+        )
         if reply_to_id is not None:
             self._message_for_member(user_id, reply_to_id)
         existing = self.session.scalar(
@@ -270,8 +276,7 @@ class MessageService:
         content_type = meta.get("content_type")
         safe_type = content_type if isinstance(content_type, str) and content_type else "audio/m4a"
         if (
-            not isinstance(object_key, str)
-            or not object_key
+            not is_couple_shared_media_key(object_key, message.couple_id)
             or audio_storage is None
             or speech_provider is None
         ):

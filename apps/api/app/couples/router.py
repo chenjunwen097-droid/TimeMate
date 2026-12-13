@@ -10,6 +10,7 @@ from app.couples.schemas import (
     UpdateMonitoringConsentRequest,
 )
 from app.couples.service import CoupleService, CurrentCouple
+from app.storage.object_keys import is_avatar_key
 
 router = APIRouter(prefix="/couples", tags=["couples"])
 
@@ -17,7 +18,10 @@ router = APIRouter(prefix="/couples", tags=["couples"])
 def _couple_response(current: CurrentCouple, media_storage=None) -> CoupleResponse:
     avatar_url = (
         media_storage.create_download_url(object_key=current.partner.avatar_object_key)
-        if getattr(current.partner, "avatar_object_key", None) and media_storage is not None
+        if is_avatar_key(
+            getattr(current.partner, "avatar_object_key", None), current.partner.id
+        )
+        and media_storage is not None
         else None
     )
     return CoupleResponse(

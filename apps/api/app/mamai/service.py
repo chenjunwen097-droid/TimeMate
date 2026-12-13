@@ -32,6 +32,7 @@ from app.mamai.schemas import (
 from app.models import AssistantEpisode, AssistantMessage, CoupleMember, Message, User
 from app.providers.speech_to_text import VALID_VOCAL_EMOTIONS
 from app.settings import Settings
+from app.storage.object_keys import is_couple_shared_media_key
 from app.storage.s3_clients import build_internal_s3_client
 
 EPISODE_SILENCE_TIMEOUT = timedelta(hours=6)
@@ -738,7 +739,10 @@ class MaMaiService:
         if isinstance(cached, str) and cached.strip():
             return cached.strip()
         object_key = meta.get("object_key")
-        if not isinstance(object_key, str) or not object_key or self.speech_provider is None:
+        if (
+            not is_couple_shared_media_key(object_key, message.couple_id)
+            or self.speech_provider is None
+        ):
             return None
         content_type = meta.get("content_type")
         safe_type = content_type if isinstance(content_type, str) and content_type else "audio/m4a"
@@ -766,7 +770,7 @@ class MaMaiService:
             return None
         meta = message.message_metadata
         object_key = meta.get("object_key")
-        if not isinstance(object_key, str) or not object_key:
+        if not is_couple_shared_media_key(object_key, message.couple_id):
             return None
         content_type = meta.get("content_type")
         safe_type = content_type if isinstance(content_type, str) else "image/jpeg"

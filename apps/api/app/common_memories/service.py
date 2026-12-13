@@ -11,6 +11,7 @@ from app.common_memories.schemas import (
 )
 from app.errors import APIError
 from app.models import CoupleMember, Message, StatusCard, User
+from app.storage.object_keys import is_couple_shared_media_key
 
 
 class CommonMemoryService:
@@ -122,7 +123,10 @@ class CommonMemoryService:
     ) -> CommonMemoryResponse:
         owner_name, avatar_key = profiles.get(card.owner_id, ("伴侣", "lavender"))
         media: dict[str, Any] = {"emotion": card.emotion}
-        if card.photo_object_key is not None and self.media_storage is not None:
+        if (
+            is_couple_shared_media_key(card.photo_object_key, card.couple_id)
+            and self.media_storage is not None
+        ):
             media["url"] = self.media_storage.create_download_url(object_key=card.photo_object_key)
         return CommonMemoryResponse(
             id=f"status:{card.id}",
@@ -160,7 +164,6 @@ class CommonMemoryService:
             title = f"你们收藏的{type_label}"
         metadata = message.message_metadata
         media_keys = {
-            "url",
             "content_type",
             "size_bytes",
             "duration_ms",
@@ -169,7 +172,9 @@ class CommonMemoryService:
             media_keys.add("file_name")
         media = {key: value for key, value in metadata.items() if key in media_keys}
         object_key = metadata.get("object_key")
-        if self.media_storage is not None and isinstance(object_key, str) and object_key:
+        if self.media_storage is not None and is_couple_shared_media_key(
+            object_key, message.couple_id
+        ):
             media["url"] = self.media_storage.create_download_url(object_key=object_key)
         if "url" not in media:
             media = {}

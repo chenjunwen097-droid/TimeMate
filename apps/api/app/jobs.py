@@ -51,7 +51,11 @@ def run_staggered_memory_consolidation(
     s3_client = build_internal_s3_client(settings) if settings.s3_bucket else None
 
     def _read_media(object_key: str) -> bytes | None:
+        # Defense in depth: background jobs only ever read couple-shared
+        # media, never private-vent / speech-to-text objects.
         if s3_client is None or not settings.s3_bucket:
+            return None
+        if not object_key.startswith("shared-media/") or ".." in object_key.split("/"):
             return None
         obj = s3_client.get_object(Bucket=settings.s3_bucket, Key=object_key)
         return obj["Body"].read()

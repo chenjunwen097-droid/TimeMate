@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.ai.memory import MemoryManager
 from app.models import AssistantMessage, Couple, Message, User
 from app.providers.speech_to_text import SpeechToTextProvider, TranscriptResult
+from app.storage.object_keys import is_couple_shared_media_key
 
 logger = logging.getLogger(__name__)
 
@@ -137,8 +138,7 @@ def run_staggered_consolidation(
                 continue
             object_key = meta.get("object_key")
             if (
-                not isinstance(object_key, str)
-                or not object_key
+                not is_couple_shared_media_key(object_key, couple.id)
                 or media_reader is None
                 or speech_provider is None
             ):

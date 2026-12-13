@@ -269,9 +269,11 @@ def test_mamai_voice_anchor_keeps_duration_preview_and_feeds_silent_transcript(
 
     client, session_factory = auth_runtime
 
+    expected_key: list[str] = []
+
     class FakeAudioStorage:
         def download(self, object_key: str) -> bytes:
-            assert object_key == "shared-media/couple/voice-anchor.m4a"
+            assert object_key == expected_key[0]
             return b"voice-anchor-bytes"
 
     class FakeSpeechProvider:
@@ -285,6 +287,8 @@ def test_mamai_voice_anchor_keeps_duration_preview_and_feeds_silent_transcript(
     alice = _register(client, "voice-alice@example.com", "阿梨")
     bob = _register(client, "voice-bob@example.com", "小柏")
     _pair(client, alice, bob)
+    couple_id = client.get("/api/v1/couples/me", headers=_headers(alice)).json()["id"]
+    expected_key.append(f"shared-media/{couple_id}/voice-anchor.m4a")
 
     voice_msg = client.post(
         "/api/v1/messages",
@@ -292,7 +296,7 @@ def test_mamai_voice_anchor_keeps_duration_preview_and_feeds_silent_transcript(
         json={
             "message_type": "voice",
             "metadata": {
-                "object_key": "shared-media/couple/voice-anchor.m4a",
+                "object_key": expected_key[0],
                 "content_type": "audio/m4a",
                 "duration_ms": 6200,
             },

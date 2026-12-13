@@ -236,7 +236,8 @@ def test_voice_message_transcribes_and_hides_transcript_from_message_feed(
 
     alice = register(client, "alice@example.com")
     bob = register(client, "bob@example.com")
-    pair_users(client, alice, bob)
+    couple = pair_users(client, alice, bob)
+    voice_key = f"shared-media/{couple['id']}/voice-1.m4a"
 
     voice_msg = client.post(
         "/api/v1/messages",
@@ -244,7 +245,7 @@ def test_voice_message_transcribes_and_hides_transcript_from_message_feed(
         json={
             "message_type": "voice",
             "metadata": {
-                "object_key": "shared-media/couple/voice-1.m4a",
+                "object_key": voice_key,
                 "content_type": "audio/m4a",
                 "duration_ms": 6000,
             },
@@ -263,7 +264,7 @@ def test_voice_message_transcribes_and_hides_transcript_from_message_feed(
         "transcript": "今天加班晚点回家，先吃吧。",
     }
     assert speech.calls == 1
-    assert downloaded_keys == ["shared-media/couple/voice-1.m4a"]
+    assert downloaded_keys == [voice_key]
 
     # Cached transcript avoids duplicate STT call
     cached = client.post(

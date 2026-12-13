@@ -100,7 +100,8 @@ def test_status_card_photo_returns_a_signed_url_to_both_partners(
     alice = register(client, "alice@example.com")
     bob = register(client, "bob@example.com")
     pair_users(client, alice, bob)
-    object_key = "shared-media/couple/sunset.jpg"
+    couple_id = client.get("/api/v1/couples/me", headers=headers(alice)).json()["id"]
+    object_key = f"shared-media/{couple_id}/sunset.jpg"
 
     published = client.post(
         "/api/v1/status-cards",

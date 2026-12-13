@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.errors import APIError
 from app.models import CoupleMember, StatusCard, User
 from app.status_cards.schemas import PublishStatusCardRequest, StatusCardResponse
+from app.storage.object_keys import is_avatar_key, is_couple_shared_media_key
 
 STATUS_CARD_LIFETIME = timedelta(hours=48)
 
@@ -82,6 +83,12 @@ class StatusCardService:
         payload: PublishStatusCardRequest,
     ) -> StatusCardResponse:
         membership = self._require_membership(user_id)
+        if payload.photo_object_key is not None and not is_couple_shared_media_key(
+            payload.photo_object_key, membership.couple_id
+        ):
+            raise APIError(
+                422, "invalid_object_key", "Object key is not valid for this couple"
+            )
         now = self._now()
         card = StatusCard(
             couple_id=membership.couple_id,
@@ -156,7 +163,8 @@ class StatusCardService:
             owner_avatar_key=profile[1],
             owner_avatar_url=(
                 self.media_storage.create_download_url(object_key=avatar_object_key)
-                if avatar_object_key is not None and self.media_storage is not None
+                if is_avatar_key(avatar_object_key, card.owner_id)
+                and self.media_storage is not None
                 else None
             ),
             emotion=card.emotion,
@@ -164,7 +172,8 @@ class StatusCardService:
             has_photo=card.has_photo,
             photo_url=(
                 self.media_storage.create_download_url(object_key=card.photo_object_key)
-                if card.photo_object_key is not None and self.media_storage is not None
+                if is_couple_shared_media_key(card.photo_object_key, card.couple_id)
+                and self.media_storage is not None
                 else None
             ),
             published_at=self._as_utc(card.published_at),

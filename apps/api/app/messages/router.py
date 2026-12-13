@@ -32,6 +32,7 @@ from app.models import CoupleMember
 from app.monitoring.service import MonitoringService
 from app.realtime.auth import authenticate_websocket
 from app.realtime.broker import CoupleEventBroker
+from app.storage.object_keys import is_couple_shared_media_key
 from app.understanding_feedback.schemas import UnderstandingFeedbackResponse
 
 router = APIRouter(prefix="/messages", tags=["messages"])
@@ -57,7 +58,10 @@ def _message_response(
     # list/detail/summary/WS responses (B2).
     metadata.pop("memory_body", None)
     metadata.pop("caption", None)
-    if media_storage is not None and isinstance(object_key, str) and object_key:
+    metadata.pop("url", None)
+    if media_storage is not None and is_couple_shared_media_key(
+        object_key, message.couple_id
+    ):
         metadata["url"] = media_storage.create_download_url(object_key=object_key)
     return MessageResponse(
         id=message.id,

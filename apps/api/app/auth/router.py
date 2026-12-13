@@ -15,6 +15,7 @@ from app.auth.schemas import (
 from app.auth.service import AuthService
 from app.errors import APIError
 from app.media.schemas import MediaUploadResponse
+from app.storage.object_keys import is_avatar_key
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -29,7 +30,8 @@ _AVATAR_TYPES = {
 def _user_response(user, media_storage=None) -> UserResponse:
     avatar_url = (
         media_storage.create_download_url(object_key=user.avatar_object_key)
-        if getattr(user, "avatar_object_key", None) and media_storage is not None
+        if is_avatar_key(getattr(user, "avatar_object_key", None), user.id)
+        and media_storage is not None
         else None
     )
     return UserResponse(

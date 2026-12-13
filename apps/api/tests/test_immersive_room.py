@@ -100,12 +100,13 @@ def test_paired_room_atmosphere_lamp_prints_and_unlinking_cutoff(
 ) -> None:
     client, _ = auth_runtime
     fake_storage = _FakeMediaStorage()
-    fake_storage.blobs["status-cards/demo-photo.jpg"] = _sample_jpeg_bytes()
     client.app.state.media_storage = fake_storage  # type: ignore[attr-defined]
 
     alice = _register(client, "room-a@example.com", "阿梨")
     bob = _register(client, "room-b@example.com", "阿博")
-    _pair(client, alice, bob)
+    couple_id = _pair(client, alice, bob)
+    demo_key = f"shared-media/{couple_id}/demo-photo.jpg"
+    fake_storage.blobs[demo_key] = _sample_jpeg_bytes()
 
     # Publish a status card with a photo so it appears in the film rolls
     card_res = client.post(
@@ -115,7 +116,7 @@ def test_paired_room_atmosphere_lamp_prints_and_unlinking_cutoff(
             "emotion": "missing",
             "note": "傍晚窗外的橘粉色云",
             "has_photo": True,
-            "photo_object_key": "status-cards/demo-photo.jpg",
+            "photo_object_key": demo_key,
         },
     )
     assert card_res.status_code == 201
@@ -165,7 +166,7 @@ def test_paired_room_atmosphere_lamp_prints_and_unlinking_cutoff(
         json={
             "source_type": "status_card",
             "source_id": card_id,
-            "photo_object_key": "status-cards/demo-photo.jpg",
+            "photo_object_key": demo_key,
             "caption": "傍晚窗外的橘粉色云",
             "mood_key": "missing",
             "captured_date": "2026-11-26",

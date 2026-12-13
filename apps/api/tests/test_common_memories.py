@@ -277,8 +277,9 @@ def test_common_memories_return_signed_media_urls_without_raw_object_keys(
     alice = register(client, "alice@example.com", "阿梨")
     bob = register(client, "bob@example.com", "小柏")
     pair_users(client, alice, bob)
+    couple_id = client.get("/api/v1/couples/me", headers=headers(alice)).json()["id"]
 
-    status_key = "shared-media/couple/status-sunset.jpg"
+    status_key = f"shared-media/{couple_id}/status-sunset.jpg"
     card = client.post(
         "/api/v1/status-cards",
         headers=headers(alice),
@@ -290,7 +291,7 @@ def test_common_memories_return_signed_media_urls_without_raw_object_keys(
         },
     ).json()
 
-    image_key = "shared-media/couple/chat-photo.jpg"
+    image_key = f"shared-media/{couple_id}/chat-photo.jpg"
     message = client.post(
         "/api/v1/messages",
         headers={**headers(alice), "Idempotency-Key": "memory-media-0001"},
@@ -310,7 +311,7 @@ def test_common_memories_return_signed_media_urls_without_raw_object_keys(
         json={"favorite": True},
     )
 
-    file_key = "shared-media/couple/plan.pdf"
+    file_key = f"shared-media/{couple_id}/plan.pdf"
     file_message = client.post(
         "/api/v1/messages",
         headers={**headers(alice), "Idempotency-Key": "memory-media-0002"},
