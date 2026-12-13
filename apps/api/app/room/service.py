@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -30,6 +32,17 @@ from app.room.schemas import (
 
 MAX_DARKROOM_PRINTS = 18
 WALL_SLOT_COUNT = 7
+# GET /room/state may lazily generate at most this many negatives per
+# request (was up to 72 serial S3+Pillow round trips).
+MAX_NEGATIVE_GENERATIONS_PER_GET = 6
+logger = logging.getLogger(__name__)
+_couple_locks: dict[str, threading.Lock] = {}
+_couple_locks_guard = threading.Lock()
+
+
+def _couple_lock(couple_id: str) -> threading.Lock:
+    with _couple_locks_guard:
+        return _couple_locks.setdefault(couple_id, threading.Lock())
 
 
 class RoomService:
@@ -170,7 +183,15 @@ class RoomService:
         payload: CreateDarkroomPrintRequest,
     ) -> DarkroomPrintResponse:
         membership = self._require_membership(user.id)
-        couple_id = membership.couple_id
+        with _couple_lock(membership.couple_id):
+            return self._create_print_locked(user, payload, membership.couple_id)
+
+    def _create_print_locked(
+        self,
+        user: User,
+        payload: CreateDarkroomPrintRequest,
+        couple_id: str,
+    ) -> DarkroomPrintResponse:
         existing = list(
             self.session.scalars(
                 select(RoomDarkroomPrint)
@@ -233,8 +254,21 @@ class RoomService:
         )
         if record is None:
             raise APIError(404, "darkroom_print_not_found", "未找到该冲印照片")
+        negative_key = record.negative_object_key
         self.session.delete(record)
         self.session.commit()
+        if negative_key and self.media_storage is not None:
+            still_referenced = self.session.scalar(
+                select(RoomDarkroomPrint.id).where(
+                    RoomDarkroomPrint.negative_object_key == negative_key
+                )
+            )
+            delete = getattr(self.media_storage, "delete_object", None)
+            if still_referenced is None and callable(delete):
+                try:
+                    delete(object_key=negative_key)
+                except Exception:
+                    logger.warning("failed to delete negative object %s", negative_key)
 
         if self.broker is not None:
             self.broker.publish(
@@ -283,6 +317,23 @@ class RoomService:
 
         raw_frames: list[tuple[datetime, FilmFrameResponse]] = []
         seen_keys: set[str] = set()
+        generations = {"count": 0}
+
+        def _negative(key: str) -> str | None:
+            from app.room.negative import negative_cache_key
+
+            cached_key = negative_cache_key(key)
+            storage = self.media_storage
+            if storage is not None and hasattr(storage, "object_exists"):
+                try:
+                    if storage.object_exists(object_key=cached_key):
+                        return cached_key
+                except Exception:
+                    pass
+            if generations["count"] >= MAX_NEGATIVE_GENERATIONS_PER_GET:
+                return None
+            generations["count"] += 1
+            return ensure_negative_object_key(self.media_storage, key)
 
         for card in status_cards:
             key = card.photo_object_key
@@ -292,7 +343,7 @@ class RoomService:
             photo_url = self._download_url(key)
             if not photo_url:
                 continue
-            neg_key = ensure_negative_object_key(self.media_storage, key)
+            neg_key = _negative(key)
             published = self._as_utc(card.published_at)
             raw_frames.append(
                 (
@@ -322,7 +373,7 @@ class RoomService:
             photo_url = self._download_url(key)
             if not photo_url:
                 continue
-            neg_key = ensure_negative_object_key(self.media_storage, key)
+            neg_key = _negative(key)
             created = self._as_utc(msg.created_at)
             caption = (
                 msg.content or str(metadata.get("caption") or metadata.get("memory_body") or "")
