@@ -89,7 +89,7 @@ def test_drop_partner_status_migration_upgrades_and_downgrades(tmp_path) -> None
     script = ScriptDirectory.from_config(alembic_cfg)
     heads = script.get_heads()
     assert len(heads) == 1 and heads[0] >= "0021_doll_light_tables"
-    revision = script.get_revision(heads[0])
+    revision = script.get_revision("0021_doll_light_tables")
     assert revision is not None
     assert revision.down_revision == "0020_drop_partner_status"
 
