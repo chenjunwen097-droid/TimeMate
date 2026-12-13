@@ -80,7 +80,7 @@ describe('麦麦 3D 形象资产', () => {
     expect(src).not.toContain('mamai-pair');
   });
 
-  it('底部边缘无深色残边：下部半透明边缘像素平均亮度接近主体', () => {
+  it('底部保留自然阴影体积：下部半透明边缘不黑边也不被提亮削扁', () => {
     const { width, height, data } = decodeRgba(
       join(mobileRoot, 'assets/images/mamai-avatar.png'),
     );
@@ -97,9 +97,10 @@ describe('麦麦 3D 形象资产', () => {
       }
     }
     expect(count).toBeGreaterThan(50);
-    // 旧资产底部残边平均亮度约 27（地面阴影黑边）；底部主体本身
-    // 接触阴影约 50，边缘延展主体色后应明显高于残边。
-    expect(lumSum / count).toBeGreaterThan(35);
+    // Williams 批候选：保留底部自然阴影（边缘约 37），
+    // 既不回到地面黑边（约 27），也不提亮削扁（旧版约 76）。
+    expect(lumSum / count).toBeGreaterThan(30);
+    expect(lumSum / count).toBeLessThan(55);
 
     // 底部轮廓平滑：逐列底边 y 的曲率跳变（锯齿）为 0。
     // 旧资产曲率跳变 12 处、最大 3px。
@@ -124,7 +125,7 @@ describe('麦麦 3D 形象资产', () => {
     expect(curvatureJumps).toBe(0);
   });
 
-  it('全轮廓光滑：底边贴合平滑弧线、无地面阴影暗带', () => {
+  it('全轮廓光滑：底边贴合平滑弧线、底部阴影保留', () => {
     const { width, height, data } = decodeRgba(
       join(mobileRoot, 'assets/images/mamai-avatar.png'),
     );
@@ -176,8 +177,7 @@ describe('麦麦 3D 形象资产', () => {
     expect(rms / width).toBeLessThan(0.0005);
     expect(maxResid / width).toBeLessThan(0.0035);
 
-    // 底部半透明边缘无地面阴影暗带：旧资产平均亮度约 38，
-    // 边缘延展主体色、削接触阴影后应明显更亮。
+    // 底部半透明边缘保留自然阴影渐暗（候选约 37），不提亮削扁。
     let lumSum = 0;
     let count = 0;
     for (let y = Math.floor(height * 0.82); y < height; y += 1) {
@@ -191,7 +191,8 @@ describe('麦麦 3D 形象资产', () => {
       }
     }
     expect(count).toBeGreaterThan(50);
-    expect(lumSum / count).toBeGreaterThan(55);
+    expect(lumSum / count).toBeGreaterThan(30);
+    expect(lumSum / count).toBeLessThan(55);
   });
 
   it('麦麦聊天页头像无框、无隐私提示横幅模块', () => {
