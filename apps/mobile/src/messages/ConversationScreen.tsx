@@ -198,6 +198,16 @@ function mergeServerMessages(
   const byId = new Map(current.map((item) => [item.id, item]));
   incoming.forEach((item) => {
     const existing = byId.get(item.id);
+    // A stale sealed capsule event must not blank an already-revealed one.
+    if (
+      existing &&
+      item.capsule_sealed &&
+      existing.message_type === 'capsule' &&
+      !existing.capsule_sealed &&
+      existing.content
+    ) {
+      return;
+    }
     const prevUrl =
       typeof existing?.metadata?.url === 'string' ? existing.metadata.url : null;
     const nextUrl =
@@ -385,6 +395,25 @@ export function ConversationScreen({
 
   const openCapsuleModal = (message: RealtimeMessage) => {
     setUnsealingCapsuleId(message.id);
+    // Capsule secrecy: sealed payload has no content/url; unsealing is
+    // what fetches them from the server (recipient only).
+    if (
+      message.capsule_sealed &&
+      message.sender_id !== currentUserId &&
+      transport.openCapsule
+    ) {
+      void transport
+        .openCapsule(message.id)
+        .then((revealed) => {
+          setMessages((current) =>
+            mergeServerMessages(current, [revealed]),
+          );
+          void refreshCommonMemories();
+        })
+        .catch(() => {
+          setMessageActionError('胶囊拆封失败，请检查网络后重试。');
+        });
+    }
     if (process.env.JEST_WORKER_ID) {
       unsealScale.setValue(1);
       return;
@@ -2853,7 +2882,9 @@ export function ConversationScreen({
                 style={styles.unsealBodyScroll}
               >
                 <Text accessibilityLabel="已拆封胶囊正文" style={styles.unsealBody}>
-                  {unsealingCapsule.content}
+                  {unsealingCapsule.capsule_sealed
+                    ? '正在拆封…'
+                    : unsealingCapsule.content}
                 </Text>
               </ScrollView>
 

@@ -187,11 +187,16 @@ def test_capsule_voice_attachment_returns_signed_download_url(
     assert "object_key" not in meta
     assert voice_key in meta["url"]
 
+    # Capsule secrecy: recipient list is sealed (no voice URL) until unseal.
     listed = client.get("/api/v1/messages", headers=_headers(bob))
     assert listed.status_code == 200
     last = listed.json()["items"][-1]
     assert last["message_type"] == "capsule"
-    assert voice_key in last["metadata"]["url"]
+    assert last["capsule_sealed"] is True
+    assert "url" not in last["metadata"]
+    opened = client.post(f"/api/v1/messages/{last['id']}/capsule/open", headers=_headers(bob))
+    assert opened.status_code == 200
+    assert voice_key in opened.json()["metadata"]["url"]
 
 
 def test_alembic_0016_head_is_single() -> None:

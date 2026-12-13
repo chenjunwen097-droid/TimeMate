@@ -15,6 +15,7 @@ export interface MessageReplyPreview {
   content: string;
   message_type: string;
   recalled_at: string | null;
+  capsule_opened?: boolean;
 }
 
 export interface RealtimeMessage {
@@ -26,6 +27,9 @@ export interface RealtimeMessage {
   metadata?: Record<string, unknown>;
   reply_to?: MessageReplyPreview | null;
   favorite?: boolean;
+  /** Capsule secrecy: sealed = recipient has not unsealed; content/url absent. */
+  capsule_opened?: boolean;
+  capsule_sealed?: boolean;
   created_at: string;
   edited_at?: string | null;
   recalled_at?: string | null;
@@ -87,6 +91,8 @@ export interface ConversationTransport {
   transcribeVoiceMessage?: (
     messageId: string,
   ) => Promise<{ message_id: string; transcript: string }>;
+  /** Unseal a capsule (recipient only); returns the revealed message. */
+  openCapsule?: (messageId: string) => Promise<RealtimeMessage>;
   markRead: (messageId: string) => Promise<RealtimeMessageRead>;
   markReadBatch?: (messageIds: string[]) => Promise<void>;
   subscribe: (handlers: MessageEventHandlers) => () => void;

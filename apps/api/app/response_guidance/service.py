@@ -37,6 +37,12 @@ class ResponseGuidanceService:
         message_id: str,
     ) -> tuple[Message, ResponseGuidanceResult]:
         message = self._received_message(user_id, message_id)
+        if message.capsule_sealed_for(user_id):
+            raise APIError(
+                409,
+                "capsule_sealed",
+                "Unseal the capsule before asking for response guidance",
+            )
         received_text = message.content.strip()
         if not received_text and message.message_type == "voice":
             try:

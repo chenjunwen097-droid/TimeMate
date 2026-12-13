@@ -113,6 +113,16 @@ export function getChatSummary(
   return request<ChatSummary>('/api/v1/messages/summary');
 }
 
+export function openCapsuleMessage(
+  request: AuthenticatedRequest,
+  messageId: string,
+): Promise<RealtimeMessage> {
+  return request<RealtimeMessage>(
+    `/api/v1/messages/${encodeURIComponent(messageId)}/capsule/open`,
+    { method: 'POST' },
+  );
+}
+
 export function transcribeVoiceMessage(
   request: AuthenticatedRequest,
   messageId: string,

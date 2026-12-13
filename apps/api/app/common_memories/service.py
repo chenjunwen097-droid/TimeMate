@@ -212,21 +212,26 @@ class CommonMemoryService:
                 "video": "视频",
             }.get(message.message_type, "一句话")
             title = f"你们收藏的{type_label}"
+        # Capsule secrecy: recipient gets meta info only until unsealed
+        # (no body, no voice URL); sender always sees their own.
+        sealed = viewer_id is not None and message.capsule_sealed_for(viewer_id)
         metadata = message.message_metadata
         media_keys = {
             "content_type",
             "size_bytes",
             "duration_ms",
         }
-        if message.message_type != "image":
+        if message.message_type != "image" and not sealed:
             media_keys.add("file_name")
         media = {key: value for key, value in metadata.items() if key in media_keys}
         object_key = metadata.get("object_key")
-        if self.media_storage is not None and is_couple_shared_media_key(
-            object_key, message.couple_id
+        if (
+            not sealed
+            and self.media_storage is not None
+            and is_couple_shared_media_key(object_key, message.couple_id)
         ):
             media["url"] = self.media_storage.create_download_url(object_key=object_key)
-        if "url" not in media:
+        if "url" not in media and message.message_type != "capsule":
             media = {}
         media = media or None
         fallback_body = str(
@@ -240,7 +245,7 @@ class CommonMemoryService:
             source_id=message.id,
             kind=kind,
             title=title,
-            body=message.content or fallback_body,
+            body="" if sealed else (message.content or fallback_body),
             owner_id=message.sender_id,
             owner_name=owner_name,
             owner_avatar_key=avatar_key,
