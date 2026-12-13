@@ -6,7 +6,8 @@
  * （外环 Halo + 内核 Core，参数与首页四组件 BreathingFeatheredAsset
  * 同数值：opacity 谷峰比约 1:5、scale 0.70→1.14 / 0.78→1.05），
  * 中心只留一小团高亮渐变核（无纯色圆盘），光随呼吸胀缩散开。
- * 例外：守夜保留黑芯无光语义、失联灰弱光、想念双脉波形不变；
+ * 例外：守夜保留黑芯无光语义、失联灰弱光；想念呼吸打底加
+ * 双脉叠加（同步呼吸时钟不重置，见 missPulseGainAt）；
  * 统一呼吸时钟同相位（不学四卡错峰，同步是已定规格）。
  *
  * 羽化：原生预烘焙 alpha PNG（assets/home/amber-glow-soft.png，
@@ -107,8 +108,9 @@ export const DOLL_GLOW_LIGHT_BRIGHTNESS_FLOOR = 0.55;
 const LOST_GLOW_FACTOR = 0.6;
 
 /**
- * 单个灯点增益：守夜无光（0）；想念未触发时静态预览、触发后走
- * 双脉事件波形；其余（含待配对/失联）共用同一呼吸时钟同步闪烁。
+ * 单个灯点增益：守夜无光（0）；想念未触发时静态预览、触发后
+ * 呼吸打底加双脉叠加（与大爱心同一增益函数、同相位）；其余
+ * （含待配对/失联）共用同一呼吸时钟同步闪烁。
  * missProgress01 < 0 表示想念事件未在进行。
  */
 export function dollGlowGainAt(
@@ -120,7 +122,10 @@ export function dollGlowGainAt(
   if (state === 'dnd') return 0;
   if (state === 'miss') {
     if (missProgress01 < 0) return 0.55;
-    return missPulseGainAt(missProgress01 * DOLL_MISS_EVENT_DURATION_MS);
+    return missPulseGainAt(
+      missProgress01 * DOLL_MISS_EVENT_DURATION_MS,
+      breath01,
+    );
   }
   return breathGainAt(breath01);
 }

@@ -113,6 +113,13 @@ export function capsuleFromMemory(
     (Boolean(currentUserId) && entry.ownerId === currentUserId)
       ? 'me'
       : 'partner';
+  const opened = entry.capsuleOpened ?? readMediaBoolean(media, 'opened');
+  const archived = entry.capsuleArchived ?? readMediaBoolean(media, 'archived');
+  const demo = readMediaBoolean(media, 'demo');
+  // Capsule secrecy: server already withholds body/voice URL until the
+  // recipient unseals; blank locally too so stale caches cannot show
+  // them. Demo/welcome capsules and my own stay visible.
+  const sealed = sender === 'partner' && !opened && !archived && !demo;
   return {
     id: entry.id,
     sourceId: entry.sourceId,
@@ -122,13 +129,15 @@ export function capsuleFromMemory(
     createdAt: entry.createdAt,
     dateLabel: formatCapsuleDate(entry.createdAt),
     emotion: entry.emotion,
-    opened: entry.capsuleOpened ?? readMediaBoolean(media, 'opened'),
+    opened,
     openedAt: entry.capsuleOpenedAt ?? readMediaString(media, 'openedAt'),
     listened: readMediaBoolean(media, 'listened'),
-    archived: entry.capsuleArchived ?? readMediaBoolean(media, 'archived'),
-    demo: readMediaBoolean(media, 'demo'),
-    audioUri: readMediaString(media, 'audioUri') ?? readMediaString(media, 'url'),
-    body: entry.body,
+    archived,
+    demo,
+    audioUri: sealed
+      ? null
+      : (readMediaString(media, 'audioUri') ?? readMediaString(media, 'url')),
+    body: sealed ? '' : entry.body,
   };
 }
 

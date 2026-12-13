@@ -1,3 +1,4 @@
+from app.models.account_token import AccountToken
 from app.models.couple import Couple, CoupleInvitation, CoupleMember
 from app.models.diary import Diary
 from app.models.doll_light import DollBinding, DollLightState, DollMissEvent
@@ -14,6 +15,7 @@ from app.models.understanding_feedback import UnderstandingFeedback
 from app.models.user import User
 
 __all__ = [
+    "AccountToken",
     "AssistantEpisode",
     "AssistantMessage",
     "ConflictAnalysis",

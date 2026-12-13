@@ -792,33 +792,50 @@ describe('Couple Conversation', () => {
   });
 
   it('hides emotion capsule plaintext until tapped to unseal and plays its voice attachment', async () => {
+    // Server-sealed payload: no content, no voice URL before unsealing.
     const capsuleMessage: RealtimeMessage = {
-      ...message('msg-capsule-1', bobId, '偷偷写给你的深夜温柔'),
+      ...message('msg-capsule-1', bobId, ''),
       message_type: 'capsule',
+      capsule_opened: false,
+      capsule_sealed: true,
       metadata: {
         emotion: 'missing',
         source: 'voice',
         duration_ms: 6000,
         sealed: true,
-        url: 'https://cdn.example/capsule-6s.m4a',
       },
     };
+    const openCapsule = jest.fn(async (): Promise<RealtimeMessage> => ({
+      ...capsuleMessage,
+      content: '偷偷写给你的深夜温柔',
+      capsule_opened: true,
+      capsule_sealed: false,
+      metadata: {
+        ...capsuleMessage.metadata,
+        url: 'https://cdn.example/capsule-6s.m4a',
+      },
+    }));
     const screen = await renderConversation(
       createTransport({
         loadPage: jest.fn(async () => ({
           items: [capsuleMessage],
           next_cursor: null,
         })),
+        openCapsule,
       }),
     );
 
     expect(await screen.findByText('一枚封存的情感胶囊')).toBeTruthy();
     expect(screen.queryByText('偷偷写给你的深夜温柔')).toBeNull();
+    expect(openCapsule).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByLabelText('封存的情感胶囊，轻点开启'));
     expect(await screen.findByLabelText('情感胶囊拆封弹窗')).toBeTruthy();
-    expect(screen.getByLabelText('已拆封胶囊正文').props.children).toBe(
-      '偷偷写给你的深夜温柔',
+    expect(openCapsule).toHaveBeenCalledWith('msg-capsule-1');
+    await waitFor(() =>
+      expect(screen.getByLabelText('已拆封胶囊正文').props.children).toBe(
+        '偷偷写给你的深夜温柔',
+      ),
     );
 
     await fireEvent.press(screen.getByLabelText('播放胶囊原声'));

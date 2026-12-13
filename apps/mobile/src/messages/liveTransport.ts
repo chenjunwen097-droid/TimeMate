@@ -6,6 +6,7 @@ import {
   getMessagePage,
   markMessagesReadBatch,
   markTextMessageRead,
+  openCapsuleMessage,
   sendSharedMessage,
   setMessageFavorite,
   sendTextMessage,
@@ -114,6 +115,7 @@ export function createLiveConversationTransport({
       deleteMessage(request, messageId, scope),
     transcribeVoiceMessage: (messageId) =>
       transcribeVoiceMessage(request, messageId),
+    openCapsule: (messageId) => openCapsuleMessage(request, messageId),
     markRead: (messageId) => markTextMessageRead(request, messageId),
     markReadBatch: async (messageIds) => {
       await markMessagesReadBatch(request, messageIds);

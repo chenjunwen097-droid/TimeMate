@@ -12,6 +12,7 @@ from app.ai.harness import (
 )
 from app.ai.providers import AIProviderRouter
 from app.ai.rag import KnowledgeRetriever
+from app.auth.email_sender import EmailSender
 from app.auth.router import router as auth_router
 from app.common_memories.router import router as common_memories_router
 from app.couples.router import router as couples_router
@@ -109,6 +110,7 @@ def create_app(
         response_guidance_provider or HarnessResponseGuidanceProvider(ai_harness)
     )
     app.state.media_storage = media_storage or S3SharedMediaStorage(app_settings)
+    app.state.email_sender = EmailSender(app_settings)
 
     app.add_middleware(
         QuotaMiddleware,

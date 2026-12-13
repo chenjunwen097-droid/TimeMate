@@ -6,11 +6,17 @@ from app.auth.dependencies import CurrentUser, SessionDependency, SettingsDepend
 from app.auth.schemas import (
     AuthResponse,
     AvatarUploadRequest,
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    EmailOnlyRequest,
     LoginRequest,
+    MessageResponse,
+    PasswordResetRequest,
     ProfileUpdateRequest,
     RefreshRequest,
     RegisterRequest,
     UserResponse,
+    VerifyEmailRequest,
 )
 from app.auth.service import AuthService
 from app.errors import APIError
@@ -19,6 +25,30 @@ from app.rate_limit import client_ip, enforce_rate_limit, login_identity
 from app.storage.object_keys import is_avatar_key
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _service(session, settings, request):
+    return AuthService(
+        session, settings, email_sender=getattr(request.app.state, "email_sender", None)
+    )
+
+
+def _account_rate_limit(request, settings, bucket, email):
+    enforce_rate_limit(
+        request,
+        bucket=bucket,
+        identity=login_identity(request, email),
+        limit=settings.rate_limit_account_code_max,
+        window_seconds=settings.rate_limit_account_code_window_seconds,
+    )
+    enforce_rate_limit(
+        request,
+        bucket=f"{bucket}-ip",
+        identity=client_ip(request),
+        limit=settings.rate_limit_account_code_max * 3,
+        window_seconds=settings.rate_limit_account_code_window_seconds,
+    )
+
 
 _MAX_AVATAR_BYTES = 10 * 1024 * 1024
 _AVATAR_TYPES = {
@@ -42,6 +72,7 @@ def _user_response(user, media_storage=None) -> UserResponse:
         avatar_key=user.avatar_key,
         avatar_url=avatar_url,
         gender=user.gender,
+        email_verified=getattr(user, "email_verified_at", None) is not None,
         created_at=user.created_at,
     )
 
@@ -79,7 +110,7 @@ def register(
         limit=settings.rate_limit_register_email_max,
         window_seconds=settings.rate_limit_register_window_seconds,
     )
-    user, tokens = AuthService(session, settings).register(
+    user, tokens = _service(session, settings, request).register(
         payload.email,
         payload.password,
         payload.nickname,
@@ -108,7 +139,7 @@ def login(
         limit=settings.rate_limit_login_max * 3,
         window_seconds=settings.rate_limit_login_window_seconds,
     )
-    user, tokens = AuthService(session, settings).login(payload.email, payload.password)
+    user, tokens = _service(session, settings, request).login(payload.email, payload.password)
     return _auth_response(user, tokens, request.app.state.media_storage)
 
 
@@ -119,7 +150,7 @@ def refresh(
     settings: SettingsDependency,
     request: Request,
 ) -> AuthResponse:
-    user, tokens = AuthService(session, settings).refresh(payload.refresh_token)
+    user, tokens = _service(session, settings, request).refresh(payload.refresh_token)
     return _auth_response(user, tokens, request.app.state.media_storage)
 
 
@@ -129,8 +160,9 @@ def logout(
     user: CurrentUser,
     session: SessionDependency,
     settings: SettingsDependency,
+    request: Request,
 ) -> Response:
-    AuthService(session, settings).logout(user, payload.refresh_token)
+    _service(session, settings, request).logout(user, payload.refresh_token)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -147,7 +179,7 @@ def update_current_user(
     settings: SettingsDependency,
     request: Request,
 ) -> UserResponse:
-    updated = AuthService(session, settings).update_profile(
+    updated = _service(session, settings, request).update_profile(
         user,
         payload.model_dump(exclude_unset=True),
     )
@@ -178,3 +210,82 @@ def create_avatar_upload(
         method=target.method,
         headers=target.headers,
     )
+
+
+_UNIFORM_CODE_MESSAGE = "If this email is registered, a code has been sent."
+
+
+@router.post("/email-verification/request", response_model=MessageResponse)
+def request_email_verification(
+    payload: EmailOnlyRequest,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    request: Request,
+) -> MessageResponse:
+    _account_rate_limit(request, settings, "verify-request", payload.email)
+    _service(session, settings, request).request_email_verification(payload.email)
+    return MessageResponse(message=_UNIFORM_CODE_MESSAGE)
+
+
+@router.post("/email-verification/confirm", response_model=MessageResponse)
+def confirm_email_verification(
+    payload: VerifyEmailRequest,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    request: Request,
+) -> MessageResponse:
+    _account_rate_limit(request, settings, "verify-confirm", payload.email)
+    _service(session, settings, request).confirm_email_verification(payload.email, payload.code)
+    return MessageResponse(message="Email verified.")
+
+
+@router.post("/password/forgot", response_model=MessageResponse)
+def forgot_password(
+    payload: EmailOnlyRequest,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    request: Request,
+) -> MessageResponse:
+    _account_rate_limit(request, settings, "password-forgot", payload.email)
+    _service(session, settings, request).request_password_reset(payload.email)
+    return MessageResponse(message=_UNIFORM_CODE_MESSAGE)
+
+
+@router.post("/password/reset", response_model=MessageResponse)
+def reset_password(
+    payload: PasswordResetRequest,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    request: Request,
+) -> MessageResponse:
+    _account_rate_limit(request, settings, "password-reset", payload.email)
+    _service(session, settings, request).reset_password(
+        payload.email, payload.token, payload.new_password
+    )
+    return MessageResponse(message="Password has been reset.")
+
+
+@router.post("/me/password", response_model=AuthResponse)
+def change_password(
+    payload: ChangePasswordRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    request: Request,
+) -> AuthResponse:
+    tokens = _service(session, settings, request).change_password(
+        user, payload.current_password, payload.new_password
+    )
+    return _auth_response(user, tokens, request.app.state.media_storage)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_account(
+    payload: DeleteAccountRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    settings: SettingsDependency,
+    request: Request,
+) -> Response:
+    _service(session, settings, request).delete_account(user, payload.password)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

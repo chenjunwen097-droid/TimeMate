@@ -55,6 +55,34 @@ class AvatarUploadRequest(BaseModel):
     file_name: str = Field(default="avatar.jpg", min_length=1, max_length=200)
 
 
+class EmailOnlyRequest(BaseModel):
+    email: EmailStr
+
+
+class VerifyEmailRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+    token: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -64,6 +92,7 @@ class UserResponse(BaseModel):
     avatar_key: AvatarKey
     avatar_url: str | None = None
     gender: Gender | None
+    email_verified: bool = False
     created_at: datetime
 
 

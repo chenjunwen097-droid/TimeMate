@@ -56,6 +56,7 @@ class MessageReplyPreview(BaseModel):
     content: str
     message_type: str
     recalled_at: datetime | None = None
+    capsule_opened: bool = False
 
 
 class MessageResponse(BaseModel):
@@ -67,6 +68,11 @@ class MessageResponse(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
     reply_to: MessageReplyPreview | None = None
     favorite: bool = False
+    # Capsule secrecy: opened is a boolean weak receipt for the sender;
+    # sealed means this viewer is the recipient and has not unsealed yet,
+    # so content/metadata carry no text or voice URL.
+    capsule_opened: bool = False
+    capsule_sealed: bool = False
     created_at: datetime
     edited_at: datetime | None = None
     recalled_at: datetime | None = None

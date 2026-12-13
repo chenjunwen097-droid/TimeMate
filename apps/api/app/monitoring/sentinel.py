@@ -97,6 +97,10 @@ def is_analyzable_contribution(message: Message) -> bool:
         return False
     if message.message_type == "text":
         return bool(message.content.strip())
+    if message.message_type == "capsule" and message.capsule_opened_at is None:
+        # Sealed capsule: recipient has not seen it; relationship cards
+        # must not paraphrase it before unsealing.
+        return False
     if message.message_type in {"capsule", "voice", "image", "video"}:
         meta = message.message_metadata
         return bool(message.content.strip() or meta.get("transcript") or meta.get("caption"))

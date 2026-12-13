@@ -53,9 +53,15 @@ IdempotencyKey = Annotated[
 def _message_response(
     message,
     *,
+    viewer_id: str | None = None,
     include_feedback: bool = True,
     media_storage=None,
 ) -> MessageResponse:
+    # Capsule secrecy: an unopened capsule ships meta info only to the
+    # recipient (no text, no voice URL); the sender always sees their own.
+    # viewer_id=None builds the canonical WS event, sealed per-viewer in
+    # _seal_event_for_viewer before it reaches a socket.
+    sealed = viewer_id is not None and message.capsule_sealed_for(viewer_id)
     metadata = dict(message.message_metadata)
     object_key = metadata.pop("object_key", None)
     metadata.pop("transcript", None)
@@ -67,27 +73,36 @@ def _message_response(
     metadata.pop("memory_body", None)
     metadata.pop("caption", None)
     metadata.pop("url", None)
-    if media_storage is not None and is_couple_shared_media_key(object_key, message.couple_id):
+    if sealed:
+        metadata.pop("file_name", None)
+    elif media_storage is not None and is_couple_shared_media_key(object_key, message.couple_id):
         metadata["url"] = media_storage.create_download_url(object_key=object_key)
+    reply = message.reply_to
+    reply_sealed = (
+        viewer_id is not None and reply is not None and reply.capsule_sealed_for(viewer_id)
+    )
     return MessageResponse(
         id=message.id,
         couple_id=message.couple_id,
         sender_id=message.sender_id,
-        content=message.content,
+        content="" if sealed else message.content,
         message_type=message.message_type,
         metadata=metadata,
         reply_to=(
             None
-            if message.reply_to is None
+            if reply is None
             else MessageReplyPreview(
-                id=message.reply_to.id,
-                sender_id=message.reply_to.sender_id,
-                content=message.reply_to.content,
-                message_type=message.reply_to.message_type,
-                recalled_at=message.reply_to.recalled_at,
+                id=reply.id,
+                sender_id=reply.sender_id,
+                content="" if reply_sealed else reply.content,
+                message_type=reply.message_type,
+                recalled_at=reply.recalled_at,
+                capsule_opened=reply.capsule_opened,
             )
         ),
         favorite=message.favorite_at is not None,
+        capsule_opened=message.capsule_opened,
+        capsule_sealed=sealed,
         created_at=message.created_at,
         edited_at=message.edited_at,
         recalled_at=message.recalled_at,
@@ -121,15 +136,49 @@ def _read_event(read_event) -> dict[str, Any]:
     }
 
 
+def _seal_event_for_viewer(event: dict[str, Any], viewer_id: str) -> dict[str, Any]:
+    """WS events are broadcast to both partners; seal unopened capsule
+    content for the recipient socket only (sender keeps full content)."""
+    if event.get("type") != "message.new" or not isinstance(event.get("data"), dict):
+        return event
+    data = event["data"]
+    reply = data.get("reply_to") if isinstance(data.get("reply_to"), dict) else None
+    seal_main = (
+        data.get("message_type") == "capsule"
+        and not data.get("capsule_opened")
+        and data.get("sender_id") != viewer_id
+    )
+    seal_reply = (
+        reply is not None
+        and reply.get("message_type") == "capsule"
+        and not reply.get("capsule_opened")
+        and reply.get("sender_id") != viewer_id
+    )
+    if not seal_main and not seal_reply:
+        return event
+    data = dict(data)
+    if seal_main:
+        metadata = dict(data.get("metadata") or {})
+        metadata.pop("url", None)
+        metadata.pop("file_name", None)
+        data.update(content="", metadata=metadata, capsule_sealed=True)
+    if seal_reply and reply is not None:
+        data["reply_to"] = {**reply, "content": ""}
+    return {**event, "data": data}
+
+
 async def _forward_events(
     websocket: WebSocket,
     queue: asyncio.Queue[dict[str, Any]],
     authorize_event=None,
+    viewer_id: str | None = None,
 ) -> None:
     while True:
         event = await queue.get()
         if authorize_event is not None and not authorize_event(event):
             continue
+        if viewer_id is not None:
+            event = _seal_event_for_viewer(event, viewer_id)
         await websocket.send_json(event)
 
 
@@ -179,7 +228,9 @@ async def live_messages(websocket: WebSocket, couple_id: str) -> None:
 
     try:
         await websocket.accept(subprotocol=accepted_protocol)
-        sender = asyncio.create_task(_forward_events(websocket, queue, _authorize))
+        sender = asyncio.create_task(
+            _forward_events(websocket, queue, _authorize, viewer_id=user.id)
+        )
         try:
             while True:
                 try:
@@ -261,6 +312,7 @@ def send_message(
         )
     return _message_response(
         message,
+        viewer_id=user.id,
         include_feedback=False,
         media_storage=request.app.state.media_storage,
     )
@@ -283,6 +335,7 @@ def list_messages(
         items=[
             _message_response(
                 message,
+                viewer_id=user.id,
                 media_storage=request.app.state.media_storage,
             )
             for message in items
@@ -303,6 +356,7 @@ def chat_summary(
         if latest is None
         else _message_response(
             latest,
+            viewer_id=user.id,
             include_feedback=False,
             media_storage=request.app.state.media_storage,
         ),
@@ -320,6 +374,32 @@ def message_detail(
     message = MessageService(session).detail(user_id=user.id, message_id=message_id)
     return _message_response(
         message,
+        viewer_id=user.id,
+        media_storage=request.app.state.media_storage,
+    )
+
+
+@router.post("/{message_id}/capsule/open", response_model=MessageResponse)
+def open_capsule(
+    message_id: str,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> MessageResponse:
+    """Unseal a capsule: recipient-only; records opened_at, then reveals."""
+    message = MessageService(session).open_capsule(
+        user_id=user.id,
+        message_id=message_id,
+    )
+    broker: CoupleEventBroker = request.app.state.realtime_broker
+    broker.publish(
+        message.couple_id,
+        _message_event(message, request.app.state.media_storage),
+    )
+    return _message_response(
+        message,
+        viewer_id=user.id,
+        include_feedback=False,
         media_storage=request.app.state.media_storage,
     )
 
@@ -344,6 +424,7 @@ def edit_message(
     )
     return _message_response(
         message,
+        viewer_id=user.id,
         include_feedback=False,
         media_storage=request.app.state.media_storage,
     )
@@ -369,6 +450,7 @@ def favorite_message(
     )
     return _message_response(
         message,
+        viewer_id=user.id,
         include_feedback=False,
         media_storage=request.app.state.media_storage,
     )

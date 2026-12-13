@@ -80,21 +80,23 @@ def test_sent_capsule_is_a_partner_message_and_newest_shared_memory(
 
     assert bob_messages["items"][-1]["id"] == capsule["id"]
     assert bob_messages["items"][-1]["message_type"] == "capsule"
-    assert bob_messages["items"][-1]["content"] == capsule["content"]
+    # Capsule secrecy: recipient sees meta info only until unsealing.
+    assert bob_messages["items"][-1]["content"] == ""
+    assert bob_messages["items"][-1]["capsule_sealed"] is True
     assert bob_memories["items"] == [
         {
             "id": f"capsule:{capsule['id']}",
             "source_id": capsule["id"],
             "kind": "capsule",
             "title": "阿梨的情感胶囊",
-            "body": capsule["content"],
+            "body": "",
             "owner_id": alice["user"]["id"],
             "owner_name": "阿梨",
             "owner_avatar_key": "lavender",
             "created_at": capsule["created_at"],
             "favorite": False,
             "has_photo": False,
-            "media": None,
+            "media": {"duration_ms": 12_000},
             "capsule_opened": False,
             "capsule_opened_at": None,
             "capsule_archived": False,
