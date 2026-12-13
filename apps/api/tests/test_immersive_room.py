@@ -204,20 +204,16 @@ def test_room_copresence_websocket_and_privacy_opt_out(
         headers=_headers(alice),
     ) as ws_alice:
         first_event = ws_alice.receive_json()
-        assert first_event == {"type": "room.copresence", "data": {"partner_in_room": False}}
+        assert first_event["type"] == "room.copresence"
+        assert first_event["data"] == {"partner_in_room": False}
+        assert isinstance(first_event["seq"], int)
 
         with client.websocket_connect(
             f"/api/v1/room/live/{couple_id}",
             headers=_headers(bob),
         ) as ws_bob:
-            assert ws_alice.receive_json() == {
-                "type": "room.copresence",
-                "data": {"partner_in_room": True},
-            }
-            assert ws_bob.receive_json() == {
-                "type": "room.copresence",
-                "data": {"partner_in_room": True},
-            }
+            assert ws_alice.receive_json()["data"] == {"partner_in_room": True}
+            assert ws_bob.receive_json()["data"] == {"partner_in_room": True}
 
             # Alice opts out of co-presence -> immediately clears!
             pref_res = client.patch(
@@ -227,10 +223,7 @@ def test_room_copresence_websocket_and_privacy_opt_out(
             )
             assert pref_res.status_code == 200
             assert pref_res.json()["room_copresence_enabled"] is False
-            assert ws_bob.receive_json() == {
-                "type": "room.copresence",
-                "data": {"partner_in_room": False},
-            }
+            assert ws_bob.receive_json()["data"] == {"partner_in_room": False}
 
 
 def test_pillow_film_negative_renderer_and_alembic_head() -> None:
