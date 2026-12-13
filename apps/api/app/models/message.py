@@ -60,6 +60,16 @@ class Message(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    # B8 capsule persistence: recipient-side opened/archived timestamps.
+    # Sender only ever sees booleans (weak receipt), never these times.
+    capsule_opened_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    capsule_archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     read_events: Mapped[list[MessageRead]] = relationship(
         back_populates="message",

@@ -75,11 +75,36 @@ describe('capsuleFromMemory 映射', () => {
     media: null,
     ...overrides,
   });
-  it('旧条目默认 30s 未拆；新寄出/默认昵称判为我', () => {
+  it('旧条目默认 30s 未拆；新寄出判为我', () => {
     expect(capsuleFromMemory(memory()).durationSeconds).toBe(30);
     expect(capsuleFromMemory(memory()).sender).toBe('partner');
     expect(capsuleFromMemory(memory({ id: 'memory-capsule-latest' })).sender).toBe('me');
-    expect(capsuleFromMemory(memory({ ownerName: '晚晚' })).sender).toBe('me');
+  });
+  it('B8: sender by ownerId, not hardcoded nickname 晚晚', () => {
+    // Partner nicknamed 晚晚 is still partner; me with any nickname is me.
+    expect(
+      capsuleFromMemory(memory({ ownerId: 'u-partner', ownerName: '晚晚' }), 'u-me').sender,
+    ).toBe('partner');
+    expect(
+      capsuleFromMemory(memory({ ownerId: 'u-me', ownerName: '新昵称' }), 'u-me').sender,
+    ).toBe('me');
+  });
+  it('B8: persisted opened/archived + duration_ms/audio url map through', () => {
+    const mapped = capsuleFromMemory(
+      memory({
+        ownerId: 'u-partner',
+        capsuleOpened: true,
+        capsuleOpenedAt: '2026-12-12T10:00:00Z',
+        capsuleArchived: true,
+        media: { duration_ms: 12000, url: 'https://example.test/a.m4a' },
+      }),
+      'u-me',
+    );
+    expect(mapped.opened).toBe(true);
+    expect(mapped.openedAt).toBe('2026-12-12T10:00:00Z');
+    expect(mapped.archived).toBe(true);
+    expect(mapped.durationSeconds).toBe(12);
+    expect(mapped.audioUri).toBe('https://example.test/a.m4a');
   });
 });
 

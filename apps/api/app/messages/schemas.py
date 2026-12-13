@@ -83,6 +83,14 @@ class ChatSummaryResponse(BaseModel):
     unread_count: int
 
 
+class BatchReadRequest(BaseModel):
+    message_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+class BatchReadResponse(BaseModel):
+    marked_message_ids: list[str] = Field(default_factory=list)
+
+
 class MessageReadResponse(BaseModel):
     message_id: str
     reader_id: str

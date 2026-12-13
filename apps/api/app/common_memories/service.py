@@ -72,7 +72,7 @@ class CommonMemoryService:
             and (filter_by != "favorite" or card.favorite_at is not None)
         ]
         entries.extend(
-            self._message_memory(message, profiles)
+            self._message_memory(message, profiles, viewer_id=user_id)
             for message in messages
             if filter_by in {"all", "capsule", "favorite"}
             and (filter_by != "capsule" or message.message_type == "capsule")
@@ -113,7 +113,7 @@ class CommonMemoryService:
         return (
             self._status_memory(source, profiles)
             if kind == "status"
-            else self._message_memory(source, profiles)
+            else self._message_memory(source, profiles, viewer_id=user_id)
         )
 
     def remove(
@@ -162,10 +162,41 @@ class CommonMemoryService:
             media=media,
         )
 
+    def set_capsule_state(
+        self,
+        *,
+        user_id: str,
+        source_id: str,
+        opened: bool | None,
+        archived: bool | None,
+    ) -> CommonMemoryResponse:
+        membership = self._require_membership(user_id)
+        message = self._message(membership.couple_id, source_id)
+        if message.message_type != "capsule":
+            raise APIError(404, "memory_source_not_found", "Memory source was not found")
+        if message.sender_id == user_id:
+            raise APIError(
+                403,
+                "capsule_sender_cannot_open",
+                "Only the recipient can update capsule state",
+            )
+        now = self._as_utc(self.clock())
+        if opened and message.capsule_opened_at is None:
+            message.capsule_opened_at = now
+        if archived:
+            if message.capsule_opened_at is None:
+                message.capsule_opened_at = now
+            if message.capsule_archived_at is None:
+                message.capsule_archived_at = now
+        self.session.commit()
+        profiles = self._owner_profiles({message.sender_id})
+        return self._message_memory(message, profiles, viewer_id=user_id)
+
     def _message_memory(
         self,
         message: Message,
         profiles: dict[str, tuple[str, str]],
+        viewer_id: str | None = None,
     ) -> CommonMemoryResponse:
         owner_name, avatar_key = profiles.get(message.sender_id, ("伴侣", "lavender"))
         if message.message_type == "capsule":
@@ -216,6 +247,15 @@ class CommonMemoryService:
             created_at=self._as_utc(message.created_at),
             favorite=message.favorite_at is not None,
             media=media,
+            capsule_opened=message.capsule_opened_at is not None,
+            capsule_opened_at=(
+                self._as_utc(message.capsule_opened_at)
+                if message.capsule_opened_at is not None
+                and viewer_id is not None
+                and viewer_id != message.sender_id
+                else None
+            ),
+            capsule_archived=message.capsule_archived_at is not None,
         )
 
     def _status_card(self, couple_id: str, source_id: str) -> StatusCard:

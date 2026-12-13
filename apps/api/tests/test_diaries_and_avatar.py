@@ -199,4 +199,4 @@ def test_alembic_0016_head_is_single() -> None:
     alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "apps" / "api" / "alembic"))
     script = ScriptDirectory.from_config(alembic_cfg)
     heads = script.get_heads()
-    assert len(heads) == 1 and heads[0] >= "0021_doll_light_tables"
+    assert heads == ["0025_mamai_client_request"]

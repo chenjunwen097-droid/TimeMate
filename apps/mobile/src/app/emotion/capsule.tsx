@@ -79,6 +79,7 @@ export default function CapsuleScreen() {
     setCapsuleVoiceTranscript,
     setCapsuleResult,
     commonMemories,
+    updateCapsuleState,
   } = usePrototype();
   const auth = useOptionalAuth();
   const audioRecorder = useAudioRecorder({
@@ -125,7 +126,7 @@ export default function CapsuleScreen() {
       commonMemories
         .filter((entry) => entry.kind === 'capsule')
         .map((entry) => {
-          const capsule = capsuleFromMemory(entry);
+          const capsule = capsuleFromMemory(entry, auth?.user?.id ?? 'demo-me');
           return {
             ...capsule,
             opened: capsule.opened || openedIds.has(capsule.id),
@@ -134,7 +135,7 @@ export default function CapsuleScreen() {
             archived: capsule.archived || archivedIds.has(capsule.id),
           };
         }),
-    [commonMemories, openedIds, openedAtById, listenedIds, archivedIds],
+    [commonMemories, openedIds, openedAtById, listenedIds, archivedIds, auth?.user?.id],
   );
   const [nowMs] = useState(() => Date.now());
   const parts = useMemo(() => partitionCapsules(entries, nowMs), [entries, nowMs]);
@@ -161,22 +162,34 @@ export default function CapsuleScreen() {
 
   // 点卡即详情（取消推近两段）：未拆走拆封、已拆看转写听语音；
   // 拆播分离——打开浮层不自动外放，播放仍需再点。
-  const openEntry = useCallback((entry: CapsuleEntry) => {
-    setOpenedIds((current) => new Set(current).add(entry.id));
+  const openEntry = useCallback(
+    (entry: CapsuleEntry) => {
+      setOpenedIds((current) => new Set(current).add(entry.id));
     setOpenedAtById((current) =>
       current.has(entry.id) ? current : new Map(current).set(entry.id, new Date().toISOString()),
     );
-    setSelected(entry);
-  }, []);
+      setSelected(entry);
+      // B8: persist opened for partner capsules (demo/guest stays local).
+      if (entry.sender === 'partner' && !entry.demo && auth?.user) {
+        const memory = commonMemories.find((item) => item.id === entry.id);
+        if (memory) void updateCapsuleState(memory, { opened: true });
+      }
+    },
+    [auth?.user, commonMemories, updateCapsuleState],
+  );
 
   const archiveEntry = useCallback(
     (entry: CapsuleEntry) => {
       setArchivedIds((current) => new Set(current).add(entry.id));
+      if (entry.sender === 'partner' && !entry.demo && auth?.user) {
+        const memory = commonMemories.find((item) => item.id === entry.id);
+        if (memory) void updateCapsuleState(memory, { archived: true });
+      }
       setSelected(null);
       setYearbookOpen(true);
       showToast('已收进年轮册');
     },
-    [showToast],
+    [showToast, auth?.user, commonMemories, updateCapsuleState],
   );
 
   const handlePlayOnDoll = useCallback(async () => {

@@ -4,7 +4,7 @@ import {
   requestSpeechAudioUpload,
   transcribeSpeechAudio,
 } from '@/api/speechToText';
-import type { AuthenticatedRequest } from '@/api/client';
+import { fetchWithTimeout, type AuthenticatedRequest } from '@/api/client';
 import {
   prepareNativeLocalFile,
   uploadNativeLocalFile,
@@ -18,7 +18,8 @@ export function createSpeechToTextTransport(
   request: AuthenticatedRequest,
   {
     platform = Platform.OS === 'web' ? 'web' : 'native',
-    loadBlob = async (uri: string) => (await fetch(uri)).blob(),
+    loadBlob = async (uri: string) =>
+      (await fetchWithTimeout(uri, {}, 30_000)).blob(),
     uploadBlob = uploadBlobWithProgress,
     prepareNativeFile = prepareNativeLocalFile,
     uploadNativeFile = uploadNativeLocalFile,

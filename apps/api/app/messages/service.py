@@ -297,6 +297,49 @@ class MessageService:
             return existing
         return read_event
 
+    def mark_read_batch(
+        self, *, user_id: str, message_ids: list[str]
+    ) -> tuple[str, list[MessageRead]]:
+        """I17: one request for a page of reads. Own/unknown/other-couple
+        ids are ignored; already-read ids are not re-marked."""
+        membership = self._require_membership(user_id)
+        unique_ids = list(dict.fromkeys(message_ids))[:200]
+        if not unique_ids:
+            return membership.couple_id, []
+        messages = self.session.scalars(
+            select(Message).where(
+                Message.id.in_(unique_ids),
+                Message.couple_id == membership.couple_id,
+                Message.sender_id != user_id,
+            )
+        ).all()
+        existing = (
+            {
+                row.message_id
+                for row in self.session.scalars(
+                    select(MessageRead).where(
+                        MessageRead.reader_id == user_id,
+                        MessageRead.message_id.in_([m.id for m in messages]),
+                    )
+                )
+            }
+            if messages
+            else set()
+        )
+        now = datetime.now(UTC)
+        created = [
+            MessageRead(message_id=m.id, reader_id=user_id, read_at=now)
+            for m in messages
+            if m.id not in existing
+        ]
+        self.session.add_all(created)
+        try:
+            self.session.commit()
+        except IntegrityError:
+            self.session.rollback()
+            return membership.couple_id, []
+        return membership.couple_id, created
+
     def transcribe_voice_message(
         self,
         *,

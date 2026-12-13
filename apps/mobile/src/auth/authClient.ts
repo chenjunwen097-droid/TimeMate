@@ -1,4 +1,4 @@
-import { apiBaseUrl } from '@/api/client';
+import { apiBaseUrl, fetchWithTimeout } from '@/api/client';
 
 import { AuthResponse, AuthSession, AuthUser, ProfileChanges } from './types';
 
@@ -43,7 +43,7 @@ async function requestJson<T>(
 
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, { ...init, headers });
+    response = await fetchWithTimeout(`${apiBaseUrl}${path}`, { ...init, headers });
   } catch {
     throw new AuthApiError(0, 'Unable to connect to the server');
   }

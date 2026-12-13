@@ -139,6 +139,7 @@ export interface MaMaiTransport {
     content: string,
     selectedMessageId?: string | null,
     vocalEmotion?: string | null,
+    clientRequestId?: string,
   ) => Promise<MaMaiSendResponse>;
   startNewTopic: (
     selectedMessageId?: string | null,
@@ -209,18 +210,24 @@ export function createMaMaiTransport(
   accessToken: string | null,
 ): MaMaiTransport {
   const loadHistory = (limit = 60): Promise<MaMaiHistoryResponse> =>
-    request<MaMaiHistoryResponse>(`/api/v1/mamai/messages?limit=${limit}`);
+    request<MaMaiHistoryResponse>(
+      `/api/v1/mamai/messages?limit=${Math.max(1, Math.min(200, Math.floor(limit) || 60))}`,
+    );
 
   const sendMessage = (
     content: string,
     selectedMessageId?: string | null,
     vocalEmotion?: string | null,
+    clientRequestId?: string,
   ): Promise<MaMaiSendResponse> =>
     request<MaMaiSendResponse>('/api/v1/mamai/messages', {
       method: 'POST',
       body: JSON.stringify({
         content,
         selected_message_id: selectedMessageId ?? null,
+        client_request_id:
+          clientRequestId ??
+          `mamai-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
         ...(vocalEmotion ? { vocal_emotion: vocalEmotion } : {}),
       }),
     });
@@ -239,11 +246,17 @@ export function createMaMaiTransport(
     content: string,
     handlers: MaMaiStreamHandlers,
   ): Promise<MaMaiSendResponse> => {
+    // I15: one idempotency key for stream + fallback, so a server-side
+    // persisted turn is replayed instead of duplicated.
+    const clientRequestId = `mamai-${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 10)}`;
     if (!accessToken || typeof XMLHttpRequest === 'undefined') {
       const result = await sendMessage(
         content,
         handlers.selectedMessageId,
         handlers.vocalEmotion,
+        clientRequestId,
       );
       handlers.onDone?.(result);
       return result;
@@ -254,6 +267,18 @@ export function createMaMaiTransport(
       const state = { consumed: 0 };
       let receivedAnyStreamData = false;
       let donePayload: MaMaiSendResponse | null = null;
+      let fallbackStarted = false;
+      let settled = false;
+      const settleResolve = (value: MaMaiSendResponse) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      const settleReject = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(error);
+      };
 
       const handleEvent = (eventName: string, data: unknown) => {
         if (!data || typeof data !== 'object') return;
@@ -276,20 +301,25 @@ export function createMaMaiTransport(
       };
 
       const fallbackOrReject = () => {
-        if (receivedAnyStreamData) {
-          reject(new Error('Stream interrupted before completion'));
-          return;
+        if (settled || fallbackStarted) return;
+        if (receivedAnyStreamData && !donePayload) {
+          // Stream may already have persisted the turn; replay via the
+          // idempotent non-stream endpoint instead of erroring/duplicating.
         }
+        fallbackStarted = true;
         sendMessage(
           content,
           handlers.selectedMessageId,
           handlers.vocalEmotion,
+          clientRequestId,
         ).then((res) => {
+          if (settled) return;
           handlers.onDone?.(res);
-          resolve(res);
-        }, reject);
+          settleResolve(res);
+        }, settleReject);
       };
 
+      xhr.timeout = 90_000;
       xhr.open('POST', `${apiBaseUrl}/api/v1/mamai/messages/stream`, true);
       xhr.setRequestHeader('Accept', 'text/event-stream');
       xhr.setRequestHeader('Content-Type', 'application/json');
@@ -309,7 +339,7 @@ export function createMaMaiTransport(
           parseSseFrames(`${xhr.responseText}\n\n`, state, handleEvent);
         }
         if (donePayload) {
-          resolve(donePayload);
+          settleResolve(donePayload);
         } else {
           fallbackOrReject();
         }
@@ -320,6 +350,7 @@ export function createMaMaiTransport(
       xhr.send(
         JSON.stringify({
           content,
+          client_request_id: clientRequestId,
           selected_message_id: handlers.selectedMessageId ?? null,
           ...(handlers.vocalEmotion
             ? { vocal_emotion: handlers.vocalEmotion }

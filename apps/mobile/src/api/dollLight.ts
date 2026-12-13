@@ -150,7 +150,8 @@ export type DollSocketFactory = (
 
 export interface RemoteDollTransportOptions {
   request: AuthenticatedRequest;
-  accessToken: string;
+  /** I12: getter form lets token refresh reuse the same transport. */
+  accessToken: string | (() => string | null);
   userId: string;
   apiBaseUrl?: string;
   platform?: string;
@@ -160,6 +161,8 @@ export interface RemoteDollTransportOptions {
   missDurationMs?: number;
   reconnectDelayMs?: number;
   isForeground?: () => boolean;
+  wsHeartbeatIntervalMs?: number;
+  wsPongTimeoutMs?: number;
 }
 
 const PLAYBACK_AUTH_TTL_MS = 5 * 60 * 1000;
@@ -223,7 +226,11 @@ export function createRemoteDollTransport(
     missDurationMs = DOLL_MISS_EVENT_DURATION_MS,
     reconnectDelayMs = 1200,
     isForeground = () => AppState.currentState !== 'background',
+    wsHeartbeatIntervalMs = 25_000,
+    wsPongTimeoutMs = 10_000,
   } = options;
+  const resolveAccessToken = () =>
+    typeof accessToken === 'function' ? accessToken() : accessToken;
   const socketFactory: DollSocketFactory | null =
     options.socketFactory ??
     (typeof globalThis.WebSocket === 'function'
@@ -251,6 +258,19 @@ export function createRemoteDollTransport(
   // 本地改动字段：降级期间的改动恢复后全量推回；非降级写失败只
   // 回推 binding，其余以服务端为准（不全量覆盖另一端的改动）。
   const dirtyFields = new Set<'state' | 'dnd' | 'brightness' | 'binding'>();
+  // I16: per-field write generation; a field stays dirty from optimistic
+  // apply until its own write confirms, and stale completions/refreshes
+  // must not clear a newer write's dirty flag.
+  const writeSeq = { state: 0, dnd: 0, brightness: 0, binding: 0 };
+  const inFlightWrites = new Set<'state' | 'dnd' | 'brightness' | 'binding'>();
+  let wsPingTimer: ReturnType<typeof setInterval> | null = null;
+  let wsPongTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearWsHeartbeat = () => {
+    if (wsPingTimer) clearInterval(wsPingTimer);
+    if (wsPongTimer) clearTimeout(wsPongTimer);
+    wsPingTimer = null;
+    wsPongTimer = null;
+  };
 
   const emit = () => {
     snapshot = deriveDollPresence(snapshot);
@@ -298,6 +318,7 @@ export function createRemoteDollTransport(
   /** 呈现一条想念（双脉 missDurationMs），到期后逐条呈现下一条。 */
   const presentMiss = (id: string) => {
     if (missTimer) clearTimeout(missTimer);
+    clearWsHeartbeat();
     snapshot = { ...snapshot, incomingMiss: { id, receivedAtMs: Date.now() } };
     emit();
     missTimer = unrefTimer(setTimeout(() => {
@@ -389,8 +410,10 @@ export function createRemoteDollTransport(
         // （状态/守夜/亮度/绑定，含票06 绑定暂存）；非降级写失败不
         // 全量回推覆盖服务端，只回推 binding，其余字段以服务端为准。
         const wasDegraded = snapshot.degraded;
+        const dirtySeqAtStart = { ...writeSeq };
         snapshot = { ...snapshot, degraded: false };
         if (dirtyFields.size > 0 && (wasDegraded || dirtyFields.has('state') || dirtyFields.has('dnd') || dirtyFields.has('brightness'))) {
+          applyMe(me);
           const local = {
             state: snapshot.myState,
             dnd: snapshot.myDnd,
@@ -399,18 +422,18 @@ export function createRemoteDollTransport(
             deviceLabel: snapshot.deviceLabel,
           };
           // 降级恢复全量回推；非降级只回推未确认字段，不覆盖另一端。
-          if (local.state && (wasDegraded || dirtyFields.has('state'))) {
+          if (local.state && (wasDegraded || dirtyFields.has('state')) && !inFlightWrites.has('state')) {
             applyMe(await updateMyDollLightState(request, local.state));
           }
-          if (wasDegraded || dirtyFields.has('dnd')) {
+          if ((wasDegraded || dirtyFields.has('dnd')) && !inFlightWrites.has('dnd')) {
             applyMe(await updateMyDollLightDnd(request, local.dnd));
           }
-          if (wasDegraded || dirtyFields.has('brightness')) {
+          if ((wasDegraded || dirtyFields.has('brightness')) && !inFlightWrites.has('brightness')) {
             applyMe(
               await updateMyDollLightBrightness(request, local.brightnessPercent),
             );
           }
-          if (wasDegraded || dirtyFields.has('binding')) {
+          if ((wasDegraded || dirtyFields.has('binding')) && !inFlightWrites.has('binding')) {
             applyMe(
               await updateMyDollBinding(
                 request,
@@ -419,8 +442,15 @@ export function createRemoteDollTransport(
               ),
             );
           }
-          dirtyFields.clear();
-        } else if (dirtyFields.has('binding')) {
+          for (const field of [...dirtyFields]) {
+            if (
+              writeSeq[field] === dirtySeqAtStart[field] &&
+              !inFlightWrites.has(field)
+            ) {
+              dirtyFields.delete(field);
+            }
+          }
+        } else if (dirtyFields.has('binding') && !inFlightWrites.has('binding')) {
           const localBinding = {
             bound: snapshot.bound,
             deviceLabel: snapshot.deviceLabel,
@@ -433,10 +463,12 @@ export function createRemoteDollTransport(
               localBinding.deviceLabel ?? undefined,
             ),
           );
-          dirtyFields.clear();
+          if (writeSeq.binding === dirtySeqAtStart.binding) {
+            dirtyFields.delete('binding');
+          }
         } else {
+          // I16: never blanket-clear dirty; applyMe preserves dirty fields.
           applyMe(me);
-          dirtyFields.clear();
         }
         applyPartner(partner);
         applyPending(pending.items);
@@ -470,7 +502,7 @@ export function createRemoteDollTransport(
   const ensurePolling = () => {
     if (pollTimer || disposed) return;
     pollTimer = unrefTimer(setInterval(() => {
-      if (!socketOpen || snapshot.degraded) void refresh();
+      if (isForeground() && (!socketOpen || snapshot.degraded)) void refresh();
     }, pollIntervalMs));
   };
 
@@ -482,12 +514,17 @@ export function createRemoteDollTransport(
       .replace(/\/+$/, '');
     const url = `${wsBase}/api/v1/messages/live/${encodeURIComponent(coupleId)}`;
     const isWeb = platform === 'web';
+    const token = resolveAccessToken();
+    if (!token) {
+      ensurePolling();
+      return;
+    }
     let active: SocketLike;
     try {
       active = socketFactory(
         url,
-        isWeb ? ['timemate', `access-token.${accessToken}`] : undefined,
-        isWeb ? undefined : { headers: { Authorization: `Bearer ${accessToken}` } },
+        isWeb ? ['timemate', `access-token.${token}`] : undefined,
+        isWeb ? undefined : { headers: { Authorization: `Bearer ${token}` } },
       );
     } catch {
       ensurePolling();
@@ -499,8 +536,34 @@ export function createRemoteDollTransport(
       socketOpen = true;
       reconnectAttempt = 0;
       void refresh();
+      // I13: half-open sockets must not suppress polling forever.
+      clearWsHeartbeat();
+      if (typeof active.send === 'function' && wsHeartbeatIntervalMs > 0) {
+        wsPingTimer = unrefTimer(
+          setInterval(() => {
+            if (socket !== active || disposed) return;
+            try {
+              active.send?.('ping');
+            } catch {
+              active.close();
+              return;
+            }
+            if (wsPongTimer) clearTimeout(wsPongTimer);
+            wsPongTimer = unrefTimer(
+              setTimeout(() => {
+                wsPongTimer = null;
+                if (socket === active && !disposed) active.close();
+              }, wsPongTimeoutMs),
+            );
+          }, wsHeartbeatIntervalMs),
+        );
+      }
     });
     active.addEventListener('message', (event) => {
+      if (wsPongTimer) {
+        clearTimeout(wsPongTimer);
+        wsPongTimer = null;
+      }
       if (typeof event.data !== 'string') return;
       const parsed = parseDollLightWsEvent(event.data);
       if (parsed) handleWsEvent(parsed);
@@ -510,6 +573,7 @@ export function createRemoteDollTransport(
     });
     active.addEventListener('close', () => {
       if (socket !== active) return;
+      clearWsHeartbeat();
       socket = null;
       socketOpen = false;
       ensurePolling();
@@ -564,13 +628,23 @@ export function createRemoteDollTransport(
     if (event.user_id === userId) {
       snapshot = {
         ...snapshot,
-        myState: event.state ?? snapshot.myState,
-        myDnd: event.dnd_enabled ?? snapshot.myDnd,
-        bound: event.bound ?? snapshot.bound,
+        myState: dirtyFields.has('state')
+          ? snapshot.myState
+          : (event.state ?? snapshot.myState),
+        myDnd: dirtyFields.has('dnd')
+          ? snapshot.myDnd
+          : (event.dnd_enabled ?? snapshot.myDnd),
+        bound: dirtyFields.has('binding')
+          ? snapshot.bound
+          : (event.bound ?? snapshot.bound),
         device: {
           ...snapshot.device,
-          paired: event.bound ?? snapshot.bound,
-          online: event.bound ?? snapshot.bound,
+          paired: dirtyFields.has('binding')
+            ? snapshot.bound
+            : (event.bound ?? snapshot.bound),
+          online: dirtyFields.has('binding')
+            ? snapshot.bound
+            : (event.bound ?? snapshot.bound),
         },
       };
     } else {
@@ -625,20 +699,29 @@ export function createRemoteDollTransport(
     remote: () => Promise<MyDollLightResponse>,
   ): Promise<DollSnapshot> => {
     optimistic();
+    writeSeq[field] += 1;
+    const seq = writeSeq[field];
+    dirtyFields.add(field);
     emit();
     if (snapshot.degraded) {
-      dirtyFields.add(field);
       return snapshot;
     }
+    inFlightWrites.add(field);
     try {
-      applyMe(await remote());
-      dirtyFields.delete(field);
+      const confirmed = await remote();
+      if (writeSeq[field] === seq) {
+        dirtyFields.delete(field);
+        applyMe(confirmed);
+      }
+      // A newer write superseded this one: keep its optimistic value+dirty.
     } catch (error) {
       dirtyFields.add(field);
       if (errorStatus(error) === 403) {
         enterDegraded();
         return snapshot;
       }
+    } finally {
+      if (writeSeq[field] === seq) inFlightWrites.delete(field);
     }
     return emit();
   };

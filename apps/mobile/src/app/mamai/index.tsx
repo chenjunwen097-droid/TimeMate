@@ -76,7 +76,7 @@ export default function MaMaiChatScreen() {
     onListContentSizeChange,
     reportItemHeight,
   } = useSmartKeyboardListShift(imeHeight, undefined, insets.bottom);
-  const { accessToken, request } = useAuth();
+  const { accessToken, request, user } = useAuth();
   const {
     mamaiMessages,
     sendMaMaiMessage,
@@ -87,7 +87,7 @@ export default function MaMaiChatScreen() {
   const [view, setView] = useState<'chat' | 'preferences'>('chat');
   const [input, setInput] = useState('');
   const [liveMessages, setLiveMessages] = useState<MaMaiApiMessage[] | null>(() =>
-    process.env.JEST_WORKER_ID ? null : getCachedMaMaiMessages(),
+    process.env.JEST_WORKER_ID ? null : getCachedMaMaiMessages(user?.id),
   );
   const [serverPrompts, setServerPrompts] = useState<string[] | null>(null);
   const [promptVariant, setPromptVariant] = useState(0);
@@ -162,7 +162,7 @@ export default function MaMaiChatScreen() {
         const history = await mamaiTransport.loadHistory();
         if (cancelled) return;
         setLiveMessages(history.items);
-        setCachedMaMaiMessages(history.items);
+        setCachedMaMaiMessages(user?.id, history.items);
         if (history.quick_prompts.length > 0) {
           setServerPrompts(history.quick_prompts);
         }
@@ -183,7 +183,7 @@ export default function MaMaiChatScreen() {
       cancelled = true;
       cancelSchedule();
     };
-  }, [mamaiTransport]);
+  }, [mamaiTransport, user?.id]);
 
   const clearTimers = useCallback(() => {
     if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
@@ -258,7 +258,7 @@ export default function MaMaiChatScreen() {
           const hasUser = replaced.some((item) => item.id === result.user_message.id);
           const withUser = hasUser ? replaced : [...replaced, result.user_message];
           const next = [...withUser, result.assistant_message];
-          setCachedMaMaiMessages(next);
+          setCachedMaMaiMessages(user?.id, next);
           return next;
         });
         if (result.quick_prompts.length > 0) {
@@ -277,7 +277,7 @@ export default function MaMaiChatScreen() {
         });
       }
     },
-    [mamaiTransport, scrollListToBottom, sendMaMaiMessage, sendingLive, transcribing],
+    [mamaiTransport, scrollListToBottom, sendMaMaiMessage, sendingLive, transcribing, user?.id],
   );
 
   const send = useCallback(() => {

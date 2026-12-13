@@ -88,5 +88,6 @@ export interface ConversationTransport {
     messageId: string,
   ) => Promise<{ message_id: string; transcript: string }>;
   markRead: (messageId: string) => Promise<RealtimeMessageRead>;
+  markReadBatch?: (messageIds: string[]) => Promise<void>;
   subscribe: (handlers: MessageEventHandlers) => () => void;
 }

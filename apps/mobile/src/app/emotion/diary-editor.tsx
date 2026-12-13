@@ -31,6 +31,7 @@ import { manualKeyboardPadding, useKeyboardMetrics } from '@/components/keyboard
 import { CtaTopHighlight } from '@/components/ui/CtaTopHighlight';
 import { fonts, radius, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
+import { formatLocalIsoDate, isValidIsoDate } from '@/utils/localDate';
 import type { TimeMateTheme } from '@/theme/themeTokens';
 
 const MOOD_ROWS = [
@@ -50,13 +51,6 @@ type SearchParamsShape = {
 const useOptionalDiaryParams: () => SearchParamsShape =
   (ExpoRouter as { useLocalSearchParams?: () => SearchParamsShape })
     .useLocalSearchParams ?? (() => ({}));
-
-function formatLocalIsoDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
 
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
@@ -92,9 +86,11 @@ export default function DiaryEditorScreen({
   const params = useOptionalDiaryParams();
   const entryId = propEntryId ?? (typeof params.id === 'string' && params.id ? params.id : undefined);
   const auth = useOptionalAuth();
+  const isGuest = !injectedTransport && (!auth?.user || auth.guestMode);
   const resolvedTransport = useMemo<DiaryTransport | null>(() => {
     if (injectedTransport) return injectedTransport;
-    if (auth?.request) return createDiaryTransport(auth.request);
+    // I19: guests have no cloud diary; say so up front, not on save.
+    if (auth?.user && !auth.guestMode) return createDiaryTransport(auth.request);
     return null;
   }, [auth, injectedTransport]);
 
@@ -136,8 +132,9 @@ export default function DiaryEditorScreen({
   const [stampOpacity] = useState(() => new Animated.Value(0));
   const [stampScale] = useState(() => new Animated.Value(1.4));
 
-  const isIsoDateValid = /^\d{4}-\d{2}-\d{2}$/.test(entryDate.trim());
-  const canSave = content.trim().length > 0 && isIsoDateValid && !saving && !archiving;
+  const isIsoDateValid = isValidIsoDate(entryDate);
+  const canSave =
+    !isGuest && content.trim().length > 0 && isIsoDateValid && !saving && !archiving;
 
   const runArchiveAnimation = async () => {
     if (process.env.JEST_WORKER_ID) return;
@@ -416,6 +413,11 @@ export default function DiaryEditorScreen({
           {!isIsoDateValid ? (
             <Text accessibilityRole="alert" style={styles.errorText}>
               日期请使用 YYYY-MM-DD 格式（例如 2026-11-22）
+            </Text>
+          ) : null}
+          {isGuest ? (
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              访客模式不会保存日记，登录后才能存进你的抽屉。
             </Text>
           ) : null}
           {error ? (

@@ -48,6 +48,7 @@ import {
   useRealtimeKeyboardState,
   useSmartKeyboardListShift,
 } from '@/components/keyboardSync';
+import { createGenerationGuard } from '@/utils/polling';
 import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
 import { MaMaiAvatar, UserAvatar } from '@/components/UserAvatar';
 import type { AvatarKey } from '@/auth/types';
@@ -127,6 +128,8 @@ interface ConversationScreenProps {
   mamaiTransport?: MaMaiTransport;
   privateVentTransport?: PrivateVentTransport;
   currentUserId: string;
+  /** B7: partner cache is keyed userId:coupleId; absent = no cache. */
+  coupleId?: string | null;
   currentUserAvatarKey?: AvatarKey;
   currentUserAvatarUrl?: string | null;
   partnerName: string;
@@ -227,6 +230,7 @@ export function ConversationScreen({
   mamaiTransport,
   privateVentTransport: _privateVentTransport,
   currentUserId,
+  coupleId,
   currentUserAvatarKey,
   currentUserAvatarUrl,
   partnerName,
@@ -247,7 +251,7 @@ export function ConversationScreen({
     setComposerDraft,
     refreshCommonMemories,
   } = usePrototype();
-  const cacheKey = buildPartnerCacheKey(currentUserId, partnerName);
+  const cacheKey = buildPartnerCacheKey(currentUserId, coupleId);
   const { colors: themeColors, isDark, theme } = useTheme();
   const styles = useMemo(
     () => createStyles(themeColors, isDark, theme),
@@ -275,6 +279,7 @@ export function ConversationScreen({
   const initialScrolledRef = useRef(false);
   const pendingScrollToBottomRef = useRef(false);
   const markedReadIds = useRef(new Set<string>());
+  const pageGenerationRef = useRef(createGenerationGuard());
   const recordingVoiceRef = useRef(false);
   const recordingStartedAt = useRef<number | null>(null);
   const recordingInterval = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -401,8 +406,10 @@ export function ConversationScreen({
     setUnsealingCapsuleId(null);
   };
   const loadMessages = useCallback(async () => {
+    const generation = pageGenerationRef.current.begin();
     try {
       const page = await transport.loadPage();
+      if (!pageGenerationRef.current.isCurrent(generation)) return;
       if (!initialScrolledRef.current || isAtBottomRef.current) {
         initialScrolledRef.current = true;
         pendingScrollToBottomRef.current = true;
@@ -416,6 +423,7 @@ export function ConversationScreen({
       setLoadError(null);
       setLoadState('ready');
     } catch {
+      if (!pageGenerationRef.current.isCurrent(generation)) return;
       setLoadError('暂时无法加载对话，请检查网络后重试。');
       setLoadState('error');
     }
@@ -572,18 +580,28 @@ export function ConversationScreen({
   }, [cacheKey, currentUserId, loadMessages, transport]);
 
   useEffect(() => {
-    messages.forEach((message) => {
-      if (
-        message.sender_id === currentUserId ||
-        markedReadIds.current.has(message.id)
-      ) {
-        return;
+    const unreadIds = messages
+      .filter(
+        (message) =>
+          message.sender_id !== currentUserId &&
+          !markedReadIds.current.has(message.id),
+      )
+      .map((message) => message.id);
+    if (unreadIds.length === 0) return;
+    for (const id of unreadIds) markedReadIds.current.add(id);
+    const forget = () => {
+      for (const id of unreadIds) markedReadIds.current.delete(id);
+    };
+    if (transport.markReadBatch) {
+      // I17: one POST for the whole page instead of N.
+      void transport.markReadBatch(unreadIds).catch(forget);
+    } else {
+      for (const id of unreadIds) {
+        void transport.markRead(id).catch(() => {
+          markedReadIds.current.delete(id);
+        });
       }
-      markedReadIds.current.add(message.id);
-      void transport.markRead(message.id).catch(() => {
-        markedReadIds.current.delete(message.id);
-      });
-    });
+    }
   }, [currentUserId, messages, transport]);
 
   const loadOlderMessages = async () => {
@@ -594,12 +612,15 @@ export function ConversationScreen({
       contentHeight: contentHeightRef.current,
     };
     setIsLoadingOlder(true);
+    const generation = pageGenerationRef.current.begin();
     try {
       const page = await transport.loadPage(nextCursor);
+      if (!pageGenerationRef.current.isCurrent(generation)) return;
       setMessages((current) => mergeServerMessages(current, page.items));
       setNextCursor(page.next_cursor);
       setLoadError(null);
     } catch {
+      if (!pageGenerationRef.current.isCurrent(generation)) return;
       prependingSnapshotRef.current = null;
       setLoadError('更早的消息暂时无法加载，请稍后重试');
     } finally {

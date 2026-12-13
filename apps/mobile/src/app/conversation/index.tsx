@@ -129,6 +129,7 @@ function LiveConversation({
         mamaiTransport={mamaiTransport}
         privateVentTransport={privateVentTransport}
         currentUserId={currentUserId}
+        coupleId={couple.id}
         currentUserAvatarKey={currentUserAvatarKey}
         currentUserAvatarUrl={currentUserAvatarUrl}
         partnerName={partnerName}

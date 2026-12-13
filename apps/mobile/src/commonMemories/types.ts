@@ -16,6 +16,9 @@ export interface SharedCommonMemory {
   favorite: boolean;
   has_photo: boolean;
   media: Record<string, unknown> | null;
+  capsule_opened?: boolean;
+  capsule_opened_at?: string | null;
+  capsule_archived?: boolean;
 }
 
 export interface CommonMemoryCollection {
@@ -30,4 +33,8 @@ export interface CommonMemoryTransport {
     favorite: boolean,
   ) => Promise<SharedCommonMemory>;
   remove: (kind: MemoryKind, sourceId: string) => Promise<void>;
+  setCapsuleState?: (
+    sourceId: string,
+    state: { opened?: boolean; archived?: boolean },
+  ) => Promise<SharedCommonMemory>;
 }

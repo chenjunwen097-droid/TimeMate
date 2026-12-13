@@ -10,7 +10,10 @@ import {
   unlinkCurrentCouple,
 } from '@/api/couples';
 import { useAuth } from '@/auth/AuthContext';
+import { authSessionStorage } from '@/auth/tokenStorage';
+import { resolveOfflineCouple } from './offlineCouple';
 import { AuthApiError } from '@/auth/authClient';
+import { createPoller } from '@/utils/polling';
 import { preserveStableSignedUrl } from '@/utils/stableSignedUrl';
 
 export type CoupleStatus = 'loading' | 'unpaired' | 'paired' | 'error';
@@ -48,7 +51,8 @@ function mergeStableCouple(previous: Couple | null, current: Couple): Couple {
 }
 
 export function CoupleProvider({ children }: PropsWithChildren) {
-  const { status: authStatus, request } = useAuth();
+  const { status: authStatus, request, user } = useAuth();
+  const userId = user?.id ?? null;
   const [status, setStatus] = useState<CoupleStatus>(() =>
     authStatus === 'anonymous' ? 'unpaired' : 'loading',
   );
@@ -86,6 +90,9 @@ export function CoupleProvider({ children }: PropsWithChildren) {
         setStatus('paired');
         setSkippedPairing(false);
         setError(null);
+        if (userId) {
+          void authSessionStorage.saveCoupleCache({ userId, couple: current });
+        }
       } catch (loadError) {
         if (!isCurrent) return;
         if (
@@ -96,12 +103,27 @@ export function CoupleProvider({ children }: PropsWithChildren) {
           setCouple(null);
           setStatus('unpaired');
           setError(null);
+          void authSessionStorage.saveCoupleCache(null);
           try {
             const activeInvitation = await getActiveCoupleInvitation(request);
             if (isCurrent) setInvitation(activeInvitation);
           } catch {
             // An unpaired user may not have created an invitation yet.
           }
+          return;
+        }
+        // I18: offline cold start — a previously paired user enters
+        // directly with the cached couple instead of the pairing page.
+        const cached = resolveOfflineCouple(
+          await authSessionStorage.loadCoupleCache().catch(() => null),
+          userId,
+        );
+        if (!isCurrent) return;
+        if (cached) {
+          setCouple((previous) => mergeStableCouple(previous, cached));
+          setStatus('paired');
+          setSkippedPairing(false);
+          setError('当前离线，显示的是上次同步的配对状态。');
           return;
         }
         setStatus('error');
@@ -112,38 +134,46 @@ export function CoupleProvider({ children }: PropsWithChildren) {
     return () => {
       isCurrent = false;
     };
-  }, [authStatus, refreshVersion, request]);
+  }, [authStatus, refreshVersion, request, userId]);
 
   useEffect(() => {
     if (authStatus !== 'authenticated' || status !== 'unpaired') return;
-    const timer = setInterval(() => {
-      void getCurrentCouple(request)
-        .then((current) => {
+    const poller = createPoller(
+      async () => {
+        try {
+          const current = await getCurrentCouple(request);
           setCouple((previous) => mergeStableCouple(previous, current));
           setStatus('paired');
           setSkippedPairing(false);
           setError(null);
-        })
-        .catch(() => {
+        } catch {
           // Keep the current unpaired screen during a transient polling failure.
-        });
-    }, 5000);
-    return () => clearInterval(timer);
+        }
+      },
+      5000,
+      { runImmediately: false },
+    );
+    poller.start();
+    return () => poller.stop();
   }, [authStatus, request, status]);
 
   useEffect(() => {
     if (authStatus !== 'authenticated' || status !== 'paired') return;
-    const timer = setInterval(() => {
-      void getCurrentCouple(request)
-        .then((current) => {
+    const poller = createPoller(
+      async () => {
+        try {
+          const current = await getCurrentCouple(request);
           setCouple((previous) => mergeStableCouple(previous, current));
           setError((previous) => (previous === null ? previous : null));
-        })
-        .catch(() => {
+        } catch {
           // Keep the last known partner profile during transient failures.
-        });
-    }, 15_000);
-    return () => clearInterval(timer);
+        }
+      },
+      15_000,
+      { runImmediately: false },
+    );
+    poller.start();
+    return () => poller.stop();
   }, [authStatus, request, status]);
 
   async function createInvitation() {
@@ -154,6 +184,9 @@ export function CoupleProvider({ children }: PropsWithChildren) {
 
   async function redeemInvitation(code: string) {
     const paired = await bindCouple(request, code);
+    if (userId) {
+      void authSessionStorage.saveCoupleCache({ userId, couple: paired });
+    }
     setCouple((previous) => mergeStableCouple(previous, paired));
     setInvitation(null);
     setStatus('paired');
@@ -168,6 +201,7 @@ export function CoupleProvider({ children }: PropsWithChildren) {
 
   async function unlinkCouple() {
     await unlinkCurrentCouple(request);
+    void authSessionStorage.saveCoupleCache(null);
     setCouple(null);
     setInvitation(null);
     setStatus('unpaired');

@@ -287,3 +287,38 @@ def test_voice_message_transcribes_and_hides_transcript_from_message_feed(
         headers=headers(bob),
     )
     assert invalid.status_code == 422
+
+
+def test_batch_read_marks_many_once_and_ignores_own_and_unknown(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, session_factory = auth_runtime
+    alice = register(client, "alice@example.com")
+    bob = register(client, "bob@example.com")
+    pair_users(client, alice, bob)
+    ids = [
+        send_message(client, alice, f"消息{i}", f"batch-read-{i:04d}")["id"]
+        for i in range(5)
+    ]
+    own = send_message(client, bob, "我自己的", "batch-read-own1")["id"]
+
+    response = client.post(
+        "/api/v1/messages/read/batch",
+        headers=headers(bob),
+        json={"message_ids": [*ids, own, "nonexistent-id", ids[0]]},
+    )
+    assert response.status_code == 200, response.text
+    assert sorted(response.json()["marked_message_ids"]) == sorted(ids)
+
+    # Idempotent replay marks nothing new.
+    replay = client.post(
+        "/api/v1/messages/read/batch",
+        headers=headers(bob),
+        json={"message_ids": ids},
+    )
+    assert replay.status_code == 200
+    assert replay.json()["marked_message_ids"] == []
+
+    with session_factory() as session:
+        count = session.scalar(select(func.count()).select_from(MessageRead))
+    assert count == 5

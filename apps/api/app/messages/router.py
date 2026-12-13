@@ -18,6 +18,8 @@ from fastapi import (
 from app.ai.harness import MaMaiHarness
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.messages.schemas import (
+    BatchReadRequest,
+    BatchReadResponse,
     ChatSummaryResponse,
     EditMessageRequest,
     FavoriteMessageRequest,
@@ -393,6 +395,23 @@ def delete_message(
             _message_event(message, request.app.state.media_storage),
         )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/read/batch", response_model=BatchReadResponse)
+def mark_messages_read_batch(
+    payload: BatchReadRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> BatchReadResponse:
+    couple_id, created = MessageService(session).mark_read_batch(
+        user_id=user.id,
+        message_ids=payload.message_ids,
+    )
+    broker: CoupleEventBroker = request.app.state.realtime_broker
+    for read_event in created:
+        broker.publish(couple_id, _read_event(read_event))
+    return BatchReadResponse(marked_message_ids=[event.message_id for event in created])
 
 
 @router.post("/{message_id}/read", response_model=MessageReadResponse)

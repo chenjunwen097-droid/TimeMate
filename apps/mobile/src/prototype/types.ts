@@ -63,8 +63,13 @@ export interface MemoryEntry {
   body: string;
   date: string;
   createdAt: string;
+  /** B8: real owner user id (demo fixtures use demo-me/demo-partner). */
+  ownerId?: string;
   ownerName: string;
   ownerAvatarKey?: AvatarKey;
+  capsuleOpened?: boolean;
+  capsuleOpenedAt?: string | null;
+  capsuleArchived?: boolean;
   emotion?: EmotionKey;
   icon: string;
   tint: string;

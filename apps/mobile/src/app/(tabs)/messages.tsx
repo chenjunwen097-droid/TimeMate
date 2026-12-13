@@ -24,6 +24,7 @@ import {
 } from '@/messages/messageCache';
 import type { ChatSummary } from '@/messages/transport';
 import { usePrototype } from '@/prototype/PrototypeContext';
+import { createPoller } from '@/utils/polling';
 import type { MaMaiMessage } from '@/prototype/types';
 import { fonts, spacing, type ThemeColors, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
@@ -499,12 +500,12 @@ export default function MessagesScreen() {
           setMonitoringConsent(consentRes);
           if (partnerPage && user && couple) {
             setCachedPartnerMessages(
-              buildPartnerCacheKey(user.id, couple.partner.nickname || '你的伴侣'),
+              buildPartnerCacheKey(user.id, couple.id),
               partnerPage.items,
             );
           }
           if (mamaiHistory) {
-            setCachedMaMaiMessages(mamaiHistory.items);
+            setCachedMaMaiMessages(user?.id, mamaiHistory.items);
             const latestNonDivider = [...mamaiHistory.items]
               .reverse()
               .find((item) => item.role !== 'divider');
@@ -537,21 +538,16 @@ export default function MessagesScreen() {
           // Keep the last visible summary during a transient connection failure.
         }
       };
-      void load();
-      const timer = setInterval(() => {
-        void load();
-      }, CHAT_REFRESH_MS);
+      // I14: in-flight guard + WS burst coalescing + background pause.
+      const poller = createPoller(load, CHAT_REFRESH_MS);
+      poller.start();
       const unsubscribe = liveTransport?.subscribe({
-        onMessage: () => {
-          void load();
-        },
-        onRead: () => {
-          void load();
-        },
+        onMessage: () => poller.trigger(),
+        onRead: () => poller.trigger(),
       });
       return () => {
         active = false;
-        clearInterval(timer);
+        poller.stop();
         unsubscribe?.();
       };
     }, [couple, isPaired, liveTransport, mamaiTransport, request, user]),

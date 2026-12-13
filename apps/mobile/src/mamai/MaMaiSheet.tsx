@@ -23,6 +23,7 @@ import {
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useOptionalAuth } from '@/auth/AuthContext';
 import type {
   ConflictAnalysisRecord,
   MaMaiApiMessage,
@@ -166,10 +167,11 @@ function MaMaiSheetContent({
     onListContentSizeChange,
     reportItemHeight,
   } = useSmartKeyboardListShift(imeHeight, undefined, insets.bottom);
+  const currentUserId = useOptionalAuth()?.user?.id ?? null;
 
   const [view, setView] = useState<SheetView>('chat');
   const [messages, setMessages] = useState<MaMaiApiMessage[]>(() =>
-    process.env.JEST_WORKER_ID ? [] : getCachedMaMaiMessages() ?? [],
+    process.env.JEST_WORKER_ID ? [] : getCachedMaMaiMessages(currentUserId) ?? [],
   );
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [serverPrompts, setServerPrompts] = useState<string[] | null>(null);
@@ -291,7 +293,7 @@ function MaMaiSheetContent({
         shouldPinBottomRef.current = true;
         isAtBottomRef.current = true;
         setMessages(data.items);
-        setCachedMaMaiMessages(data.items);
+        setCachedMaMaiMessages(currentUserId, data.items);
         if (data.quick_prompts.length > 0) {
           setServerPrompts(data.quick_prompts);
         }
@@ -309,7 +311,7 @@ function MaMaiSheetContent({
     return () => {
       cancelled = true;
     };
-  }, [mamaiTransport, scrollToEnd, visible]);
+  }, [mamaiTransport, scrollToEnd, visible, currentUserId]);
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {

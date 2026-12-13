@@ -2,7 +2,7 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -22,6 +22,7 @@ import type { CapsuleVoiceAudio } from '@/prototype/types';
 import { colors, fonts, spacing } from '@/theme';
 import { ThemeProvider, useTheme } from '@/theme/ThemeContext';
 import { DARK_THEME } from '@/theme/themeTokens';
+import { resolveAppReady } from '@/utils/appReady';
 
 if (Platform.OS !== 'web' && !process.env.JEST_WORKER_ID) {
   SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -33,9 +34,17 @@ function KeyboardHeightObserver() {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     DiaryPen: require('../../assets/fonts/DiaryPen.ttf'),
   });
+  const [fontTimedOut, setFontTimedOut] = useState(false);
+  useEffect(() => {
+    if (fontsLoaded || fontError) return undefined;
+    // I20: never strand the splash on a slow/corrupt font.
+    const timer = setTimeout(() => setFontTimedOut(true), 3000);
+    return () => clearTimeout(timer);
+  }, [fontsLoaded, fontError]);
+  const fontsReady = resolveAppReady({ fontsLoaded, fontError, fontTimedOut });
   const splashHiddenRef = useRef(false);
   const hideNativeSplash = useCallback(() => {
     if (splashHiddenRef.current || Platform.OS === 'web' || process.env.JEST_WORKER_ID) {
@@ -62,7 +71,7 @@ export default function RootLayout() {
                 <CoupleBoundary>
                   <PrototypeBoundary>
                     <ThemedStatusBar />
-                    <RootNavigator fontsLoaded={fontsLoaded} onSplashPainted={hideNativeSplash} />
+                    <RootNavigator fontsLoaded={fontsReady} onSplashPainted={hideNativeSplash} />
                   </PrototypeBoundary>
                 </CoupleBoundary>
               </DollProvider>
@@ -142,12 +151,13 @@ function PrototypeBoundary({ children }: { children: React.ReactNode }) {
   );
   return (
     <PrototypeProvider
-      key={memorySync ? 'shared-memories' : 'local-placeholder'}
+      key={`${user?.id ?? 'guest'}:${memorySync ? 'shared-memories' : 'local-placeholder'}`}
       statusSync={statusSync}
       memorySync={memorySync}
       sendCapsuleMessage={sendCapsuleMessage}
       useFixtureStatusCards={false}
       currentNickname={user?.nickname}
+      currentUserId={user?.id ?? null}
     >
       {children}
     </PrototypeProvider>

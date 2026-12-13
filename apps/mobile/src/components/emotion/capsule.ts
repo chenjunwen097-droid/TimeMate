@@ -55,9 +55,8 @@ export const CAPSULE_GLOW_CORAL = '#F29B72';
 /** 默认时长：旧条目 / 后端条目没有 media.durationSeconds 时取 30s（中档）。 */
 export const DEFAULT_CAPSULE_DURATION_SECONDS = 30;
 
-/** 我寄出的胶囊判定：新寄出的固定 id，以及默认昵称「晚晚」。 */
+/** 我寄出的胶囊判定：ownerId === 当前用户（B8 去硬编码昵称）；本地新寄出固定 id 兜底。 */
 const MY_CAPSULE_IDS = new Set(['memory-capsule-latest', 'capsule-latest']);
-const MY_OWNER_NAMES = new Set(['晚晚']);
 
 /** 胶囊统一尺寸（dp），不再按语音时长编码大小（Williams 2026-12-11）。 */
 export const CAPSULE_CARD_ART_SIZE = 68;
@@ -91,21 +90,27 @@ function readMediaString(media: Record<string, unknown> | null, key: string): st
 
 /**
  * MemoryEntry → CapsuleEntry 映射：
- * - 发送者：id/sourceId 为 capsule-latest 或 ownerName 为「晚晚」→ 我；
- *   其余一律视为 TA 寄来的。
+ * - 发送者：ownerId === currentUserId（或本地 capsule-latest）→ 我；
+ *   其余视为 TA 寄来的。昵称不再参与判定。
  * - 时长：media.durationSeconds；缺失 → 30s（中档）。
  * - 情绪：entry.emotion；缺失 → 不贴情绪贴纸（不猜）。
  * - opened/listened/archived：media 对应布尔值；缺失 → false。
  * - audioUri：media.audioUri；缺失 → null（不编造播放）。
  */
-export function capsuleFromMemory(entry: MemoryEntry): CapsuleEntry {
+export function capsuleFromMemory(
+  entry: MemoryEntry,
+  currentUserId?: string | null,
+): CapsuleEntry {
   const media = entry.media;
+  const durationMs = readMediaNumber(media, 'duration_ms');
   const durationSeconds =
-    readMediaNumber(media, 'durationSeconds') ?? DEFAULT_CAPSULE_DURATION_SECONDS;
+    readMediaNumber(media, 'durationSeconds') ??
+    (durationMs !== null ? Math.max(1, Math.round(durationMs / 1000)) : null) ??
+    DEFAULT_CAPSULE_DURATION_SECONDS;
   const sender: 'partner' | 'me' =
     MY_CAPSULE_IDS.has(entry.id) ||
     MY_CAPSULE_IDS.has(entry.sourceId) ||
-    MY_OWNER_NAMES.has(entry.ownerName)
+    (Boolean(currentUserId) && entry.ownerId === currentUserId)
       ? 'me'
       : 'partner';
   return {
@@ -117,12 +122,12 @@ export function capsuleFromMemory(entry: MemoryEntry): CapsuleEntry {
     createdAt: entry.createdAt,
     dateLabel: formatCapsuleDate(entry.createdAt),
     emotion: entry.emotion,
-    opened: readMediaBoolean(media, 'opened'),
-    openedAt: readMediaString(media, 'openedAt'),
+    opened: entry.capsuleOpened ?? readMediaBoolean(media, 'opened'),
+    openedAt: entry.capsuleOpenedAt ?? readMediaString(media, 'openedAt'),
     listened: readMediaBoolean(media, 'listened'),
-    archived: readMediaBoolean(media, 'archived'),
+    archived: entry.capsuleArchived ?? readMediaBoolean(media, 'archived'),
     demo: readMediaBoolean(media, 'demo'),
-    audioUri: readMediaString(media, 'audioUri'),
+    audioUri: readMediaString(media, 'audioUri') ?? readMediaString(media, 'url'),
     body: entry.body,
   };
 }

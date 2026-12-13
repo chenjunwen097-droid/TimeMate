@@ -107,6 +107,7 @@ def send_mamai_message(
         selected_message_id=payload.selected_message_id,
         vocal_emotion=payload.vocal_emotion,
         idempotency_key=idempotency_key or payload.idempotency_key,
+        client_request_id=payload.client_request_id,
     )
 
 
@@ -125,6 +126,7 @@ def stream_mamai_message(
         selected_message_id=payload.selected_message_id,
         vocal_emotion=payload.vocal_emotion,
         idempotency_key=idempotency_key or payload.idempotency_key,
+        client_request_id=payload.client_request_id,
     )
     harness: MaMaiHarness = request.app.state.ai_harness
     settings = request.app.state.settings
@@ -132,6 +134,16 @@ def stream_mamai_message(
     clock = getattr(request.app.state, "mamai_clock", None)
 
     def _event_stream() -> Iterator[str]:
+        if prepared.replay_response is not None:
+            yield _sse_event(
+                "meta",
+                {
+                    "episode_id": prepared.episode_id,
+                    "user_message": prepared.user_message.model_dump(mode="json"),
+                },
+            )
+            yield _sse_event("done", prepared.replay_response.model_dump(mode="json"))
+            return
         yield _sse_event(
             "meta",
             {

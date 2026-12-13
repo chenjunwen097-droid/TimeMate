@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import type { AuthenticatedRequest } from '@/api/client';
+import { fetchWithTimeout, type AuthenticatedRequest } from '@/api/client';
 import {
   requestPrivateAudioUpload,
   transcribePrivateAudio,
@@ -51,6 +51,7 @@ export function uploadBlobWithProgress(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
+    request.timeout = 120_000;
     request.open(target.method, target.upload_url);
     Object.entries(target.headers).forEach(([name, value]) => {
       request.setRequestHeader(name, value);
@@ -61,6 +62,7 @@ export function uploadBlobWithProgress(
       }
     };
     request.onerror = () => reject(new Error('Audio upload failed'));
+    request.ontimeout = () => reject(new Error('Audio upload timed out'));
     request.onabort = () => reject(new Error('Audio upload was cancelled'));
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) {
@@ -79,7 +81,7 @@ export function createPrivateVentVoiceTransport(
   {
     platform = Platform.OS === 'web' ? 'web' : 'native',
     loadBlob = async (uri: string) => {
-      const response = await fetch(uri);
+      const response = await fetchWithTimeout(uri, {}, 30_000);
       if (!response.ok && response.status !== 0) {
         throw new Error('Recorded audio could not be read');
       }

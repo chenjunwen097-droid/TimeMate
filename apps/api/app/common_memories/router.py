@@ -4,6 +4,7 @@ from fastapi import APIRouter, Query, Request, Response, status
 
 from app.auth.dependencies import CurrentUser, SessionDependency
 from app.common_memories.schemas import (
+    CapsuleStateRequest,
     CommonMemoryCollectionResponse,
     CommonMemoryResponse,
     MemoryFavoriteRequest,
@@ -66,3 +67,23 @@ def remove_common_memory(
         request.app.state.memory_clock,
     ).remove(user_id=user.id, kind=kind, source_id=source_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.patch("/capsule/{source_id}/state", response_model=CommonMemoryResponse)
+def update_capsule_state(
+    source_id: str,
+    payload: CapsuleStateRequest,
+    user: CurrentUser,
+    session: SessionDependency,
+    request: Request,
+) -> CommonMemoryResponse:
+    return CommonMemoryService(
+        session,
+        request.app.state.memory_clock,
+        media_storage=request.app.state.media_storage,
+    ).set_capsule_state(
+        user_id=user.id,
+        source_id=source_id,
+        opened=payload.opened,
+        archived=payload.archived,
+    )

@@ -204,28 +204,39 @@ export function DollProvider({
   const authRequest = auth?.request;
   const authUserId = auth?.user?.id;
   const authToken = auth?.accessToken;
+  // I12: token refresh must not rebuild the transport (snapshot flashback
+  // to home/lost + lost dirty/pending miss). Transport reads latest token.
+  const getAccessToken = auth?.getAccessToken;
+  const [initialToken] = useState(authToken ?? null);
+  const hasToken = Boolean(authToken);
 
   const activeTransport = useMemo<DollTransport>(() => {
     if (transport) return transport;
-    if (isRemote && authRequest && authUserId && authToken) {
+    if (isRemote && authRequest && authUserId && hasToken) {
       return createRemoteDollTransport({
         request: authRequest,
-        accessToken: authToken,
+        accessToken: getAccessToken ?? (() => initialToken),
         userId: authUserId,
       });
     }
     // 访客/未登录：本地预览，零后端请求，对方固定失联。
     return createMockDollTransport();
-  }, [transport, isRemote, authRequest, authUserId, authToken]);
+  }, [transport, isRemote, authRequest, authUserId, hasToken, getAccessToken, initialToken]);
 
+  const snapshotOwner = transport
+    ? 'injected'
+    : isRemote && authUserId
+      ? `user:${authUserId}`
+      : 'local';
   const [snapshotState, setSnapshotState] = useState<{
-    transport: DollTransport;
+    owner: string;
     snapshot: DollSnapshot;
-  }>({ transport: activeTransport, snapshot: INITIAL_LOCAL_SNAPSHOT });
+  }>({ owner: snapshotOwner, snapshot: INITIAL_LOCAL_SNAPSHOT });
   const [syncing, setSyncing] = useState(false);
-  // transport 切换（登录/访客/登出）时旧快照作废，不在 effect 里 setState。
+  // I12: only an identity change (login/logout/user switch) voids the
+  // snapshot; transport rebuilds for the same user keep the last snapshot.
   const snapshot =
-    snapshotState.transport === activeTransport
+    snapshotState.owner === snapshotOwner
       ? snapshotState.snapshot
       : INITIAL_LOCAL_SNAPSHOT;
   const setSnapshot = useCallback(
@@ -236,16 +247,16 @@ export function DollProvider({
     ) => {
       setSnapshotState((prev) => {
         const base =
-          prev.transport === activeTransport
+          prev.owner === snapshotOwner
             ? prev.snapshot
             : INITIAL_LOCAL_SNAPSHOT;
         return {
-          transport: activeTransport,
+          owner: snapshotOwner,
           snapshot: typeof next === 'function' ? next(base) : next,
         };
       });
     },
-    [activeTransport],
+    [snapshotOwner],
   );
 
   useEffect(() => {
