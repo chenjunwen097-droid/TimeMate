@@ -26,6 +26,26 @@ class MessageService:
         metadata: dict[str, Any] | None = None,
         reply_to_id: str | None = None,
     ) -> Message:
+        message, _created = self.send_result(
+            user_id=user_id,
+            content=content,
+            idempotency_key=idempotency_key,
+            message_type=message_type,
+            metadata=metadata,
+            reply_to_id=reply_to_id,
+        )
+        return message
+
+    def send_result(
+        self,
+        *,
+        user_id: str,
+        content: str,
+        idempotency_key: str,
+        message_type: str = "text",
+        metadata: dict[str, Any] | None = None,
+        reply_to_id: str | None = None,
+    ) -> tuple[Message, bool]:
         membership = self._require_membership(user_id)
         normalized_metadata = metadata or {}
         if reply_to_id is not None:
@@ -38,12 +58,15 @@ class MessageService:
             )
         )
         if existing is not None:
-            return self._validate_replay(
-                existing,
-                content,
-                message_type,
-                normalized_metadata,
-                reply_to_id,
+            return (
+                self._validate_replay(
+                    existing,
+                    content,
+                    message_type,
+                    normalized_metadata,
+                    reply_to_id,
+                ),
+                False,
             )
 
         message = Message(
@@ -77,14 +100,17 @@ class MessageService:
                 raise APIError(
                     409, "message_conflict", "Message could not be stored"
                 ) from exception
-            return self._validate_replay(
-                existing,
-                content,
-                message_type,
-                normalized_metadata,
-                reply_to_id,
+            return (
+                self._validate_replay(
+                    existing,
+                    content,
+                    message_type,
+                    normalized_metadata,
+                    reply_to_id,
+                ),
+                False,
             )
-        return message
+        return message, True
 
     def list_page(
         self,

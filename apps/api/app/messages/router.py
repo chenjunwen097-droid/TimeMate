@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import suppress
 from typing import Annotated, Any, Literal
 
@@ -34,6 +35,7 @@ from app.realtime.auth import authenticate_websocket
 from app.realtime.broker import CoupleEventBroker
 from app.understanding_feedback.schemas import UnderstandingFeedbackResponse
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/messages", tags=["messages"])
 IdempotencyKey = Annotated[
     str,
@@ -181,6 +183,7 @@ def _run_monitoring_hook(
                 broker=broker,
             )
     except Exception:
+        logger.exception("monitoring hook failed for message %s", message_id)
         return
 
 
@@ -197,7 +200,7 @@ def send_message(
     request: Request,
     background_tasks: BackgroundTasks,
 ) -> MessageResponse:
-    message = MessageService(session).send(
+    message, created = MessageService(session).send_result(
         user_id=user.id,
         content=payload.content,
         idempotency_key=idempotency_key,
@@ -206,18 +209,19 @@ def send_message(
         reply_to_id=payload.reply_to_id,
     )
     broker: CoupleEventBroker = request.app.state.realtime_broker
-    broker.publish(
-        message.couple_id,
-        _message_event(message, request.app.state.media_storage),
-    )
-    background_tasks.add_task(
-        _run_monitoring_hook,
-        request.app.state.session_factory,
-        request.app.state.ai_harness,
-        broker,
-        getattr(request.app.state, "monitoring_clock", None),
-        message.id,
-    )
+    if created:  # idempotent replay must not re-publish or re-trigger monitoring
+        broker.publish(
+            message.couple_id,
+            _message_event(message, request.app.state.media_storage),
+        )
+        background_tasks.add_task(
+            _run_monitoring_hook,
+            request.app.state.session_factory,
+            request.app.state.ai_harness,
+            broker,
+            getattr(request.app.state, "monitoring_clock", None),
+            message.id,
+        )
     return _message_response(
         message,
         include_feedback=False,
