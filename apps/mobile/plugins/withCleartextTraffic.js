@@ -1,7 +1,7 @@
 // Applies `expo.android.usesCleartextTraffic` from app.json to the generated
 // AndroidManifest <application> element. Release builds on Android 9+ block plain
-// HTTP by default; TimeMate needs it while the API is reached via the public IP
-// (http://47.115.148.30:8001). Set the flag to false once the HTTPS domain is live.
+// HTTP by default. The production API/media endpoints are HTTPS
+// (api/media.mytimemateapp.com), so the flag stays false for release builds.
 const { AndroidConfig, withAndroidManifest } = require('expo/config-plugins');
 
 function withCleartextTraffic(config) {

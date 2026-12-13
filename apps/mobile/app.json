@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.timemate.app",
-      "usesCleartextTraffic": true,
+      "usesCleartextTraffic": false,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#161412",

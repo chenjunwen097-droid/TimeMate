@@ -219,27 +219,13 @@ services:
         condition: service_healthy
     restart: "no"
 
-  # --- HTTPS (enable after ICP filing) ------------------------------------------------
-  # 1. Point api.<domain> and media.<domain> A records at the ECS public IP.
-  # 2. Create infra/caddy/Caddyfile:
-  #      api.<domain>   { reverse_proxy api:8001 }
-  #      media.<domain> { reverse_proxy minio:9000 }
-  # 3. Set TIMEMATE_S3_PUBLIC_ENDPOINT=https://media.<domain> in .env.prod, uncomment
-  #    below, open 80/443 in the security group, and rebuild the APK with
-  #    EXPO_PUBLIC_API_BASE_URL=https://api.<domain>.
-  # caddy:
-  #   image: caddy:2-alpine
-  #   <<: [*restart, *logging]
-  #   ports:
-  #     - "80:80"
-  #     - "443:443"
-  #   volumes:
-  #     - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-  #     - caddy_data:/data
-  #     - caddy_config:/config
-  #   depends_on:
-  #     - api
-  #     - minio
+  # --- HTTPS (live since 2026-12-13) -------------------------------------------------
+  # api.mytimemateapp.com and media.mytimemateapp.com resolve to this ECS. TLS is
+  # terminated by the host Nginx (pre-existing on 80/443) with Let's Encrypt certs
+  # (certbot auto-renew), proxying api -> 8001 and media -> MinIO 9000. No Caddy
+  # service here: it would fight the host Nginx for ports.
+  # TIMEMATE_S3_PUBLIC_ENDPOINT=https://media.mytimemateapp.com in .env.prod;
+  # APK built with EXPO_PUBLIC_API_BASE_URL=https://api.mytimemateapp.com.
 
 volumes:
   postgres_data:
