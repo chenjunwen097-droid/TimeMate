@@ -25,6 +25,9 @@ const JCORE_VERSION = '4.2.0';
 
 function applyManifest(manifest, { appKey, channel = 'developer-default' } = {}) {
   const root = manifest.manifest;
+  // tools:replace on the JPUSH meta-data below needs the tools namespace.
+  root.$ = root.$ ?? {};
+  root.$['xmlns:tools'] = root.$['xmlns:tools'] ?? 'http://schemas.android.com/tools';
   root['uses-permission'] = root['uses-permission'] ?? [];
   const hasPermission = root['uses-permission'].some(
     (entry) => entry.$?.['android:name'] === 'android.permission.POST_NOTIFICATIONS',
@@ -42,11 +45,19 @@ function applyManifest(manifest, { appKey, channel = 'developer-default' } = {})
       const existing = application['meta-data'].find(
         (entry) => entry.$?.['android:name'] === name,
       );
+      // The JPush AAR manifest declares these meta-data with placeholder
+      // values; tools:replace makes the app value win instead of failing
+      // the manifest merger (hand-patched in the 2026-12-13 APK build).
       if (existing) {
         existing.$['android:value'] = value;
+        existing.$['tools:replace'] = 'android:value';
       } else {
         application['meta-data'].push({
-          $: { 'android:name': name, 'android:value': value },
+          $: {
+            'android:name': name,
+            'android:value': value,
+            'tools:replace': 'android:value',
+          },
         });
       }
     };
@@ -56,16 +67,33 @@ function applyManifest(manifest, { appKey, channel = 'developer-default' } = {})
   return manifest;
 }
 
-function applyAppGradle(contents) {
-  if (contents.includes('cn.jiguang.sdk:jpush')) return contents;
+function applyAppGradle(contents, { appKey, channel = 'developer-default', packageName } = {}) {
+  let result = contents;
+  // The JPush AAR manifest references ${JPUSH_PKGNAME} / ${JPUSH_APPKEY} /
+  // ${JPUSH_CHANNEL}; without manifestPlaceholders the manifest merger
+  // fails (hand-patched in the 2026-12-13 APK build).
+  if (appKey && packageName && !result.includes('JPUSH_PKGNAME')) {
+    const placeholders =
+      `        manifestPlaceholders = [JPUSH_PKGNAME: '${packageName}', ` +
+      `JPUSH_APPKEY: '${appKey}', JPUSH_CHANNEL: '${channel}']`;
+    if (/applicationId\s+['"][^'"]+['"]\n/.test(result)) {
+      result = result.replace(
+        /(applicationId\s+['"][^'"]+['"]\n)/,
+        `$1${placeholders}\n`,
+      );
+    } else if (/defaultConfig\s*\{\n/.test(result)) {
+      result = result.replace(/defaultConfig\s*\{\n/, (match) => `${match}${placeholders}\n`);
+    }
+  }
+  if (result.includes('cn.jiguang.sdk:jpush')) return result;
   const deps = [
     `    implementation 'cn.jiguang.sdk:jpush:${JPUSH_VERSION}'`,
     `    implementation 'cn.jiguang.sdk:jcore:${JCORE_VERSION}'`,
   ].join('\n');
-  if (/dependencies\s*\{/.test(contents)) {
-    return contents.replace(/dependencies\s*\{/, (match) => `${match}\n${deps}`);
+  if (/dependencies\s*\{/.test(result)) {
+    return result.replace(/dependencies\s*\{/, (match) => `${match}\n${deps}`);
   }
-  return `${contents}\ndependencies {\n${deps}\n}\n`;
+  return `${result}\ndependencies {\n${deps}\n}\n`;
 }
 
 const NATIVE_MODULE_KOTLIN = `package com.timemate.app.jpush
@@ -167,8 +195,13 @@ function withJPush(config, props = {}) {
     return modConfig;
   });
 
+  const packageName = props.packageName ?? config.android?.package;
   config = withAppBuildGradle(config, (modConfig) => {
-    modConfig.modResults.contents = applyAppGradle(modConfig.modResults.contents);
+    modConfig.modResults.contents = applyAppGradle(modConfig.modResults.contents, {
+      appKey,
+      channel,
+      packageName,
+    });
     return modConfig;
   });
 
