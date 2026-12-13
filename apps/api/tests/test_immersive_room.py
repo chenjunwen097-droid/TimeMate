@@ -245,4 +245,4 @@ def test_pillow_film_negative_renderer_and_alembic_head() -> None:
     alembic_cfg = AlembicConfig(str(REPO_ROOT / "apps" / "api" / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(REPO_ROOT / "apps" / "api" / "alembic"))
     heads = ScriptDirectory.from_config(alembic_cfg).get_heads()
-    assert heads == ["0025_mamai_client_request"]
+    assert heads == ["0026_push_devices"]

@@ -91,6 +91,14 @@ class Settings(BaseSettings):
     # instead of triggering family-wide reuse revocation.
     refresh_grace_seconds: int = 30
 
+    # JPush （极光推送）. Master Secret lives only in the server .env.prod
+    # (TIMEMATE_JPUSH_MASTER_SECRET); empty = push disabled, sender no-ops.
+    jpush_app_key: str = ""
+    jpush_master_secret: str = ""
+    jpush_api_base_url: str = "https://api.jpush.cn"
+    jpush_timeout_seconds: float = 10.0
+    jpush_max_retries: int = 2
+
     @property
     def is_production(self) -> bool:
         return self.environment.strip().lower() in ("production", "prod")

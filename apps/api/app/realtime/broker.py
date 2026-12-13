@@ -15,6 +15,7 @@ REPLAY_BUFFER_SIZE = 128
 class Subscription:
     loop: asyncio.AbstractEventLoop
     queue: asyncio.Queue[dict[str, Any]]
+    user_id: str | None = None
 
 
 class CoupleEventBroker:
@@ -32,6 +33,7 @@ class CoupleEventBroker:
         loop: asyncio.AbstractEventLoop,
         *,
         since_seq: int | None = None,
+        user_id: str | None = None,
     ) -> tuple[int, asyncio.Queue[dict[str, Any]]]:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=self._queue_size)
         with self._lock:
@@ -40,6 +42,7 @@ class CoupleEventBroker:
             self._subscriptions.setdefault(couple_id, {})[token] = Subscription(
                 loop=loop,
                 queue=queue,
+                user_id=user_id,
             )
             replay = (
                 [e for e in self._replay.get(couple_id, ()) if e.get("seq", 0) > since_seq]
@@ -58,6 +61,17 @@ class CoupleEventBroker:
             subscriptions.pop(token, None)
             if not subscriptions:
                 self._subscriptions.pop(couple_id, None)
+
+    def has_user(self, couple_id: str, user_id: str) -> bool:
+        """True when the user holds a live /live connection for this couple.
+
+        Push uses this to avoid duplicating an event the recipient is
+        already seeing in app.
+        """
+        with self._lock:
+            return any(
+                sub.user_id == user_id for sub in self._subscriptions.get(couple_id, {}).values()
+            )
 
     def publish(self, couple_id: str, event: dict[str, Any]) -> None:
         with self._lock:

@@ -45,6 +45,7 @@ class DollLightService:
         self.session = session
         self.clock = clock
         self.publish = publish
+        self.last_state_changed = False
 
     def get_me(self, *, user_id: str) -> MyDollLightResponse:
         self._require_membership(user_id)
@@ -54,6 +55,7 @@ class DollLightService:
         membership = self._require_membership(user_id)
         now = self._now()
         row = self._state_row(user_id, now)
+        self.last_state_changed = row.state != state
         row.state = state
         row.updated_at = now
         row.heartbeat_at = now

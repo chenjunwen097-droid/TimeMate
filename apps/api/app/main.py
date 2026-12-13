@@ -34,6 +34,8 @@ from app.providers.text_analysis import (
     ResponseGuidanceProvider,
     TextAnalysisProvider,
 )
+from app.push.router import router as push_router
+from app.push.sender import JPushSender, PushSender
 from app.rate_limit import QuotaMiddleware, RateLimiter
 from app.realtime.broker import CoupleEventBroker, RoomPresenceTracker
 from app.response_guidance.router import router as response_guidance_router
@@ -58,6 +60,7 @@ def create_app(
     response_guidance_provider: ResponseGuidanceProvider | None = None,
     media_storage: SharedMediaStorage | None = None,
     rate_limiter: RateLimiter | None = None,
+    push_sender: PushSender | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
     configure_logging(app_settings.log_level)
@@ -109,6 +112,7 @@ def create_app(
         response_guidance_provider or HarnessResponseGuidanceProvider(ai_harness)
     )
     app.state.media_storage = media_storage or S3SharedMediaStorage(app_settings)
+    app.state.push_sender = push_sender or JPushSender(app_settings)
 
     app.add_middleware(
         QuotaMiddleware,
@@ -143,6 +147,7 @@ def create_app(
     app.include_router(diaries_router, prefix="/api/v1")
     app.include_router(room_router, prefix="/api/v1")
     app.include_router(doll_light_router, prefix="/api/v1")
+    app.include_router(push_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:
