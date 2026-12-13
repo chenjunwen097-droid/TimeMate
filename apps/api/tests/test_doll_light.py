@@ -230,7 +230,8 @@ def test_activity_state_freshness_boundary_600s(doll_runtime, state: str) -> Non
     clock.advance(seconds=1)
     partner = partner_view(client, bob)
     assert partner["effective_state"] == "lost"
-    assert partner["state"] == state
+    assert partner["state"] is None  # lost hides raw state
+    assert partner["heartbeat_at"] is None
 
 
 def test_heartbeat_extends_freshness_without_touching_updated_at(doll_runtime) -> None:
