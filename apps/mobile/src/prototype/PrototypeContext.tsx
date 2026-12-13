@@ -308,7 +308,9 @@ export function PrototypeProvider({
   const [commonMemorySyncState, setCommonMemorySyncState] = useState<
     'fixture' | 'loading' | 'ready' | 'error'
   >(memorySync ? 'loading' : 'fixture');
-  const [mamaiMessages, setMaMaiMessages] = useState<MaMaiMessage[]>(initialMaMaiMessages);
+  const [mamaiMessages, setMaMaiMessages] = useState<MaMaiMessage[]>(
+    currentUserId ? [] : initialMaMaiMessages,
+  );
   const [mamaiUnread, setMamaiUnread] = useState(true);
   const [capsuleInput, setCapsuleInput] = useState('');
   const [capsuleVoiceReady, setCapsuleVoiceReady] = useState(false);
@@ -320,7 +322,9 @@ export function PrototypeProvider({
   );
   const [capsuleResult, setCapsuleResult] = useState('');
   const [capsuleSent, setCapsuleSent] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
+  const [messages, setMessages] = useState<ChatMessage[]>(
+    currentUserId ? [] : initialMessages,
+  );
   const [composerDraft, setComposerDraft] = useState('');
   const [privateInput, setPrivateInput] = useState('');
   const [voiceReflection, setVoiceReflection] = useState<PrivateReflection | null>(
@@ -331,7 +335,9 @@ export function PrototypeProvider({
   const [supportingTags, setSupportingTags] = useState<string[]>(['疲惫']);
   const [customTag, setCustomTag] = useState('');
   const [diaryText, setDiaryText] = useState(
-    '今天下班回家的路上，晚霞很像我们一起看过的那一次。想和你分享，也想听你说说今天。',
+    currentUserId
+      ? ''
+      : '今天下班回家的路上，晚霞很像我们一起看过的那一次。想和你分享，也想听你说说今天。',
   );
   const [diarySaved, setDiarySaved] = useState(false);
 
@@ -634,11 +640,12 @@ export function PrototypeProvider({
       return;
     }
     setCommonMemories((current) => {
-      if (current.some((entry) => entry.id === 'memory-capsule-latest')) return current;
+      // I19: guest may send more than one local capsule; never silently drop.
+      const localId = `memory-capsule-local-${Date.now()}`;
       return [
         {
-          id: 'memory-capsule-latest',
-          sourceId: 'capsule-latest',
+          id: localId,
+          sourceId: localId,
           kind: 'capsule',
           title: `${currentNickname}的情感胶囊`,
           body: capsuleResult,

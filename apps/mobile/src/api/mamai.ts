@@ -210,7 +210,9 @@ export function createMaMaiTransport(
   accessToken: string | null,
 ): MaMaiTransport {
   const loadHistory = (limit = 60): Promise<MaMaiHistoryResponse> =>
-    request<MaMaiHistoryResponse>(`/api/v1/mamai/messages?limit=${limit}`);
+    request<MaMaiHistoryResponse>(
+      `/api/v1/mamai/messages?limit=${Math.max(1, Math.min(200, Math.floor(limit) || 60))}`,
+    );
 
   const sendMessage = (
     content: string,

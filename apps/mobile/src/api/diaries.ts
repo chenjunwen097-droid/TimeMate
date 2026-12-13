@@ -1,4 +1,5 @@
 import type { AuthenticatedRequest } from './client';
+import { capList } from '@/utils/listCap';
 
 export interface DiaryEntry {
   id: string;
@@ -37,7 +38,7 @@ export function createDiaryTransport(
   return {
     async list() {
       const response = await request<{ items?: DiaryEntry[] }>('/api/v1/diaries');
-      return Array.isArray(response?.items) ? response.items : [];
+      return Array.isArray(response?.items) ? capList(response.items) : [];
     },
     create(input) {
       return request<DiaryEntry>('/api/v1/diaries', {

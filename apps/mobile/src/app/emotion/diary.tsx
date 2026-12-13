@@ -46,9 +46,10 @@ export default function DiaryScreen({
   const { colors: themeColors, theme } = useTheme();
   const styles = useMemo(() => createStyles(themeColors, theme), [themeColors, theme]);
   const auth = useOptionalAuth();
+  const isGuest = !injectedTransport && (!auth?.user || auth.guestMode);
   const resolvedTransport = useMemo<DiaryTransport | null>(() => {
     if (injectedTransport) return injectedTransport;
-    if (auth?.request) return createDiaryTransport(auth.request);
+    if (auth?.user && !auth.guestMode) return createDiaryTransport(auth.request);
     return null;
   }, [auth, injectedTransport]);
 
@@ -123,7 +124,15 @@ export default function DiaryScreen({
         text={`仅你个人可见 · 共有 ${entries.length} 页私密存档`}
       />
 
-      {loading ? (
+      {isGuest ? (
+        <View style={styles.emptyWrap}>
+          <EmptyState
+            icon="book-outline"
+            title="访客模式没有云端日记"
+            body={'登录后写的日记会存进只属于你的抽屉\n访客模式下不会保存，避免写了却丢掉'}
+          />
+        </View>
+      ) : loading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator color={themeColors.amber} />
           <Text style={styles.loadingText}>正在轻轻拉开书桌抽屉…</Text>

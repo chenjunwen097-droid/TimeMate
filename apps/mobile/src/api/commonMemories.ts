@@ -6,14 +6,16 @@ import type {
   SharedCommonMemory,
 } from '@/commonMemories/types';
 import type { MemoryKind } from '@/prototype/types';
+import { capList } from '@/utils/listCap';
 
-export function getCommonMemories(
+export async function getCommonMemories(
   request: AuthenticatedRequest,
   filter: CommonMemoryFilter = 'all',
 ): Promise<CommonMemoryCollection> {
-  return request<CommonMemoryCollection>(
+  const collection = await request<CommonMemoryCollection>(
     `/api/v1/common-memories?filter=${encodeURIComponent(filter)}`,
   );
+  return { items: capList(collection.items ?? []) };
 }
 
 export function createCommonMemoryTransport(

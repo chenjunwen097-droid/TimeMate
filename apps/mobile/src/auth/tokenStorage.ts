@@ -1,16 +1,20 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import type { CachedCouple } from '@/couples/offlineCouple';
+
 import { AuthSession, AuthUser } from './types';
 
 export const AUTH_STORAGE_KEY = 'timemate.auth.session.v1';
 export const AUTH_USER_CACHE_KEY = 'timemate.auth.user.v1';
+export const AUTH_COUPLE_CACHE_KEY = 'timemate.auth.couple.v1';
 const secureOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED,
 };
 
 let webSession: AuthSession | null = null;
 let webUserCache: AuthUser | null = null;
+let webCoupleCache: CachedCouple | null = null;
 
 function isAuthSession(value: unknown): value is AuthSession {
   if (!value || typeof value !== 'object') return false;
@@ -69,9 +73,11 @@ export const authSessionStorage = {
     if (Platform.OS === 'web') {
       webSession = null;
       webUserCache = null;
+      webCoupleCache = null;
       try {
         globalThis.localStorage?.removeItem(AUTH_STORAGE_KEY);
         globalThis.localStorage?.removeItem(AUTH_USER_CACHE_KEY);
+        globalThis.localStorage?.removeItem(AUTH_COUPLE_CACHE_KEY);
       } catch {
         // Ignore web storage removal errors.
       }
@@ -80,6 +86,7 @@ export const authSessionStorage = {
     await SecureStore.deleteItemAsync(AUTH_STORAGE_KEY, secureOptions);
     try {
       await SecureStore.deleteItemAsync(AUTH_USER_CACHE_KEY, secureOptions);
+      await SecureStore.deleteItemAsync(AUTH_COUPLE_CACHE_KEY, secureOptions);
     } catch {
       // Ignore user cache deletion errors so logout never stalls on legacy keys.
     }
@@ -108,6 +115,71 @@ export const authSessionStorage = {
       return parsed && typeof parsed === 'object' && 'id' in parsed ? (parsed as AuthUser) : null;
     } catch {
       return null;
+    }
+  },
+
+  async loadCoupleCache(): Promise<CachedCouple | null> {
+    if (Platform.OS === 'web') {
+      try {
+        const serialized = globalThis.localStorage?.getItem(AUTH_COUPLE_CACHE_KEY);
+        if (serialized) {
+          const parsed: unknown = JSON.parse(serialized);
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            'userId' in parsed &&
+            'couple' in parsed
+          ) {
+            webCoupleCache = parsed as CachedCouple;
+            return webCoupleCache;
+          }
+        }
+      } catch {
+        // Ignore corrupt web cache.
+      }
+      return webCoupleCache;
+    }
+    try {
+      const serialized = await SecureStore.getItemAsync(AUTH_COUPLE_CACHE_KEY);
+      if (!serialized) return null;
+      const parsed: unknown = JSON.parse(serialized);
+      return parsed && typeof parsed === 'object' && 'userId' in parsed
+        ? (parsed as CachedCouple)
+        : null;
+    } catch {
+      return null;
+    }
+  },
+
+  async saveCoupleCache(cached: CachedCouple | null): Promise<void> {
+    if (Platform.OS === 'web') {
+      webCoupleCache = cached;
+      try {
+        if (cached) {
+          globalThis.localStorage?.setItem(
+            AUTH_COUPLE_CACHE_KEY,
+            JSON.stringify(cached),
+          );
+        } else {
+          globalThis.localStorage?.removeItem(AUTH_COUPLE_CACHE_KEY);
+        }
+      } catch {
+        // Ignore web storage write errors.
+      }
+      return;
+    }
+    try {
+      if (cached) {
+        await SecureStore.setItemAsync(
+          AUTH_COUPLE_CACHE_KEY,
+          JSON.stringify(cached),
+          secureOptions,
+        );
+      } else {
+        await SecureStore.deleteItemAsync(AUTH_COUPLE_CACHE_KEY, secureOptions);
+      }
+    } catch {
+      // Optional couple cache must never fail pairing persistence.
     }
   },
 
