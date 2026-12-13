@@ -568,10 +568,11 @@ export function createRemoteDollTransport(
       const parsed = parseDollLightWsEvent(event.data);
       if (parsed) handleWsEvent(parsed);
     });
-    active.addEventListener('error', () => {
-      if (socket === active) active.close();
-    });
-    active.addEventListener('close', () => {
+    // error/close 统一幂等 teardown：先摘掉 socket 再 close()。
+    // 某些 WebSocket 实现在 close() 里同步再派发 error，若 error
+    // 处理器直接 close 会递归爆栈（CI RangeError）。摘掉后重入
+    // 直接 return；error 先到也能调度重连，不等 close 事件。
+    const onSocketDown = () => {
       if (socket !== active) return;
       clearWsHeartbeat();
       socket = null;
@@ -585,7 +586,14 @@ export function createRemoteDollTransport(
           connectSocket();
         }, delay));
       }
-    });
+      try {
+        active.close();
+      } catch {
+        // 已关闭的 socket 忽略
+      }
+    };
+    active.addEventListener('error', onSocketDown);
+    active.addEventListener('close', onSocketDown);
   };
 
   const resolveCoupleAndConnect = async () => {
@@ -684,9 +692,10 @@ export function createRemoteDollTransport(
     if (missTimer) clearTimeout(missTimer);
     pollTimer = heartbeatTimer = null;
     reconnectTimer = missTimer = null;
-    socket?.close();
+    const closing = socket;
     socket = null;
     socketOpen = false;
+    closing?.close();
   };
 
   /**

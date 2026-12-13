@@ -288,19 +288,24 @@ export function connectRoomLiveSocket(
         // Ignore non-JSON or pong frames
       }
     };
-    const onClose = () => {
+    // error/close 统一幂等 teardown：先摘 socket 再 close()，
+    // 防 close() 同步再派发 error 时递归（同 dollLight CI 问题）。
+    const onSocketDown = () => {
       if (socket !== active) return;
       clearHeartbeat();
       socket = null;
       scheduleReconnect();
+      try {
+        active.close();
+      } catch {
+        // 已关闭的 socket 忽略
+      }
     };
     if (typeof active.addEventListener === 'function') {
       active.addEventListener('open', onOpen);
       active.addEventListener('message', onMessage);
-      active.addEventListener('error', () => {
-        if (socket === active && !closed) active.close();
-      });
-      active.addEventListener('close', onClose);
+      active.addEventListener('error', onSocketDown);
+      active.addEventListener('close', onSocketDown);
     } else {
       active.onopen = onOpen;
       active.onmessage = onMessage;
@@ -316,11 +321,12 @@ export function connectRoomLiveSocket(
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
+    const closing = socket;
+    socket = null;
     try {
-      socket?.close();
+      closing?.close();
     } catch {
       // Ignore already closed socket
     }
-    socket = null;
   };
 }

@@ -30,6 +30,21 @@ class FakeSocket {
   }
 }
 
+/**
+ * CI 上真实 WebSocket 的一种失败形态：close() 同步再派发 error
+ * （error 处理器里调 close 会递归，RangeError: Maximum call stack）。
+ * cap 防止红测试真爆栈，断言 close 只被调一次。
+ */
+class SyncErrorSocket extends FakeSocket {
+  closeCalls = 0;
+  close() {
+    this.closeCalls += 1;
+    if (this.closeCalls > 100) return;
+    this.emit('error');
+    this.emit('close');
+  }
+}
+
 const me = (state: string) => ({
   state,
   dnd_enabled: false,
@@ -169,6 +184,64 @@ describe('I13 room WS', () => {
       const count = sockets.length;
       await jest.advanceTimersByTimeAsync(5000);
       expect(sockets).toHaveLength(count);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe('WS error/close 同步重入（CI RangeError 回归）', () => {
+  it('doll transport: error 后 close 同步再派发 error 不递归，且仍重连', async () => {
+    jest.useFakeTimers();
+    try {
+      const sockets: SyncErrorSocket[] = [];
+      const transport = createRemoteDollTransport({
+        request: makeRequest({ state: 'home' }) as never,
+        accessToken: 'tok',
+        userId: 'user-a',
+        socketFactory: (url: string, protocols?: string | string[]) => {
+          const s = new SyncErrorSocket(url, protocols);
+          sockets.push(s);
+          return s as never;
+        },
+        pollIntervalMs: 60_000,
+        heartbeatIntervalMs: 60_000,
+        reconnectDelayMs: 100,
+      } as never);
+      const unsub = transport.subscribe!(() => undefined);
+      for (let i = 0; i < 10 && sockets.length === 0; i += 1) {
+        await jest.advanceTimersByTimeAsync(10);
+      }
+      expect(sockets).toHaveLength(1);
+      sockets[0].emit('error');
+      expect(sockets[0].closeCalls).toBe(1);
+      await jest.advanceTimersByTimeAsync(200);
+      expect(sockets.length).toBeGreaterThan(1);
+      unsub();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('room socket: error 后 close 同步再派发 error 不递归，且仍重连', async () => {
+    jest.useFakeTimers();
+    try {
+      const sockets: SyncErrorSocket[] = [];
+      const disconnect = connectRoomLiveSocket('couple-1', 'tok-1', () => undefined, {
+        socketFactory: (url: string, protocols?: string | string[]) => {
+          const s = new SyncErrorSocket(url, protocols);
+          sockets.push(s);
+          return s as never;
+        },
+        heartbeatIntervalMs: 60_000,
+        reconnectDelayMs: 100,
+      } as never);
+      expect(sockets).toHaveLength(1);
+      sockets[0].emit('error');
+      expect(sockets[0].closeCalls).toBe(1);
+      await jest.advanceTimersByTimeAsync(200);
+      expect(sockets.length).toBeGreaterThan(1);
+      disconnect();
     } finally {
       jest.useRealTimers();
     }

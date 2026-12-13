@@ -206,12 +206,22 @@ function transportFor(
   });
 }
 
+const realWebSocket = globalThis.WebSocket;
+
 beforeEach(() => {
   mockAuth.status = 'anonymous';
   mockAuth.user = null;
   mockAuth.accessToken = null;
   mockAuth.guestMode = false;
   mockAuth.request = null;
+  // DollProvider 远程态不注入 socketFactory 时会走 global WebSocket；
+  // 单测禁止真连 127.0.0.1:8000（CI 上连接失败的 error/close 时序
+  // 与本地不同，曾递归爆栈）。统一换 FakeSocket 隔离网络。
+  globalThis.WebSocket = FakeSocket as never;
+});
+
+afterEach(() => {
+  globalThis.WebSocket = realWebSocket;
 });
 
 describe('票05 transport 契约（mock server 双账号）', () => {

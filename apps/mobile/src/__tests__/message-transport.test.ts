@@ -220,3 +220,43 @@ describe('live conversation transport', () => {
     );
   });
 });
+
+describe('live transport error/close 同步重入（CI RangeError 同类）', () => {
+  it('error 后 close 同步再派发 error 不递归，onDisconnected 只一次且仍重连', () => {
+    jest.useFakeTimers();
+    class SyncErrorSocket extends FakeSocket {
+      closeCalls = 0;
+      close() {
+        this.closeCalls += 1;
+        if (this.closeCalls > 100) return;
+        this.emit('error');
+        this.emit('close');
+      }
+    }
+    const sockets: SyncErrorSocket[] = [];
+    const socketFactory = jest.fn(() => {
+      const socket = new SyncErrorSocket();
+      sockets.push(socket);
+      return socket as unknown as WebSocket;
+    });
+    const onDisconnected = jest.fn();
+    const transport = createLiveConversationTransport({
+      request: jest.fn(),
+      accessToken: 'access-token',
+      coupleId: 'couple-1',
+      reconnectDelayMs: 500,
+      socketFactory,
+    });
+    const unsubscribe = transport.subscribe({
+      onMessage: jest.fn(),
+      onRead: jest.fn(),
+      onDisconnected,
+    });
+    sockets[0].emit('error');
+    expect(sockets[0].closeCalls).toBe(1);
+    expect(onDisconnected).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(500);
+    expect(socketFactory).toHaveBeenCalledTimes(2);
+    unsubscribe();
+  });
+});

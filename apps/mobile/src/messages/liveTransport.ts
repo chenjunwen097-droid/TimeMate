@@ -214,17 +214,22 @@ export function createLiveConversationTransport({
             handlers.onRelationshipStateCard?.(parsed.data);
           }
         });
-        activeSocket.addEventListener('error', () => {
-          if (socket === activeSocket && !isClosed) {
-            activeSocket.close();
-          }
-        });
-        activeSocket.addEventListener('close', () => {
+        // error/close 统一幂等 teardown：先摘 socket 再 close()，
+        // 防 close() 同步再派发 error 时递归（同 dollLight CI 问题）。
+        const onSocketDown = () => {
           if (socket !== activeSocket) return;
+          socket = null;
           clearHeartbeat();
-          handlers.onDisconnected?.();
+          if (!isClosed) handlers.onDisconnected?.();
           scheduleReconnect();
-        });
+          try {
+            activeSocket.close();
+          } catch {
+            // 已关闭的 socket 忽略
+          }
+        };
+        activeSocket.addEventListener('error', onSocketDown);
+        activeSocket.addEventListener('close', onSocketDown);
       };
 
       connect();
@@ -236,7 +241,9 @@ export function createLiveConversationTransport({
           clearTimeout(reconnectTimer);
           reconnectTimer = null;
         }
-        socket?.close();
+        const closing = socket;
+        socket = null;
+        closing?.close();
       };
     },
   };
