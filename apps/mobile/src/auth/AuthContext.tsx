@@ -15,6 +15,8 @@ import {
   requestWithAuth,
   sessionFromAuthResponse,
 } from './authClient';
+import { clearMessageCaches } from '@/messages/messageCache';
+
 import { authSessionStorage } from './tokenStorage';
 import { AuthResponse, AuthSession, AuthUser, ProfileChanges } from './types';
 
@@ -84,6 +86,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
             } catch {
               // Storage errors must not leave stale in-memory auth state.
             }
+            clearMessageCaches();
             setSession(null);
             setUser(null);
             setStatus('anonymous');
@@ -167,6 +170,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const applyAuthResponse = useCallback(
     async (response: AuthResponse) => {
       const nextSession = sessionFromAuthResponse(response);
+      clearMessageCaches();
       await authSessionStorage.save(nextSession);
       await authSessionStorage.saveUserCache(response.user);
       commitSession(nextSession);
@@ -178,6 +182,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   );
 
   const enterGuestMode = useCallback(() => {
+    clearMessageCaches();
     setGuestMode(true);
   }, []);
 
@@ -209,6 +214,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       } catch {
         // Local state still needs to be cleared even if secure storage is unavailable.
       } finally {
+        clearMessageCaches();
         setGuestMode(false);
         commitSession(null);
         setUser(null);

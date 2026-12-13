@@ -127,6 +127,8 @@ interface ConversationScreenProps {
   mamaiTransport?: MaMaiTransport;
   privateVentTransport?: PrivateVentTransport;
   currentUserId: string;
+  /** B7: partner cache is keyed userId:coupleId; absent = no cache. */
+  coupleId?: string | null;
   currentUserAvatarKey?: AvatarKey;
   currentUserAvatarUrl?: string | null;
   partnerName: string;
@@ -227,6 +229,7 @@ export function ConversationScreen({
   mamaiTransport,
   privateVentTransport: _privateVentTransport,
   currentUserId,
+  coupleId,
   currentUserAvatarKey,
   currentUserAvatarUrl,
   partnerName,
@@ -247,7 +250,7 @@ export function ConversationScreen({
     setComposerDraft,
     refreshCommonMemories,
   } = usePrototype();
-  const cacheKey = buildPartnerCacheKey(currentUserId, partnerName);
+  const cacheKey = buildPartnerCacheKey(currentUserId, coupleId);
   const { colors: themeColors, isDark, theme } = useTheme();
   const styles = useMemo(
     () => createStyles(themeColors, isDark, theme),

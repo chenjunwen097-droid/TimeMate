@@ -129,13 +129,14 @@ describe('messageCache', () => {
       message_type: 'text',
       created_at: '2026-11-24T00:00:00Z',
     }));
-    setCachedPartnerMessages('u-1:ta', partnerItems);
-    const cachedPartner = getCachedPartnerMessages('u-1:ta');
+    setCachedPartnerMessages('u-1:c-1', partnerItems);
+    const cachedPartner = getCachedPartnerMessages('u-1:c-1');
     expect(cachedPartner).toHaveLength(25);
     expect(cachedPartner?.[0]?.id).toBe('m-5');
     expect(cachedPartner?.[24]?.id).toBe('m-29');
 
     setCachedMaMaiMessages(
+      'u-1',
       Array.from({ length: 28 }, (_, i) => ({
         id: `mm-${i}`,
         episode_id: 'ep-1',
@@ -145,7 +146,7 @@ describe('messageCache', () => {
         created_at: '2026-11-24T00:00:00Z',
       })),
     );
-    const cachedMaMai = getCachedMaMaiMessages();
+    const cachedMaMai = getCachedMaMaiMessages('u-1');
     expect(cachedMaMai).toHaveLength(25);
     expect(cachedMaMai?.[0]?.id).toBe('mm-3');
   });

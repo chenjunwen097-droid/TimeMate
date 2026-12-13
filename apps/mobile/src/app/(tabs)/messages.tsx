@@ -499,12 +499,12 @@ export default function MessagesScreen() {
           setMonitoringConsent(consentRes);
           if (partnerPage && user && couple) {
             setCachedPartnerMessages(
-              buildPartnerCacheKey(user.id, couple.partner.nickname || '你的伴侣'),
+              buildPartnerCacheKey(user.id, couple.id),
               partnerPage.items,
             );
           }
           if (mamaiHistory) {
-            setCachedMaMaiMessages(mamaiHistory.items);
+            setCachedMaMaiMessages(user?.id, mamaiHistory.items);
             const latestNonDivider = [...mamaiHistory.items]
               .reverse()
               .find((item) => item.role !== 'divider');
