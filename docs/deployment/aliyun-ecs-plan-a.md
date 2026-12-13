@@ -79,8 +79,8 @@ sudo ufw allow 9000/tcp
 验证：
 
 ```bash
-curl http://47.115.148.30:8001/api/v1/health
-curl http://47.115.148.30:8001/api/v1/health/dependencies   # database/redis/object_storage 均为 ready
+curl https://api.mytimemateapp.com/api/v1/health
+curl https://api.mytimemateapp.com/api/v1/health/dependencies   # database/redis/object_storage 均为 ready
 ```
 
 更新版本：`git pull && docker compose --env-file .env.prod -f compose.prod.yaml up -d --build`。
@@ -88,15 +88,15 @@ curl http://47.115.148.30:8001/api/v1/health/dependencies   # database/redis/obj
 ### 公网媒体端点
 
 API 在容器内通过 `http://minio:9000` 访问 MinIO，但返回给手机的预签名上传/下载 URL 必须是手机可达的地址。
-`TIMEMATE_S3_PUBLIC_ENDPOINT=http://47.115.148.30:9000` 让 API 用公网地址**直接签名**（SigV4 会签入 Host，
+`TIMEMATE_S3_PUBLIC_ENDPOINT=https://media.mytimemateapp.com` 让 API 用公网地址**直接签名**（SigV4 会签入 Host，
 事后替换 host 会导致签名失效）；服务端 head/get/delete 仍走内网。
 
 ## 5. 打包安卓 APK
 
-`apps/mobile/app.json` 已配置 `android.package = com.timemate.app` 与 `android.usesCleartextTraffic = true`
-（由 `plugins/withCleartextTraffic.js` 写入 AndroidManifest，Android 9+ release 包默认禁止明文 HTTP）。
+`apps/mobile/app.json` 已配置 `android.package = com.timemate.app` 与 `android.usesCleartextTraffic = false`
+（生产 API 与媒体均为 HTTPS，不再放行明文 HTTP）。
 `apps/mobile/eas.json` 的 `preview` profile 产出 APK，并在构建时注入
-`EXPO_PUBLIC_API_BASE_URL=http://47.115.148.30:8001`（WebSocket 自动推导为 `ws://47.115.148.30:8001`）。
+`EXPO_PUBLIC_API_BASE_URL=https://api.mytimemateapp.com`（WebSocket 自动推导为 `wss://api.mytimemateapp.com`）。
 
 ### 方式 A：EAS 云构建（推荐，Windows 可直接用）
 
@@ -124,10 +124,10 @@ npx eas-cli@latest build -p android --profile preview --local --output ./timemat
 2. 手机 B 安装 APK → 注册用户 B → 输入邀请码完成绑定。
 3. 双方互发文字、语音（含转文字）、图片/视频，发布状态卡片，并查看共同回忆。
 
-## 7. 备案完成后切换 HTTPS 域名
+## 7. HTTPS 域名（已切换，2026-12-13）
 
-1. 解析 `api.<domain>`、`media.<domain>` 到 `47.115.148.30`，安全组开放 80/443。
-2. 按 `compose.prod.yaml` 末尾注释创建 `infra/caddy/Caddyfile` 并取消 `caddy` 服务注释。
-3. `.env.prod` 中设 `TIMEMATE_S3_PUBLIC_ENDPOINT=https://media.<domain>`，重启 `api`。
-4. `eas.json` 中改 `EXPO_PUBLIC_API_BASE_URL=https://api.<domain>`、`app.json` 中把 `usesCleartextTraffic` 改为 `false`，重新打包。
-5. 确认新 APK 普及后，从安全组移除 8001/9000。数据无需迁移。
+域名 `mytimemateapp.com` 已备案，`api` 与 `media` 解析均指向 `47.115.148.30`。服务器用现成 Nginx
+反向代理（api -> 8001、media -> MinIO 9000）+ Let's Encrypt 证书（certbot 自动续期）。
+`.env.prod` 中 `TIMEMATE_S3_PUBLIC_ENDPOINT=https://media.mytimemateapp.com`；`eas.json` 中
+`EXPO_PUBLIC_API_BASE_URL=https://api.mytimemateapp.com`，`usesCleartextTraffic=false`。
+旧 IP:8001/9000 直连暂时保留过渡，确认新 APK 普及后再从安全组移除。

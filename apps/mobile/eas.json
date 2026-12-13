@@ -10,7 +10,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "http://47.115.148.30:8001"
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.mytimemateapp.com"
       }
     }
   }

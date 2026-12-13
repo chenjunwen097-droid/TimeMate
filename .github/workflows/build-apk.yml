@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      EXPO_PUBLIC_API_BASE_URL: http://47.115.148.30:8001
+      EXPO_PUBLIC_API_BASE_URL: https://api.mytimemateapp.com
       # The ubuntu runner already ships a full Android SDK here; the
       # setup-android action is not used because its default package list
       # still contains the obsolete "tools" package, which no longer exists
