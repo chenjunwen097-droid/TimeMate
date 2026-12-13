@@ -164,9 +164,7 @@ def test_invite_redeem_failures_lock_out(tmp_path):
                 "/api/v1/couples/bind", headers=headers(bob), json={"code": "000000"}
             )
             assert response.status_code in (404, 409, 410)
-        blocked = client.post(
-            "/api/v1/couples/bind", headers=headers(bob), json={"code": "111111"}
-        )
+        blocked = client.post("/api/v1/couples/bind", headers=headers(bob), json={"code": "111111"})
         assert blocked.status_code == 429
         assert blocked.json()["error"]["code"] == "rate_limited"
     engine.dispose()
@@ -198,13 +196,9 @@ def test_stt_quota_per_user(tmp_path):
     with client:
         alice = register(client)
         for _ in range(2):
-            response = client.post(
-                "/api/v1/speech-to-text/nope/transcribe", headers=headers(alice)
-            )
+            response = client.post("/api/v1/speech-to-text/nope/transcribe", headers=headers(alice))
             assert response.status_code != 429
-        blocked = client.post(
-            "/api/v1/speech-to-text/nope/transcribe", headers=headers(alice)
-        )
+        blocked = client.post("/api/v1/speech-to-text/nope/transcribe", headers=headers(alice))
         assert blocked.status_code == 429
     engine.dispose()
 
@@ -278,9 +272,7 @@ def test_partner_response_hides_email_and_gender(tmp_path):
     with client:
         alice = register(client, "alice@example.com")
         bob = register(client, "bob@example.com")
-        invitation = client.post(
-            "/api/v1/couples/invitations", headers=headers(alice)
-        ).json()
+        invitation = client.post("/api/v1/couples/invitations", headers=headers(alice)).json()
         paired = client.post(
             "/api/v1/couples/bind",
             headers=headers(bob),

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     )
 
     service_name: str = "timemate-api"
+    log_level: str = "INFO"
     version: str = "0.1.0"
     environment: str = "development"
     database_url: str = "postgresql+psycopg://timemate:timemate@localhost:5432/timemate"
@@ -65,6 +66,8 @@ class Settings(BaseSettings):
     zhipu_embedding_model: str = "embedding-3"
     glm_max_concurrency: int = 2
     rag_use_remote_embedding: bool = False
+    rag_min_keyword_score: float = 2.0
+    rag_min_vector_similarity: float = 0.30
     ai_timeout_seconds: float = 25.0
 
     # Rate limits (B6). Fixed-window counters in Redis, in-memory fallback.

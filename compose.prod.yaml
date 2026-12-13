@@ -175,6 +175,23 @@ services:
       minio-init:
         condition: service_completed_successfully
 
+  # RAG knowledge seed (I27): upsert knowledge/cards + prune removed cards.
+  #   docker compose --env-file .env.prod -f compose.prod.yaml --profile seed run --rm api-seed
+  api-seed:
+    profiles: ["seed"]
+    build: *api-build
+    image: timemate-api:prod
+    <<: *logging
+    env_file: .env.prod
+    environment: *api-environment
+    command: ["python", "-m", "app.ai.seed_rag"]
+    depends_on:
+      api-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   # --- HTTPS (enable after ICP filing) ------------------------------------------------
   # 1. Point api.<domain> and media.<domain> A records at the ECS public IP.
   # 2. Create infra/caddy/Caddyfile:

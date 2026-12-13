@@ -486,7 +486,11 @@ class KnowledgeRetriever:
                     eligible=eligible,
                     eligible_ids=set(eligible_by_id),
                 )
-                keyword_ids = self._keyword_top_ids(query_text=normalized_query, eligible=eligible)
+                keyword_ids = self._keyword_top_ids(
+                    query_text=normalized_query,
+                    eligible=eligible,
+                    min_score=self._min_keyword_score(),
+                )
                 if not vector_ids and not keyword_ids:
                     return []
 
@@ -563,6 +567,9 @@ class KnowledgeRetriever:
                         "SELECT id FROM knowledge_cards "
                         "WHERE embedding IS NOT NULL "
                         "AND reusability_score >= 4 "
+                        # Cosine distance floor: similarity >= threshold (I27).
+                        f"AND (embedding <=> CAST(:qvec AS vector({EMBEDDING_DIMENSIONS}))) "
+                        "<= :max_distance "
                         "AND applicable_skills @> CAST(:skill_json AS jsonb) "
                         f"ORDER BY embedding <=> CAST(:qvec AS vector({EMBEDDING_DIMENSIONS})) ASC "
                         "LIMIT 10"
@@ -570,6 +577,7 @@ class KnowledgeRetriever:
                     {
                         "skill_json": json.dumps([skill]),
                         "qvec": format_pgvector(query_vec),
+                        "max_distance": 1.0 - self._min_vector_similarity(),
                     },
                 ).scalars()
                 return [cid for cid in rows if cid in eligible_ids]
@@ -581,16 +589,27 @@ class KnowledgeRetriever:
             if not card.embedding:
                 continue
             sim = _cosine_similarity(query_vec, card.embedding)
-            if sim > 0.0:
+            if sim >= self._min_vector_similarity():
                 scored.append((sim, card.id))
         scored.sort(key=lambda item: (-item[0], item[1]))
         return [cid for _, cid in scored[:10]]
+
+    def _min_keyword_score(self) -> float:
+        if self.router is not None:
+            return self.router.settings.rag_min_keyword_score
+        return 2.0
+
+    def _min_vector_similarity(self) -> float:
+        if self.router is not None:
+            return self.router.settings.rag_min_vector_similarity
+        return 0.30
 
     @staticmethod
     def _keyword_top_ids(
         *,
         query_text: str,
         eligible: list[KnowledgeCard],
+        min_score: float = 2.0,
     ) -> list[str]:
         query_tags = extract_query_tags(query_text)
         query_grams = _extract_bigrams(query_text)
@@ -602,7 +621,8 @@ class KnowledgeRetriever:
             title_hits = len(query_grams & _extract_bigrams(card.title))
             body_hits = len(query_grams & _extract_bigrams(card.search_text))
             score = 3.0 * tag_hits + 1.5 * title_hits + 0.5 * body_hits
-            if score > 0.0:
+            # Relevance floor (I27): stray bigram hits must not recall cards.
+            if score >= min_score:
                 scored.append((score, card.id))
 
         scored.sort(key=lambda item: (-item[0], item[1]))

@@ -59,9 +59,7 @@ async def validation_exception_handler(
 
 
 async def api_error_handler(_request: Request, exception: APIError) -> JSONResponse:
-    payload = ErrorResponse(
-        error=ErrorBody(code=exception.code, message=exception.message)
-    )
+    payload = ErrorResponse(error=ErrorBody(code=exception.code, message=exception.message))
     return JSONResponse(
         status_code=exception.status_code,
         content=payload.model_dump(),

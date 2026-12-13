@@ -2,15 +2,20 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import re
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from app.observability import log_event
 from app.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 ChatMessage = dict[str, Any]
 ProviderRoute = Literal["primary", "fast_async", "thinking", "vision"]
@@ -88,6 +93,30 @@ class AIProviderRouter:
         self._stream_transport = stream_transport or self._default_stream_transport
         self._glm_semaphore = threading.BoundedSemaphore(max(1, settings.glm_max_concurrency))
 
+    @staticmethod
+    def _log_ai_call(
+        *,
+        provider: str,
+        model: str,
+        route: str,
+        outcome: str,
+        started: float,
+        usage: dict | None = None,
+    ) -> None:
+        # Metadata only (I26): never log prompts, replies or private text.
+        fields: dict[str, object] = {
+            "provider": provider,
+            "model": model,
+            "route": route,
+            "outcome": outcome,
+            "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+        }
+        if isinstance(usage, dict):
+            for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                if isinstance(usage.get(key), int):
+                    fields[key] = usage[key]
+        log_event(logger, "ai_call", **fields)
+
     @property
     def has_live_provider(self) -> bool:
         return bool(self.settings.ai_enabled and (self._key("deepseek") or self._key("zhipu")))
@@ -122,13 +151,22 @@ class AIProviderRouter:
         for candidate in candidates:
             if candidate.provider in saturated_providers:
                 continue
+            started = time.perf_counter()
             try:
-                content = self._call_candidate(
+                content, usage = self._call_candidate(
                     candidate,
                     messages,
                     json_mode=json_mode,
                     temperature=temperature,
                     max_tokens=max_tokens,
+                )
+                self._log_ai_call(
+                    provider=candidate.provider,
+                    model=candidate.model,
+                    route=route,
+                    outcome="ok",
+                    started=started,
+                    usage=usage,
                 )
                 return ProviderResponse(
                     content=content,
@@ -136,6 +174,13 @@ class AIProviderRouter:
                     provider=candidate.provider,
                 )
             except AICallError as error:
+                self._log_ai_call(
+                    provider=candidate.provider,
+                    model=candidate.model,
+                    route=route,
+                    outcome="error",
+                    started=started,
+                )
                 if error.concurrency_limited:
                     saturated_providers.add(candidate.provider)
                 last_error = error
@@ -166,6 +211,7 @@ class AIProviderRouter:
             if candidate.provider in saturated_providers:
                 continue
             emitted_any = False
+            started = time.perf_counter()
             try:
                 for chunk in self._stream_candidate(
                     candidate,
@@ -177,6 +223,13 @@ class AIProviderRouter:
                         emitted_any = True
                         yield chunk
                 if emitted_any:
+                    self._log_ai_call(
+                        provider=candidate.provider,
+                        model=candidate.model,
+                        route=route,
+                        outcome="ok",
+                        started=started,
+                    )
                     return
                 last_error = AICallError(
                     "Stream completed without text output",
@@ -250,6 +303,7 @@ class AIProviderRouter:
             headers=headers,
             method="POST",
         )
+        started = time.perf_counter()
         try:
             acquired = self._acquire_provider_slot("zhipu")
             try:
@@ -259,7 +313,23 @@ class AIProviderRouter:
                     self._glm_semaphore.release()
             payload = json.loads(raw.decode("utf-8"))
         except (AICallError, UnicodeDecodeError, json.JSONDecodeError, Exception):
+            self._log_ai_call(
+                provider="zhipu",
+                model=self.settings.zhipu_embedding_model,
+                route="embedding",
+                outcome="error",
+                started=started,
+            )
             return None
+        usage = payload.get("usage") if isinstance(payload, dict) else None
+        self._log_ai_call(
+            provider="zhipu",
+            model=self.settings.zhipu_embedding_model,
+            route="embedding",
+            outcome="ok",
+            started=started,
+            usage=usage if isinstance(usage, dict) else None,
+        )
 
         data = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(data, list) or len(data) != len(cleaned):
@@ -430,7 +500,7 @@ class AIProviderRouter:
         json_mode: bool,
         temperature: float,
         max_tokens: int,
-    ) -> str:
+    ) -> tuple[str, dict | None]:
         acquired = self._acquire_provider_slot(candidate.provider)
         try:
             request = self._build_request(
@@ -461,7 +531,8 @@ class AIProviderRouter:
                 "Provider returned empty content",
                 provider=candidate.provider,
             )
-        return cleaned
+        usage = payload.get("usage") if isinstance(payload, dict) else None
+        return cleaned, usage if isinstance(usage, dict) else None
 
     def _stream_candidate(
         self,

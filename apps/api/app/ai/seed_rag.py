@@ -4,6 +4,7 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.ai.providers import AIProviderRouter
@@ -26,6 +27,7 @@ class SeedReport:
     updated: int
     embedded: int
     skipped_embeddings: int
+    deleted: int = 0
 
 
 def seed_knowledge_cards(
@@ -36,6 +38,7 @@ def seed_knowledge_cards(
     skip_embeddings: bool = False,
     force_embed: bool = False,
     batch_size: int = 16,
+    prune_stale: bool = True,
 ) -> SeedReport:
     docs = load_knowledge_cards_from_dir(cards_dir)
     if not docs:
@@ -109,6 +112,21 @@ def seed_knowledge_cards(
                 item.embedding = vector
                 embedded += 1
 
+    deleted = 0
+    if prune_stale:
+        # Cards removed from knowledge/cards must stop being recalled (I27).
+        # docs is non-empty here (empty dir raises above), so a bad path
+        # cannot wipe the table.
+        current_ids = {doc.id for doc in docs}
+        stale_ids = [
+            card_id
+            for card_id in session.scalars(select(KnowledgeCard.id)).all()
+            if card_id not in current_ids
+        ]
+        if stale_ids:
+            session.execute(delete(KnowledgeCard).where(KnowledgeCard.id.in_(stale_ids)))
+            deleted = len(stale_ids)
+
     session.commit()
     return SeedReport(
         total_cards=len(docs),
@@ -116,6 +134,7 @@ def seed_knowledge_cards(
         updated=updated,
         embedded=embedded,
         skipped_embeddings=len(to_embed) - embedded,
+        deleted=deleted,
     )
 
 
@@ -131,6 +150,11 @@ def main(argv: list[str] | None = None) -> int:
         "--skip-embeddings",
         action="store_true",
         help="Upsert metadata/text only without calling Zhipu embedding-3.",
+    )
+    parser.add_argument(
+        "--no-prune",
+        action="store_true",
+        help="Keep cards that no longer exist under --cards-dir.",
     )
     parser.add_argument(
         "--force-embed",
@@ -152,6 +176,7 @@ def main(argv: list[str] | None = None) -> int:
                 router=router,
                 skip_embeddings=args.skip_embeddings,
                 force_embed=args.force_embed,
+                prune_stale=not args.no_prune,
             )
     finally:
         engine.dispose()

@@ -166,7 +166,6 @@ class AuthService:
             token_record.revoked_at = datetime.now(UTC)
             self.session.commit()
 
-
     def _grace_pair(
         self, token_record: RefreshToken, user: User, now: datetime
     ) -> IssuedTokenPair | None:

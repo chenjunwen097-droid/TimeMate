@@ -24,6 +24,7 @@ from app.mamai.router import router as mamai_router
 from app.media.router import router as media_router
 from app.messages.router import router as messages_router
 from app.monitoring.router import router as monitoring_router
+from app.observability import RequestIdMiddleware, configure_logging
 from app.private_vent.router import router as private_vent_router
 from app.providers.speech_to_text import (
     SpeechToTextProvider,
@@ -59,6 +60,7 @@ def create_app(
     rate_limiter: RateLimiter | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
+    configure_logging(app_settings.log_level)
     engine = auth_engine or build_engine(app_settings.database_url)
     docs_enabled = not app_settings.is_production
     app = FastAPI(
@@ -124,6 +126,7 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Accept", "Authorization", "Content-Type", "Idempotency-Key"],
     )
+    app.add_middleware(RequestIdMiddleware)
     register_exception_handlers(app)
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(couples_router, prefix="/api/v1")
