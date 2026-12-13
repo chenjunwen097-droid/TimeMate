@@ -51,6 +51,7 @@ class PreparedStreamContext:
     rag_cards: list[RetrievedKnowledgeCard] = field(default_factory=list)
     memory_items: list[str] = field(default_factory=list)
     vocal_emotion: str | None = None
+    replay_response: MaMaiSendMessageResponse | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +172,7 @@ class MaMaiService:
         selected_message_id: str | None = None,
         vocal_emotion: str | None = None,
         schedule_compaction: Callable[[str], None] | None = None,
+        client_request_id: str | None = None,
     ) -> MaMaiSendMessageResponse:
         prepared = self.prepare_stream_message(
             user_id=user_id,
@@ -178,7 +180,10 @@ class MaMaiService:
             selected_message_id=selected_message_id,
             vocal_emotion=vocal_emotion,
             schedule_compaction=schedule_compaction,
+            client_request_id=client_request_id,
         )
+        if prepared.replay_response is not None:
+            return prepared.replay_response
         reply = self.harness.reply_mamai_chat(
             user_input=content,
             episode_summary=prepared.episode_summary,
@@ -211,7 +216,23 @@ class MaMaiService:
         selected_message_id: str | None = None,
         vocal_emotion: str | None = None,
         schedule_compaction: Callable[[str], None] | None = None,
+        client_request_id: str | None = None,
     ) -> PreparedStreamContext:
+        if client_request_id:
+            replay = self._find_client_request_replay(
+                user_id=user_id, client_request_id=client_request_id
+            )
+            if replay is not None:
+                response, user_msg = replay
+                return PreparedStreamContext(
+                    episode_id=user_msg.episode_id,
+                    user_message=self._to_message_response(user_msg),
+                    episode_summary=None,
+                    selected_context=None,
+                    recent_turns=[],
+                    has_anchor=False,
+                    replay_response=response,
+                )
         effective_vocal_emotion = self._resolve_effective_vocal_emotion(
             user_id=user_id,
             vocal_emotion=vocal_emotion,
@@ -246,12 +267,40 @@ class MaMaiService:
             )
         )
 
+        existing_user_msg = (
+            self.session.scalar(
+                select(AssistantMessage).where(
+                    AssistantMessage.user_id == user_id,
+                    AssistantMessage.client_request_id == client_request_id,
+                )
+            )
+            if client_request_id
+            else None
+        )
+        if existing_user_msg is not None:
+            # Stream persisted the user turn but never finalized; reuse it
+            # (episode may differ if a new topic started meanwhile: keep the
+            # original episode so the pair stays together).
+            episode = self.session.get(AssistantEpisode, existing_user_msg.episode_id) or episode
+            return PreparedStreamContext(
+                episode_id=episode.id,
+                user_message=self._to_message_response(existing_user_msg),
+                episode_summary=episode_summary,
+                selected_context=selected_context,
+                recent_turns=recent_turns,
+                has_anchor=episode.anchor_message_id is not None,
+                allow_film=allow_film,
+                rag_cards=rag_cards,
+                memory_items=memory_items,
+                vocal_emotion=effective_vocal_emotion,
+            )
         user_msg = AssistantMessage(
             id=str(uuid4()),
             user_id=user_id,
             episode_id=episode.id,
             role="user",
             content=content,
+            client_request_id=client_request_id,
             metadata_json=self._dump_meta(
                 {
                     "anchor_message_id": episode.anchor_message_id,
@@ -301,6 +350,17 @@ class MaMaiService:
         )
         if episode is None:
             raise APIError(404, "episode_not_found", "Assistant episode not found")
+
+        existing_assistant = self._assistant_reply_after(
+            episode_id=episode_id, user_message_id=user_message.id
+        )
+        if existing_assistant is not None:
+            return MaMaiSendMessageResponse(
+                user_message=user_message,
+                assistant_message=self._to_message_response(existing_assistant),
+                active_episode=self._to_episode_response(episode),
+                quick_prompts=self.harness.suggest_prompts(has_anchor=has_anchor),
+            )
 
         effective_card_ids = [] if safety_triggered else list(rag_card_ids)
         effective_film_used = False if safety_triggered else bool(rag_film_used)
@@ -380,6 +440,55 @@ class MaMaiService:
             assistant_message=self._to_message_response(assistant_msg),
             active_episode=self._to_episode_response(episode),
             quick_prompts=quick_prompts,
+        )
+
+    def _assistant_reply_after(
+        self, *, episode_id: str, user_message_id: str
+    ) -> AssistantMessage | None:
+        user_row = self.session.get(AssistantMessage, user_message_id)
+        if user_row is None:
+            return None
+        return self.session.scalar(
+            select(AssistantMessage)
+            .where(
+                AssistantMessage.episode_id == episode_id,
+                AssistantMessage.role == "assistant",
+                AssistantMessage.created_at >= user_row.created_at,
+                AssistantMessage.id != user_message_id,
+            )
+            .order_by(AssistantMessage.created_at.asc(), AssistantMessage.id.asc())
+            .limit(1)
+        )
+
+    def _find_client_request_replay(
+        self, *, user_id: str, client_request_id: str
+    ) -> tuple[MaMaiSendMessageResponse, AssistantMessage] | None:
+        user_msg = self.session.scalar(
+            select(AssistantMessage).where(
+                AssistantMessage.user_id == user_id,
+                AssistantMessage.client_request_id == client_request_id,
+            )
+        )
+        if user_msg is None:
+            return None
+        assistant = self._assistant_reply_after(
+            episode_id=user_msg.episode_id, user_message_id=user_msg.id
+        )
+        if assistant is None:
+            return None
+        episode = self.session.get(AssistantEpisode, user_msg.episode_id)
+        if episode is None:
+            return None
+        return (
+            MaMaiSendMessageResponse(
+                user_message=self._to_message_response(user_msg),
+                assistant_message=self._to_message_response(assistant),
+                active_episode=self._to_episode_response(episode),
+                quick_prompts=self.harness.suggest_prompts(
+                    has_anchor=episode.anchor_message_id is not None
+                ),
+            ),
+            user_msg,
         )
 
     def list_private_memories(self, *, user_id: str) -> PrivateMemoryListResponse:

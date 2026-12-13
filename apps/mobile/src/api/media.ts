@@ -30,11 +30,13 @@ export function uploadMediaBlob(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const upload = new XMLHttpRequest();
+    upload.timeout = 120_000;
     upload.open(target.method, target.upload_url);
     Object.entries(target.headers).forEach(([name, value]) => {
       upload.setRequestHeader(name, value);
     });
     upload.onerror = () => reject(new Error('Media upload failed'));
+    upload.ontimeout = () => reject(new Error('Media upload timed out'));
     upload.onabort = () => reject(new Error('Media upload was cancelled'));
     upload.onload = () => {
       if (upload.status >= 200 && upload.status < 300) {

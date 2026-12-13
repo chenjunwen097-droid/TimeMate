@@ -650,3 +650,19 @@ def test_start_new_topic_defers_episode_compaction_to_background(
         assert archived2 is not None
         assert archived2.status == "archived"
         assert archived2.summary
+
+
+def test_mamai_client_request_id_replay_does_not_duplicate(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = auth_runtime
+    alice = _register(client, "alice@example.com", "阿狸")
+    payload = {"content": "今天有点累", "client_request_id": "req-replay-0001"}
+    first = client.post("/api/v1/mamai/messages", headers=_headers(alice), json=payload)
+    assert first.status_code == 200, first.text
+    second = client.post("/api/v1/mamai/messages", headers=_headers(alice), json=payload)
+    assert second.status_code == 200, second.text
+    assert second.json()["user_message"]["id"] == first.json()["user_message"]["id"]
+    assert second.json()["assistant_message"]["id"] == first.json()["assistant_message"]["id"]
+    history = client.get("/api/v1/mamai/messages", headers=_headers(alice)).json()
+    assert [i["role"] for i in history["items"]] == ["user", "assistant"]

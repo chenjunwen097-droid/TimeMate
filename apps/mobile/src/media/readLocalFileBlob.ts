@@ -1,9 +1,11 @@
+import { fetchWithTimeout } from '@/api/client';
+
 export async function readLocalFileBlob({
   uri,
   contentType,
   sizeBytes,
   fetchBlob = async (value: string) => {
-    const response = await fetch(value);
+    const response = await fetchWithTimeout(value, {}, 30_000);
     if (!response.ok && response.status !== 0) {
       throw new Error('Local file could not be read');
     }

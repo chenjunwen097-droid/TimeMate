@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -46,7 +46,14 @@ class AssistantEpisode(Base):
 
 class AssistantMessage(Base):
     __tablename__ = "assistant_messages"
-    __table_args__ = (Index("ix_assistant_messages_user_created", "user_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_assistant_messages_user_created", "user_id", "created_at"),
+        UniqueConstraint(
+            "user_id",
+            "client_request_id",
+            name="uq_assistant_messages_user_client_request",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     user_id: Mapped[str] = mapped_column(
@@ -61,6 +68,8 @@ class AssistantMessage(Base):
     )
     role: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
+    # I15 idempotency key from the client (user turns only; NULL otherwise).
+    client_request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     metadata_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

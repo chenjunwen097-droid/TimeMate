@@ -92,12 +92,21 @@ export async function uploadNativeLocalFile({
     },
   ) => Promise<{ status: number; body: string }>;
 }): Promise<void> {
-  const result = await uploadFile(target.upload_url, file.uri, {
-    httpMethod: target.method as 'POST' | 'PUT' | 'PATCH',
-    uploadType: FileSystemUploadType.BINARY_CONTENT,
-    headers: target.headers,
-    mimeType: contentType,
-  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const result = await Promise.race([
+    uploadFile(target.upload_url, file.uri, {
+      httpMethod: target.method as 'POST' | 'PUT' | 'PATCH',
+      uploadType: FileSystemUploadType.BINARY_CONTENT,
+      headers: target.headers,
+      mimeType: contentType,
+    }),
+    new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('Media upload timed out')),
+        120_000,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
   if (result.status < 200 || result.status >= 300) {
     throw new Error(`Media upload failed with ${result.status}`);
   }
