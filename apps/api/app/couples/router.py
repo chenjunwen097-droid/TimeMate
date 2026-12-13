@@ -10,6 +10,8 @@ from app.couples.schemas import (
     UpdateMonitoringConsentRequest,
 )
 from app.couples.service import CoupleService, CurrentCouple
+from app.errors import APIError
+from app.rate_limit import client_ip, rate_limited_error
 
 router = APIRouter(prefix="/couples", tags=["couples"])
 
@@ -24,11 +26,9 @@ def _couple_response(current: CurrentCouple, media_storage=None) -> CoupleRespon
         id=current.couple.id,
         partner=CouplePartnerResponse(
             id=current.partner.id,
-            email=current.partner.email,
             nickname=current.partner.nickname,
             avatar_key=current.partner.avatar_key,
             avatar_url=avatar_url,
-            gender=current.partner.gender,
         ),
         created_at=current.couple.created_at,
     )
@@ -80,7 +80,37 @@ def bind_couple(
     settings: SettingsDependency,
     request: Request,
 ) -> CoupleResponse:
-    current = CoupleService(session, settings).redeem(user, payload.code)
+    limiter = request.app.state.rate_limiter
+    failure_keys = [
+        f"ratelimit:invite-fail:user:{user.id}",
+        f"ratelimit:invite-fail:ip:{client_ip(request)}",
+    ]
+    if settings.rate_limit_enabled:
+        for key in failure_keys:
+            if limiter.peek(key) >= settings.rate_limit_invite_failure_max:
+                raise rate_limited_error(
+                    limiter.retry_after(
+                        key, window_seconds=settings.rate_limit_invite_window_seconds
+                    )
+                )
+    try:
+        current = CoupleService(session, settings).redeem(user, payload.code)
+    except APIError as error:
+        if settings.rate_limit_enabled and error.code in (
+            "invitation_not_found",
+            "invitation_expired",
+            "invitation_reused",
+        ):
+            for key in failure_keys:
+                limiter.hit(
+                    key,
+                    limit=settings.rate_limit_invite_failure_max,
+                    window_seconds=settings.rate_limit_invite_window_seconds,
+                )
+        raise
+    if settings.rate_limit_enabled:
+        for key in failure_keys:
+            limiter.clear(key)
     return _couple_response(current, request.app.state.media_storage)
 
 

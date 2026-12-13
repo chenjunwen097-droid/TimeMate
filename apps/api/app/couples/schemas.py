@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.auth.schemas import AvatarKey, Gender
+from app.auth.schemas import AvatarKey
 
 
 class CoupleInvitationResponse(BaseModel):
@@ -17,12 +17,12 @@ class BindCoupleRequest(BaseModel):
 
 
 class CouplePartnerResponse(BaseModel):
+    # Partner view intentionally excludes email/gender (I9): the partner
+    # only needs identity-for-display fields.
     id: str
-    email: str
     nickname: str
     avatar_key: AvatarKey
     avatar_url: str | None = None
-    gender: Gender | None
 
 
 class CoupleResponse(BaseModel):

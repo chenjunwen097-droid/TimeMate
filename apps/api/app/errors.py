@@ -20,11 +20,18 @@ class ErrorResponse(BaseModel):
 
 
 class APIError(Exception):
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.headers = headers
 
 
 def _response(status_code: int, code: str, message: str) -> JSONResponse:
@@ -52,7 +59,14 @@ async def validation_exception_handler(
 
 
 async def api_error_handler(_request: Request, exception: APIError) -> JSONResponse:
-    return _response(exception.status_code, exception.code, exception.message)
+    payload = ErrorResponse(
+        error=ErrorBody(code=exception.code, message=exception.message)
+    )
+    return JSONResponse(
+        status_code=exception.status_code,
+        content=payload.model_dump(),
+        headers=exception.headers,
+    )
 
 
 async def unhandled_exception_handler(_request: Request, exception: Exception) -> JSONResponse:

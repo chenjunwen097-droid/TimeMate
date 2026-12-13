@@ -15,6 +15,7 @@ from app.auth.schemas import (
 from app.auth.service import AuthService
 from app.errors import APIError
 from app.media.schemas import MediaUploadResponse
+from app.rate_limit import client_ip, enforce_rate_limit, login_identity
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -62,6 +63,20 @@ def register(
     settings: SettingsDependency,
     request: Request,
 ) -> AuthResponse:
+    enforce_rate_limit(
+        request,
+        bucket="register-ip",
+        identity=client_ip(request),
+        limit=settings.rate_limit_register_max,
+        window_seconds=settings.rate_limit_register_window_seconds,
+    )
+    enforce_rate_limit(
+        request,
+        bucket="register-email",
+        identity=login_identity(request, payload.email),
+        limit=settings.rate_limit_register_email_max,
+        window_seconds=settings.rate_limit_register_window_seconds,
+    )
     user, tokens = AuthService(session, settings).register(
         payload.email,
         payload.password,
@@ -77,6 +92,20 @@ def login(
     settings: SettingsDependency,
     request: Request,
 ) -> AuthResponse:
+    enforce_rate_limit(
+        request,
+        bucket="login",
+        identity=login_identity(request, payload.email),
+        limit=settings.rate_limit_login_max,
+        window_seconds=settings.rate_limit_login_window_seconds,
+    )
+    enforce_rate_limit(
+        request,
+        bucket="login-ip",
+        identity=client_ip(request),
+        limit=settings.rate_limit_login_max * 3,
+        window_seconds=settings.rate_limit_login_window_seconds,
+    )
     user, tokens = AuthService(session, settings).login(payload.email, payload.password)
     return _auth_response(user, tokens, request.app.state.media_storage)
 

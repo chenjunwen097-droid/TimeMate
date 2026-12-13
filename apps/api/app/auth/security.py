@@ -85,6 +85,61 @@ def issue_token_pair(
     )
 
 
+def issue_grace_token_pair(
+    settings: Settings,
+    user_id: str,
+    *,
+    family_id: str,
+    refresh_jti: str,
+    refresh_expires_at: datetime,
+    now: datetime | None = None,
+) -> IssuedTokenPair:
+    """Re-issue the successor pair for a within-grace refresh replay (I9).
+
+    The refresh JWT is reconstructed with the successor's jti/exp; iat is
+    derived as exp - refresh_token_days, which reproduces the originally
+    issued token byte-for-byte, so a weak-network double submit converges
+    on one refresh token instead of branching the family.
+    """
+    issued_at = now or datetime.now(UTC)
+    if refresh_expires_at.tzinfo is None:
+        refresh_expires_at = refresh_expires_at.replace(tzinfo=UTC)
+    refresh_iat = refresh_expires_at - timedelta(days=settings.refresh_token_days)
+    access_token = _encode_token(
+        settings,
+        {
+            "sub": user_id,
+            "iss": settings.jwt_issuer,
+            "aud": settings.jwt_audience,
+            "iat": issued_at,
+            "family_id": family_id,
+            "token_type": "access",
+            "jti": str(uuid4()),
+            "exp": issued_at + timedelta(minutes=settings.access_token_minutes),
+        },
+    )
+    refresh_token = _encode_token(
+        settings,
+        {
+            "sub": user_id,
+            "iss": settings.jwt_issuer,
+            "aud": settings.jwt_audience,
+            "iat": refresh_iat,
+            "family_id": family_id,
+            "token_type": "refresh",
+            "jti": refresh_jti,
+            "exp": refresh_expires_at,
+        },
+    )
+    return IssuedTokenPair(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        refresh_jti=refresh_jti,
+        family_id=family_id,
+        refresh_expires_at=refresh_expires_at,
+    )
+
+
 def decode_token(settings: Settings, token: str, expected_type: str) -> dict:
     try:
         claims = jwt.decode(

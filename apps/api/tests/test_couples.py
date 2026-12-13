@@ -95,7 +95,8 @@ def test_different_unpaired_user_redeems_invitation_once_and_can_lookup_couple(
 
     assert paired.status_code == 201
     couple_payload = paired.json()
-    assert couple_payload["partner"]["email"] == "alice@example.com"
+    assert "email" not in couple_payload["partner"]
+    assert "gender" not in couple_payload["partner"]
     assert "password" not in paired.text.lower()
     assert "hash" not in paired.text.lower()
 
@@ -105,8 +106,8 @@ def test_different_unpaired_user_redeems_invitation_once_and_can_lookup_couple(
     assert alice_couple.status_code == 200
     assert bob_couple.status_code == 200
     assert alice_couple.json()["id"] == bob_couple.json()["id"] == couple_payload["id"]
-    assert alice_couple.json()["partner"]["email"] == "bob@example.com"
-    assert bob_couple.json()["partner"]["email"] == "alice@example.com"
+    assert "email" not in alice_couple.json()["partner"]
+    assert "email" not in bob_couple.json()["partner"]
 
     reused = client.post(
         "/api/v1/couples/bind",

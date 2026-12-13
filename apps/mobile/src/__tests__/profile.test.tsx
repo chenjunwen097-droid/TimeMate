@@ -10,10 +10,8 @@ let mockCoupleValue: Record<string, unknown> | null = {
   id: 'couple-1',
   partner: {
     id: 'partner-1',
-    email: 'partner@example.com',
     nickname: '阿屿',
     avatar_key: 'sky',
-    gender: 'male',
   },
   created_at: '2026-11-16T00:00:00Z',
 };
@@ -69,10 +67,8 @@ describe('Profile screen', () => {
       id: 'couple-1',
       partner: {
         id: 'partner-1',
-        email: 'partner@example.com',
         nickname: '阿屿',
         avatar_key: 'sky',
-        gender: 'male',
       },
       created_at: '2026-11-16T00:00:00Z',
     };

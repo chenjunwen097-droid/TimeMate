@@ -1,7 +1,9 @@
+from datetime import UTC, datetime, timedelta
+
 import jwt
-from app.models import User
+from app.models import RefreshToken, User
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 
@@ -61,7 +63,7 @@ def test_access_and_refresh_tokens_cannot_be_used_interchangeably(
 def test_refresh_token_reuse_revokes_the_entire_token_family(
     auth_runtime: tuple[TestClient, sessionmaker[Session]],
 ) -> None:
-    client, _session_factory = auth_runtime
+    client, session_factory = auth_runtime
     original = register(client)
     first_rotation = client.post(
         "/api/v1/auth/refresh",
@@ -69,6 +71,15 @@ def test_refresh_token_reuse_revokes_the_entire_token_family(
     )
     assert first_rotation.status_code == 200
     rotated = first_rotation.json()
+
+    # Replay after the rotation grace window is treated as reuse (I9).
+    with session_factory() as session:
+        session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.replaced_by_jti.is_not(None))
+            .values(revoked_at=datetime.now(UTC) - timedelta(hours=1))
+        )
+        session.commit()
 
     replay = client.post(
         "/api/v1/auth/refresh",

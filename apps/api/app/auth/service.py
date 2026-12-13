@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
@@ -11,6 +11,7 @@ from app.auth.security import (
     TokenError,
     decode_token,
     hash_password,
+    issue_grace_token_pair,
     issue_token_pair,
     verify_password,
 )
@@ -35,7 +36,7 @@ class AuthService:
         if existing is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Email is already registered",
+                detail="Unable to register with this email",
             )
 
         normalized_nickname = (
@@ -53,7 +54,7 @@ class AuthService:
             self.session.rollback()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Email is already registered",
+                detail="Unable to register with this email",
             ) from exception
 
         tokens = self._issue_session(user)
@@ -117,6 +118,9 @@ class AuthService:
 
         now = datetime.now(UTC)
         if token_record.revoked_at is not None:
+            grace_pair = self._grace_pair(token_record, user, now)
+            if grace_pair is not None:
+                return user, grace_pair
             if token_record.replaced_by_jti is not None:
                 self.session.execute(
                     update(RefreshToken)
@@ -161,6 +165,35 @@ class AuthService:
         if token_record.revoked_at is None:
             token_record.revoked_at = datetime.now(UTC)
             self.session.commit()
+
+
+    def _grace_pair(
+        self, token_record: RefreshToken, user: User, now: datetime
+    ) -> IssuedTokenPair | None:
+        """Within-grace replay of a just-rotated token returns its successor."""
+        if token_record.replaced_by_jti is None or token_record.revoked_at is None:
+            return None
+        revoked_at = self._as_utc(token_record.revoked_at)
+        grace = timedelta(seconds=max(0, self.settings.refresh_grace_seconds))
+        if now - revoked_at > grace:
+            return None
+        successor = self.session.get(RefreshToken, token_record.replaced_by_jti)
+        if (
+            successor is None
+            or successor.user_id != user.id
+            or successor.family_id != token_record.family_id
+            or successor.revoked_at is not None
+            or self._as_utc(successor.expires_at) <= now
+        ):
+            return None
+        return issue_grace_token_pair(
+            self.settings,
+            user.id,
+            family_id=successor.family_id,
+            refresh_jti=successor.jti,
+            refresh_expires_at=self._as_utc(successor.expires_at),
+            now=now,
+        )
 
     def _issue_session(
         self,
