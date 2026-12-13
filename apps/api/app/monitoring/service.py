@@ -318,6 +318,15 @@ class MonitoringService:
         evaluation_id: str | None = None,
     ) -> ConflictAnalysisResponse:
         couple, members = self._require_active_couple(user_id=user_id)
+        # B4: conflict analysis reads the couple's shared history, so it
+        # requires the same mutual Agent Monitoring Consent as the main
+        # monitoring path. No consent -> no analysis record at all.
+        if any(member.monitoring_consent_at is None for member in members):
+            raise APIError(
+                403,
+                "monitoring_consent_required",
+                "Mutual monitoring consent is required for conflict analysis",
+            )
         now = as_utc(self.clock())
 
         target_eval: RelationshipEvaluation | None = None
@@ -332,14 +341,10 @@ class MonitoringService:
             if target_eval is None:
                 raise APIError(404, "evaluation_not_found", "Relationship evaluation not found")
 
-        active_since = (
-            max(
-                as_utc(member.monitoring_consent_at)
-                for member in members
-                if member.monitoring_consent_at is not None
-            )
-            if all(member.monitoring_consent_at is not None for member in members)
-            else as_utc(couple.created_at)
+        active_since = max(
+            as_utc(member.monitoring_consent_at)
+            for member in members
+            if member.monitoring_consent_at is not None
         )
         window = self._compute_couple_window(
             couple_id=couple.id,
