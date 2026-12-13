@@ -165,6 +165,24 @@ class MessageService:
     def detail(self, *, user_id: str, message_id: str) -> Message:
         return self._message_for_member(user_id, message_id)
 
+    def open_capsule(self, *, user_id: str, message_id: str) -> Message:
+        """Unseal: recipient-only, records first opened_at, idempotent."""
+        message = self._message_for_member(user_id, message_id)
+        if message.message_type != "capsule":
+            raise APIError(422, "message_not_capsule", "Only capsules can be unsealed")
+        if message.sender_id == user_id:
+            raise APIError(
+                403,
+                "capsule_sender_cannot_open",
+                "Only the recipient can unseal a capsule",
+            )
+        if message.recalled_at is not None and message.capsule_opened_at is None:
+            raise APIError(409, "capsule_recalled", "Recalled capsules cannot be unsealed")
+        if message.capsule_opened_at is None:
+            message.capsule_opened_at = datetime.now(UTC)
+            self.session.commit()
+        return message
+
     def chat_summary(self, *, user_id: str) -> tuple[Message | None, int]:
         membership = self._require_membership(user_id)
         latest = self.session.scalar(

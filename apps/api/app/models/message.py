@@ -87,6 +87,19 @@ class Message(Base):
     )
 
     @property
+    def capsule_opened(self) -> bool:
+        return self.message_type == "capsule" and self.capsule_opened_at is not None
+
+    def capsule_sealed_for(self, viewer_id: str | None) -> bool:
+        """Unopened capsule content is sender-only until the recipient
+        unseals it (Williams: 拆了之后才能看到里面的文字和语音)."""
+        return (
+            self.message_type == "capsule"
+            and self.capsule_opened_at is None
+            and viewer_id != self.sender_id
+        )
+
+    @property
     def message_metadata(self) -> dict:
         try:
             value = json.loads(self.metadata_json or "{}")

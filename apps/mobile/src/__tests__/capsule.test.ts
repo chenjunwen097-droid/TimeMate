@@ -106,6 +106,39 @@ describe('capsuleFromMemory 映射', () => {
     expect(mapped.durationSeconds).toBe(12);
     expect(mapped.audioUri).toBe('https://example.test/a.m4a');
   });
+  it('未拆的 TA 胶囊不带正文/语音（服务端密封，本地再兜底）；我寄出的可见', () => {
+    const sealed = capsuleFromMemory(
+      memory({
+        ownerId: 'u-partner',
+        body: '不该出现的正文',
+        media: { duration_ms: 12000, url: 'https://example.test/a.m4a' },
+      }),
+      'u-me',
+    );
+    expect(sealed.body).toBe('');
+    expect(sealed.audioUri).toBeNull();
+    expect(sealed.durationSeconds).toBe(12);
+    const mine = capsuleFromMemory(
+      memory({
+        ownerId: 'u-me',
+        body: '我写的话',
+        media: { duration_ms: 12000, url: 'https://example.test/a.m4a' },
+      }),
+      'u-me',
+    );
+    expect(mine.body).toBe('我写的话');
+    expect(mine.audioUri).toBe('https://example.test/a.m4a');
+    // 访客演示/欢迎胶囊不受影响
+    const demo = capsuleFromMemory(
+      memory({
+        ownerId: 'demo-partner',
+        body: '欢迎正文',
+        media: { demo: true },
+      }),
+      'u-me',
+    );
+    expect(demo.body).toBe('欢迎正文');
+  });
 });
 
 describe('状态与视觉态', () => {

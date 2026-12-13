@@ -628,6 +628,10 @@ class MaMaiService:
                 meta = msg.message_metadata
                 if meta.get("bilateral_kind") in {"invite", "accept"}:
                     continue
+                if msg.capsule_sealed_for(user_id):
+                    # Sealed capsule must not enter MaMai context pre-unseal.
+                    recent_turns.append(("伴侣", "[情感胶囊·未拆封]"))
+                    continue
                 text = (msg.content or "").strip()
                 if not text:
                     if msg.message_type == "voice":
@@ -918,7 +922,9 @@ class MaMaiService:
             "file": "[文件消息]",
         }
         duration_ms = message.message_metadata.get("duration_ms")
-        if (
+        if message.capsule_sealed_for(user_id):
+            preview = "[情感胶囊·未拆封]"
+        elif (
             message.message_type == "voice"
             and isinstance(duration_ms, (int, float))
             and duration_ms > 0

@@ -62,7 +62,7 @@ interface PrototypeContextValue {
   updateCapsuleState: (
     entry: MemoryEntry,
     state: { opened?: boolean; archived?: boolean },
-  ) => Promise<void>;
+  ) => Promise<MemoryEntry | null>;
   removeMemory: (entry: MemoryEntry) => Promise<void>;
   mamaiMessages: MaMaiMessage[];
   sendMaMaiMessage: (text: string) => void;
@@ -786,12 +786,21 @@ export function PrototypeProvider({
       );
       if (memorySync?.setCapsuleState) {
         try {
-          await memorySync.setCapsuleState(entry.sourceId, state);
+          // Unsealing returns the revealed body/voice URL (server withholds
+          // them before); merge immediately so the sheet can show them.
+          const revealed = toCommonMemory(
+            await memorySync.setCapsuleState(entry.sourceId, state),
+          );
+          setCommonMemories((current) =>
+            current.map((item) => (item.id === revealed.id ? revealed : item)),
+          );
           await refreshCommonMemories();
+          return revealed;
         } catch {
           // Keep optimistic state; next poll reconciles with the server.
         }
       }
+      return null;
     },
     [memorySync, refreshCommonMemories],
   );

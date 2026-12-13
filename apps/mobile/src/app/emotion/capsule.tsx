@@ -159,6 +159,7 @@ export default function CapsuleScreen() {
     };
   }, [parts.incoming.length, parts.archived.length, isGuest, nowMs, openedIds, openedAtById, archivedIds]);
   const incomingItems = welcomeEntry ? [welcomeEntry] : parts.incoming;
+  const currentUserId = auth?.user?.id ?? null;
 
   // 点卡即详情（取消推近两段）：未拆走拆封、已拆看转写听语音；
   // 拆播分离——打开浮层不自动外放，播放仍需再点。
@@ -170,12 +171,24 @@ export default function CapsuleScreen() {
     );
       setSelected(entry);
       // B8: persist opened for partner capsules (demo/guest stays local).
-      if (entry.sender === 'partner' && !entry.demo && auth?.user) {
+      // Capsule secrecy: body/voice URL only arrive with the unseal
+      // response, so merge them into the sheet when they land.
+      if (entry.sender === 'partner' && !entry.demo && currentUserId) {
         const memory = commonMemories.find((item) => item.id === entry.id);
-        if (memory) void updateCapsuleState(memory, { opened: true });
+        if (memory) {
+          void updateCapsuleState(memory, { opened: true }).then((revealed) => {
+            if (!revealed) return;
+            const mapped = capsuleFromMemory(revealed, currentUserId);
+            setSelected((current) =>
+              current && current.id === entry.id
+                ? { ...mapped, opened: true }
+                : current,
+            );
+          });
+        }
       }
     },
-    [auth?.user, commonMemories, updateCapsuleState],
+    [currentUserId, commonMemories, updateCapsuleState],
   );
 
   const archiveEntry = useCallback(
