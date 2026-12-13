@@ -22,6 +22,11 @@ class CommonMemoryResponse(BaseModel):
     favorite: bool
     has_photo: bool = False
     media: dict[str, Any] | None = None
+    # B8: capsule state. capsule_opened_at is only populated for the
+    # recipient; the sender gets booleans only (weak receipt).
+    capsule_opened: bool = False
+    capsule_opened_at: datetime | None = None
+    capsule_archived: bool = False
 
 
 class CommonMemoryCollectionResponse(BaseModel):
@@ -30,3 +35,8 @@ class CommonMemoryCollectionResponse(BaseModel):
 
 class MemoryFavoriteRequest(BaseModel):
     favorite: bool = True
+
+
+class CapsuleStateRequest(BaseModel):
+    opened: bool | None = None
+    archived: bool | None = None

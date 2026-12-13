@@ -29,6 +29,17 @@ export function createCommonMemoryTransport(
           body: JSON.stringify({ favorite }),
         },
       ),
+    setCapsuleState: (
+      sourceId: string,
+      state: { opened?: boolean; archived?: boolean },
+    ) =>
+      request<SharedCommonMemory>(
+        `/api/v1/common-memories/capsule/${encodeURIComponent(sourceId)}/state`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(state),
+        },
+      ),
     remove: (kind: MemoryKind, sourceId: string) =>
       request<void>(
         `/api/v1/common-memories/${kind}/${encodeURIComponent(sourceId)}`,

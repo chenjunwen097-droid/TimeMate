@@ -95,6 +95,9 @@ def test_sent_capsule_is_a_partner_message_and_newest_shared_memory(
             "favorite": False,
             "has_photo": False,
             "media": None,
+            "capsule_opened": False,
+            "capsule_opened_at": None,
+            "capsule_archived": False,
         }
     ]
 
@@ -376,3 +379,44 @@ def test_common_memories_return_signed_media_urls_without_raw_object_keys(
     ).json()["items"]
     by_source = {item["source_id"]: item for item in plain_memories}
     assert by_source[plain_status["id"]]["media"] == {"emotion": "heartbroken"}
+
+
+def test_capsule_opened_archived_persist_with_weak_receipt(
+    auth_runtime: tuple[TestClient, sessionmaker[Session]],
+) -> None:
+    client, _ = auth_runtime
+    alice = register(client, "alice@example.com", "阿梨")
+    bob = register(client, "bob@example.com", "小柏")
+    pair_users(client, alice, bob)
+    capsule = send_capsule(client, alice, "给你的胶囊", "capsule-state-0001")
+    url = f"/api/v1/common-memories/capsule/{capsule['id']}/state"
+
+    # Sender cannot mark own capsule opened (would forge the receipt).
+    forged = client.patch(url, headers=headers(alice), json={"opened": True})
+    assert forged.status_code == 403
+
+    opened = client.patch(url, headers=headers(bob), json={"opened": True})
+    assert opened.status_code == 200, opened.text
+    body = opened.json()
+    assert body["capsule_opened"] is True
+    assert body["capsule_opened_at"] is not None  # recipient sees own open time
+    assert body["capsule_archived"] is False
+
+    # Idempotent: second open keeps the first timestamp.
+    again = client.patch(url, headers=headers(bob), json={"opened": True}).json()
+    assert again["capsule_opened_at"] == body["capsule_opened_at"]
+
+    archived = client.patch(url, headers=headers(bob), json={"archived": True})
+    assert archived.status_code == 200
+    assert archived.json()["capsule_archived"] is True
+
+    # Weak receipt: sender list shows state booleans but no exact open time.
+    alice_items = client.get("/api/v1/common-memories", headers=headers(alice)).json()["items"]
+    mine = next(i for i in alice_items if i["source_id"] == capsule["id"])
+    assert mine["capsule_opened"] is True
+    assert mine["capsule_archived"] is True
+    assert mine["capsule_opened_at"] is None
+
+    bob_items = client.get("/api/v1/common-memories", headers=headers(bob)).json()["items"]
+    theirs = next(i for i in bob_items if i["source_id"] == capsule["id"])
+    assert theirs["capsule_opened_at"] == body["capsule_opened_at"]

@@ -58,6 +58,10 @@ interface PrototypeContextValue {
   commonMemorySyncState: 'fixture' | 'loading' | 'ready' | 'error';
   refreshCommonMemories: () => Promise<void>;
   toggleMemoryFavorite: (entry: MemoryEntry) => Promise<void>;
+  updateCapsuleState: (
+    entry: MemoryEntry,
+    state: { opened?: boolean; archived?: boolean },
+  ) => Promise<void>;
   removeMemory: (entry: MemoryEntry) => Promise<void>;
   mamaiMessages: MaMaiMessage[];
   sendMaMaiMessage: (text: string) => void;
@@ -162,6 +166,7 @@ function toStatusMemory(card: SharedStatusCard): MemoryEntry {
     body: card.note,
     date: formatPublishedAt(card.published_at),
     createdAt: card.published_at,
+    ownerId: card.owner_id,
     ownerName: card.owner_name,
     ownerAvatarKey: card.owner_avatar_key,
     emotion: card.emotion,
@@ -195,7 +200,11 @@ function toCommonMemory(entry: SharedCommonMemory): MemoryEntry {
     body: entry.body,
     date: formatMemoryDate(entry.created_at),
     createdAt: entry.created_at,
+    ownerId: entry.owner_id,
     ownerName: entry.owner_name,
+    capsuleOpened: entry.capsule_opened ?? false,
+    capsuleOpenedAt: entry.capsule_opened_at ?? null,
+    capsuleArchived: entry.capsule_archived ?? false,
     ownerAvatarKey: entry.owner_avatar_key,
     emotion: typeof rawEmotion === 'string' ? (rawEmotion as EmotionKey) : undefined,
     icon,
@@ -232,12 +241,23 @@ function memoriesFingerprint(items: SharedCommonMemory[]): string {
       item.title,
       item.body,
       item.created_at,
+      item.owner_id,
       item.owner_name,
       item.favorite,
       item.has_photo,
-      item.media?.emotion ?? null,
+      item.capsule_opened ?? false,
+      item.capsule_opened_at ?? null,
+      item.capsule_archived ?? false,
+      // B8: full media fingerprint except the rotating signed url, whose
+      // churn would otherwise defeat dedup on every poll.
+      item.media
+        ? Object.fromEntries(
+            Object.entries(item.media)
+              .filter(([key]) => key !== 'url')
+              .sort(([a], [b]) => a.localeCompare(b)),
+          )
+        : null,
       typeof item.media?.url === 'string' && item.media.url.length > 0,
-      item.media?.file_name ?? null,
     ]),
   );
 }
@@ -249,6 +269,7 @@ export function PrototypeProvider({
   sendCapsuleMessage,
   useFixtureStatusCards = true,
   currentNickname = '晚晚',
+  currentUserId,
 }: PropsWithChildren<{
   statusSync?: SharedStatusCardTransport;
   memorySync?: CommonMemoryTransport;
@@ -259,6 +280,7 @@ export function PrototypeProvider({
   ) => Promise<void>;
   useFixtureStatusCards?: boolean;
   currentNickname?: string;
+  currentUserId?: string | null;
 }>) {
   const [selectedEmotion, setSelectedEmotion] = useState<EmotionKey>('missing');
   const [cardNote, setCardNote] = useState(
@@ -607,6 +629,7 @@ export function PrototypeProvider({
           body: capsuleResult,
           date: '刚刚',
           createdAt: new Date().toISOString(),
+          ownerId: currentUserId ?? 'demo-me',
           ownerName: currentNickname,
           icon: 'sparkles-outline',
           tint: '#362622',
@@ -627,6 +650,7 @@ export function PrototypeProvider({
     capsuleResult,
     capsuleVoiceAudio,
     currentNickname,
+    currentUserId,
     capsuleVoiceDurationMs,
     capsuleVoiceReady,
     refreshCommonMemories,
@@ -716,6 +740,40 @@ export function PrototypeProvider({
     [memorySync, refreshCommonMemories, statusSync],
   );
 
+  const updateCapsuleState = useCallback(
+    async (
+      entry: MemoryEntry,
+      state: { opened?: boolean; archived?: boolean },
+    ) => {
+      // Optimistic local state; server is the persistence source (B8).
+      setCommonMemories((current) =>
+        current.map((item) =>
+          item.id === entry.id
+            ? {
+                ...item,
+                capsuleOpened: state.opened || item.capsuleOpened,
+                capsuleOpenedAt:
+                  item.capsuleOpenedAt ??
+                  (state.opened || state.archived
+                    ? new Date().toISOString()
+                    : null),
+                capsuleArchived: state.archived || item.capsuleArchived,
+              }
+            : item,
+        ),
+      );
+      if (memorySync?.setCapsuleState) {
+        try {
+          await memorySync.setCapsuleState(entry.sourceId, state);
+          await refreshCommonMemories();
+        } catch {
+          // Keep optimistic state; next poll reconciles with the server.
+        }
+      }
+    },
+    [memorySync, refreshCommonMemories],
+  );
+
   const transferDraft = useCallback((draft: string) => {
     setComposerDraft(draft);
   }, []);
@@ -761,6 +819,7 @@ export function PrototypeProvider({
       refreshCommonMemories,
       toggleMemoryFavorite,
       removeMemory,
+      updateCapsuleState,
       mamaiMessages,
       sendMaMaiMessage,
       mamaiUnread,
@@ -841,6 +900,7 @@ export function PrototypeProvider({
       toggleMemoryFavorite,
       transferDraft,
       removeMemory,
+      updateCapsuleState,
     ],
   );
 

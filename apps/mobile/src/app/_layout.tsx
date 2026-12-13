@@ -148,6 +148,7 @@ function PrototypeBoundary({ children }: { children: React.ReactNode }) {
       sendCapsuleMessage={sendCapsuleMessage}
       useFixtureStatusCards={false}
       currentNickname={user?.nickname}
+      currentUserId={user?.id ?? null}
     >
       {children}
     </PrototypeProvider>
