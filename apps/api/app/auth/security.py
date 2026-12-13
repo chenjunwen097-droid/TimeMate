@@ -45,6 +45,7 @@ def issue_token_pair(
     *,
     family_id: str | None = None,
     now: datetime | None = None,
+    token_version: int = 0,
 ) -> IssuedTokenPair:
     issued_at = now or datetime.now(UTC)
     refresh_jti = str(uuid4())
@@ -57,6 +58,7 @@ def issue_token_pair(
         "aud": settings.jwt_audience,
         "iat": issued_at,
         "family_id": token_family,
+        "tv": token_version,
     }
     access_token = _encode_token(
         settings,
@@ -93,6 +95,7 @@ def issue_grace_token_pair(
     refresh_jti: str,
     refresh_expires_at: datetime,
     now: datetime | None = None,
+    token_version: int = 0,
 ) -> IssuedTokenPair:
     """Re-issue the successor pair for a within-grace refresh replay (I9).
 
@@ -113,6 +116,7 @@ def issue_grace_token_pair(
             "aud": settings.jwt_audience,
             "iat": issued_at,
             "family_id": family_id,
+            "tv": token_version,
             "token_type": "access",
             "jti": str(uuid4()),
             "exp": issued_at + timedelta(minutes=settings.access_token_minutes),
@@ -126,6 +130,7 @@ def issue_grace_token_pair(
             "aud": settings.jwt_audience,
             "iat": refresh_iat,
             "family_id": family_id,
+            "tv": token_version,
             "token_type": "refresh",
             "jti": refresh_jti,
             "exp": refresh_expires_at,

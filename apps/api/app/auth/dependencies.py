@@ -43,7 +43,11 @@ def get_current_user(
         ) from exception
 
     user = session.get(User, claims["sub"])
-    if user is None:
+    if (
+        user is None
+        or user.deleted_at is not None
+        or int(claims.get("tv") or 0) != (user.token_version or 0)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid access token",

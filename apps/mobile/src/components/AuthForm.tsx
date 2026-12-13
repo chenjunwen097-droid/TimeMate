@@ -226,6 +226,17 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
 
           {isLogin ? (
             <Pressable
+              accessibilityLabel="忘记密码"
+              accessibilityRole="button"
+              onPress={() => router.push('/forgot-password' as never)}
+              style={({ pressed }) => [styles.guestButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.guestButtonText}>忘记密码？</Text>
+            </Pressable>
+          ) : null}
+
+          {isLogin ? (
+            <Pressable
               accessibilityLabel="暂不登录，直接进入体验"
               accessibilityRole="button"
               onPress={() => {

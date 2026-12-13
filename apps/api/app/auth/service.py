@@ -1,10 +1,13 @@
+import hashlib
+import secrets
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth.email_sender import EmailSender
 from app.auth.security import (
     DUMMY_PASSWORD_HASH,
     IssuedTokenPair,
@@ -16,14 +19,32 @@ from app.auth.security import (
     verify_password,
 )
 from app.errors import APIError
-from app.models import RefreshToken, User
+from app.models import (
+    AccountToken,
+    AssistantEpisode,
+    AssistantMessage,
+    ConflictAnalysis,
+    Couple,
+    CoupleInvitation,
+    CoupleMember,
+    Diary,
+    DollBinding,
+    DollLightState,
+    DollMissEvent,
+    PrivateVentAudioAttempt,
+    PrivateVentSession,
+    RefreshToken,
+    User,
+    UserPrivateMemory,
+)
 from app.settings import Settings
 
 
 class AuthService:
-    def __init__(self, session: Session, settings: Settings) -> None:
+    def __init__(self, session: Session, settings: Settings, email_sender=None) -> None:
         self.session = session
         self.settings = settings
+        self.email_sender = email_sender or EmailSender(settings)
 
     def register(
         self,
@@ -33,6 +54,8 @@ class AuthService:
     ) -> tuple[User, IssuedTokenPair]:
         normalized_email = email.strip().casefold()
         existing = self.session.scalar(select(User).where(User.email == normalized_email))
+        if existing is None and self._email_in_cooldown(normalized_email):
+            existing = True  # type: ignore[assignment]
         if existing is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -58,7 +81,9 @@ class AuthService:
             ) from exception
 
         tokens = self._issue_session(user)
+        code = self._create_code(user, "verify_email", self.settings.email_verify_code_minutes)
         self.session.commit()
+        self.email_sender.send_code(email=user.email, purpose="verify_email", code=code)
         return user, tokens
 
     def login(self, email: str, password: str) -> tuple[User, IssuedTokenPair]:
@@ -68,7 +93,7 @@ class AuthService:
             password,
             user.password_hash if user is not None else DUMMY_PASSWORD_HASH,
         )
-        if user is None or not password_is_valid:
+        if user is None or user.deleted_at is not None or not password_is_valid:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password",
@@ -113,6 +138,8 @@ class AuthService:
             or user is None
             or token_record.user_id != user.id
             or token_record.family_id != claims["family_id"]
+            or user.deleted_at is not None
+            or int(claims.get("tv") or 0) != (user.token_version or 0)
         ):
             raise self._invalid_refresh()
 
@@ -166,6 +193,171 @@ class AuthService:
             token_record.revoked_at = datetime.now(UTC)
             self.session.commit()
 
+    # -- account system ---------------------------------------------------
+    @staticmethod
+    def _email_hash(email: str) -> str:
+        return hashlib.sha256(email.strip().casefold().encode()).hexdigest()
+
+    def _email_in_cooldown(self, email: str) -> bool:
+        cutoff = datetime.now(UTC) - timedelta(days=30)
+        rows = self.session.scalars(
+            select(User).where(User.deleted_email_hash == self._email_hash(email))
+        ).all()
+        return any(r.deleted_at is not None and self._as_utc(r.deleted_at) > cutoff for r in rows)
+
+    def _active_user(self, email: str) -> User | None:
+        user = self.session.scalar(select(User).where(User.email == email.strip().casefold()))
+        return user if user is not None and user.deleted_at is None else None
+
+    def _create_code(self, user: User, purpose: str, minutes: int) -> str:
+        now = datetime.now(UTC)
+        self.session.execute(
+            update(AccountToken)
+            .where(
+                AccountToken.user_id == user.id,
+                AccountToken.purpose == purpose,
+                AccountToken.used_at.is_(None),
+            )
+            .values(used_at=now)
+        )
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        self.session.add(
+            AccountToken(
+                user_id=user.id,
+                purpose=purpose,
+                code_hash=hashlib.sha256(f"{purpose}:{user.id}:{code}".encode()).hexdigest(),
+                expires_at=now + timedelta(minutes=minutes),
+            )
+        )
+        return code
+
+    def _request_code(self, email: str, purpose: str, minutes: int) -> None:
+        """Anti-enumeration: silently no-op for unknown/deleted accounts."""
+        user = self._active_user(email)
+        if user is None:
+            return
+        if purpose == "verify_email" and user.email_verified_at is not None:
+            return
+        code = self._create_code(user, purpose, minutes)
+        self.session.commit()
+        self.email_sender.send_code(email=user.email, purpose=purpose, code=code)
+
+    def request_email_verification(self, email: str) -> None:
+        self._request_code(email, "verify_email", self.settings.email_verify_code_minutes)
+
+    def request_password_reset(self, email: str) -> None:
+        self._request_code(email, "password_reset", self.settings.password_reset_token_minutes)
+
+    def _consume_code(self, email: str, purpose: str, code: str) -> User:
+        user = self._active_user(email)
+        token = None
+        if user is not None:
+            token = self.session.scalar(
+                select(AccountToken)
+                .where(
+                    AccountToken.user_id == user.id,
+                    AccountToken.purpose == purpose,
+                    AccountToken.used_at.is_(None),
+                )
+                .order_by(AccountToken.created_at.desc())
+            )
+        now = datetime.now(UTC)
+        valid = (
+            user is not None
+            and token is not None
+            and self._as_utc(token.expires_at) > now
+            and token.attempts < self.settings.account_code_max_attempts
+            and secrets.compare_digest(
+                token.code_hash,
+                hashlib.sha256(f"{purpose}:{user.id}:{code}".encode()).hexdigest(),
+            )
+        )
+        if not valid:
+            if token is not None and self._as_utc(token.expires_at) > now:
+                token.attempts += 1
+                if token.attempts >= self.settings.account_code_max_attempts:
+                    token.used_at = now
+                self.session.commit()
+            raise APIError(400, "invalid_code", "Code is invalid or expired")
+        token.used_at = now
+        return user
+
+    def confirm_email_verification(self, email: str, code: str) -> None:
+        user = self._consume_code(email, "verify_email", code)
+        user.email_verified_at = datetime.now(UTC)
+        self.session.commit()
+
+    def _revoke_all_sessions(self, user: User) -> None:
+        user.token_version = (user.token_version or 0) + 1
+        self.session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=datetime.now(UTC))
+        )
+
+    def reset_password(self, email: str, token: str, new_password: str) -> None:
+        user = self._consume_code(email, "password_reset", token)
+        user.password_hash = hash_password(new_password)
+        self._revoke_all_sessions(user)
+        self.session.commit()
+
+    def change_password(
+        self, user: User, current_password: str, new_password: str
+    ) -> IssuedTokenPair:
+        if not verify_password(current_password, user.password_hash):
+            raise APIError(401, "invalid_password", "Current password is incorrect")
+        user.password_hash = hash_password(new_password)
+        self._revoke_all_sessions(user)
+        tokens = self._issue_session(user)
+        self.session.commit()
+        return tokens
+
+    def delete_account(self, user: User, password: str) -> None:
+        """Soft-delete + immediate private-data purge.
+
+        Shared couple data follows the existing unlink rule: couple is
+        unlinked with 30-day retention, then couples/purge.py deletes it.
+        Partner therefore sees unpaired state immediately. Email is
+        released only after a 30-day cooldown (deleted_email_hash).
+        """
+        if not verify_password(password, user.password_hash):
+            raise APIError(401, "invalid_password", "Password is incorrect")
+        now = datetime.now(UTC)
+        membership = self.session.get(CoupleMember, user.id)
+        if membership is not None:
+            couple = self.session.get(Couple, membership.couple_id)
+            if couple is not None and couple.unlinked_at is None:
+                couple.unlinked_at = now
+                couple.retention_expires_at = now + timedelta(days=30)
+            self.session.execute(
+                delete(CoupleMember).where(CoupleMember.couple_id == membership.couple_id)
+            )
+        for model, column in (
+            (Diary, Diary.user_id),
+            (PrivateVentSession, PrivateVentSession.user_id),
+            (PrivateVentAudioAttempt, PrivateVentAudioAttempt.user_id),
+            (AssistantMessage, AssistantMessage.user_id),
+            (AssistantEpisode, AssistantEpisode.user_id),
+            (UserPrivateMemory, UserPrivateMemory.user_id),
+            (ConflictAnalysis, ConflictAnalysis.requester_user_id),
+            (CoupleInvitation, CoupleInvitation.inviter_user_id),
+            (DollLightState, DollLightState.user_id),
+            (DollBinding, DollBinding.user_id),
+            (DollMissEvent, DollMissEvent.sender_user_id),
+            (AccountToken, AccountToken.user_id),
+            (RefreshToken, RefreshToken.user_id),
+        ):
+            self.session.execute(delete(model).where(column == user.id))
+        user.deleted_email_hash = self._email_hash(user.email)
+        user.email = f"deleted-{user.id}@deleted.invalid"
+        user.nickname = "已注销用户"
+        user.avatar_object_key = None
+        user.gender = None
+        user.password_hash = hash_password(secrets.token_urlsafe(32))
+        user.deleted_at = now
+        user.token_version = (user.token_version or 0) + 1
+        self.session.commit()
+
     def _grace_pair(
         self, token_record: RefreshToken, user: User, now: datetime
     ) -> IssuedTokenPair | None:
@@ -192,6 +384,7 @@ class AuthService:
             refresh_jti=successor.jti,
             refresh_expires_at=self._as_utc(successor.expires_at),
             now=now,
+            token_version=user.token_version or 0,
         )
 
     def _issue_session(
@@ -200,7 +393,9 @@ class AuthService:
         *,
         family_id: str | None = None,
     ) -> IssuedTokenPair:
-        tokens = issue_token_pair(self.settings, user.id, family_id=family_id)
+        tokens = issue_token_pair(
+            self.settings, user.id, family_id=family_id, token_version=user.token_version or 0
+        )
         self.session.add(
             RefreshToken(
                 jti=tokens.refresh_jti,

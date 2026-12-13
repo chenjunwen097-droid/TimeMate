@@ -15,6 +15,7 @@ export interface AuthUser {
   avatar_key: AvatarKey;
   avatar_url?: string | null;
   gender: Gender | null;
+  email_verified?: boolean;
   created_at: string;
 }
 
