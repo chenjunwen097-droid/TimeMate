@@ -16,6 +16,7 @@ import {
   sessionFromAuthResponse,
 } from './authClient';
 import { clearMessageCaches } from '@/messages/messageCache';
+import { removePushRegistration } from '@/push/pushRegistration';
 
 import { authSessionStorage } from './tokenStorage';
 import { AuthResponse, AuthSession, AuthUser, ProfileChanges } from './types';
@@ -208,6 +209,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const currentSession = sessionRef.current;
     try {
       if (currentSession) {
+        // Detach this phone from the account's pushes before tokens go.
+        await removePushRegistration(
+          async <T,>(path: string, init?: RequestInit): Promise<T> => {
+            const result = await requestWithAuth<T>(
+              path,
+              currentSession,
+              init ?? {},
+              refreshSingleFlight,
+            );
+            return result.data;
+          },
+        );
         await authApi.logout(currentSession.accessToken, currentSession.refreshToken);
       }
     } finally {
@@ -223,7 +236,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         setStatus('anonymous');
       }
     }
-  }, [commitSession]);
+  }, [commitSession, refreshSingleFlight]);
 
   const updateProfile = useCallback(
     async (changes: ProfileChanges) => {
