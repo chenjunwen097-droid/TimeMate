@@ -155,47 +155,172 @@ export function buildRoomWebSocketUrl(coupleId: string): string {
   return `${wsOrigin}/api/v1/room/live/${encodeURIComponent(coupleId)}`;
 }
 
+export interface RoomSocketLike {
+  addEventListener: (
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: { data?: string }) => void,
+  ) => void;
+  send?: (data: string) => void;
+  close: () => void;
+  readyState?: number;
+  // Legacy property handlers (real WebSocket also supports addEventListener).
+  onopen?: (() => void) | null;
+  onmessage?: ((event: { data?: string }) => void) | null;
+}
+
+export interface RoomLiveSocketOptions {
+  socketFactory?: (
+    url: string,
+    protocols?: string | string[],
+  ) => RoomSocketLike;
+  heartbeatIntervalMs?: number;
+  pongTimeoutMs?: number;
+  reconnectDelayMs?: number;
+  maxReconnectDelayMs?: number;
+}
+
+/**
+ * I13: room WS with heartbeat probe + reconnect. Subprotocol must be
+ * `access-token.<token>` (backend realtime/auth.py); the old `bearer.`
+ * prefix never authenticated.
+ */
 export function connectRoomLiveSocket(
   coupleId: string,
   accessToken: string,
   onEvent: (event: RoomRealtimeEvent) => void,
+  options: RoomLiveSocketOptions = {},
 ): () => void {
-  if (typeof WebSocket === 'undefined') {
+  const {
+    heartbeatIntervalMs = 25_000,
+    pongTimeoutMs = 10_000,
+    reconnectDelayMs = 1200,
+    maxReconnectDelayMs = 15_000,
+  } = options;
+  const socketFactory =
+    options.socketFactory ??
+    (typeof WebSocket !== 'undefined'
+      ? (url: string, protocols?: string | string[]) =>
+          new WebSocket(url, protocols) as unknown as RoomSocketLike
+      : null);
+  if (!socketFactory) {
     return () => undefined;
   }
-  const socket = new WebSocket(buildRoomWebSocketUrl(coupleId), [
-    'timemate',
-    `bearer.${accessToken}`,
-  ]);
 
+  let socket: RoomSocketLike | null = null;
+  let closed = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let pingTimer: ReturnType<typeof setInterval> | null = null;
-  socket.onopen = () => {
-    pingTimer = setInterval(() => {
-      if (socket.readyState === WebSocket.OPEN) {
-        socket.send('ping');
-      }
-    }, 25000);
+  let pongTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearHeartbeat = () => {
+    if (pingTimer) clearInterval(pingTimer);
+    if (pongTimer) clearTimeout(pongTimer);
+    pingTimer = null;
+    pongTimer = null;
   };
-  socket.onmessage = (messageEvent) => {
+
+  const scheduleReconnect = () => {
+    if (closed || reconnectTimer) return;
+    const delay = Math.min(
+      reconnectDelayMs * 2 ** reconnectAttempt,
+      maxReconnectDelayMs,
+    );
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  };
+
+  const connect = () => {
+    if (closed) return;
+    clearHeartbeat();
+    let active: RoomSocketLike;
     try {
-      const parsed = JSON.parse(String(messageEvent.data)) as RoomRealtimeEvent;
-      if (parsed && typeof parsed.type === 'string' && parsed.type.startsWith('room.')) {
-        onEvent(parsed);
-      }
+      active = socketFactory(buildRoomWebSocketUrl(coupleId), [
+        'timemate',
+        `access-token.${accessToken}`,
+      ]);
     } catch {
-      // Ignore non-JSON or pong frames
+      scheduleReconnect();
+      return;
+    }
+    socket = active;
+    const onOpen = () => {
+      if (closed || socket !== active) return;
+      reconnectAttempt = 0;
+      clearHeartbeat();
+      if (typeof active.send === 'function' && heartbeatIntervalMs > 0) {
+        pingTimer = setInterval(() => {
+          if (closed || socket !== active) return;
+          try {
+            active.send?.('ping');
+          } catch {
+            active.close();
+            return;
+          }
+          if (pongTimer) clearTimeout(pongTimer);
+          pongTimer = setTimeout(() => {
+            pongTimer = null;
+            if (!closed && socket === active) active.close();
+          }, pongTimeoutMs);
+        }, heartbeatIntervalMs);
+      }
+    };
+    const onMessage = (messageEvent: { data?: string }) => {
+      if (pongTimer) {
+        clearTimeout(pongTimer);
+        pongTimer = null;
+      }
+      try {
+        const parsed = JSON.parse(
+          String(messageEvent.data),
+        ) as RoomRealtimeEvent;
+        if (
+          parsed &&
+          typeof parsed.type === 'string' &&
+          parsed.type.startsWith('room.')
+        ) {
+          onEvent(parsed);
+        }
+      } catch {
+        // Ignore non-JSON or pong frames
+      }
+    };
+    const onClose = () => {
+      if (socket !== active) return;
+      clearHeartbeat();
+      socket = null;
+      scheduleReconnect();
+    };
+    if (typeof active.addEventListener === 'function') {
+      active.addEventListener('open', onOpen);
+      active.addEventListener('message', onMessage);
+      active.addEventListener('error', () => {
+        if (socket === active && !closed) active.close();
+      });
+      active.addEventListener('close', onClose);
+    } else {
+      active.onopen = onOpen;
+      active.onmessage = onMessage;
     }
   };
+
+  connect();
 
   return () => {
-    if (pingTimer) {
-      clearInterval(pingTimer);
-      pingTimer = null;
+    closed = true;
+    clearHeartbeat();
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
     }
     try {
-      socket.close();
+      socket?.close();
     } catch {
       // Ignore already closed socket
     }
+    socket = null;
   };
 }
