@@ -221,9 +221,7 @@ def run_verified_json[TModel: BaseModel](
     conversation = list(messages)
     last_error = "Output failed verification"
     # Repair round shares the same total deadline as the first attempt.
-    deadline_at = time.monotonic() + max(
-        0.1, router.settings.ai_total_deadline_seconds
-    )
+    deadline_at = time.monotonic() + max(0.1, router.settings.ai_total_deadline_seconds)
 
     for attempt in range(max_repairs + 1):
         if time.monotonic() >= deadline_at:

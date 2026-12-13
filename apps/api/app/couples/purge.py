@@ -74,9 +74,7 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def _expired_couple_ids(session: Session, now: datetime) -> list[str]:
-    couples = session.scalars(
-        select(Couple).where(Couple.unlinked_at.is_not(None))
-    ).all()
+    couples = session.scalars(select(Couple).where(Couple.unlinked_at.is_not(None))).all()
     expired: list[str] = []
     for couple in couples:
         deadline = couple.retention_expires_at
@@ -109,22 +107,16 @@ def _collect_object_keys(
 
 
 def _delete_rows(session: Session, couple_id: str, report: PurgeReport) -> None:
-    message_ids = list(
-        session.scalars(select(Message.id).where(Message.couple_id == couple_id))
-    )
+    message_ids = list(session.scalars(select(Message.id).where(Message.couple_id == couple_id)))
 
     def _run(label: str, statement) -> None:
         result = session.execute(statement)
-        report.rows_deleted[label] = report.rows_deleted.get(label, 0) + int(
-            result.rowcount or 0
-        )
+        report.rows_deleted[label] = report.rows_deleted.get(label, 0) + int(result.rowcount or 0)
 
     if message_ids:
         _run(
             "understanding_feedback",
-            delete(UnderstandingFeedback).where(
-                UnderstandingFeedback.message_id.in_(message_ids)
-            ),
+            delete(UnderstandingFeedback).where(UnderstandingFeedback.message_id.in_(message_ids)),
         )
         _run(
             "message_reads",
@@ -146,9 +138,7 @@ def _delete_rows(session: Session, couple_id: str, report: PurgeReport) -> None:
     )
     _run(
         "relationship_evaluations",
-        delete(RelationshipEvaluation).where(
-            RelationshipEvaluation.couple_id == couple_id
-        ),
+        delete(RelationshipEvaluation).where(RelationshipEvaluation.couple_id == couple_id),
     )
     _run(
         "doll_miss_events",

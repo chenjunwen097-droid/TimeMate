@@ -296,10 +296,7 @@ def test_batch_read_marks_many_once_and_ignores_own_and_unknown(
     alice = register(client, "alice@example.com")
     bob = register(client, "bob@example.com")
     pair_users(client, alice, bob)
-    ids = [
-        send_message(client, alice, f"消息{i}", f"batch-read-{i:04d}")["id"]
-        for i in range(5)
-    ]
+    ids = [send_message(client, alice, f"消息{i}", f"batch-read-{i:04d}")["id"] for i in range(5)]
     own = send_message(client, bob, "我自己的", "batch-read-own1")["id"]
 
     response = client.post(

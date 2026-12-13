@@ -20,9 +20,7 @@ router = APIRouter(prefix="/couples", tags=["couples"])
 def _couple_response(current: CurrentCouple, media_storage=None) -> CoupleResponse:
     avatar_url = (
         media_storage.create_download_url(object_key=current.partner.avatar_object_key)
-        if is_avatar_key(
-            getattr(current.partner, "avatar_object_key", None), current.partner.id
-        )
+        if is_avatar_key(getattr(current.partner, "avatar_object_key", None), current.partner.id)
         and media_storage is not None
         else None
     )

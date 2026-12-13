@@ -37,9 +37,7 @@ def _is_safe_key(object_key: Any) -> bool:
 
 def _under(object_key: Any, prefix: str) -> bool:
     return (
-        _is_safe_key(object_key)
-        and object_key.startswith(prefix)
-        and len(object_key) > len(prefix)
+        _is_safe_key(object_key) and object_key.startswith(prefix) and len(object_key) > len(prefix)
     )
 
 
@@ -104,9 +102,7 @@ def sanitize_client_message_metadata(
     raw = metadata or {}
     cleaned: dict[str, Any] = {}
     if "object_key" in raw:
-        cleaned["object_key"] = require_couple_shared_media_key(
-            raw.get("object_key"), couple_id
-        )
+        cleaned["object_key"] = require_couple_shared_media_key(raw.get("object_key"), couple_id)
     for key, max_length in _CLIENT_METADATA_STR.items():
         value = raw.get(key)
         if isinstance(value, str) and value and len(value) <= max_length:

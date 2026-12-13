@@ -95,9 +95,7 @@ def test_reply_preview_of_recalled_message_has_no_body(
         json={"content": "收到", "reply_to_id": sent.json()["id"]},
     )
     assert reply.status_code == 201
-    recalled = client.delete(
-        f"/api/v1/messages/{sent.json()['id']}", headers=_headers(alice)
-    )
+    recalled = client.delete(f"/api/v1/messages/{sent.json()['id']}", headers=_headers(alice))
     assert recalled.status_code == 204
 
     listing = client.get("/api/v1/messages", headers=_headers(bob))

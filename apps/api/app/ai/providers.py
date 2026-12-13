@@ -209,9 +209,7 @@ class AIProviderRouter:
                 continue
 
         if last_error is None:
-            last_error = AICallError(
-                "AI total deadline exceeded", provider="none", retryable=True
-            )
+            last_error = AICallError("AI total deadline exceeded", provider="none", retryable=True)
         raise last_error
 
     def stream_chat(

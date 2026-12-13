@@ -71,9 +71,7 @@ def test_message_rejects_foreign_and_private_object_keys(
     bob = _register(client, "bob-b1@example.com")
     couple_id = _pair(client, alice, bob)
 
-    foreign = _send_image(
-        client, alice, "b1-foreign-0001", "shared-media/other-couple/secret.jpg"
-    )
+    foreign = _send_image(client, alice, "b1-foreign-0001", "shared-media/other-couple/secret.jpg")
     assert foreign.status_code == 422
     assert foreign.json()["error"]["code"] == "invalid_object_key"
 
@@ -90,9 +88,7 @@ def test_message_rejects_foreign_and_private_object_keys(
     )
     assert traversal.status_code == 422
 
-    own = _send_image(
-        client, alice, "b1-own-000001", f"shared-media/{couple_id}/photo.jpg"
-    )
+    own = _send_image(client, alice, "b1-own-000001", f"shared-media/{couple_id}/photo.jpg")
     assert own.status_code == 201
     assert own.json()["metadata"]["url"].endswith(f"shared-media/{couple_id}/photo.jpg")
     assert "object_key" not in own.json()["metadata"]

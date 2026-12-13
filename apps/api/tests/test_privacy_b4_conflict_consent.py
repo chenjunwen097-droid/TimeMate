@@ -57,9 +57,7 @@ def test_conflict_analysis_rejected_without_mutual_consent(
             assert sent.status_code == 201
 
     # Neither consented.
-    rejected = client.post(
-        "/api/v1/monitoring/conflict-analyses", headers=_headers(alice), json={}
-    )
+    rejected = client.post("/api/v1/monitoring/conflict-analyses", headers=_headers(alice), json={})
     assert rejected.status_code == 403
     assert rejected.json()["error"]["code"] == "monitoring_consent_required"
 
@@ -77,8 +75,6 @@ def test_conflict_analysis_rejected_without_mutual_consent(
     # Both consented: request proceeds (evidence-gap response is fine here,
     # pre-consent messages must not be analyzed).
     _consent(client, bob)
-    allowed = client.post(
-        "/api/v1/monitoring/conflict-analyses", headers=_headers(alice), json={}
-    )
+    allowed = client.post("/api/v1/monitoring/conflict-analyses", headers=_headers(alice), json={})
     assert allowed.status_code == 200
     assert allowed.json()["sufficient_evidence"] is False

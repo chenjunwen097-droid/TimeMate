@@ -67,9 +67,7 @@ def _message_response(
     metadata.pop("memory_body", None)
     metadata.pop("caption", None)
     metadata.pop("url", None)
-    if media_storage is not None and is_couple_shared_media_key(
-        object_key, message.couple_id
-    ):
+    if media_storage is not None and is_couple_shared_media_key(object_key, message.couple_id):
         metadata["url"] = media_storage.create_download_url(object_key=object_key)
     return MessageResponse(
         id=message.id,

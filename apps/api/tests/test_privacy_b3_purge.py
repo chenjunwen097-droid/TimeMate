@@ -93,9 +93,7 @@ def test_unlink_retention_expiry_purges_db_and_objects_idempotently(
     print_key = f"room-prints/{couple_id}/print.jpg"
     negative_key = "room-negatives/0123456789abcdef01234567.webp"
     other_key = "shared-media/other-couple/keep.jpg"
-    storage = _FakeObjectStorage(
-        {image_key, orphan_key, print_key, negative_key, other_key}
-    )
+    storage = _FakeObjectStorage({image_key, orphan_key, print_key, negative_key, other_key})
     client.app.state.media_storage = storage
 
     sent = client.post(
@@ -147,9 +145,7 @@ def test_unlink_retention_expiry_purges_db_and_objects_idempotently(
                     expires_at=now + timedelta(days=30),
                 ),
                 DollMissEvent(sender_user_id=alice_id, couple_id=couple_id),
-                AssistantEpisode(
-                    user_id=alice_id, anchor_message_id=sent.json()["id"]
-                ),
+                AssistantEpisode(user_id=alice_id, anchor_message_id=sent.json()["id"]),
                 Diary(user_id=alice_id, entry_date="2026-12-13", content="私人日记"),
                 PrivateVentSession(
                     user_id=alice_id,
@@ -171,18 +167,14 @@ def test_unlink_retention_expiry_purges_db_and_objects_idempotently(
     assert unlinked.status_code == 204
 
     # Not yet expired: purge is a no-op.
-    early = purge_expired_couples(
-        session_factory=session_factory, storage=storage, now=now
-    )
+    early = purge_expired_couples(session_factory=session_factory, storage=storage, now=now)
     assert early.couples_purged == 0
     with session_factory() as session:
         assert session.get(Couple, couple_id) is not None
 
     # Simulate 31 days passing.
     later = now + timedelta(days=31)
-    report = purge_expired_couples(
-        session_factory=session_factory, storage=storage, now=later
-    )
+    report = purge_expired_couples(session_factory=session_factory, storage=storage, now=later)
     assert report.couples_purged == 1
     assert report.object_delete_failures == 0
     assert storage.objects == {other_key}
@@ -206,9 +198,7 @@ def test_unlink_retention_expiry_purges_db_and_objects_idempotently(
         assert episode.anchor_message_id is None
 
     # Idempotent second run.
-    again = purge_expired_couples(
-        session_factory=session_factory, storage=storage, now=later
-    )
+    again = purge_expired_couples(session_factory=session_factory, storage=storage, now=later)
     assert again.couples_purged == 0
     assert again.objects_deleted == 0
 
@@ -236,9 +226,7 @@ def test_purge_object_failure_keeps_couple_for_retry(
     assert client.delete("/api/v1/couples/me", headers=_headers(alice)).status_code == 204
 
     later = datetime.now(UTC) + timedelta(days=31)
-    report = purge_expired_couples(
-        session_factory=session_factory, storage=storage, now=later
-    )
+    report = purge_expired_couples(session_factory=session_factory, storage=storage, now=later)
     assert report.couples_purged == 0
     assert report.object_delete_failures >= 1
     with session_factory() as session:
@@ -246,9 +234,7 @@ def test_purge_object_failure_keeps_couple_for_retry(
         assert _count(session, Message) == 1
 
     storage.fail_keys = set()
-    retry = purge_expired_couples(
-        session_factory=session_factory, storage=storage, now=later
-    )
+    retry = purge_expired_couples(session_factory=session_factory, storage=storage, now=later)
     assert retry.couples_purged == 1
     assert storage.objects == set()
 
@@ -298,18 +284,14 @@ def test_private_vent_delete_removes_attempt_transcript_and_audio(
 
     # Storage failure: nothing is deleted, user can retry.
     storage.fail_keys = {audio_key}
-    failed = client.delete(
-        f"/api/v1/private-vents/{reflection_id}", headers=_headers(alice)
-    )
+    failed = client.delete(f"/api/v1/private-vents/{reflection_id}", headers=_headers(alice))
     assert failed.status_code == 502
     with session_factory() as session:
         assert _count(session, PrivateVentSession) == 1
         assert _count(session, PrivateVentAudioAttempt) == 1
 
     storage.fail_keys = set()
-    deleted = client.delete(
-        f"/api/v1/private-vents/{reflection_id}", headers=_headers(alice)
-    )
+    deleted = client.delete(f"/api/v1/private-vents/{reflection_id}", headers=_headers(alice))
     assert deleted.status_code == 204
     assert storage.objects == set()
     with session_factory() as session:
@@ -318,9 +300,9 @@ def test_private_vent_delete_removes_attempt_transcript_and_audio(
 
 
 def test_compose_prod_defines_periodic_jobs_service() -> None:
-    compose = (
-        Path(__file__).resolve().parents[3] / "compose.prod.yaml"
-    ).read_text(encoding="utf-8")
+    compose = (Path(__file__).resolve().parents[3] / "compose.prod.yaml").read_text(
+        encoding="utf-8"
+    )
     assert "\n  jobs:\n" in compose
     assert "app.jobs" in compose
     assert "--job" in compose

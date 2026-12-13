@@ -86,9 +86,7 @@ class StatusCardService:
         if payload.photo_object_key is not None and not is_couple_shared_media_key(
             payload.photo_object_key, membership.couple_id
         ):
-            raise APIError(
-                422, "invalid_object_key", "Object key is not valid for this couple"
-            )
+            raise APIError(422, "invalid_object_key", "Object key is not valid for this couple")
         now = self._now()
         card = StatusCard(
             couple_id=membership.couple_id,
