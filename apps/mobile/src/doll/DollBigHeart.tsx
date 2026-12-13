@@ -5,8 +5,10 @@
  * 说明书）：统一呼吸周期 4s、统一下限 0.15、亮度只由滑条控制；
  * 大爱心与 8 灯点、首页胶囊共用同一呼吸时钟——本组件不自建时钟，
  * breath/missProgress/brightness 都是页面传进来的同一 shared value。
- * 例外：守夜全黑无光只留渐变轮廓；想念双脉是事件波形不参与同步
- * 呼吸（0.9s 双脉+保持至 6s+6–8s 融回共 8s 整）；待配对参与同步呼吸。
+ * 例外：守夜全黑无光只留渐变轮廓；想念双脉是事件波形，呼吸
+ * 打底加双脉叠加（Williams 拍板，仅 App 预览，固件协议不变：
+ * 同步呼吸时钟继续推进不重置，0.9s 双脉叠在压缩呼吸之上、保持
+ * 至 6s、6–8s 振幅展开融回原状态共 8s 整）；待配对参与同步呼吸。
  *
  * 形态（光晕修复批方案 A）：心体是预烘焙 alpha 羽化资产
  * （assets/doll/heart-feathered.png，RGB 恒定白、alpha 距离场
@@ -141,30 +143,61 @@ export function dollHeartGlowScaleAt(gain: number): number {
  * 想念事件波形（说明书，总时长 8s 整）：0–300ms 第一次脉亮、
  * 300–550ms 回落、550–900ms 第二次脉亮、900ms–6s 常量保持
  * 0.45、6–8s 缓慢融回下限，8s 到点由调用方切回原状态且不再
- * 叠加交叉淡出。大爱心主显示与想念卡灯点共用，不参与同步呼吸。
+ * 叠加交叉淡出。大爱心主显示与想念卡灯点共用。
+ *
+ * 不带 breath01 = 上述纯双脉波形（说明书/固件口径，不变）。
+ * 带 breath01 = App 预览「呼吸打底加双脉叠加」（Williams 拍板）：
+ * 全站同步呼吸时钟不重置、相位继续推进；呼吸增益先压缩打底
+ * （保持段振幅 55%，脉间谷值最高约 0.62，保证任意呼吸相位下
+ * 双峰 ≥0.91 仍可辨识为事件），双脉以 screen 方式叠加其上；
+ * 6–8s 压缩逐步释放、振幅展开融回，事件起止增益都精确等于
+ * 当时呼吸增益，切回原状态相位连续、无跳亮跳暗。
  */
-export function missPulseGainAt(elapsedMs: number): number {
+export function missPulseGainAt(
+  elapsedMs: number,
+  breath01?: number,
+): number {
   'worklet';
-  if (elapsedMs <= 0) return DOLL_UNIFIED_BREATH_FLOOR;
-  if (elapsedMs >= DOLL_MISS_EVENT_DURATION_MS) {
-    return DOLL_UNIFIED_BREATH_FLOOR;
-  }
   let pulse = 0;
-  if (elapsedMs < 300) {
+  if (elapsedMs > 0 && elapsedMs < 300) {
     pulse = Math.sin((elapsedMs / 300) * Math.PI);
   } else if (elapsedMs >= 550 && elapsedMs < 900) {
     pulse = Math.sin(((elapsedMs - 550) / 350) * Math.PI);
   }
-  let sustain = 0.45;
-  if (elapsedMs > 6000) {
-    const fade = (elapsedMs - 6000) / 2000;
-    sustain = 0.45 + (DOLL_UNIFIED_BREATH_FLOOR - 0.45) * fade;
+  if (breath01 === undefined) {
+    if (elapsedMs <= 0) return DOLL_UNIFIED_BREATH_FLOOR;
+    if (elapsedMs >= DOLL_MISS_EVENT_DURATION_MS) {
+      return DOLL_UNIFIED_BREATH_FLOOR;
+    }
+    let sustain = 0.45;
+    if (elapsedMs > 6000) {
+      const fade = (elapsedMs - 6000) / 2000;
+      sustain = 0.45 + (DOLL_UNIFIED_BREATH_FLOOR - 0.45) * fade;
+    }
+    return Math.max(sustain, pulse);
   }
-  return Math.max(sustain, pulse);
+  const base = breathGainAt(breath01);
+  if (elapsedMs <= 0 || elapsedMs >= DOLL_MISS_EVENT_DURATION_MS) {
+    return base;
+  }
+  // 呼吸振幅压缩系数：进事件 300ms 内 1→0.55（与首脉同窗，
+  // 起点增益等于呼吸增益不跳变），保持段恒 0.55，6–8s 融回
+  // 0.55→1，终点精确回到全幅呼吸增益。
+  let compression = 0.55;
+  if (elapsedMs < 300) {
+    compression = 1 + (0.55 - 1) * (elapsedMs / 300);
+  } else if (elapsedMs > 6000) {
+    compression = 0.55 + (1 - 0.55) * ((elapsedMs - 6000) / 2000);
+  }
+  const breathingBase =
+    DOLL_UNIFIED_BREATH_FLOOR +
+    (base - DOLL_UNIFIED_BREATH_FLOOR) * compression;
+  // 双脉 screen 叠加：峰值推向近满亮，谷值只剩压缩呼吸打底。
+  return 1 - (1 - breathingBase) * (1 - 0.9 * pulse);
 }
 
 /**
- * 大爱心增益：守夜恒 0（全黑）；想念走双脉事件波形
+ * 大爱心增益：守夜恒 0（全黑）；想念走呼吸打底加双脉叠加
  * （missProgress01 < 0 表示事件未进行，静态预览）；其余（含
  * 待配对/失联/入睡）走统一呼吸，范围差异另由光晕范围表达。
  */
@@ -184,7 +217,10 @@ export function dollHeartGainAt(
   if (state === 'dnd') return 0;
   if (state === 'miss') {
     if (missProgress01 < 0) return 0.55;
-    return missPulseGainAt(missProgress01 * DOLL_MISS_EVENT_DURATION_MS);
+    return missPulseGainAt(
+      missProgress01 * DOLL_MISS_EVENT_DURATION_MS,
+      breath01,
+    );
   }
   if (state === 'sleep') {
     // 入睡余烬（2026-12-12：删心内三点）：同一呼吸时钟同相位，
