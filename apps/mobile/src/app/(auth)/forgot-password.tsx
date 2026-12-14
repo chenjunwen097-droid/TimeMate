@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -15,6 +15,11 @@ import { useTheme } from '@/theme/ThemeContext';
 
 export default function ForgotPasswordScreen() {
   const { colors: themeColors } = useTheme();
+  const params = useLocalSearchParams<{ next?: string }>();
+  const loginPath =
+    typeof params.next === 'string'
+      ? `/login?next=${encodeURIComponent(params.next)}`
+      : '/login';
   const shared = useSharedStyles();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
   const [step, setStep] = useState<'email' | 'reset' | 'done'>('email');
@@ -65,8 +70,8 @@ export default function ForgotPasswordScreen() {
 
   return (
     <Screen silkBackdrop>
-      <PageHeader title="找回密码" onBack={() => router.replace('/login')} />
-      <GlassCard variant="primary" style={styles.card}>
+      <PageHeader title="找回密码" onBack={() => router.replace(loginPath as never)} />
+      <GlassCard variant="primary" level={2} style={styles.card}>
         {step === 'email' ? (
           <>
             <Text style={styles.body}>
@@ -142,7 +147,7 @@ export default function ForgotPasswordScreen() {
         ) : (
           <>
             <Text style={styles.body}>密码已重置，请用新密码登录。</Text>
-            <PrimaryButton label="去登录" onPress={() => router.replace('/login')} />
+            <PrimaryButton label="去登录" onPress={() => router.replace(loginPath as never)} />
           </>
         )}
       </GlassCard>

@@ -18,6 +18,8 @@ import {
 import { clearMessageCaches } from '@/messages/messageCache';
 import { removePushRegistration } from '@/push/pushRegistration';
 
+import { resolvePostLoginRedirect } from '@/utils/postLoginRedirect';
+
 import { authSessionStorage } from './tokenStorage';
 import { AuthResponse, AuthSession, AuthUser, ProfileChanges } from './types';
 
@@ -33,6 +35,9 @@ interface AuthContextValue {
   getAccessToken: () => string | null;
   guestMode: boolean;
   enterGuestMode: () => void;
+  /** 登录成功后落点（白名单校验后），守卫重定向用。 */
+  postLoginRedirect: string;
+  setPostLoginRedirect: (next: unknown) => void;
   login: (email: string, password: string) => Promise<void>;
   register: (nickname: string, email: string, password: string) => Promise<void>;
   updateProfile: (changes: ProfileChanges) => Promise<AuthUser>;
@@ -50,7 +55,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [session, setSession] = useState<AuthSession | null>(null);
-  const [guestMode, setGuestMode] = useState(false);
+  // 未登录冷启动直接进访客首页；登录成功后 guestMode 关闭，退出/注销后回到访客态。
+  const [guestMode, setGuestMode] = useState(true);
+  const [postLoginRedirect, setPostLoginRedirectState] = useState('/profile');
+  const setPostLoginRedirect = useCallback((next: unknown) => {
+    setPostLoginRedirectState(resolvePostLoginRedirect(next));
+  }, []);
   const sessionRef = useRef<AuthSession | null>(null);
   const refreshInFlightRef = useRef<Promise<AuthSession> | null>(null);
 
@@ -234,7 +244,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         // Local state still needs to be cleared even if secure storage is unavailable.
       } finally {
         clearMessageCaches();
-        setGuestMode(false);
+        setGuestMode(true);
         commitSession(null);
         setUser(null);
         setStatus('anonymous');
@@ -289,7 +299,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // Local state still cleared below.
     }
     clearMessageCaches();
-    setGuestMode(false);
+    setGuestMode(true);
     commitSession(null);
     setUser(null);
     setStatus('anonymous');
@@ -342,6 +352,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       getAccessToken,
       guestMode,
       enterGuestMode,
+      postLoginRedirect,
+      setPostLoginRedirect,
       login,
       register,
       updateProfile,
@@ -359,6 +371,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       getAccessToken,
       guestMode,
       enterGuestMode,
+      postLoginRedirect,
+      setPostLoginRedirect,
       login,
       register,
       updateProfile,

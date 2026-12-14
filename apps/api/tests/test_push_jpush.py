@@ -334,17 +334,6 @@ def test_no_push_when_recipient_has_no_device(push_runtime) -> None:
     assert fake.sent == []
 
 
-def test_private_vent_never_triggers_push(push_runtime) -> None:
-    """Private Vent is self-only: its router must not import the push layer."""
-    from pathlib import Path
-
-    router = (Path(__file__).resolve().parents[1] / "app" / "private_vent" / "router.py").read_text(
-        encoding="utf-8"
-    )
-    assert "app.push" not in router
-    assert "notify_partner" not in router
-
-
 def test_push_service_skips_online_recipient(
     auth_runtime: tuple[TestClient, sessionmaker[Session]],
 ) -> None:

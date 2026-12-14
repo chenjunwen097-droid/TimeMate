@@ -309,7 +309,7 @@ export function MessagesScreenView({
                       近期沟通平稳，麦麦正在安静守护你们的授权对话。
                     </Text>
                     <View style={styles.reassuranceRow}>
-                      {['每 5 轮轻度感知', '不读私密吐槽', '不回溯历史'].map((tag) => (
+                      {['每 5 轮轻度感知', '不读麦麦私聊', '不回溯历史'].map((tag) => (
                         <View key={tag} style={styles.reassurancePill}>
                           <Text style={styles.reassuranceText}>{tag}</Text>
                         </View>
@@ -441,7 +441,7 @@ export default function MessagesScreen() {
   const { request, accessToken, user } = useAuth();
   const { couple } = useCouple();
   const isPaired = Boolean(couple);
-  const { composerDraft, mamaiMessages, mamaiUnread, markMaMaiRead } =
+  const { composerDraft, mamaiUnread, markMaMaiRead } =
     usePrototype();
   const [partnerSummary, setPartnerSummary] = useState<ChatSummary>({
     latest: null,
@@ -553,15 +553,13 @@ export default function MessagesScreen() {
     }, [couple, isPaired, liveTransport, mamaiTransport, request, user]),
   );
 
-  const effectiveMaMaiLatest = accessToken
-    ? hasLoadedLiveMaMai
-      ? liveMaMaiLatest
-      : null
-    : mamaiMessages[mamaiMessages.length - 1] ?? null;
+  const effectiveMaMaiLatest =
+    accessToken && hasLoadedLiveMaMai ? liveMaMaiLatest : null;
 
-  const effectiveMaMaiUnread = accessToken
-    ? liveMaMaiLatest?.kind === 'systemCard' && mamaiUnread
-    : mamaiUnread;
+  const effectiveMaMaiUnread =
+    Boolean(accessToken) &&
+    liveMaMaiLatest?.kind === 'systemCard' &&
+    mamaiUnread;
 
   return (
     <MessagesScreenView
@@ -577,6 +575,10 @@ export default function MessagesScreen() {
       latestStateCard={latestStateCard}
       privateMemories={privateMemories}
       onOpenMaMai={() => {
+        if (!user) {
+          router.push('/login?next=/mamai' as Href);
+          return;
+        }
         markMaMaiRead();
         router.push('/mamai');
       }}

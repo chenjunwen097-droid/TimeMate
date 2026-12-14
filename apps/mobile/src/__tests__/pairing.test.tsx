@@ -216,7 +216,7 @@ describe('mobile Couple pairing', () => {
     expect(screen.queryByLabelText('邀请码')).toBeNull();
   });
 
-  it('syncs app brand mark, confirms returning to login, and lets unpaired users enter the app', async () => {
+  it('syncs app brand mark and offers no skip or back-to-login actions', async () => {
     const fetchMock = jest.fn(async (input: string) => {
       if (input.endsWith('/auth/me')) return jsonResponse(user);
       if (input.endsWith('/couples/me')) return apiError(404, 'couple_not_found');
@@ -228,13 +228,9 @@ describe('mobile Couple pairing', () => {
     const screen = await renderPairing(fetchMock);
 
     expect(await screen.findByLabelText('TimeMate 品牌图标')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('返回登录页'));
-    expect(screen.getByText('返回登录页？')).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText('取消'));
-    expect(router.replace).not.toHaveBeenCalled();
-
-    await fireEvent.press(screen.getByText('暂不配对，先进入 App'));
-    expect(router.replace).toHaveBeenCalledWith('/');
+    expect(screen.queryByLabelText('返回登录页')).toBeNull();
+    expect(screen.queryByText('暂不配对，先进入 App')).toBeNull();
+    expect(screen.getByLabelText('返回')).toBeTruthy();
   });
 
   it('shows only a back icon returning to Profile and hides onboarding skip actions when opened from Profile', async () => {

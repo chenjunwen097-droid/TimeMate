@@ -55,7 +55,7 @@ export default function AssetsScreen() {
         </Pressable>
       </View>
 
-      <GlassCard variant="secondary" style={styles.privateNote}>
+      <GlassCard variant="secondary" level={1} style={styles.privateNote}>
         <Ionicons name="lock-closed-outline" size={17} color={themeColors.amberAccentText} />
         <Text style={styles.privateText}>素材默认只对自己可见，只有你主动分享才会进入共同空间。</Text>
       </GlassCard>

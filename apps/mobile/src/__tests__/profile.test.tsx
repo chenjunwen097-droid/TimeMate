@@ -113,7 +113,7 @@ describe('Profile screen', () => {
     expect(mockLogout).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByLabelText('确认退出'));
     await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
-    expect(router.replace).toHaveBeenCalledWith('/login');
+    expect(router.replace).toHaveBeenCalledWith('/profile');
 
     mockCoupleValue = null;
     const unpairedScreen = await render(

@@ -12,7 +12,6 @@ from alembic.script import ScriptDirectory
 from app import models  # noqa: F401
 from app.ai.harness import (
     HarnessResponseGuidanceProvider,
-    HarnessTextAnalysisProvider,
     MaMaiHarness,
 )
 from app.ai.providers import AIProviderRouter
@@ -370,7 +369,7 @@ def test_mamai_endpoint_enforces_eight_turn_film_cooldown_and_layer4_injection(t
     engine.dispose()
 
 
-def test_private_vent_and_response_guidance_inject_rag_without_films(tmp_path) -> None:
+def test_response_guidance_injects_rag_without_films(tmp_path) -> None:
     db_path = tmp_path / "skills.db"
     engine = create_engine(
         f"sqlite+pysqlite:///{db_path}",
@@ -387,39 +386,20 @@ def test_private_vent_and_response_guidance_inject_rag_without_films(tmp_path) -
     def fake_skill_transport(request, _timeout: float) -> bytes:
         messages = json.loads(request.data.decode("utf-8"))["messages"]
         seen_calls.append(messages)
-        system_blob = "\n".join(msg["content"] for msg in messages if msg["role"] == "system")
-        if "Private Vent" in system_blob:
-            content = json.dumps(
-                {
-                    "analysis": {
-                        "surface_emotion": "心里有些委屈和落空",
-                        "triggering_event": "对方忙碌失联几小时后才简短回复",
-                        "possible_need": "希望能提前收到一点交代，让自己踏实一些",
-                        "desired_response": "希望被看见并约定下次提前打个招呼",
-                    },
-                    "drafts": {
-                        "emotion_only": "今天等久了一直没消息，我心里有点落空和委屈。",
-                        "need_minimal": "忙起来我理解的，下次连续忙前提前跟我说一声好吗？",
-                        "original": "placeholder",
-                    },
+        content = json.dumps(
+            {
+                "guidance": {
+                    "empathy": "听你这样说好像有点委屈，刚才忙着没顾上及时陪你真不好意思。",
+                    "listening": "我这会儿忙完啦，是不是刚才有哪里让你觉得孤单啦？",
+                    "action": "方便的话我们现在语音十分钟，我专心听你说说今天的事。",
                 },
-                ensure_ascii=False,
-            )
-        else:
-            content = json.dumps(
-                {
-                    "guidance": {
-                        "empathy": "听你这样说好像有点委屈，刚才忙着没顾上及时陪你真不好意思。",
-                        "listening": "我这会儿忙完啦，是不是刚才有哪里让你觉得孤单啦？",
-                        "action": "方便的话我们现在语音十分钟，我专心听你说说今天的事。",
-                    },
-                    "context": {
-                        "observations": ["伴侣发来“你忙吧不用管我”"],
-                        "guesses": ["可能因为等待时间较长而带着一点小委屈，这需要确认。"],
-                    },
+                "context": {
+                    "observations": ["伴侣发来“你忙吧不用管我”"],
+                    "guesses": ["可能因为等待时间较长而带着一点小委屈，这需要确认。"],
                 },
-                ensure_ascii=False,
-            )
+            },
+            ensure_ascii=False,
+        )
         return json.dumps({"choices": [{"message": {"content": content}}]}).encode("utf-8")
 
     settings = Settings(
@@ -434,7 +414,6 @@ def test_private_vent_and_response_guidance_inject_rag_without_films(tmp_path) -
     retriever = KnowledgeRetriever(session_factory=session_factory, router=router)
     harness = MaMaiHarness(settings, router=router, rag_retriever=retriever)
     app.state.ai_harness = harness
-    app.state.private_vent_provider = HarnessTextAnalysisProvider(harness)
     app.state.response_guidance_provider = HarnessResponseGuidanceProvider(harness)
 
     with TestClient(app) as client:
@@ -450,20 +429,13 @@ def test_private_vent_and_response_guidance_inject_rag_without_films(tmp_path) -
         assert partner_msg.status_code == 201
         msg_id = partner_msg.json()["id"]
 
-        vent = client.post(
-            "/api/v1/private-vents",
-            headers=_headers(alice),
-            json={"text": "他忙工作失联好几个小时只回刚忙完，我心里委屈又慌"},
-        )
-        assert vent.status_code == 201
-
         guidance = client.post(
             f"/api/v1/messages/{msg_id}/response-guidance",
             headers=_headers(alice),
         )
         assert guidance.status_code == 200
 
-    assert len(seen_calls) == 2
+    assert len(seen_calls) == 1
     for req_messages in seen_calls:
         rag_system = [
             m["content"]

@@ -1,8 +1,11 @@
 from fastapi import APIRouter, Request, status
 
 from app.auth.dependencies import CurrentUser, SessionDependency
-from app.private_vent.schemas import AudioUploadTargetResponse, CreateAudioUploadRequest
-from app.speech_to_text.schemas import SpeechTranscriptResponse
+from app.speech_to_text.schemas import (
+    AudioUploadTargetResponse,
+    CreateAudioUploadRequest,
+    SpeechTranscriptResponse,
+)
 from app.speech_to_text.service import SpeechToTextService
 
 router = APIRouter(prefix="/speech-to-text", tags=["speech-to-text"])

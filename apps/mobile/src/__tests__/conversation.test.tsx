@@ -123,21 +123,6 @@ async function renderConversation(
     }) => Promise<UploadedAttachment>;
     currentUserAvatarUrl: string;
     partnerAvatarUrl: string;
-    privateVentTransport: {
-      createReflection: (text: string) => Promise<{
-        id: string;
-        source_text: string;
-        analysis: {
-          surface_emotion: string;
-          triggering_event: string;
-          possible_need: string;
-          desired_response: string;
-        };
-        drafts: { emotion_only: string; need_minimal: string; original: string };
-        created_at: string;
-        expires_at: string;
-      }>;
-    };
   }> = {},
 ) {
   return await render(

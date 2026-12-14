@@ -5,11 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
-from app.ai.harness import (
-    HarnessResponseGuidanceProvider,
-    HarnessTextAnalysisProvider,
-    MaMaiHarness,
-)
+from app.ai.harness import HarnessResponseGuidanceProvider, MaMaiHarness
 from app.ai.providers import AIProviderRouter
 from app.ai.rag import KnowledgeRetriever
 from app.auth.email_sender import EmailSender
@@ -26,15 +22,11 @@ from app.media.router import router as media_router
 from app.messages.router import router as messages_router
 from app.monitoring.router import router as monitoring_router
 from app.observability import RequestIdMiddleware, configure_logging
-from app.private_vent.router import router as private_vent_router
 from app.providers.speech_to_text import (
     SpeechToTextProvider,
     create_speech_to_text_provider,
 )
-from app.providers.text_analysis import (
-    ResponseGuidanceProvider,
-    TextAnalysisProvider,
-)
+from app.providers.text_analysis import ResponseGuidanceProvider
 from app.push.router import router as push_router
 from app.push.sender import JPushSender, PushSender
 from app.rate_limit import QuotaMiddleware, RateLimiter
@@ -55,7 +47,6 @@ def create_app(
     settings: Settings | None = None,
     dependency_probe: DependencyProbe | None = None,
     auth_engine: Engine | None = None,
-    private_vent_provider: TextAnalysisProvider | None = None,
     private_audio_storage: PrivateAudioStorage | None = None,
     speech_to_text_provider: SpeechToTextProvider | None = None,
     response_guidance_provider: ResponseGuidanceProvider | None = None,
@@ -98,9 +89,6 @@ def create_app(
         rag_retriever=rag_retriever,
     )
     app.state.ai_harness = ai_harness
-    app.state.private_vent_provider = private_vent_provider or HarnessTextAnalysisProvider(
-        ai_harness
-    )
     app.state.private_audio_storage = private_audio_storage or S3PrivateAudioStorage(app_settings)
     app.state.speech_to_text_provider = speech_to_text_provider or create_speech_to_text_provider(
         base_url=app_settings.stt_base_url,
@@ -140,7 +128,6 @@ def create_app(
     app.include_router(media_router, prefix="/api/v1")
     app.include_router(common_memories_router, prefix="/api/v1")
     app.include_router(status_cards_router, prefix="/api/v1")
-    app.include_router(private_vent_router, prefix="/api/v1")
     app.include_router(response_guidance_router, prefix="/api/v1")
     app.include_router(speech_to_text_router, prefix="/api/v1")
     app.include_router(understanding_feedback_router, prefix="/api/v1")

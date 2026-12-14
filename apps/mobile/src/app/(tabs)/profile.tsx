@@ -91,6 +91,12 @@ export default function ProfileScreen() {
         </GlassCard>
       </Pressable>
 
+      {isGuest ? (
+        <Text style={styles.guestNote}>
+          访客本地体验的数据不会保存，注册后也不会迁移。
+        </Text>
+      ) : null}
+
       {couple ? (
         <Pressable
           accessibilityLabel="解除伴侣绑定"
@@ -181,7 +187,9 @@ export default function ProfileScreen() {
         <Pressable
           accessibilityLabel="麦麦守护与偏好"
           accessibilityRole="button"
-          onPress={() => router.push('/profile/mamai-settings' as Href)}
+          onPress={() =>
+            router.push((user ? '/profile/mamai-settings' : '/login') as Href)
+          }
           style={({ pressed }) => [pressed && styles.pressed]}
         >
           <GlassCard variant="secondary" level={1} style={styles.settingCard}>
@@ -277,13 +285,19 @@ export default function ProfileScreen() {
             避免与下方悬浮 TabBar 视觉打架。 */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={user ? '退出登录' : '返回登录页'}
-          onPress={() => setConfirmLogout(true)}
+          accessibilityLabel={user ? '退出登录' : '登录 / 注册'}
+          onPress={() => {
+            if (user) {
+              setConfirmLogout(true);
+            } else {
+              router.push('/login' as Href);
+            }
+          }}
           style={({ pressed }) => [styles.logoutButton, pressed && styles.pressed]}
         >
           <Ionicons name="log-out-outline" size={18} color={theme.text.secondary} />
           <Text style={styles.logoutButtonText}>
-            {user ? '退出登录' : '返回登录页'}
+            {user ? '退出登录' : '登录 / 注册'}
           </Text>
         </Pressable>
       </View>
@@ -299,19 +313,15 @@ export default function ProfileScreen() {
 
       <ConfirmDialog
         visible={confirmLogout}
-        title={user ? '退出登录？' : '返回登录页？'}
-        body={
-          user
-            ? '退出后需要重新登录账号，你的聊天与私密日记记录仍会保留。'
-            : '将离开当前体验模式并返回登录页。'
-        }
-        confirmLabel={user ? '确认退出' : '返回登录页'}
+        title="退出登录？"
+        body="退出后需要重新登录账号，你的聊天与私密日记记录仍会保留。"
+        confirmLabel="确认退出"
         onCancel={() => setConfirmLogout(false)}
         onConfirm={() => {
           setConfirmLogout(false);
           void (async () => {
             await logout();
-            router.replace('/login');
+            router.replace('/profile' as Href);
           })();
         }}
       />
@@ -381,6 +391,13 @@ const createStyles = (colors: ThemeColors, theme: TimeMateTheme) =>
       backgroundColor: theme.surface.nested,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    guestNote: {
+      color: colors.inkSoft,
+      fontFamily: fonts.body,
+      fontSize: 12,
+      lineHeight: 17,
+      paddingHorizontal: spacing.x1,
     },
     statusMessage: {
       color: colors.amberAccentText,

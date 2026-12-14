@@ -4,7 +4,7 @@ import type { AuthenticatedRequest } from './client';
  * JPush device registry + notification click routing.
  * Extras come from the backend push layer; only whitelisted in-app
  * routes are ever navigated to (a push payload must not be able to
- * open arbitrary URLs or the private-vent surface).
+ * open arbitrary URLs or the MaMai chat surface).
  */
 
 export interface PushDeviceResponse {

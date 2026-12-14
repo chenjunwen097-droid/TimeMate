@@ -136,7 +136,7 @@ export default function ProfileEditScreen() {
     >
       <PageHeader title="个人资料" subtitle="这些信息会同步给你和伴侣" />
 
-      <GlassCard variant="secondary" style={styles.preview}>
+      <GlassCard variant="secondary" level={2} style={styles.preview}>
         <UserAvatar
           avatarKey={avatarKey}
           avatarUrl={displayedAvatarUrl}

@@ -4,7 +4,6 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import type { Couple } from '@/api/couples';
 import { createMaMaiTransport } from '@/api/mamai';
-import { createPrivateVentTransport } from '@/api/privateVent';
 import { createResponseGuidanceTransport } from '@/api/responseGuidance';
 import { useAuth } from '@/auth/AuthContext';
 import { scheduleAfterTransition } from '@/components/keyboardSync';
@@ -84,10 +83,6 @@ function LiveConversation({
     () => createMaMaiTransport(request, accessToken),
     [accessToken, request],
   );
-  const privateVentTransport = useMemo(
-    () => createPrivateVentTransport(request),
-    [request],
-  );
   const [recorderReady, setRecorderReady] = useState(() =>
     Boolean(process.env.JEST_WORKER_ID),
   );
@@ -127,7 +122,6 @@ function LiveConversation({
         transport={transport}
         guidanceTransport={guidanceTransport}
         mamaiTransport={mamaiTransport}
-        privateVentTransport={privateVentTransport}
         currentUserId={currentUserId}
         coupleId={couple.id}
         currentUserAvatarKey={currentUserAvatarKey}

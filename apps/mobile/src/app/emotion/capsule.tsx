@@ -80,6 +80,7 @@ export default function CapsuleScreen() {
     setCapsuleResult,
     commonMemories,
     updateCapsuleState,
+    commonMemorySyncState,
   } = usePrototype();
   const auth = useOptionalAuth();
   const audioRecorder = useAudioRecorder({
@@ -272,10 +273,6 @@ export default function CapsuleScreen() {
 
   const startInlineRecording = useCallback(async (): Promise<boolean> => {
     if (!auth) {
-      router.push({
-        pathname: '/private-vent/voice',
-        params: { target: 'capsule' },
-      });
       return false;
     }
     Keyboard.dismiss();
@@ -387,10 +384,6 @@ export default function CapsuleScreen() {
   const handleVoiceGrant = (event: GestureResponderEvent) => {
     if (voiceStage === 'transcribing') return;
     if (!auth) {
-      router.push({
-        pathname: '/private-vent/voice',
-        params: { target: 'capsule' },
-      });
       return;
     }
     startYRef.current = gesturePageY(event) ?? 0;
@@ -657,7 +650,18 @@ export default function CapsuleScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="寄一枚情感胶囊"
-              onPress={() => setDrawerOpen(true)}
+              onPress={() => {
+                // 访客/未配对寄不出真胶囊，录音前拦截，不假寄出存本机。
+                if (auth && (!auth.user || commonMemorySyncState === 'fixture')) {
+                  showToast(
+                    auth.user
+                      ? '配对后才能寄出情感胶囊，去「我的」邀请伴侣吧'
+                      : '登录并配对后才能寄出情感胶囊，先去「我的」登录吧',
+                  );
+                  return;
+                }
+                setDrawerOpen(true);
+              }}
               style={({ pressed }) => [
                 styles.sealButton,
                 { backgroundColor: theme.accent.cta[1] },

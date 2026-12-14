@@ -81,11 +81,7 @@ import {
   type PermissionScope,
 } from '@/messages/components/PermissionDialog';
 import type { ConversationTransport, RealtimeMessage } from '@/messages/transport';
-import type {
-  PrivateVentTransport,
-  RecordedAudio,
-  VoiceRecorder,
-} from '@/privateVent/types';
+import type { RecordedAudio, VoiceRecorder } from '@/privateVent/types';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import type { ResponseGuidanceTransport } from '@/responseGuidance/types';
 import type { SpeechToTextTransport } from '@/speechToText/types';
@@ -126,7 +122,6 @@ interface ConversationScreenProps {
   transport: ConversationTransport;
   guidanceTransport?: ResponseGuidanceTransport;
   mamaiTransport?: MaMaiTransport;
-  privateVentTransport?: PrivateVentTransport;
   currentUserId: string;
   /** B7: partner cache is keyed userId:coupleId; absent = no cache. */
   coupleId?: string | null;
@@ -238,7 +233,6 @@ export function ConversationScreen({
   transport,
   guidanceTransport: _guidanceTransport,
   mamaiTransport,
-  privateVentTransport: _privateVentTransport,
   currentUserId,
   coupleId,
   currentUserAvatarKey,

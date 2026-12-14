@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -6,9 +6,19 @@ from sqlalchemy.orm import Session
 
 from app.errors import APIError
 from app.models import PrivateVentAudioAttempt
-from app.private_vent.audio import ALLOWED_AUDIO_TYPES, UPLOAD_LIFETIME
 from app.providers.speech_to_text import SpeechToTextProvider, TranscriptResult
 from app.storage.private_audio import PresignedUpload, PrivateAudioStorage
+
+ALLOWED_AUDIO_TYPES = {
+    "audio/aac": "aac",
+    "audio/m4a": "m4a",
+    "audio/mp4": "m4a",
+    "audio/mpeg": "mp3",
+    "audio/wav": "wav",
+    "audio/webm": "webm",
+    "audio/x-wav": "wav",
+}
+UPLOAD_LIFETIME = timedelta(minutes=10)
 
 
 class SpeechToTextService:

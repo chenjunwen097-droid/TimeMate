@@ -11,8 +11,39 @@ import {
 } from '@/media/nativeLocalFile';
 import { readLocalFileBlob } from '@/media/readLocalFileBlob';
 import type { AudioUploadTarget } from '@/privateVent/types';
-import { uploadBlobWithProgress } from '@/privateVent/voiceTransport';
 import type { SpeechToTextTransport } from './types';
+
+export function uploadBlobWithProgress(
+  target: AudioUploadTarget,
+  blob: Blob,
+  onProgress: (percent: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.timeout = 120_000;
+    request.open(target.method, target.upload_url);
+    Object.entries(target.headers).forEach(([name, value]) => {
+      request.setRequestHeader(name, value);
+    });
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+    request.onerror = () => reject(new Error('Audio upload failed'));
+    request.ontimeout = () => reject(new Error('Audio upload timed out'));
+    request.onabort = () => reject(new Error('Audio upload was cancelled'));
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) {
+        onProgress(100);
+        resolve();
+      } else {
+        reject(new Error(`Audio upload failed with ${request.status}`));
+      }
+    };
+    request.send(blob);
+  });
+}
 
 export function createSpeechToTextTransport(
   request: AuthenticatedRequest,

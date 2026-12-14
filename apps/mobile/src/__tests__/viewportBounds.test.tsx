@@ -14,8 +14,6 @@ import TagsScreen from '@/app/emotion/tags';
 import CommonMemoriesScreen from '@/app/memories';
 import ProfileEditScreen from '@/app/profile/edit';
 import { AuthForm } from '@/components/AuthForm';
-import { PrivateVentScreen } from '@/privateVent/PrivateVentScreen';
-import { PrivateVentVoiceScreen } from '@/privateVent/VoiceScreen';
 import { PrototypeProvider } from '@/prototype/PrototypeContext';
 
 jest.mock('expo-audio', () => ({
@@ -36,6 +34,7 @@ jest.mock('expo-audio', () => ({
 }));
 
 jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => ({}),
   router: {
     back: jest.fn(),
     push: jest.fn(),
@@ -115,33 +114,6 @@ describe('Viewport bounds across non-chat and non-memories screens', () => {
     ['ProfileScreen', () => <ProfileScreen />],
     ['AuthForm login', () => <AuthForm mode="login" />],
     ['AuthForm register', () => <AuthForm mode="register" />],
-    [
-      'PrivateVentScreen',
-      () => (
-        <PrivateVentScreen
-          transport={{
-            createReflection: jest.fn(),
-          }}
-        />
-      ),
-    ],
-    [
-      'PrivateVentVoiceScreen',
-      () => (
-        <PrivateVentVoiceScreen
-          recorder={{
-            requestPermission: jest.fn(async () => true),
-            start: jest.fn(async () => undefined),
-            stop: jest.fn(),
-            cancel: jest.fn(async () => undefined),
-            discard: jest.fn(async () => undefined),
-          }}
-          transport={{
-            transcribe: jest.fn(),
-          }}
-        />
-      ),
-    ],
   ])('%s fits inside the phone window without vertical ScrollView', async (_name, build) => {
     const screen = await renderInsidePhoneWindow(build());
     expect(verticalScrollViewCount(screen.toJSON())).toBe(0);
