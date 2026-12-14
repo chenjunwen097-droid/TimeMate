@@ -38,6 +38,7 @@ import type { DollPresenceState } from '@/doll/protocol';
 import type { TimeMateTheme } from '@/theme/themeTokens';
 import { resolveEmotion } from '@/prototype/fixtures';
 import type { Emotion, StatusCard } from '@/prototype/types';
+import { useOptionalAuth } from '@/auth/AuthContext';
 import { usePrototype } from '@/prototype/PrototypeContext';
 import { colors, fonts, radius, spacing, typeScale } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
@@ -243,6 +244,7 @@ function DollStatusPill({
 
 export default function HomeScreen() {
   const { isDark, colors: themeColors, theme } = useTheme();
+  const auth = useOptionalAuth();
   const { myMeta, partnerMeta, refresh } = useDoll();
   // 首页胶囊双端（Williams 定）：左端 TA（partnerMeta 派生优先级
   // 想念>守夜>有效态，访客态失联灰）、右端你（myMeta 本机选中态），
@@ -344,7 +346,11 @@ export default function HomeScreen() {
           </View>
           <Pressable
             accessibilityLabel="打开麦麦聊天"
-            onPress={() => router.push('/mamai')}
+            onPress={() =>
+              router.push(
+                auth && !auth.user ? '/login?next=/mamai' : '/mamai',
+              )
+            }
             style={({ pressed }) => [
               styles.bell,
               isDark

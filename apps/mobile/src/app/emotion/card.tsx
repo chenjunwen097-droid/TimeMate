@@ -41,6 +41,7 @@ export default function EmotionCardScreen() {
     statusPhotoUri,
     setStatusPhotoUri,
     setStatusPhotoObjectKey,
+    statusSyncState,
   } = usePrototype();
   const { request, user } = useAuth();
   const insets = useSafeAreaInsets();
@@ -59,6 +60,15 @@ export default function EmotionCardScreen() {
   const ownerName = user?.nickname ?? user?.email.split('@')[0] ?? '你';
 
   const pickPhoto = async () => {
+    // 访客/未配对没有共享同步通道，选图前就说清，不让上传失败冒充网络问题。
+    if (statusSyncState === 'fixture') {
+      setPhotoError(
+        user
+          ? '配对后才能同步状态照片，去「我的」邀请伴侣吧。'
+          : '登录并配对后才能同步状态照片，先去「我的」登录吧。',
+      );
+      return;
+    }
     setPhotoError(null);
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {

@@ -13,7 +13,6 @@ import type {
   CommonMemoryTransport,
   SharedCommonMemory,
 } from '@/commonMemories/types';
-import type { PrivateReflection } from '@/privateVent/types';
 import type {
   SharedStatusCard,
   SharedStatusCardCollection,
@@ -22,7 +21,6 @@ import type {
 
 import {
   initialCommonMemories,
-  initialMaMaiMessages,
   initialMessages,
   initialMyStatusCard,
   initialPartnerStatusCard,
@@ -31,7 +29,6 @@ import type {
   CapsuleVoiceAudio,
   ChatMessage,
   EmotionKey,
-  MaMaiMessage,
   MemoryEntry,
   StatusCard,
 } from './types';
@@ -64,8 +61,6 @@ interface PrototypeContextValue {
     state: { opened?: boolean; archived?: boolean },
   ) => Promise<MemoryEntry | null>;
   removeMemory: (entry: MemoryEntry) => Promise<void>;
-  mamaiMessages: MaMaiMessage[];
-  sendMaMaiMessage: (text: string) => void;
   mamaiUnread: boolean;
   markMaMaiRead: () => void;
   capsuleInput: string;
@@ -86,10 +81,6 @@ interface PrototypeContextValue {
   composerDraft: string;
   setComposerDraft: (value: string) => void;
   sendComposerDraft: () => void;
-  privateInput: string;
-  setPrivateInput: (value: string) => void;
-  voiceReflection: PrivateReflection | null;
-  setVoiceReflection: (reflection: PrivateReflection | null) => void;
   transferDraft: (draft: string) => void;
   guidanceDraft: string;
   setGuidanceDraft: (value: string) => void;
@@ -308,9 +299,6 @@ export function PrototypeProvider({
   const [commonMemorySyncState, setCommonMemorySyncState] = useState<
     'fixture' | 'loading' | 'ready' | 'error'
   >(memorySync ? 'loading' : 'fixture');
-  const [mamaiMessages, setMaMaiMessages] = useState<MaMaiMessage[]>(
-    currentUserId ? [] : initialMaMaiMessages,
-  );
   const [mamaiUnread, setMamaiUnread] = useState(true);
   const [capsuleInput, setCapsuleInput] = useState('');
   const [capsuleVoiceReady, setCapsuleVoiceReady] = useState(false);
@@ -326,10 +314,6 @@ export function PrototypeProvider({
     currentUserId ? [] : initialMessages,
   );
   const [composerDraft, setComposerDraft] = useState('');
-  const [privateInput, setPrivateInput] = useState('');
-  const [voiceReflection, setVoiceReflection] = useState<PrivateReflection | null>(
-    null,
-  );
   const [guidanceDraft, setGuidanceDraft] = useState('');
   const [primaryTags, setPrimaryTags] = useState<string[]>(['想念']);
   const [supportingTags, setSupportingTags] = useState<string[]>(['疲惫']);
@@ -708,22 +692,6 @@ export function PrototypeProvider({
     setComposerDraft('');
   }, [composerDraft]);
 
-  const sendMaMaiMessage = useCallback((text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    setMaMaiMessages((current) => [
-      ...current,
-      {
-        id: `mm-${Date.now()}`,
-        author: 'me',
-        text: trimmed,
-        time: '刚刚',
-        createdAt: new Date().toISOString(),
-      },
-    ]);
-    setMamaiUnread(false);
-  }, []);
-
   const markMaMaiRead = useCallback(() => {
     setMamaiUnread(false);
   }, []);
@@ -851,8 +819,6 @@ export function PrototypeProvider({
       toggleMemoryFavorite,
       removeMemory,
       updateCapsuleState,
-      mamaiMessages,
-      sendMaMaiMessage,
       mamaiUnread,
       markMaMaiRead,
       capsuleInput,
@@ -869,10 +835,6 @@ export function PrototypeProvider({
       composerDraft,
       setComposerDraft,
       sendComposerDraft,
-      privateInput,
-      setPrivateInput,
-      voiceReflection,
-      setVoiceReflection,
       transferDraft,
       guidanceDraft,
       setGuidanceDraft,
@@ -903,22 +865,18 @@ export function PrototypeProvider({
       diarySaved,
       diaryText,
       guidanceDraft,
-      mamaiMessages,
       mamaiUnread,
       markMaMaiRead,
       messages,
       partnerStatusCard,
       primaryTags,
-      privateInput,
       publishStatusCard,
       cancelStatusCard,
       refreshCommonMemories,
-      voiceReflection,
       saveDiary,
       selectedEmotion,
       sendCapsule,
       sendComposerDraft,
-      sendMaMaiMessage,
       setCapsuleVoiceTranscript,
       statusPhotoSelected,
       statusPhotoObjectKey,

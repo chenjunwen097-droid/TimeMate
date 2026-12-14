@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   Share,
   StyleSheet,
   Text,
@@ -12,11 +11,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useOptionalAuth } from '@/auth/AuthContext';
 import { useCouple } from '@/couples/CoupleContext';
 import { pairingErrorMessage } from '@/couples/errors';
 import {
-  ConfirmDialog,
   PrimaryButton,
   Screen,
   SecondaryButton,
@@ -34,24 +31,18 @@ export default function PairingScreen() {
   const { colors: themeColors } = useTheme();
   const themedSharedStyles = useSharedStyles();
   const styles = useMemo(() => createStyles(themeColors), [themeColors]);
-  const params = useLocalSearchParams<{ from?: string }>();
-  const auth = useOptionalAuth();
   const {
     status,
     invitation,
-    skippedPairing,
     error: coupleError,
     refresh,
     createInvitation,
     redeemInvitation,
-    skipPairing,
   } = useCouple();
-  const isFromInApp = params.from === 'profile' || Boolean(skippedPairing);
   const [code, setCode] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [redeeming, setRedeeming] = useState(false);
-  const [confirmBackVisible, setConfirmBackVisible] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   function handleBackToProfile() {
@@ -88,22 +79,11 @@ export default function PairingScreen() {
         <Text style={styles.centerTitle}>暂时无法确认配对状态</Text>
         <Text style={styles.centerBody}>{coupleError}</Text>
         <SecondaryButton label="重新检查" icon="refresh-outline" onPress={refresh} />
-        {isFromInApp ? (
-          <SecondaryButton
-            label="返回"
-            icon="chevron-back-outline"
-            onPress={handleBackToProfile}
-          />
-        ) : (
-          <SecondaryButton
-            label="暂不配对，先进入 App"
-            icon="compass-outline"
-            onPress={() => {
-              skipPairing?.();
-              router.replace('/');
-            }}
-          />
-        )}
+        <SecondaryButton
+          label="返回"
+          icon="chevron-back-outline"
+          onPress={handleBackToProfile}
+        />
       </Screen>
     );
   }
@@ -155,34 +135,19 @@ export default function PairingScreen() {
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
       <View style={styles.topBar}>
-        {isFromInApp ? (
-          // P5：返回按钮收敛为共享 BackButton（38×38 L1 静谧玻璃）。
-          <BackButton onPress={handleBackToProfile} />
-
-        ) : (
-          <Pressable
-            accessibilityLabel="返回登录页"
-            accessibilityRole="button"
-            onPress={() => setConfirmBackVisible(true)}
-            style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}
-          >
-            <Ionicons name="arrow-back" size={16} color={themeColors.amberAccentText} />
-            <Text style={styles.backText}>返回登录页</Text>
-          </Pressable>
-        )}
+        {/* P5：返回按钮收敛为共享 BackButton（38×38 L1 静谧玻璃）。 */}
+        <BackButton onPress={handleBackToProfile} />
       </View>
 
       <View style={styles.intro}>
         <TimeMateBrandMark size={40} />
         <Text style={styles.title}>先连接彼此</Text>
         <Text style={styles.subtitle}>
-          {isFromInApp
-            ? '邀请伴侣加入，或输入对方分享的六位邀请码。'
-            : '邀请伴侣加入，或输入对方分享的六位邀请码，也可以先跳过进入体验。'}
+          邀请伴侣加入，或输入对方分享的六位邀请码。
         </Text>
       </View>
 
-      <GlassCard variant="secondary" style={styles.card}>
+      <GlassCard variant="secondary" level={2} style={styles.card}>
         <SectionTitle title="邀请伴侣" hint="单次有效 · 24 小时" />
         {activeInvitation ? (
           <>
@@ -225,7 +190,7 @@ export default function PairingScreen() {
         )}
       </GlassCard>
 
-      <GlassCard variant="secondary" style={styles.card}>
+      <GlassCard variant="secondary" level={2} style={styles.card}>
         <SectionTitle title="输入邀请码" hint="六位数字" />
         <Text style={styles.cardBody}>输入伴侣发来的邀请码，确认后立即完成配对。</Text>
         <TextInput
@@ -256,31 +221,6 @@ export default function PairingScreen() {
         </Text>
       ) : null}
 
-      {!isFromInApp ? (
-        <SecondaryButton
-          label="暂不配对，先进入 App"
-          icon="compass-outline"
-          onPress={() => {
-            skipPairing?.();
-            router.replace('/');
-          }}
-        />
-      ) : null}
-
-      <ConfirmDialog
-        visible={!isFromInApp && confirmBackVisible}
-        title="返回登录页？"
-        body="将退出当前账号并返回登录页，你可以随时重新登录。"
-        confirmLabel="返回登录页"
-        onCancel={() => setConfirmBackVisible(false)}
-        onConfirm={() => {
-          setConfirmBackVisible(false);
-          void (async () => {
-            await auth?.logout();
-            router.replace('/login');
-          })();
-        }}
-      />
     </Screen>
   );
 }
@@ -304,22 +244,6 @@ function createStyles(themeColors: ThemeColors) {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  backRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.x1,
-    paddingVertical: 4,
-  },
-  backText: {
-    color: themeColors.amberAccentText,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
-  },
-  pressed: {
-    opacity: 0.78,
   },
   intro: {
     gap: spacing.x2,

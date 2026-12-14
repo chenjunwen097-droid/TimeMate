@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -30,6 +30,15 @@ type AuthMode = 'login' | 'register';
 
 export function AuthForm({ mode }: { mode: AuthMode }) {
   const auth = useAuth();
+  // next 只经白名单校验后作为登录落点；无 next 时回「我的」。
+  const params = useLocalSearchParams<{ next?: string }>();
+  const nextParam = typeof params.next === 'string' ? params.next : undefined;
+  useEffect(() => {
+    auth.setPostLoginRedirect?.(nextParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextParam]);
+  const withNext = (path: string) =>
+    nextParam ? `${path}?next=${encodeURIComponent(nextParam)}` : path;
   const insets = useSafeAreaInsets();
   const { colors: themeColors } = useTheme();
   const themedSharedStyles = useSharedStyles();
@@ -109,7 +118,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             <Pressable
               accessibilityLabel="返回登录页"
               accessibilityRole="button"
-              onPress={() => router.replace('/login')}
+              onPress={() => router.replace(withNext('/login') as never)}
               style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}
             >
               <Ionicons name="arrow-back" size={16} color={themeColors.amberAccentText} />
@@ -134,7 +143,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             </Text>
           </View>
 
-          <GlassCard variant="primary" style={styles.form}>
+          <GlassCard variant="primary" level={2} style={styles.form}>
             {!isLogin ? (
               <View style={styles.field}>
                 <Text style={styles.label}>昵称</Text>
@@ -218,7 +227,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             </Text>
             <Pressable
               accessibilityRole="button"
-              onPress={() => router.push(isLogin ? '/register' : '/login')}
+              onPress={() => router.push(withNext(isLogin ? '/register' : '/login') as never)}
             >
               <Text style={styles.switchAction}>{isLogin ? '去注册' : '去登录'}</Text>
             </Pressable>
@@ -228,7 +237,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
             <Pressable
               accessibilityLabel="忘记密码"
               accessibilityRole="button"
-              onPress={() => router.push('/forgot-password' as never)}
+              onPress={() => router.push(withNext('/forgot-password') as never)}
               style={({ pressed }) => [styles.guestButton, pressed && styles.pressed]}
             >
               <Text style={styles.guestButtonText}>忘记密码？</Text>
@@ -237,7 +246,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
 
           {isLogin ? (
             <Pressable
-              accessibilityLabel="暂不登录，直接进入体验"
+              accessibilityLabel="暂不登录，返回体验"
               accessibilityRole="button"
               onPress={() => {
                 auth.enterGuestMode?.();
@@ -245,7 +254,7 @@ export function AuthForm({ mode }: { mode: AuthMode }) {
               }}
               style={({ pressed }) => [styles.guestButton, pressed && styles.pressed]}
             >
-              <Text style={styles.guestButtonText}>暂不登录，直接进入体验</Text>
+              <Text style={styles.guestButtonText}>暂不登录，返回体验</Text>
             </Pressable>
           ) : null}
           </View>

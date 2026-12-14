@@ -1,7 +1,6 @@
 import type {
   ChatMessage,
   Emotion,
-  MaMaiMessage,
   MemoryEntry,
   MessageNotification,
   StatusCard,
@@ -190,31 +189,6 @@ export const initialCommonMemories: MemoryEntry[] = [
     favorite: true,
     hasPhoto: false,
     media: null,
-  },
-];
-
-export const initialMaMaiMessages: MaMaiMessage[] = [
-  {
-    id: 'mm1',
-    author: 'mamai',
-    text: '晚上好。今天想先聊聊关系里的哪一小件事？',
-    time: '18:02',
-    createdAt: new Date(Date.now() - 3 * 60_000).toISOString(),
-  },
-  {
-    id: 'mm2',
-    author: 'me',
-    text: 'TA 今天回消息有点慢，我有点乱想。',
-    time: '18:04',
-    createdAt: new Date(Date.now() - 2 * 60_000).toISOString(),
-  },
-  {
-    id: 'mm3',
-    author: 'mamai',
-    text: '我们先不替他猜原因。你更在意的是“没有被及时回应”，还是“不知道大概什么时候能等到”？',
-    time: '18:04',
-    createdAt: new Date(Date.now() - 60_000).toISOString(),
-    kind: 'systemCard',
   },
 ];
 

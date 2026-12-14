@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -77,12 +77,7 @@ export default function MaMaiChatScreen() {
     reportItemHeight,
   } = useSmartKeyboardListShift(imeHeight, undefined, insets.bottom);
   const { accessToken, request, user } = useAuth();
-  const {
-    mamaiMessages,
-    sendMaMaiMessage,
-    markMaMaiRead,
-    transferDraft,
-  } = usePrototype();
+  const { markMaMaiRead, transferDraft } = usePrototype();
   const { couple } = useCouple();
   const [view, setView] = useState<'chat' | 'preferences'>('chat');
   const [input, setInput] = useState('');
@@ -94,7 +89,6 @@ export default function MaMaiChatScreen() {
   const [sendingLive, setSendingLive] = useState(false);
   const [streamingReply, setStreamingReply] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
-  const [localDividers, setLocalDividers] = useState<number[]>([]);
   const [analysisByMessageId, setAnalysisByMessageId] = useState<
     Record<string, ConflictAnalysisRecord>
   >({});
@@ -167,7 +161,11 @@ export default function MaMaiChatScreen() {
           setServerPrompts(history.quick_prompts);
         }
       } catch {
-        // Keep clean empty state if backend history fails transiently.
+        // 历史加载失败只显示欢迎卡 + 错误提示，绝不回退演示对话冒充真实历史。
+        if (!cancelled) {
+          setLiveMessages((current) => current ?? []);
+          setLiveError('和麦麦的对话暂时没加载出来，请稍后重试。');
+        }
       }
     };
     if (process.env.JEST_WORKER_ID) {
@@ -206,7 +204,18 @@ export default function MaMaiChatScreen() {
       if (!trimmed || transcribing || sendingLive) return;
 
       if (!mamaiTransport) {
-        sendMaMaiMessage(trimmed);
+        // 无 live 通道时只把自己的话上屏，不编造麦麦回复。
+        setLiveMessages((current) => [
+          ...(current ?? []),
+          {
+            id: `local-mamai-user-${Date.now()}`,
+            episode_id: 'pending',
+            role: 'user',
+            content: trimmed,
+            quick_prompts: [],
+            created_at: new Date().toISOString(),
+          },
+        ]);
         requestAnimationFrame(() => {
           scrollListToBottom(true);
         });
@@ -277,7 +286,7 @@ export default function MaMaiChatScreen() {
         });
       }
     },
-    [mamaiTransport, scrollListToBottom, sendMaMaiMessage, sendingLive, transcribing, user?.id],
+    [mamaiTransport, scrollListToBottom, sendingLive, transcribing, user],
   );
 
   const send = useCallback(() => {
@@ -291,7 +300,6 @@ export default function MaMaiChatScreen() {
     if (sendingLive) return;
     setPromptVariant((v) => v + 1);
     if (!mamaiTransport) {
-      setLocalDividers((current) => [...current, mamaiMessages.length]);
       return;
     }
     setLiveError(null);
@@ -307,7 +315,7 @@ export default function MaMaiChatScreen() {
     } catch {
       setLiveError('暂时无法切换新话题，请稍后重试。');
     }
-  }, [mamaiMessages.length, mamaiTransport, scrollListToBottom, sendingLive]);
+  }, [mamaiTransport, scrollListToBottom, sendingLive]);
 
   const handleRequestConflictAnalysis = async (item: MaMaiApiMessage) => {
     if (!mamaiTransport?.requestConflictAnalysis || analyzingMessageId) return;
@@ -456,40 +464,24 @@ export default function MaMaiChatScreen() {
   }, [composerMode]);
 
   const showPromptCards =
-    liveMessages !== null
-      ? liveMessages.length === 0 ||
-        liveMessages[liveMessages.length - 1]?.role === 'divider'
-      : localDividers[localDividers.length - 1] === mamaiMessages.length ||
-        mamaiMessages.length <= 3;
+    liveMessages !== null &&
+    (liveMessages.length === 0 ||
+      liveMessages[liveMessages.length - 1]?.role === 'divider');
 
-  type MaMaiListItem =
-    | { kind: 'live'; key: string; message: MaMaiApiMessage }
-    | {
-        kind: 'local';
-        key: string;
-        message: (typeof mamaiMessages)[number];
-        showDividerAfter: boolean;
-      };
+  type MaMaiListItem = { kind: 'live'; key: string; message: MaMaiApiMessage };
 
   const mamaiListItems = useMemo<MaMaiListItem[]>(() => {
-    if (liveMessages !== null) {
-      return [...liveMessages]
-        .reverse()
-        .map((message) => ({ kind: 'live' as const, key: message.id, message }));
-    }
-    return [...mamaiMessages]
+    if (liveMessages === null) return [];
+    return [...liveMessages]
       .reverse()
-      .map((message, revIndex) => {
-        const origIndex = mamaiMessages.length - 1 - revIndex;
-        return {
-          kind: 'local' as const,
-          key: message.id,
-          message,
-          showDividerAfter: localDividers.includes(origIndex + 1),
-        };
-      });
-  }, [liveMessages, localDividers, mamaiMessages]);
+      .map((message) => ({ kind: 'live' as const, key: message.id, message }));
+  }, [liveMessages]);
   const isMaMaiInverted = mamaiListItems.length > 0;
+
+  // 访客不进麦麦页：深链直达也引导登录，登录后回麦麦。
+  if (!user) {
+    return <Redirect href="/login?next=/mamai" />;
+  }
 
   return (
     <Screen scroll={false} padded={false} bottomInset={false} silkBackdrop>
@@ -632,6 +624,14 @@ export default function MaMaiChatScreen() {
               }
               ListFooterComponent={
                 <>
+                  {liveMessages === null ? (
+                    <View style={styles.openerCard}>
+                      <ActivityIndicator color={themeColors.amberAccentText} />
+                      <Text style={styles.openerText}>
+                        正在打开和麦麦的对话…
+                      </Text>
+                    </View>
+                  ) : null}
                   {liveMessages !== null && liveMessages.length === 0 ? (
                     <View style={styles.openerCard}>
                       <Text style={styles.openerText}>
@@ -643,45 +643,6 @@ export default function MaMaiChatScreen() {
                 </>
               }
               renderItem={({ item }) => {
-                if (item.kind === 'local') {
-                  const message = item.message;
-                  const mine = message.author === 'me';
-                  return (
-                    <View
-                      onLayout={(e) =>
-                        reportItemHeight(item.key, e.nativeEvent.layout.height)
-                      }
-                    >
-                      {!mine ? (
-                        <View style={styles.mamaiBlock}>
-                          <View style={styles.mamaiSenderRow}>
-                            <MaMaiAvatar size={18} frameless />
-                            <Text style={styles.mamaiSenderName}>麦麦</Text>
-                          </View>
-                          <View style={[styles.bubble, styles.mamaiBubble]}>
-                            <Text style={styles.messageText}>{message.text}</Text>
-                          </View>
-                        </View>
-                      ) : (
-                        <View style={[styles.messageRow, styles.messageRowMine]}>
-                          <View style={[styles.bubble, styles.myBubble]}>
-                            <Text style={[styles.messageText, styles.myMessageText]}>
-                              {message.text}
-                            </Text>
-                          </View>
-                        </View>
-                      )}
-                      {item.showDividerAfter ? (
-                        <View style={styles.dividerRow}>
-                          <View style={styles.dividerLine} />
-                          <Text style={styles.dividerText}>开始新话题</Text>
-                          <View style={styles.dividerLine} />
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                }
-
                 const message = item.message;
                 if (message.role === 'divider') {
                   return (

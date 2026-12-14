@@ -24,6 +24,7 @@ import { colors, fonts, spacing } from '@/theme';
 import { ThemeProvider, useTheme } from '@/theme/ThemeContext';
 import { DARK_THEME } from '@/theme/themeTokens';
 import { resolveAppReady } from '@/utils/appReady';
+import { resolveRootGuards } from '@/utils/rootGuards';
 
 if (Platform.OS !== 'web' && !process.env.JEST_WORKER_ID) {
   SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -174,7 +175,7 @@ function RootNavigator({
   fontsLoaded: boolean;
   onSplashPainted?: () => void;
 }) {
-  const { status, guestMode } = useAuth();
+  const { status, guestMode, postLoginRedirect } = useAuth();
   const couple = useCouple();
   const loadingState =
     status === 'loading' ||
@@ -193,26 +194,25 @@ function RootNavigator({
     );
   }
 
-  const authenticated = status === 'authenticated';
-  const paired = authenticated && couple.status === 'paired';
-  const canEnterApp = paired || (authenticated && couple.skippedPairing) || guestMode;
-  const needsPairing = authenticated && !paired;
+  const { canEnterApp, needsPairing, canAccessAuth, authRedirect } =
+    resolveRootGuards({
+      authStatus: status,
+      guestMode,
+      coupleStatus: couple.status,
+      postLoginRedirect,
+    });
   return (
     <View style={styles.rootStage}>
       {!loadingState ? (
         <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
-          <Stack.Protected
-            guard={canEnterApp}
-            redirectTo={authenticated ? '/pairing' : '/login'}
-          >
+          <Stack.Protected guard={canEnterApp} redirectTo="/login">
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="doll/light" />
             <Stack.Screen name="room/index" options={{ animation: 'fade' }} />
             <Stack.Screen name="conversation/index" />
             <Stack.Screen name="mamai/index" />
             <Stack.Screen name="memories/index" />
-            <Stack.Screen name="private-vent/index" />
-            <Stack.Screen name="private-vent/voice" />
+            <Stack.Screen name="doll/connect" />
             <Stack.Screen name="emotion/card" />
             <Stack.Screen name="emotion/card-preview" />
             <Stack.Screen name="emotion/capsule" />
@@ -222,6 +222,7 @@ function RootNavigator({
             <Stack.Screen name="emotion/tags" />
             <Stack.Screen name="emotion/assets" />
             <Stack.Screen name="profile/edit" />
+            <Stack.Screen name="profile/account" />
             <Stack.Screen name="profile/mamai-settings" />
           </Stack.Protected>
 
@@ -232,7 +233,7 @@ function RootNavigator({
             <Stack.Screen name="pairing/index" />
           </Stack.Protected>
 
-          <Stack.Protected guard={!authenticated && !guestMode} redirectTo="/">
+          <Stack.Protected guard={canAccessAuth} redirectTo={authRedirect}>
             <Stack.Screen name="(auth)" />
           </Stack.Protected>
         </Stack>

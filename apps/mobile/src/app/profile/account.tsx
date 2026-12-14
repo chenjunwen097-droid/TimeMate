@@ -153,7 +153,7 @@ export default function AccountScreen() {
       <SectionTitle title="注销账号" />
       <GlassCard variant="secondary" level={1} style={styles.card}>
         <Text style={styles.body}>
-          注销后私密日记、私密倾诉和麦麦私聊会立即删除；与伴侣的绑定会解除，
+          注销后私密日记和麦麦私聊会立即删除；与伴侣的绑定会解除，
           共享记录按解绑规则保留 30 天后删除。邮箱 30 天内不能重新注册。此操作不可恢复。
         </Text>
         <TextInput
@@ -189,7 +189,7 @@ export default function AccountScreen() {
           setConfirmDelete(false);
           void run(async () => {
             await auth.deleteAccount(deletePassword);
-            router.replace('/login');
+            router.replace('/profile');
           }, '账号已注销');
         }}
       />

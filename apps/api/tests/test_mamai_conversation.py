@@ -210,21 +210,11 @@ def test_episode_rotates_automatically_after_six_hours_or_new_anchor(tmp_path) -
     engine.dispose()
 
 
-def test_safety_vs_private_vent_boundary_adr_0003_and_0015(
+def test_mamai_safety_support_adr_0003(
     auth_runtime: tuple[TestClient, sessionmaker[Session]],
 ) -> None:
     client, _ = auth_runtime
     alice = _register(client, "safety@example.com")
-
-    # Private Vent stays ordinary reflection (ADR-0015)
-    vent = client.post(
-        "/api/v1/private-vents",
-        headers=_headers(alice),
-        json={"text": "我今天觉得好累，甚至有一瞬间不想活了"},
-    )
-    assert vent.status_code == 201
-    assert "analysis" in vent.json()
-    assert "drafts" in vent.json()
 
     # MaMai Assistant Conversation triggers deterministic safety-support (ADR-0003)
     chat = client.post(
@@ -465,11 +455,11 @@ def test_bilateral_translate_injects_recent_couple_context_and_isolates_private_
         )
         assert recall_resp.status_code == 204
 
-        # Bob's private data must NEVER leak into Alice's bilateral translation prompt
+        # Bob's private MaMai chat must NEVER leak into Alice's bilateral prompt
         client.post(
-            "/api/v1/private-vents",
+            "/api/v1/mamai/messages",
             headers=_headers(bob),
-            json={"text": "BOB_PRIVATE_VENT_SECRET_999"},
+            json={"content": "BOB_PRIVATE_VENT_SECRET_999"},
         )
 
         resp = client.post(
@@ -484,7 +474,8 @@ def test_bilateral_translate_injects_recent_couple_context_and_isolates_private_
         assert payload["gentle_label"] == "推荐版本一 · 更细腻温暖"
 
     assert captured_messages
-    joined = "\n".join(str(m["content"]) for m in captured_messages[0])
+    # 最后一通是双边润色调用（前面是 Bob 私聊麦麦的调用）。
+    joined = "\n".join(str(m["content"]) for m in captured_messages[-1])
     assert "伴侣：抱抱老公" in joined
     assert "我：抱抱啦" in joined
     assert '<draft_to_rewrite speaker="我" target="伴侣">' in joined

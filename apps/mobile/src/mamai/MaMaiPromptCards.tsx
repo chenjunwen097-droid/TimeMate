@@ -47,7 +47,7 @@ export function MaMaiPromptCards({
             onPress={() => onSelectPrompt(prompt)}
             style={({ pressed }) => [pressed && styles.pressed]}
           >
-            <GlassCard variant="tile" style={styles.innerCard}>
+            <GlassCard variant="tile" level={2} fillHeight style={styles.innerCard}>
               <View style={styles.leadDot} />
               <Text style={styles.promptText}>{prompt}</Text>
               <Ionicons

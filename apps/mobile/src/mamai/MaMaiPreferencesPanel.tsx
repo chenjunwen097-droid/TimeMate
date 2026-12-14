@@ -138,7 +138,7 @@ export function MaMaiPreferencesPanel({
 
   const consentDescription = (
     consent?.status_message ??
-    '需双方分别开启后，才从当前起守护后续授权对话\n不回溯历史，也不读取私人吐槽'
+    '需双方分别开启后，才从当前起守护后续授权对话\n不回溯历史，也不读取你和麦麦的私聊'
   ).replace(/。$/u, '');
 
   return (
@@ -158,7 +158,7 @@ export function MaMaiPreferencesPanel({
 
       {transport.getMonitoringConsent ? (
         <>
-          <GlassCard variant="secondary" style={styles.guardianControlCard}>
+          <GlassCard variant="secondary" level={2} style={styles.guardianControlCard}>
             <View style={styles.cardHeader}>
               <View style={styles.titleRow}>
                 <Ionicons
@@ -214,7 +214,7 @@ export function MaMaiPreferencesPanel({
             </View>
           </GlassCard>
 
-          <GlassCard variant="secondary" style={styles.privacyBoundaryCard}>
+          <GlassCard variant="secondary" level={1} style={styles.privacyBoundaryCard}>
             <View style={styles.titleRow}>
               <Ionicons
                 name="eye-outline"
@@ -253,7 +253,7 @@ export function MaMaiPreferencesPanel({
         </>
       ) : null}
 
-      <GlassCard variant="secondary" style={styles.guardianControlCard}>
+      <GlassCard variant="secondary" level={2} style={styles.guardianControlCard}>
         <View style={styles.cardHeader}>
           <View style={styles.titleRow}>
             <Ionicons
@@ -302,7 +302,7 @@ export function MaMaiPreferencesPanel({
         </View>
       </GlassCard>
 
-      <GlassCard variant="secondary" style={styles.unifiedCard}>
+      <GlassCard variant="secondary" level={1} style={styles.unifiedCard}>
         <View style={styles.sectionBlock}>
           <View style={styles.cardHeader}>
             <View style={styles.titleRow}>

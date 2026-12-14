@@ -36,7 +36,9 @@ export default function CardPreviewScreen() {
     statusPhotoUri,
     publishStatusCard,
     currentStatusCard,
+    statusSyncState,
   } = usePrototype();
+  const isLocalPreview = statusSyncState === 'fixture';
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -131,7 +133,14 @@ export default function CardPreviewScreen() {
       silkBackdrop
       style={[styles.screen, { paddingBottom: Math.max(insets.bottom + 12, 18) }]}
     >
-      <PageHeader title="预览状态" subtitle="发布后会贴在对方桌角，并保存到共同回忆" />
+      <PageHeader
+        title="预览状态"
+        subtitle={
+          isLocalPreview
+            ? '本地预览，不会同步给 TA；配对后才能发布给对方'
+            : '发布后会贴在对方桌角，并保存到共同回忆'
+        }
+      />
 
       <Animated.View
         style={[
@@ -199,7 +208,9 @@ export default function CardPreviewScreen() {
       {sealedBanner ? (
         <View style={styles.sealBanner}>
           <Ionicons name="sparkles" size={14} color={themeColors.amberAccentText} />
-          <Text style={styles.sealBannerText}>已贴上今日桌角 · 同步给 TA</Text>
+          <Text style={styles.sealBannerText}>
+            {isLocalPreview ? '已保存到本地预览' : '已贴上今日桌角 · 同步给 TA'}
+          </Text>
         </View>
       ) : null}
 
@@ -220,7 +231,13 @@ export default function CardPreviewScreen() {
         />
         <PrimaryButton
           flex
-          label={publishing ? '正在贴上桌角…' : '发布新状态'}
+          label={
+            publishing
+              ? '正在贴上桌角…'
+              : isLocalPreview
+                ? '保存到本地预览'
+                : '发布新状态'
+          }
           icon="cloud-upload-outline"
           disabled={publishing}
           onPress={() => {
@@ -251,7 +268,9 @@ export default function CardPreviewScreen() {
       </View>
 
       <Text style={styles.footnote}>
-        {'状态会在 48 小时后自动下线\n共同回忆中的副本仍会保留'}
+        {isLocalPreview
+          ? '本地预览只存在这台设备上，重启后消失\n登录并配对后才能同步给 TA'
+          : '状态会在 48 小时后自动下线\n共同回忆中的副本仍会保留'}
       </Text>
     </Screen>
   );

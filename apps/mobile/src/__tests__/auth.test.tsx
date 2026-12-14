@@ -17,6 +17,7 @@ jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED: 1,
 }));
 jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => ({}),
   router: {
     back: jest.fn(),
     push: jest.fn(),
@@ -47,10 +48,11 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function AuthHarness() {
-  const { status, user: currentUser, login, logout, register } = useAuth();
+  const { status, user: currentUser, guestMode, login, logout, register } = useAuth();
   return (
     <View>
       <Text testID="auth-status">{status}</Text>
+      <Text testID="guest-mode">{guestMode ? 'guest' : 'member'}</Text>
       <Text>{currentUser?.email ?? ''}</Text>
       <Pressable
         accessibilityLabel="执行登录"
@@ -322,10 +324,19 @@ describe('mobile authentication', () => {
     expect(mockedSecureStore.deleteItemAsync).not.toHaveBeenCalled();
   });
 
-  it('syncs the app brand mark, supports returning to login from register, and allows guest entry from login', async () => {
+  it('starts unauthenticated users in guest mode so cold start lands on home', async () => {
+    mockedSecureStore.getItemAsync.mockResolvedValue(null);
+    const screen = await renderAuth(<AuthHarness />);
+    await waitFor(() =>
+      expect(screen.getByTestId('auth-status').props.children).toBe('anonymous'),
+    );
+    expect(screen.getByTestId('guest-mode').props.children).toBe('guest');
+  });
+
+  it('syncs the app brand mark, supports returning to login from register, and allows returning to guest experience from login', async () => {
     const loginScreen = await renderAuth(<LoginScreen />);
     expect(loginScreen.getByLabelText('TimeMate 品牌图标')).toBeTruthy();
-    await fireEvent.press(loginScreen.getByLabelText('暂不登录，直接进入体验'));
+    await fireEvent.press(loginScreen.getByLabelText('暂不登录，返回体验'));
     expect(router.replace).toHaveBeenCalledWith('/');
 
     jest.clearAllMocks();

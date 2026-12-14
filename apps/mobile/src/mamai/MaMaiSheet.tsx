@@ -51,7 +51,7 @@ import {
   setCachedMaMaiMessages,
 } from '@/messages/messageCache';
 import type { RealtimeMessage } from '@/messages/transport';
-import type { PrivateVentTransport, VoiceRecorder } from '@/privateVent/types';
+import type { VoiceRecorder } from '@/privateVent/types';
 import type { SpeechToTextTransport } from '@/speechToText/types';
 import { fonts, spacing, type ThemeColors } from '@/theme';
 import { useTheme } from '@/theme/ThemeContext';
@@ -96,7 +96,6 @@ interface MaMaiSheetProps {
   onClearSelectedMessage?: () => void;
   partnerName?: string;
   mamaiTransport?: MaMaiTransport;
-  privateVentTransport?: PrivateVentTransport;
   voiceRecorder?: VoiceRecorder;
   speechToTextTransport?: SpeechToTextTransport;
   onPutInComposer: (text: string) => void;

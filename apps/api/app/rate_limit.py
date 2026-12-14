@@ -199,13 +199,11 @@ def login_identity(request: Request, email: str) -> str:
 _AI_PATHS = (
     re.compile(r"^/api/v1/mamai/(messages|messages/stream|bilateral-translate)$"),
     re.compile(r"^/api/v1/messages/[^/]+/response-guidance(/check)?$"),
-    re.compile(r"^/api/v1/private-vent$"),
     re.compile(r"^/api/v1/monitoring/conflict-analyses$"),
 )
 _MISS_PATHS = (re.compile(r"^/api/v1/doll-light/miss$"),)
 _STT_PATHS = (
     re.compile(r"^/api/v1/speech-to-text/[^/]+/transcribe$"),
-    re.compile(r"^/api/v1/private-vent/audio/[^/]+/transcribe$"),
 )
 
 

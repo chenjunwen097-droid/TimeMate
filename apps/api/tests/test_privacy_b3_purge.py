@@ -12,7 +12,6 @@ from app.models import (
     Diary,
     DollMissEvent,
     Message,
-    PrivateVentAudioAttempt,
     PrivateVentSession,
     RelationshipEvaluation,
     RoomDarkroomPrint,
@@ -237,66 +236,6 @@ def test_purge_object_failure_keeps_couple_for_retry(
     retry = purge_expired_couples(session_factory=session_factory, storage=storage, now=later)
     assert retry.couples_purged == 1
     assert storage.objects == set()
-
-
-def test_private_vent_delete_removes_attempt_transcript_and_audio(
-    auth_runtime: tuple[TestClient, sessionmaker[Session]],
-) -> None:
-    client, session_factory = auth_runtime
-    alice = _register(client, "alice-i2@example.com")
-    alice_id = alice["user"]["id"]
-    now = datetime.now(UTC)
-    audio_key = f"private-vent-audio/{alice_id}/attempt-1.m4a"
-    storage = _FakeObjectStorage({audio_key})
-    client.app.state.private_audio_storage = storage
-
-    with session_factory() as session:
-        reflection = PrivateVentSession(
-            user_id=alice_id,
-            source_text="倾诉原文",
-            input_mode="audio",
-            transcript="倾诉原文",
-            surface_emotion="x",
-            triggering_event="x",
-            possible_need="x",
-            desired_response="x",
-            draft_emotion_only="x",
-            draft_need_minimal="x",
-            draft_original="x",
-            expires_at=now + timedelta(days=30),
-        )
-        session.add(reflection)
-        session.flush()
-        session.add(
-            PrivateVentAudioAttempt(
-                user_id=alice_id,
-                object_key=audio_key,
-                content_type="audio/m4a",
-                size_bytes=10,
-                state="succeeded",
-                upload_expires_at=now + timedelta(minutes=10),
-                transcript="倾诉原文",
-                reflection_id=reflection.id,
-            )
-        )
-        session.commit()
-        reflection_id = reflection.id
-
-    # Storage failure: nothing is deleted, user can retry.
-    storage.fail_keys = {audio_key}
-    failed = client.delete(f"/api/v1/private-vents/{reflection_id}", headers=_headers(alice))
-    assert failed.status_code == 502
-    with session_factory() as session:
-        assert _count(session, PrivateVentSession) == 1
-        assert _count(session, PrivateVentAudioAttempt) == 1
-
-    storage.fail_keys = set()
-    deleted = client.delete(f"/api/v1/private-vents/{reflection_id}", headers=_headers(alice))
-    assert deleted.status_code == 204
-    assert storage.objects == set()
-    with session_factory() as session:
-        assert _count(session, PrivateVentSession) == 0
-        assert _count(session, PrivateVentAudioAttempt) == 0
 
 
 def test_compose_prod_defines_periodic_jobs_service() -> None:
