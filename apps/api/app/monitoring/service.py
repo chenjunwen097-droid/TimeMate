@@ -432,6 +432,7 @@ class MonitoringService:
             authorized_window_text=window_text,
             l3_rolling_summary=l3_summary,
             requester_memory_items=requester_memories,
+            _trace_user_id=user_id,
         )
 
         record = ConflictAnalysis(

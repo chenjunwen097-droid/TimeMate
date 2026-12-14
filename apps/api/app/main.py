@@ -38,6 +38,8 @@ from app.speech_to_text.router import router as speech_to_text_router
 from app.status_cards.router import router as status_cards_router
 from app.storage.private_audio import PrivateAudioStorage, S3PrivateAudioStorage
 from app.storage.shared_media import S3SharedMediaStorage, SharedMediaStorage
+from app.trace.recorder import TraceRecorder
+from app.trace.router import router as trace_router
 from app.understanding_feedback.router import (
     router as understanding_feedback_router,
 )
@@ -87,6 +89,10 @@ def create_app(
         app_settings,
         router=ai_router,
         rag_retriever=rag_retriever,
+        trace_recorder=TraceRecorder(
+            session_factory=app.state.session_factory,
+            enabled=app_settings.trace_enabled,
+        ),
     )
     app.state.ai_harness = ai_harness
     app.state.private_audio_storage = private_audio_storage or S3PrivateAudioStorage(app_settings)
@@ -137,6 +143,7 @@ def create_app(
     app.include_router(room_router, prefix="/api/v1")
     app.include_router(doll_light_router, prefix="/api/v1")
     app.include_router(push_router, prefix="/api/v1")
+    app.include_router(trace_router, prefix="/api/v1")
 
     @app.get("/api/v1/health", tags=["system"])
     async def health() -> dict[str, str]:

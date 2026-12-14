@@ -114,6 +114,13 @@ class Settings(BaseSettings):
     jpush_timeout_seconds: float = 10.0
     jpush_max_retries: int = 2
 
+    # MaMai trace (benchmark): persist per-request traces for offline eval.
+    # Private Vent is excluded in the recorder. Admin token unset = internal
+    # trace query API disabled (404).
+    trace_enabled: bool = True
+    trace_retention_days: int = 90
+    trace_admin_token: str | None = None
+
     @property
     def is_production(self) -> bool:
         return self.environment.strip().lower() in ("production", "prod")

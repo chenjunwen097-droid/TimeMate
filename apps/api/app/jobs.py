@@ -15,6 +15,7 @@ from app.settings import get_settings
 from app.storage.private_audio import S3PrivateAudioStorage
 from app.storage.s3_clients import build_internal_s3_client
 from app.storage.shared_media import S3SharedMediaStorage
+from app.trace.retention import TraceRetentionReport, cleanup_expired_traces
 
 logger = logging.getLogger(__name__)
 
@@ -92,11 +93,25 @@ def run_staggered_memory_consolidation(
     return report
 
 
+def run_trace_retention() -> TraceRetentionReport:
+    settings = get_settings()
+    engine = build_engine(settings.database_url)
+    try:
+        report = cleanup_expired_traces(
+            session_factory=build_session_factory(engine),
+            retention_days=settings.trace_retention_days,
+        )
+    finally:
+        engine.dispose()
+    logger.info("MaMai trace retention completed: %s", report)
+    return report
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run TimeMate scheduled maintenance jobs.")
     parser.add_argument(
         "--job",
-        choices=("retention", "consolidation", "purge", "all"),
+        choices=("retention", "consolidation", "purge", "trace-retention", "all"),
         default="retention",
     )
     parser.add_argument("--slot", type=int, default=None)
@@ -107,6 +122,8 @@ def main() -> None:
         run_couple_retention_purge()
     if args.job in ("retention", "all"):
         run_private_vent_retention()
+    if args.job in ("trace-retention", "all"):
+        run_trace_retention()
     if args.job in ("consolidation", "all"):
         run_staggered_memory_consolidation(slot=args.slot, total_slots=args.total_slots)
 

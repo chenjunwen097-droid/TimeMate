@@ -40,6 +40,7 @@ from app.providers.text_analysis import (
     TextAnalysisResult,
 )
 from app.settings import Settings
+from app.trace.recorder import TraceRecorder, current_trace
 
 _QUOTED_DRAFT_RE = re.compile(r"「([^」]{4,180})」")
 _MAMAI_BLOCKS_RE = re.compile(
@@ -106,11 +107,13 @@ class MaMaiHarness:
         rag_retriever: KnowledgeRetriever | None = None,
         fallback_text_provider: TextAnalysisProvider | None = None,
         fallback_guidance_provider: ResponseGuidanceProvider | None = None,
+        trace_recorder: TraceRecorder | None = None,
     ) -> None:
         self.settings = settings
         self.router = router or AIProviderRouter(settings)
         self.rag_retriever = rag_retriever
         self.fallback_text_provider = fallback_text_provider or LocalChineseTextAnalysisProvider()
+        self.trace_recorder = trace_recorder or TraceRecorder(enabled=settings.trace_enabled)
         self.fallback_guidance_provider = (
             fallback_guidance_provider or LocalChineseResponseGuidanceProvider()
         )
@@ -125,14 +128,123 @@ class MaMaiHarness:
         if self.rag_retriever is None or not query_text.strip():
             return []
         try:
-            return self.rag_retriever.retrieve(
+            cards = self.rag_retriever.retrieve(
                 skill=skill,
                 query_text=query_text,
                 allow_film=allow_film,
             )
+            ctx = current_trace()
+            if ctx is not None:
+                ctx.set_rag_cards(
+                    [{"id": c.id, "category": c.category, "rrf_score": c.rrf_score} for c in cards]
+                )
+                ctx.record_span(
+                    kind="rag",
+                    name=f"retrieve:{skill}",
+                    status="ok",
+                    detail={"card_ids": [c.id for c in cards]},
+                )
+            return cards
         except Exception:
             logger.warning("AI harness fallback (降级)", exc_info=True)
             return []
+
+    # -- Trace wrappers (benchmark layer 2). Private Vent intentionally absent.
+    def reply_mamai_chat(self, **kwargs: Any) -> MaMaiReplyResult:
+        with self.trace_recorder.trace(
+            scene_type="mamai_chat",
+            skill="mamai-chat",
+            input_text=kwargs.get("user_input"),
+            user_id=kwargs.pop("_trace_user_id", None),
+        ) as ctx:
+            result = self._reply_mamai_chat_impl(**kwargs)
+            if ctx is not None:
+                ctx.set_output(
+                    result.content,
+                    provider=result.provider,
+                    degraded=result.provider.startswith("local") or "fallback" in result.provider,
+                    safety_triggered=result.safety_triggered,
+                )
+                if result.rag_card_ids and not ctx.rag_cards:
+                    ctx.set_rag_cards([{"id": cid} for cid in result.rag_card_ids])
+                ctx.structured_output = {
+                    "has_table": result.table is not None,
+                    "questions": len(result.questions),
+                    "draft_cards": len(result.draft_cards),
+                }
+            return result
+
+    def stream_mamai_chat(self, **kwargs: Any) -> tuple[str, Iterator[str]]:
+        recorder = self.trace_recorder
+
+        def _gen() -> Iterator[str]:
+            with recorder.trace(
+                scene_type="mamai_chat_stream",
+                skill="mamai-chat",
+                input_text=kwargs.get("user_input"),
+                user_id=kwargs.pop("_trace_user_id", None),
+            ) as ctx:
+                skill, chunks = self._stream_mamai_chat_impl(**kwargs)
+                collected: list[str] = []
+                for chunk in chunks:
+                    collected.append(chunk)
+                    yield chunk
+                if ctx is not None:
+                    ctx.set_output(
+                        "".join(collected),
+                        provider=skill,
+                        safety_triggered=(skill == "safety-support"),
+                    )
+
+        # Skill is known only after impl starts; peek via safety check parity:
+        # callers use the returned skill for persistence, so resolve eagerly
+        # for the deterministic paths and default otherwise.
+        skill_name = (
+            "safety-support"
+            if contains_safety_risk(kwargs.get("user_input") or "")
+            else "mamai-chat"
+        )
+        return skill_name, _gen()
+
+    def translate_bilateral_message(
+        self, raw_text: str, **kwargs: Any
+    ) -> BilateralTranslateResponse:
+        with self.trace_recorder.trace(
+            scene_type="bilateral_relay",
+            skill="bilateral-relay",
+            input_text=raw_text,
+            user_id=kwargs.pop("_trace_user_id", None),
+        ) as ctx:
+            result = self._translate_bilateral_message_impl(raw_text, **kwargs)
+            if ctx is not None:
+                ctx.set_output(result.gentle_draft)
+                ctx.structured_output = {"valence": getattr(result, "valence", None)}
+            return result
+
+    def generate_conflict_analysis(self, **kwargs: Any) -> ConflictAnalysisBody:
+        with self.trace_recorder.trace(
+            scene_type="conflict_mediation",
+            skill="conflict-mediation",
+            input_text=kwargs.get("authorized_window_text"),
+            user_id=kwargs.pop("_trace_user_id", None),
+        ) as ctx:
+            result = self._generate_conflict_analysis_impl(**kwargs)
+            if ctx is not None:
+                ctx.set_output(getattr(result, "summary", None) or str(result)[:500])
+                ctx.add_relationship_event({"type": "conflict_analysis"})
+            return result
+
+    def build_response_guidance(self, received_text: str, **kwargs: Any) -> ResponseGuidanceResult:
+        with self.trace_recorder.trace(
+            scene_type="response_guidance",
+            skill="response-guidance",
+            input_text=received_text,
+        ) as ctx:
+            result = self._build_response_guidance_impl(received_text, **kwargs)
+            if ctx is not None:
+                drafts = getattr(result, "drafts", None)
+                ctx.set_output(str(drafts)[:1000] if drafts else None)
+            return result
 
     def analyze_private_vent(self, text: str) -> TextAnalysisResult:
         if not self.router.has_live_provider:
@@ -169,7 +281,7 @@ class MaMaiHarness:
             logger.warning("AI harness fallback (降级)", exc_info=True)
             return self.fallback_text_provider.analyze(text)
 
-    def build_response_guidance(
+    def _build_response_guidance_impl(
         self,
         received_text: str,
         *,
@@ -207,7 +319,7 @@ class MaMaiHarness:
     def check_response_draft(self, draft: str) -> ResponseDraftCheck:
         return self.fallback_guidance_provider.check_response_draft(draft)
 
-    def reply_mamai_chat(
+    def _reply_mamai_chat_impl(
         self,
         *,
         user_input: str,
@@ -308,7 +420,7 @@ class MaMaiHarness:
                 recent_turns=recent_turns,
             )
 
-    def stream_mamai_chat(
+    def _stream_mamai_chat_impl(
         self,
         *,
         user_input: str,
@@ -480,7 +592,7 @@ class MaMaiHarness:
 
         return deterministic_fallback
 
-    def generate_conflict_analysis(
+    def _generate_conflict_analysis_impl(
         self,
         *,
         authorized_window_text: str,
@@ -540,7 +652,7 @@ class MaMaiHarness:
             ],
         )
 
-    def translate_bilateral_message(
+    def _translate_bilateral_message_impl(
         self,
         raw_text: str,
         *,
