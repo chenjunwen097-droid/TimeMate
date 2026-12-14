@@ -32,9 +32,7 @@ def _make_user(session: Session) -> User:
     return user
 
 
-def _make_reflection(
-    session: Session, user_id: str, *, expires_at: datetime
-) -> PrivateVentSession:
+def _make_reflection(session: Session, user_id: str, *, expires_at: datetime) -> PrivateVentSession:
     reflection = PrivateVentSession(
         id=str(uuid4()),
         user_id=user_id,
@@ -62,12 +60,8 @@ def test_expired_reflection_is_deleted_while_active_reflection_remains(
     now = datetime.now(UTC)
     with session_factory() as session:
         user = _make_user(session)
-        expired = _make_reflection(
-            session, user.id, expires_at=now - timedelta(seconds=1)
-        )
-        active = _make_reflection(
-            session, user.id, expires_at=now + timedelta(days=30)
-        )
+        expired = _make_reflection(session, user.id, expires_at=now - timedelta(seconds=1))
+        active = _make_reflection(session, user.id, expires_at=now + timedelta(days=30))
         expired_id, active_id = expired.id, active.id
         session.commit()
 

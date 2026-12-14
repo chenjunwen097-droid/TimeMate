@@ -202,9 +202,7 @@ _AI_PATHS = (
     re.compile(r"^/api/v1/monitoring/conflict-analyses$"),
 )
 _MISS_PATHS = (re.compile(r"^/api/v1/doll-light/miss$"),)
-_STT_PATHS = (
-    re.compile(r"^/api/v1/speech-to-text/[^/]+/transcribe$"),
-)
+_STT_PATHS = (re.compile(r"^/api/v1/speech-to-text/[^/]+/transcribe$"),)
 
 
 class QuotaMiddleware:
