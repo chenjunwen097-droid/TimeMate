@@ -9,6 +9,7 @@ from app.ai.consolidation import (
 )
 from app.couples.purge import PurgeReport, purge_expired_couples
 from app.db import build_engine, build_session_factory
+from app.observability import configure_logging
 from app.private_vent.retention import RetentionReport, cleanup_private_vent_data
 from app.providers.speech_to_text import create_speech_to_text_provider
 from app.settings import get_settings
@@ -102,6 +103,10 @@ def main() -> None:
     parser.add_argument("--slot", type=int, default=None)
     parser.add_argument("--total-slots", type=int, default=DEFAULT_SHARD_SLOTS)
     args = parser.parse_args()
+
+    # Without this, logger.info report lines (purge/retention counts) are
+    # swallowed: the root logger defaults to WARNING with no handler.
+    configure_logging(get_settings().log_level)
 
     if args.job in ("purge", "all"):
         run_couple_retention_purge()
