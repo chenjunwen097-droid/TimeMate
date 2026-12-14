@@ -12,6 +12,7 @@ from app.models.push_device import PushDevice
 from app.models.refresh_token import RefreshToken
 from app.models.room import CoupleRoomState, RoomDarkroomPrint
 from app.models.status_card import StatusCard
+from app.models.trace import MaMaiTrace, MaMaiTraceSpan
 from app.models.understanding_feedback import UnderstandingFeedback
 from app.models.user import User
 
@@ -31,6 +32,8 @@ __all__ = [
     "KnowledgeCard",
     "Message",
     "MessageDeletion",
+    "MaMaiTrace",
+    "MaMaiTraceSpan",
     "MessageRead",
     "PrivateVentSession",
     "PushDevice",

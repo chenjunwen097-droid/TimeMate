@@ -215,6 +215,7 @@ class MaMaiService:
             allow_film=prepared.allow_film,
             pre_retrieved_cards=prepared.rag_cards,
             vocal_emotion=prepared.vocal_emotion,
+            _trace_user_id=user_id,
         )
         return self.finalize_stream_message(
             user_id=user_id,
@@ -647,6 +648,7 @@ class MaMaiService:
             content,
             recent_couple_turns=recent_turns,
             vocal_emotion=effective_vocal_emotion,
+            _trace_user_id=user_id,
         )
 
     def _invalidate_recalled_anchor(self, episode: AssistantEpisode) -> None:
