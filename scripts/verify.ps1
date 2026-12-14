@@ -35,7 +35,7 @@ try {
         npm --prefix apps/mobile test -- --runInBand
     }
     Invoke-Checked 'Mobile TypeScript' { npm --prefix apps/mobile run typecheck }
-    Invoke-Checked 'Mobile Expo lint' { npm --prefix apps/mobile run lint }
+    Invoke-Checked 'Mobile Expo lint' { npm --prefix apps/mobile run lint -- --no-cache }
 
     Push-Location (Join-Path $repoRoot 'apps/mobile')
     try {

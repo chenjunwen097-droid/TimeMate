@@ -1,0 +1,47 @@
+#!/bin/sh
+# TimeMate pre-commit quick checks. Full verification runs on pre-push.
+# Enable per clone: git config core.hooksPath .githooks
+set -eu
+
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$staged" ] && exit 0
+
+fail=0
+
+# Resolve uv (PATH first, then the usual user install location)
+UV=$(command -v uv || true)
+[ -z "$UV" ] && [ -x "$HOME/.local/bin/uv" ] && UV="$HOME/.local/bin/uv"
+
+# Python: ruff on staged .py files only (fast)
+py_files=$(printf '%s\n' "$staged" | grep -E '\.py$' || true)
+if [ -n "$py_files" ]; then
+  if [ -z "$UV" ]; then
+    echo "pre-commit: uv not found (PATH or ~/.local/bin/uv), cannot run ruff. Commit blocked." >&2
+    fail=1
+  else
+    echo "pre-commit: ruff check (staged Python files)"
+    # shellcheck disable=SC2086
+    if ! "$UV" run ruff check $py_files; then
+      fail=1
+    fi
+  fi
+fi
+
+# Mobile TS/TSX: full typecheck when mobile sources are staged
+ts_files=$(printf '%s\n' "$staged" | grep -E '^apps/mobile/.*\.(ts|tsx)$' || true)
+if [ -n "$ts_files" ]; then
+  if [ -d apps/mobile/node_modules ]; then
+    echo "pre-commit: mobile typecheck"
+    if ! npm --prefix apps/mobile run typecheck; then
+      fail=1
+    fi
+  else
+    echo "pre-commit: WARNING apps/mobile/node_modules missing, typecheck skipped. Run npm ci in apps/mobile." >&2
+  fi
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "pre-commit: checks failed, commit blocked. Fix the issues above." >&2
+  exit 1
+fi
+exit 0
