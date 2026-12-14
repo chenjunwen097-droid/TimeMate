@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 from app.observability import log_event
 from app.settings import Settings
+from app.trace.recorder import record_span_if_tracing
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,7 @@ class AIProviderRouter:
         outcome: str,
         started: float,
         usage: dict | None = None,
+        ttft_ms: float | None = None,
     ) -> None:
         # Metadata only (I26): never log prompts, replies or private text.
         fields: dict[str, object] = {
@@ -116,6 +118,17 @@ class AIProviderRouter:
                 if isinstance(usage.get(key), int):
                     fields[key] = usage[key]
         log_event(logger, "ai_call", **fields)
+        record_span_if_tracing(
+            kind="llm",
+            name=f"chat:{route}",
+            provider=provider,
+            model=model,
+            status=outcome,
+            latency_ms=fields["latency_ms"],
+            ttft_ms=ttft_ms,
+            prompt_tokens=int(fields.get("prompt_tokens") or 0),
+            completion_tokens=int(fields.get("completion_tokens") or 0),
+        )
 
     def _deadline(self) -> float:
         return time.monotonic() + max(0.1, self.settings.ai_total_deadline_seconds)
@@ -239,6 +252,7 @@ class AIProviderRouter:
                 logger.warning("AI stream total deadline exceeded before %s", candidate.provider)
                 break
             emitted_any = False
+            ttft_ms: float | None = None
             started = time.perf_counter()
             try:
                 for chunk in self._stream_candidate(
@@ -249,6 +263,8 @@ class AIProviderRouter:
                     timeout=timeout,
                 ):
                     if chunk:
+                        if not emitted_any:
+                            ttft_ms = round((time.perf_counter() - started) * 1000, 1)
                         emitted_any = True
                         yield chunk
                 if emitted_any:
@@ -258,6 +274,7 @@ class AIProviderRouter:
                         route=route,
                         outcome="ok",
                         started=started,
+                        ttft_ms=ttft_ms,
                     )
                     return
                 last_error = AICallError(

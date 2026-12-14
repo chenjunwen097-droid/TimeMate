@@ -9,12 +9,14 @@ from app.ai.consolidation import (
 )
 from app.couples.purge import PurgeReport, purge_expired_couples
 from app.db import build_engine, build_session_factory
+from app.observability import configure_logging
 from app.private_vent.retention import RetentionReport, cleanup_private_vent_data
 from app.providers.speech_to_text import create_speech_to_text_provider
 from app.settings import get_settings
 from app.storage.private_audio import S3PrivateAudioStorage
 from app.storage.s3_clients import build_internal_s3_client
 from app.storage.shared_media import S3SharedMediaStorage
+from app.trace.retention import TraceRetentionReport, cleanup_expired_traces
 
 logger = logging.getLogger(__name__)
 
@@ -92,21 +94,41 @@ def run_staggered_memory_consolidation(
     return report
 
 
+def run_trace_retention() -> TraceRetentionReport:
+    settings = get_settings()
+    engine = build_engine(settings.database_url)
+    try:
+        report = cleanup_expired_traces(
+            session_factory=build_session_factory(engine),
+            retention_days=settings.trace_retention_days,
+        )
+    finally:
+        engine.dispose()
+    logger.info("MaMai trace retention completed: %s", report)
+    return report
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run TimeMate scheduled maintenance jobs.")
     parser.add_argument(
         "--job",
-        choices=("retention", "consolidation", "purge", "all"),
+        choices=("retention", "consolidation", "purge", "trace-retention", "all"),
         default="retention",
     )
     parser.add_argument("--slot", type=int, default=None)
     parser.add_argument("--total-slots", type=int, default=DEFAULT_SHARD_SLOTS)
     args = parser.parse_args()
 
+    # Without this, logger.info report lines (purge/retention counts) are
+    # swallowed: the root logger defaults to WARNING with no handler.
+    configure_logging(get_settings().log_level)
+
     if args.job in ("purge", "all"):
         run_couple_retention_purge()
     if args.job in ("retention", "all"):
         run_private_vent_retention()
+    if args.job in ("trace-retention", "all"):
+        run_trace_retention()
     if args.job in ("consolidation", "all"):
         run_staggered_memory_consolidation(slot=args.slot, total_slots=args.total_slots)
 
