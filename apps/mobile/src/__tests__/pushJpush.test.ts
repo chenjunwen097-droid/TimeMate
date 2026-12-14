@@ -165,6 +165,61 @@ describe('withJPush config plugin transforms', () => {
     expect(meta[0].$['android:value']).toBe('new-key');
   });
 
+  it('marks JPUSH meta-data tools:replace so AAR values do not conflict', () => {
+    // Regression: JPush AAR manifest declares JPUSH_APPKEY/JPUSH_CHANNEL
+    // with placeholder values; without tools:replace the manifest merger
+    // fails the release build (hand-patched in the 2026-12-13 APK build).
+    const manifest = {
+      manifest: {
+        $: {},
+        'uses-permission': [],
+        application: [{ $: { 'android:name': '.MainApplication' } }],
+      },
+    };
+    const result = withJPush.__test.applyManifest(manifest, {
+      appKey: '4ec168590a8f626f303b4750',
+      channel: 'developer-default',
+    });
+    expect(result.manifest.$['xmlns:tools']).toBe(
+      'http://schemas.android.com/tools',
+    );
+    const meta = result.manifest.application[0]['meta-data'];
+    for (const entry of meta) {
+      expect(entry.$['tools:replace']).toBe('android:value');
+    }
+  });
+
+  it('injects JPUSH manifest placeholders into defaultConfig once', () => {
+    // Regression: JPush AAR manifest references ${JPUSH_PKGNAME} etc.;
+    // without manifestPlaceholders the manifest merger fails.
+    const gradle = [
+      'android {',
+      '    defaultConfig {',
+      "        applicationId 'com.timemate.app'",
+      '        minSdkVersion rootProject.ext.minSdkVersion',
+      '    }',
+      '}',
+      'dependencies {',
+      "    implementation 'com.facebook.react:react-android'",
+      '}',
+      '',
+    ].join('\n');
+    const options = {
+      appKey: '4ec168590a8f626f303b4750',
+      channel: 'developer-default',
+      packageName: 'com.timemate.app',
+    };
+    const once = withJPush.__test.applyAppGradle(gradle, options);
+    const twice = withJPush.__test.applyAppGradle(once, options);
+    expect(once).toContain(
+      "manifestPlaceholders = [JPUSH_PKGNAME: 'com.timemate.app', " +
+        "JPUSH_APPKEY: '4ec168590a8f626f303b4750', " +
+        "JPUSH_CHANNEL: 'developer-default']",
+    );
+    expect(twice.match(/manifestPlaceholders/g)).toHaveLength(1);
+    expect(twice.match(/cn\.jiguang\.sdk:jpush/g)).toHaveLength(1);
+  });
+
   it('injects jpush gradle dependencies once', () => {
     const gradle = "dependencies {\n    implementation 'com.facebook.react:react-android'\n}\n";
     const once = withJPush.__test.applyAppGradle(gradle);

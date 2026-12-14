@@ -4,8 +4,12 @@
 FROM python:3.12-slim
 
 # Aliyun mirrors keep builds fast and reliable on the Shenzhen ECS host.
-# Override with --build-arg PIP_INDEX_URL=https://pypi.org/simple elsewhere.
+# Override elsewhere (e.g. GitHub-hosted CI runners, where the Aliyun
+# mirrors are slow) with:
+#   --build-arg PIP_INDEX_URL=https://pypi.org/simple
+#   --build-arg APT_MIRROR=deb.debian.org
 ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG APT_MIRROR=mirrors.aliyun.com
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -15,7 +19,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Install ffmpeg so _normalize_audio_for_funasr can transcode mobile .m4a recordings
 # to 16kHz mono .wav before calling the GGUF FunASR service.
 RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
-        sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources; \
+        sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources; \
     fi \
     && apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
