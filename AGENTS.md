@@ -46,8 +46,8 @@ Muse 没有斜杠命令，点名技能触发，如「用 grill-with-docs 对齐�
 
 - `GLOSSARY.md` — 给新领域模型、API 字段、UI 概念命名前读。
 - `docs/adr/` — 改架构、auth/同步契约、导航结构前读。
-- `docs/handoffs/2026-11-23-v2.2-voice-diary-memories-handoff.md` — 改应用行为前读，定义现状、部署和上下文加载顺序。
-- `docs/verification/`、`docs/handoffs/` — 复现历史回归或交接发布时读。
+- 现状、部署与规格以仓库现行 `docs/`（`docs/adr/`、`docs/deployment/`、`docs/verification/`）与代码为准 — 改应用行为前读相关现行文档，不依赖历史交接文档。
+- `docs/verification/` — 复现历史回归或交接发布时读。
 
 ## 6. 项目约定
 
