@@ -228,14 +228,14 @@ export default function DollLightScreen() {
 
   const handleSync = async () => {
     if (!baseState || !baseMeta) {
-      setFeedback('先选一个状态，再同步到玩偶');
+      setFeedback('先选一个状态，再同步我的灯语');
       return;
     }
     await setMyPresence(baseState);
     await refresh();
     setFeedback(
       snapshot.mode === 'remote' && !snapshot.degraded
-        ? `已将「${baseMeta.label}」灯语同步到玩偶`
+        ? `已将「${baseMeta.label}」灯语同步给 TA 的玩偶`
         : `已在本机预览「${baseMeta.label}」灯语`,
     );
   };
@@ -521,7 +521,7 @@ export default function DollLightScreen() {
             { color: syncing ? theme.accent.ctaDisabledText : theme.text.onCta },
           ]}
         >
-          {syncing ? '正在同步…' : '同步灯语到我的玩偶'}
+          {syncing ? '正在同步…' : '同步我的灯语'}
         </Text>
       </Pressable>
     </Screen>

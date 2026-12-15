@@ -121,6 +121,21 @@ class Settings(BaseSettings):
     trace_retention_days: int = 90
     trace_admin_token: str | None = None
 
+    # Doll MQTT bridge: forwards phone-side doll-light writes to the ESP32
+    # dolls. Disabled by default; paho-mqtt is only imported when enabled.
+    # pair_id must match CFG_PAIR_ID compiled into both dolls; slot (A/B) is
+    # resolved from the binding's device_label (see doll_light/mqtt_bridge.py).
+    doll_mqtt_enabled: bool = False
+    doll_mqtt_host: str = ""
+    doll_mqtt_port: int = 1883
+    doll_mqtt_pair_id: str = ""
+    doll_mqtt_username: str | None = None
+    doll_mqtt_password: str | None = None
+    doll_mqtt_tls: bool = False
+    doll_mqtt_ca_file: str | None = None
+    doll_mqtt_client_id: str = "timemate-api-doll"
+    doll_mqtt_keepalive: int = 60
+
     @property
     def is_production(self) -> bool:
         return self.environment.strip().lower() in ("production", "prod")

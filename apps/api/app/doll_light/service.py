@@ -6,6 +6,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
+from app.doll_light.mqtt_bridge import DollMqttBridge, resolve_slot
 from app.doll_light.schemas import (
     DollMissEventResponse,
     DollMissPendingResponse,
@@ -41,11 +42,29 @@ class DollLightService:
         session: Session,
         clock: Callable[[], datetime],
         publish: PublishEvent | None = None,
+        mqtt_bridge: DollMqttBridge | None = None,
     ) -> None:
         self.session = session
         self.clock = clock
         self.publish = publish
+        # Optional hardware bridge. None keeps the pure REST/WS behaviour used
+        # by existing tests and any deployment without dolls attached.
+        self.mqtt_bridge = mqtt_bridge
         self.last_state_changed = False
+
+    def _bridge(self) -> DollMqttBridge | None:
+        return self.mqtt_bridge
+
+    @staticmethod
+    def _rev(now: datetime) -> int:
+        """Monotonic uint32 revision for the firmware's QoS1 de-dup check.
+
+        The ESP32 parses ``rev`` into uint32_t, so an epoch-ms value would
+        overflow. A seconds-since-2020 counter stays well inside uint32 for
+        centuries and still increases on every heartbeat.
+        """
+        epoch = datetime(2020, 1, 1, tzinfo=UTC)
+        return int((now - epoch).total_seconds())
 
     def get_me(self, *, user_id: str) -> MyDollLightResponse:
         self._require_membership(user_id)
@@ -61,6 +80,13 @@ class DollLightService:
         row.heartbeat_at = now
         self.session.commit()
         self._publish_state(membership.couple_id, user_id, kind="state")
+        binding = self.session.get(DollBinding, user_id)
+        if self.mqtt_bridge is not None:
+            self.mqtt_bridge.publish_state(
+                slot=resolve_slot(None if binding is None else binding.device_label),
+                state=state,
+                rev=self._rev(now),
+            )
         return self._my_response(user_id)
 
     def heartbeat(self, *, user_id: str) -> MyDollLightResponse:
@@ -70,6 +96,16 @@ class DollLightService:
         row.heartbeat_at = now
         self.session.commit()
         self._publish_state(membership.couple_id, user_id, kind="heartbeat")
+        # A heartbeat must also refresh the doll's presence timestamp. The
+        # firmware treats "no state for 10 min" as lost, so a REST-only
+        # heartbeat would make both dolls drift grey while the phone is fine.
+        binding = self.session.get(DollBinding, user_id)
+        if self.mqtt_bridge is not None and row.state is not None:
+            self.mqtt_bridge.publish_state(
+                slot=resolve_slot(None if binding is None else binding.device_label),
+                state=row.state,
+                rev=self._rev(now),
+            )
         return self._my_response(user_id)
 
     def update_dnd(self, *, user_id: str, dnd_enabled: bool) -> MyDollLightResponse:
@@ -92,6 +128,12 @@ class DollLightService:
             )
         self.session.commit()
         self._publish_state(membership.couple_id, user_id, kind="dnd")
+        binding = self.session.get(DollBinding, user_id)
+        if self.mqtt_bridge is not None:
+            self.mqtt_bridge.publish_dnd(
+                slot=resolve_slot(None if binding is None else binding.device_label),
+                enabled=dnd_enabled,
+            )
         return self._my_response(user_id)
 
     def update_brightness(
@@ -106,6 +148,12 @@ class DollLightService:
         row.brightness_percent = brightness_percent
         # No updated_at refresh: brightness must not extend freshness.
         self.session.commit()
+        binding = self.session.get(DollBinding, user_id)
+        if self.mqtt_bridge is not None:
+            self.mqtt_bridge.publish_brightness(
+                slot=resolve_slot(None if binding is None else binding.device_label),
+                brightness_percent=brightness_percent,
+            )
         return self._my_response(user_id)
 
     def update_binding(
@@ -220,6 +268,16 @@ class DollLightService:
                 "created_at": self._iso(response.created_at),
             },
         )
+        # Only a live miss may light the receiver's doll. A stored miss is the
+        # backend's promise to surface the fact when dnd ends; the firmware has
+        # its own dnd gate, and we must not rely on it being in sync — sending a
+        # stored miss here could flash a sleeping doll if that sync ever lagged.
+        if status == "live" and self.mqtt_bridge is not None:
+            partner_binding = self.session.get(DollBinding, partner.user_id)
+            partner_slot = resolve_slot(
+                None if partner_binding is None else partner_binding.device_label
+            )
+            self.mqtt_bridge.publish_miss(slot=partner_slot, miss_id=response.id)
         return response
 
     def pending_miss(self, *, user_id: str) -> DollMissPendingResponse:

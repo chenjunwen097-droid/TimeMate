@@ -26,3 +26,15 @@ __pycache__/
 .scratch/immersive-room/references/
 *.blend
 *.blend1
+
+# WorkBuddy 项目记忆/本地临时文件
+.workbuddy/
+
+# 固件本地凭据：由 config.example.h 复制生成，含 WiFi / broker 密码
+firmware/contracts/config.h
+
+# 固件调试产物：串口抓包、录音、整片备份、二维码
+firmware/products/*/.backup/
+firmware/products/*/tools/out/
+firmware/products/*/e2e_*.txt
+outputs/*.png

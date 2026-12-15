@@ -44,10 +44,12 @@ def _service(request: Request, session: SessionDependency) -> DollLightService:
     # State/miss changes ride the existing messages /live channel via the
     # shared couple broker; no second WebSocket connection.
     broker = getattr(request.app.state, "realtime_broker", None)
+    mqtt_bridge = getattr(request.app.state, "doll_mqtt_bridge", None)
     return DollLightService(
         session,
         clock or (lambda: datetime.now(UTC)),
         publish=None if broker is None else broker.publish,
+        mqtt_bridge=mqtt_bridge,
     )
 
 

@@ -15,6 +15,7 @@ from app.couples.router import router as couples_router
 from app.db import build_engine, build_session_factory
 from app.dependencies import DependencyProbe, ServiceDependencyProbe
 from app.diaries.router import router as diaries_router
+from app.doll_light.mqtt_bridge import bridge_settings_from_app_settings, build_bridge
 from app.doll_light.router import router as doll_light_router
 from app.errors import register_exception_handlers
 from app.mamai.router import router as mamai_router
@@ -74,6 +75,11 @@ def create_app(
     app.state.auth_engine = engine
     app.state.session_factory = build_session_factory(engine)
     app.state.realtime_broker = CoupleEventBroker()
+    # Hardware bridge: no-op unless TIMEMATE_DOLL_MQTT_ENABLED + pair id are set.
+    # A broker failure degrades to no-op and never blocks API startup.
+    app.state.doll_mqtt_bridge = build_bridge(
+        bridge_settings_from_app_settings(app_settings)
+    )
     app.state.room_presence = RoomPresenceTracker()
     app.state.status_card_clock = lambda: datetime.now(UTC)
     app.state.memory_clock = lambda: datetime.now(UTC)

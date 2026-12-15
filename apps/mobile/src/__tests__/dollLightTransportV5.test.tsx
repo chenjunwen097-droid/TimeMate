@@ -737,7 +737,7 @@ describe('票07 review fixup', () => {
     ) as { tintColor?: unknown };
     // 大爱心按 idle 呈现（暖琥珀，同 home 色但选中态/同步不冒充 home）。
     expect(heartStyle.tintColor).toBe('#FFB067');
-    await fireEvent.press(view.getByText('同步灯语到我的玩偶'));
+    await fireEvent.press(view.getByText('同步我的灯语'));
     await waitFor(() => expect(view.getByText(/先选/)).toBeTruthy());
     expect(setMyPresence).not.toHaveBeenCalled();
   });
