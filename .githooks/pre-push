@@ -1,0 +1,50 @@
+#!/bin/sh
+# TimeMate pre-push full verification (7 steps, mirrors scripts/verify.ps1).
+# Enable per clone: git config core.hooksPath .githooks
+# Emergency bypass (Williams only): git push --no-verify
+set -eu
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+# Windows: run the canonical PowerShell script
+if command -v powershell >/dev/null 2>&1; then
+  echo "pre-push: running scripts/verify.ps1 (full verification, this takes a while)"
+  powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
+  exit 0
+fi
+
+if command -v pwsh >/dev/null 2>&1; then
+  echo "pre-push: running scripts/verify.ps1 via pwsh (full verification, this takes a while)"
+  pwsh -File scripts/verify.ps1
+  exit 0
+fi
+
+# Non-Windows equivalent of scripts/verify.ps1
+echo "pre-push: running full verification (bash equivalent of scripts/verify.ps1)"
+
+# Resolve uv (PATH first, then the usual user install location)
+UV=$(command -v uv || true)
+[ -z "$UV" ] && [ -x "$HOME/.local/bin/uv" ] && UV="$HOME/.local/bin/uv"
+if [ -z "$UV" ]; then
+  echo "pre-push: uv not found (PATH or ~/.local/bin/uv), cannot verify. Push blocked." >&2
+  exit 1
+fi
+
+step() {
+  echo ""
+  echo "==> $1"
+  shift
+  "$@"
+}
+
+step "Backend tests" "$UV" run pytest apps/api/tests -q -p no:cacheprovider
+step "Backend Ruff check" "$UV" run ruff check apps/api
+step "Backend Ruff format check" "$UV" run ruff format --check apps/api
+step "Mobile tests" env TZ=Asia/Shanghai npm --prefix apps/mobile test -- --runInBand
+step "Mobile TypeScript" npm --prefix apps/mobile run typecheck
+step "Mobile Expo lint" npm --prefix apps/mobile run lint -- --no-cache
+step "Expo web production export" sh -c 'cd apps/mobile && npx expo export --platform web --output-dir dist'
+
+echo ""
+echo "All TimeMate verification checks passed."
