@@ -124,9 +124,7 @@ def test_miss_goes_to_receiver_slot_not_sender() -> None:
 
 def test_disabled_bridge_emits_nothing() -> None:
     publisher = RecordingPublisher()
-    bridge = DollMqttBridge(
-        DollMqttSettings(enabled=False, pair_id="pair-abc"), publisher
-    )
+    bridge = DollMqttBridge(DollMqttSettings(enabled=False, pair_id="pair-abc"), publisher)
     bridge.publish_state(slot="A", state="home", rev=1)
     bridge.publish_dnd(slot="A", enabled=True)
     bridge.publish_miss(slot="B", miss_id="m-1")
@@ -146,9 +144,7 @@ def test_publish_error_is_swallowed() -> None:
         def publish(self, topic, payload, *, qos=1, retain=False):
             raise RuntimeError("broker down")
 
-    bridge = DollMqttBridge(
-        DollMqttSettings(enabled=True, pair_id="pair-abc"), BrokenPublisher()
-    )
+    bridge = DollMqttBridge(DollMqttSettings(enabled=True, pair_id="pair-abc"), BrokenPublisher())
     # Must not raise: a hardware error never turns a committed REST write into 500.
     bridge.publish_state(slot="A", state="home", rev=1)
 

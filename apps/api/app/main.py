@@ -77,9 +77,7 @@ def create_app(
     app.state.realtime_broker = CoupleEventBroker()
     # Hardware bridge: no-op unless TIMEMATE_DOLL_MQTT_ENABLED + pair id are set.
     # A broker failure degrades to no-op and never blocks API startup.
-    app.state.doll_mqtt_bridge = build_bridge(
-        bridge_settings_from_app_settings(app_settings)
-    )
+    app.state.doll_mqtt_bridge = build_bridge(bridge_settings_from_app_settings(app_settings))
     app.state.room_presence = RoomPresenceTracker()
     app.state.status_card_clock = lambda: datetime.now(UTC)
     app.state.memory_clock = lambda: datetime.now(UTC)
