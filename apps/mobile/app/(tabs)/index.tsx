@@ -19,6 +19,7 @@ import { ChevronRight, CircleX, Heart, PenLine, X } from 'lucide-react-native';
 import { EMOTION_ASSETS } from '../../src/assets/emotionAssets';
 import {
   DangerButton,
+  DevicePanel,
   DollGlowDot,
   GhostButton,
   GlassSurface,
@@ -453,6 +454,8 @@ export default function HomeScreen() {
           </View>
         </View>
 
+        {/* Conflict-voice device entry (simple; UI polish deferred) */}
+        <DevicePanel />
       </ScrollView>
 
       {/* Opaque Polaroid Detail Modal (AUDIT-15: old showcase layout) */}
