@@ -1,4 +1,5 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, X } from 'lucide-react-native';
 import type { RoomAtmosphere } from '../contracts/api';
 import { ROOM_ATMOSPHERES, ROOM_ATMOSPHERE_ORDER } from '../room/roomConfig';
@@ -28,19 +29,30 @@ export function RoomAtmosphereSheet({
   onClose,
 }: RoomAtmosphereSheetProps) {
   const tokens = useThemeTokens();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
 
   if (!visible) return null;
 
   return (
     <Modal transparent animationType="slide" visible onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        style={[styles.backdrop, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}
+        onPress={onClose}
+      >
         <Pressable style={styles.sheetWrap} onPress={() => {}}>
-          <GlassSurface level="L2" opaque borderRadius={24} contentStyle={styles.content}>
+          <GlassSurface
+            level="L2"
+            opaque
+            borderRadius={24}
+            style={{ maxHeight: Math.round(windowHeight * 0.92) }}
+            contentStyle={styles.content}
+          >
             <View style={styles.header}>
               <View style={styles.headerText}>
                 <Text style={[styles.title, { color: tokens.textPrimary }]}>窗景氛围与房间偏好</Text>
                 <Text style={[styles.subtitle, { color: tokens.textSecondary }]}>
-                  切换后双人房间天色同步；静态光影按需刷新一次
+                  切换后，你们房间的窗景会一起变
                 </Text>
               </View>
               <IconButton icon={X} label="关闭" size={32} onPress={onClose} />
@@ -93,7 +105,6 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(10,6,3,0.58)',
     paddingHorizontal: 12,
-    paddingBottom: 16,
   },
   sheetWrap: {
     width: '100%',

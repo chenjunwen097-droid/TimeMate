@@ -42,6 +42,171 @@ export interface RoomSnapshot {
   partnerInRoom: boolean;
   lastLampLitByUserId: string | null;
   lastLampLitAt: string | null;
+  /** True when the last server refresh failed; prints may be stale. */
+  syncStale?: boolean;
+  syncError?: string | null;
+}
+
+/** Signed photo URLs live 120s server-side; re-sign with 30s to spare. */
+export const SIGNED_URL_TTL_MS = 120_000;
+export const SIGNED_URL_RENEW_MARGIN_MS = 30_000;
+
+export interface SignedUrlCacheEntry {
+  url: string;
+  fingerprint: string;
+  signedAtMs: number;
+}
+
+export function signedUrlCacheEntry(
+  url: string,
+  fingerprint: string,
+  signedAtMs: number,
+): SignedUrlCacheEntry {
+  return { url, fingerprint, signedAtMs };
+}
+
+/**
+ * Returns the cached signed URL only while it is safely inside its
+ * validity window AND still belongs to the same print. A slot reused by
+ * a different print (different fingerprint) never serves the old URL.
+ */
+export function getFreshSignedUrl(
+  cache: ReadonlyMap<number, SignedUrlCacheEntry>,
+  slotIndex: number,
+  fingerprint: string,
+  nowMs: number,
+): string | null {
+  const entry = cache.get(slotIndex);
+  if (!entry || entry.fingerprint !== fingerprint) return null;
+  if (nowMs - entry.signedAtMs > SIGNED_URL_TTL_MS - SIGNED_URL_RENEW_MARGIN_MS) return null;
+  return entry.url;
+}
+
+/** Stable identity of the print occupying a slot, for cache validation. */
+export function printFingerprint(print: Pick<RoomPrintDto, 'createdAt' | 'authorId' | 'note'>): string {
+  return `${print.createdAt}|${print.authorId}|${print.note}`;
+}
+
+/** Darkroom source ids are stored bare; memory items carry a kind prefix. */
+export function normalizeDarkroomSourceId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const prefixed = /^(status_card|memory|capsule|favorite_message):(.+)$/.exec(trimmed);
+  return prefixed ? prefixed[2] : trimmed;
+}
+
+const MIME_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+/**
+ * Backend-accepted image extension for a mime type, or null when the
+ * format cannot be stored as-is (HEIC/HEIF, unknown). Never guesses jpg:
+ * a wrong extension fails server magic-byte checks silently downstream.
+ */
+export function imageExtensionForMime(mime: string | null | undefined): string | null {
+  if (!mime) return null;
+  return MIME_EXTENSIONS[mime.trim().toLowerCase()] ?? null;
+}
+
+export type DarkroomCommitValidation =
+  | { ok: true }
+  | { ok: false; message: string };
+
+/**
+ * A print may only be committed with a real photo, and the same source
+ * may not be hung twice (replacing its own slot is fine).
+ */
+export function validateDarkroomCommit(
+  input: {
+    sourceType: DarkroomPrintSourceType;
+    sourceId: string | null;
+    photoUrl: string | null;
+    replaceSlotIndex?: number;
+  },
+  prints: readonly RoomPrintDto[],
+): DarkroomCommitValidation {
+  if (!input.photoUrl) {
+    return {
+      ok: false,
+      message:
+        input.sourceType === 'upload'
+          ? '请先从手机相册选择一张照片'
+          : '这条回忆没有照片，换一条有照片的试试',
+    };
+  }
+  const sourceId = normalizeDarkroomSourceId(input.sourceId);
+  if (sourceId) {
+    const duplicate = prints.find(
+      (p) =>
+        normalizeDarkroomSourceId(p.sourceId) === sourceId &&
+        p.slotIndex !== input.replaceSlotIndex,
+    );
+    if (duplicate) {
+      return { ok: false, message: '这张照片已经在照片墙上了' };
+    }
+  }
+  return { ok: true };
+}
+
+export interface RoomPrintPayload {
+  wall_slot_index: number;
+  source_type: DarkroomPrintSourceType;
+  source_id: string | null;
+  note: string;
+  photo_object_key?: string;
+  replace?: true;
+}
+
+export function buildRoomPrintPayload(input: {
+  slotIndex: number;
+  sourceType: DarkroomPrintSourceType;
+  sourceId: string | null;
+  note: string;
+  photoObjectKey?: string;
+  replace: boolean;
+}): RoomPrintPayload {
+  const payload: RoomPrintPayload = {
+    wall_slot_index: input.slotIndex,
+    source_type: input.sourceType,
+    source_id: normalizeDarkroomSourceId(input.sourceId),
+    note: input.note.trim().slice(0, POLAROID_NOTE_MAX_CHARS),
+  };
+  if (input.photoObjectKey) payload.photo_object_key = input.photoObjectKey;
+  if (input.replace) payload.replace = true;
+  return payload;
+}
+
+/**
+ * Merges a server print list with local in-flight state so a refresh can
+ * never erase work the server has not echoed back yet:
+ * - pending (uploading) prints override the server row for their slot;
+ * - confirmed prints are kept until their server row appears;
+ * - pending removals hide the server row until the delete lands.
+ */
+export function reconcilePrints(
+  serverPrints: readonly RoomPrintDto[],
+  pendingPrints: readonly RoomPrintDto[],
+  confirmedPrints: readonly RoomPrintDto[],
+  pendingRemovalSlots: ReadonlySet<number>,
+): RoomPrintDto[] {
+  const bySlot = new Map<number, RoomPrintDto>();
+  for (const p of serverPrints) {
+    if (!pendingRemovalSlots.has(p.slotIndex)) bySlot.set(p.slotIndex, p);
+  }
+  for (const p of confirmedPrints) {
+    if (!bySlot.has(p.slotIndex) && !pendingRemovalSlots.has(p.slotIndex)) {
+      bySlot.set(p.slotIndex, p);
+    }
+  }
+  for (const p of pendingPrints) {
+    bySlot.set(p.slotIndex, p);
+  }
+  return sortBySlot([...bySlot.values()]);
 }
 
 export interface PlanPhotoWallAddInput {
@@ -244,7 +409,7 @@ export function applyRoomRealtimeEvent(
     case 'room.copresence':
       return {
         ...snapshot,
-        partnerInRoom: Boolean(payload.partnerInRoom),
+        partnerInRoom: Boolean(payload.partnerInRoom ?? payload.partner_in_room),
       };
     case 'room.atmosphere_updated': {
       const atmosphere = payload.atmosphere;
@@ -263,14 +428,55 @@ export function applyRoomRealtimeEvent(
         lastLampLitAt: typeof payload.at === 'string' ? payload.at : event.timestamp,
       };
     case 'room.print_added': {
-      const print = payload.print as RoomPrintDto | undefined;
-      if (!print || typeof print.slotIndex !== 'number') return snapshot;
-      const withoutSlot = snapshot.prints.filter((p) => p.slotIndex !== print.slotIndex);
+      const raw = payload.print as (Partial<RoomPrintDto> & Record<string, unknown>) | undefined;
+      const slotIndex = Number(raw?.slotIndex ?? raw?.slot_index ?? payload.wallSlotIndex);
+      if (!raw || !Number.isInteger(slotIndex) || slotIndex < 1 || slotIndex > ROOM_PHOTO_WALL_LIMIT) {
+        return snapshot;
+      }
+      const existing = snapshot.prints.find((p) => p.slotIndex === slotIndex);
+      const print: RoomPrintDto = {
+        id: typeof raw.id === 'string' ? raw.id : (existing?.id ?? `slot-${slotIndex}`),
+        slotIndex,
+        sourceType:
+          raw.sourceType === 'status_card' || raw.sourceType === 'memory'
+            ? raw.sourceType
+            : 'upload',
+        sourceId: normalizeDarkroomSourceId(
+          typeof raw.sourceId === 'string' ? raw.sourceId : null,
+        ),
+        // The event carries no signed URL; keep the one already on screen
+        // for the same print instead of blanking it until the next refresh.
+        photoUrl:
+          typeof raw.photoUrl === 'string' && raw.photoUrl
+            ? raw.photoUrl
+            : (existing?.photoUrl ?? null),
+        thumbnailWidth: POLAROID_TARGET_WIDTH,
+        thumbnailHeight: POLAROID_TARGET_HEIGHT,
+        note: typeof raw.note === 'string' ? raw.note : '',
+        authorId: typeof raw.authorId === 'string' ? raw.authorId : '',
+        createdAt:
+          typeof raw.createdAt === 'string'
+            ? raw.createdAt
+            : typeof raw.created_at === 'number'
+              ? new Date(raw.created_at * 1000).toISOString()
+              : (existing?.createdAt ?? event.timestamp),
+      };
+      const withoutSlot = snapshot.prints.filter((p) => p.slotIndex !== slotIndex);
       return { ...snapshot, prints: sortBySlot([...withoutSlot, print]) };
     }
+    case 'room.print_note_updated': {
+      const slotIndex = Number(payload.slotIndex ?? payload.wall_slot_index);
+      if (!Number.isInteger(slotIndex) || typeof payload.note !== 'string') return snapshot;
+      return {
+        ...snapshot,
+        prints: snapshot.prints.map((p) =>
+          p.slotIndex === slotIndex ? { ...p, note: payload.note as string } : p,
+        ),
+      };
+    }
     case 'room.print_removed': {
-      const slotIndex = payload.slotIndex;
-      if (typeof slotIndex !== 'number') return snapshot;
+      const slotIndex = Number(payload.slotIndex ?? payload.wall_slot_index);
+      if (!Number.isInteger(slotIndex)) return snapshot;
       return {
         ...snapshot,
         prints: removePhotoWallPrint(snapshot.prints, slotIndex).nextPrints,

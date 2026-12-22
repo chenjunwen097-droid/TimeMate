@@ -187,7 +187,9 @@ def upload_key(path,d):
     if path=='status-cards' and d.get('remove') is not True:
         return d.get('photo_object_key')
     if path=='room/prints' and d.get('remove') is not True:
-        return d['photo_object_key']
+        # Source prints (from a status card / common memory) carry no fresh
+        # upload to verify; the object was verified when first uploaded.
+        return d.get('photo_object_key')
     return None
 
 def transaction(req,path,d):

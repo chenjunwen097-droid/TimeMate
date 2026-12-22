@@ -1,5 +1,16 @@
 import { useState } from 'react';
-import { Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Image,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   createPolaroidDetailSession,
@@ -8,7 +19,7 @@ import {
   syncPolaroidDetailSession,
   togglePolaroidFlip,
 } from '../state/polaroidDetail';
-import { POLAROID_NOTE_MAX_CHARS, formatSlotTag, type RoomPrintDto } from '../state/room';
+import { POLAROID_NOTE_MAX_CHARS, type RoomPrintDto } from '../state/room';
 import { useThemeTokens } from '../theme';
 import { ArrowLeft, ArrowRight } from 'lucide-react-native';
 import { GhostButton, PrimaryButton, SecondaryButton } from './Buttons';
@@ -28,6 +39,8 @@ export function PolaroidDetailSheet({
   onRemove,
 }: PolaroidDetailSheetProps) {
   const tokens = useThemeTokens();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [session, setSession] = useState(() => createPolaroidDetailSession(print));
 
   // Reconcile with the latest print during render: switching prints (or
@@ -45,7 +58,6 @@ export function PolaroidDetailSheet({
     setSession((prev) => togglePolaroidFlip(syncPolaroidDetailSession(prev, print), print));
   };
 
-  const slotTag = formatSlotTag(print.slotIndex);
   const sourceLabel =
     print.sourceType === 'upload'
       ? '手机相册冲印'
@@ -55,12 +67,32 @@ export function PolaroidDetailSheet({
 
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        style={[
+          styles.backdrop,
+          {
+            paddingTop: Math.max(insets.top, 12),
+            paddingBottom: Math.max(insets.bottom, 12),
+          },
+        ]}
+        onPress={onClose}
+      >
         <Pressable style={styles.cardWrap} onPress={() => {}}>
-          <GlassSurface level="L2" opaque borderRadius={24} contentStyle={styles.content}>
+          <GlassSurface
+            level="L2"
+            opaque
+            borderRadius={24}
+            style={{ maxHeight: Math.round(windowHeight * 0.92) }}
+            contentStyle={styles.content}
+          >
+            <KeyboardAwareScrollView
+              style={styles.sheetScroll}
+              contentContainerStyle={styles.sheetScrollContent}
+              keyboardShouldPersistTaps="handled"
+            >
             <View style={styles.header}>
               <Text style={[styles.title, { color: tokens.textPrimary }]}>
-                照片墙 #{slotTag}
+                照片墙上的拍立得
               </Text>
               <Text style={[styles.sourceTag, { color: tokens.textAccent }]}>{sourceLabel}</Text>
             </View>
@@ -86,7 +118,7 @@ export function PolaroidDetailSheet({
                         end={{ x: 1, y: 1 }}
                         style={styles.photoPlaceholder}
                       >
-                        <Text style={styles.placeholderLabel}>2400K 暗房拍立得 #{slotTag}</Text>
+                        <Text style={styles.placeholderLabel}>暗房拍立得</Text>
                       </LinearGradient>
                     )}
                   </View>
@@ -96,7 +128,7 @@ export function PolaroidDetailSheet({
                 </View>
               ) : (
                 <View style={styles.backPane}>
-                  <Text style={styles.backTitle}>背面手记 · {slotTag}</Text>
+                  <Text style={styles.backTitle}>背面手记</Text>
                   <TextInput
                     value={draftNote}
                     onChangeText={(text) =>
@@ -126,7 +158,7 @@ export function PolaroidDetailSheet({
                 onPress={handleToggleFlip}
               />
               <Text style={[styles.dimMeta, { color: tokens.textSecondary }]}>
-                {print.thumbnailWidth}×{print.thumbnailHeight} 槽位
+                {new Date(print.createdAt).toLocaleDateString('zh-CN')} 冲印
               </Text>
             </View>
 
@@ -149,6 +181,7 @@ export function PolaroidDetailSheet({
             <Text style={[styles.safeNote, { color: tokens.textSecondary }]}>
               取下仅从共享照片墙移除，不会删除原共同回忆、状态卡或聊天照片。
             </Text>
+            </KeyboardAwareScrollView>
           </GlassSurface>
         </Pressable>
       </Pressable>
@@ -170,6 +203,11 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 18,
+  },
+  sheetScroll: {
+    flexShrink: 1,
+  },
+  sheetScrollContent: {
     gap: 12,
   },
   header: {

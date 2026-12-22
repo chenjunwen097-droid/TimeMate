@@ -216,6 +216,16 @@ def shared(path,u,c,d,key,emit,params):
                         dict(state,by_user_id=u,at=t))
         run('update couple_room_states set atmosphere=? where couple_id=?',d['atmosphere'][:40],c)
         return send('room.atmosphere_updated',one('select * from couple_room_states where couple_id=?',c))
+    if path=='room/prints/note':
+        slot=d['wall_slot_index']
+        check(type(slot)==int and 1<=slot<=30)
+        note=d.get('note') or ''
+        check(isinstance(note,str) and len(note)<=120)
+        updated=run('update room_darkroom_prints set note=? where couple_id=? and wall_slot_index=?',
+                    note,c,slot)
+        check(updated.rowcount,404)
+        return send('room.print_note_updated',
+                    dict(slot_index=slot,wall_slot_index=slot,note=note))
     if path=='room/prints':
         slot=d['wall_slot_index']
         check(type(slot)==int and 1<=slot<=30)
@@ -223,22 +233,39 @@ def shared(path,u,c,d,key,emit,params):
             run('delete from room_darkroom_prints where couple_id=? and wall_slot_index=?',c,slot)
             # Frontend reads slotIndex; wall_slot_index kept for compatibility.
             return send('room.print_removed',dict(slot_index=slot,wall_slot_index=slot))
-        photo=d['photo_object_key']
-        check(re.fullmatch(f'{c}/{u}/image/'+r'[a-f0-9]{32}\.(jpg|jpeg|png|webp)',photo))
         note=d.get('note') or ''
         check(isinstance(note,str) and len(note)<=120)
         source=d.get('source_type','upload')
         check(source in ('upload','status_card','memory'))
+        source_id=d.get('source_id')
+        check(source_id is None or (isinstance(source_id,str) and 0<len(source_id)<=128))
+        photo=d.get('photo_object_key')
+        if photo is None and source_id and source in ('memory','status_card'):
+            # Print straight from a common-memory/status-card photo: reuse
+            # the stored object instead of downloading and re-uploading it
+            # through an expiring signed URL.
+            row=one('''select photo_object_key from status_cards
+                       where couple_id=? and id=? and photo_object_key is not null''',
+                    c,source_id)
+            check(row,404)
+            photo=row['photo_object_key']
+        check(isinstance(photo,str) and
+              re.fullmatch(r'[^/]+/[^/]+/image/[a-f0-9]{32}\.(jpg|jpeg|png|webp)',photo))
+        if d.get('photo_object_key') is not None:
+            # Fresh uploads must belong to the uploader; source prints
+            # above may reference the partner's status-card photo.
+            check(photo.startswith(f'{c}/{u}/image/'))
         if not d.get('replace') is True:
             check(not one('select 1 from room_darkroom_prints where couple_id=? and wall_slot_index=?',c,slot),409)
-        run("""insert into room_darkroom_prints(couple_id,source_type,photo_object_key,negative_object_key,wall_slot_index,author_id,note,created_at)
-            values(?,?,?,null,?,?,?,?)
+        run("""insert into room_darkroom_prints(couple_id,source_type,photo_object_key,negative_object_key,wall_slot_index,author_id,note,created_at,source_id)
+            values(?,?,?,null,?,?,?,?,?)
             on conflict(couple_id,wall_slot_index) do update set
               source_type=excluded.source_type,photo_object_key=excluded.photo_object_key,
-              author_id=excluded.author_id,note=excluded.note,created_at=excluded.created_at""",
-            c,source,photo,slot,u,note,t)
+              author_id=excluded.author_id,note=excluded.note,created_at=excluded.created_at,
+              source_id=excluded.source_id""",
+            c,source,photo,slot,u,note,t,source_id)
         # Frontend reads payload.print (RoomPrintDto); legacy flat fields kept.
-        print_dto=dict(id=f'{c}:{slot}',slot_index=slot,source_type=source,source_id=None,
+        print_dto=dict(id=f'{c}:{slot}',slot_index=slot,source_type=source,source_id=source_id,
                        photo_object_key=photo,photo_url=None,thumbnail_width=512,
                        thumbnail_height=384,note=note,author_id=u,created_at=t)
         return send('room.print_added',dict(wall_slot_index=slot,photo_object_key=photo,

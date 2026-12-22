@@ -113,6 +113,7 @@ export type RealtimeEventType =
   | 'room.lamp_resonance'
   | 'room.print_added'
   | 'room.print_removed'
+  | 'room.print_note_updated'
   | 'review.share_invited'
   | 'review.share_accepted'
   | 'review.visibility_changed'

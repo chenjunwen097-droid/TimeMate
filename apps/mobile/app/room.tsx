@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   AppState,
   Image,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,6 +24,7 @@ import RoomScene3DDom from '../src/components/RoomScene3DDom';
 import { useAuth, useRoom } from '../src/providers';
 import type { RoomActionKind } from '../src/room/bridgeProtocol';
 import { createRoomGlbPullReader } from '../src/room/loadRoomAssets';
+import { ROOM_LAYERS } from '../src/room/roomLayers';
 import { ROOM_OVERVIEW_COVER } from '../src/room/roomAssets';
 import {
   ROOM_ATMOSPHERES,
@@ -30,11 +32,7 @@ import {
   ROOM_STATIONS,
   type RoomStationId,
 } from '../src/room/roomConfig';
-import {
-  ROOM_PHOTO_WALL_LIMIT,
-  createRoomLifecycleController,
-  formatSlotTag,
-} from '../src/state/room';
+import { ROOM_PHOTO_WALL_LIMIT, createRoomLifecycleController } from '../src/state/room';
 
 export default function ImmersiveRoomScreen() {
   const router = useRouter();
@@ -50,6 +48,7 @@ export default function ImmersiveRoomScreen() {
     addDarkroomPrint,
     removeWallPrint,
     updatePrintNote,
+    refreshPrintPhotoUrl,
   } = useRoom();
 
   const [stationId, setStationId] = useState<RoomStationId>('center');
@@ -59,14 +58,25 @@ export default function ImmersiveRoomScreen() {
   const [paused, setPaused] = useState(false);
   const [atmoSheetOpen, setAtmoSheetOpen] = useState(false);
   const [darkroomOpen, setDarkroomOpen] = useState(false);
+  const [printListOpen, setPrintListOpen] = useState(false);
   const [activeSlotIndex, setActiveSlotIndex] = useState<number | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [highlightSlotIndex, setHighlightSlotIndex] = useState<number | null>(null);
+  const [toast, setToast] = useState<{ message: string; actionSlot?: number } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
+  const showToast = useCallback((message: string, actionSlot?: number) => {
+    setToast({ message, actionSlot });
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 2200);
+    toastTimerRef.current = setTimeout(() => setToast(null), actionSlot ? 4500 : 2200);
+  }, []);
+
+  const goSeePrint = useCallback((slotIndex: number) => {
+    setStationId('photowall');
+    setHighlightSlotIndex(slotIndex);
+    setToast(null);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => setHighlightSlotIndex(null), 3500);
   }, []);
 
   // Pull-based model bridge: the scene requests model chunks once it
@@ -81,6 +91,7 @@ export default function ImmersiveRoomScreen() {
     return () => {
       reader?.dispose();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
     };
   }, []);
 
@@ -156,8 +167,9 @@ export default function ImmersiveRoomScreen() {
       }
       switch (action) {
         case 'warm_lamp':
-          triggerWarmLamp();
-          showToast('轻触暖灯，一束 2400K 暖意已点亮');
+          void triggerWarmLamp().then((ok) =>
+            showToast(ok ? '轻触暖灯，暖意已点亮' : '暖灯没点亮，请检查网络后重试'),
+          );
           break;
         case 'open_darkroom':
           handleOpenDarkroom();
@@ -168,7 +180,7 @@ export default function ImmersiveRoomScreen() {
           if (found) {
             setActiveSlotIndex(found.slotIndex);
           } else {
-            showToast(`#${formatSlotTag(slotIndex)} 空夹位，点「暗房冲印」挂上新照片`);
+            showToast('这里还空着，点「暗房冲印」挂上新照片');
           }
           break;
         }
@@ -253,6 +265,8 @@ export default function ImmersiveRoomScreen() {
           prints={snapshot.prints}
           activeSlotIndex={activeSlotIndex}
           onNodeAction={handleNodeAction}
+          onPrintPhotoError={refreshPrintPhotoUrl}
+          highlightSlotIndex={highlightSlotIndex}
           onReady={() => setSceneReady(true)}
           onError={handleSceneError}
         />
@@ -262,7 +276,7 @@ export default function ImmersiveRoomScreen() {
         <View pointerEvents="none" style={styles.loadingOverlay}>
           <View style={styles.loadingPill}>
             <ActivityIndicator color="#F3D39C" />
-            <Text style={styles.loadingText}>正在推开 2400K 暖灯书房…</Text>
+            <Text style={styles.loadingText}>正在推开暖灯书房…</Text>
           </View>
         </View>
       ) : null}
@@ -270,7 +284,7 @@ export default function ImmersiveRoomScreen() {
       {sceneError ? (
         <View style={styles.errorCard}>
           <Text style={styles.errorTitle}>3D 房间暂未加载完成</Text>
-          <Text style={styles.errorDesc}>{sceneError}</Text>
+          <Text style={styles.errorDesc}>房间没加载出来，检查网络后重试</Text>
           <PrimaryButton compact label="轻触重试" onPress={handleSceneRetry} />
           <PrimaryButton compact label="返回探索" onPress={() => router.back()} />
         </View>
@@ -289,7 +303,7 @@ export default function ImmersiveRoomScreen() {
             style={[styles.glassPill, styles.glassPillRow]}
           >
             <ArrowLeft size={13} color="#FFF9EE" strokeWidth={2.2} />
-            <Text style={styles.pillText}>离开房间</Text>
+            <Text numberOfLines={1} style={styles.pillText}>离开房间</Text>
           </Pressable>
           {stationId !== 'center' ? (
             <Pressable
@@ -299,7 +313,7 @@ export default function ImmersiveRoomScreen() {
               style={[styles.glassPill, styles.glassPillRow]}
             >
               <Scan size={13} color="#F3D39C" strokeWidth={2.2} />
-              <Text style={styles.pillAccent}>退回全屋环视</Text>
+              <Text numberOfLines={1} style={styles.pillAccent}>退回全屋环视</Text>
             </Pressable>
           ) : null}
         </View>
@@ -321,7 +335,7 @@ export default function ImmersiveRoomScreen() {
                 },
               ]}
             />
-            <Text style={styles.pillText}>{copresenceLabel}</Text>
+            <Text numberOfLines={1} style={styles.pillText}>{copresenceLabel}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -347,24 +361,43 @@ export default function ImmersiveRoomScreen() {
         style={[styles.demoBanner, { top: Math.max(insets.top, 12) + 46 }]}
       />
 
-      {toast ? (
-        <View style={[styles.toast, { bottom: Math.max(insets.bottom, 12) + 118 }]}>
-          <Text style={styles.toastText}>{toast}</Text>
-        </View>
-      ) : null}
-
-      {/* Bottom dock: station actions, gesture hint, station switcher */}
+      {/* Bottom dock: toast, station actions, gesture hint, station
+          switcher. The toast is part of this column so the dock gap
+          guarantees its distance from the action pills at every
+          station, font scale and hint wrap. */}
       <View
         pointerEvents="box-none"
         style={[styles.bottomDock, { bottom: Math.max(insets.bottom, 12) + 8 }]}
       >
+        {toast ? (
+          toast.actionSlot !== undefined ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${toast.message}，去照片墙看看`}
+              onPress={() => goSeePrint(toast.actionSlot as number)}
+              style={styles.toast}
+            >
+              <Text style={styles.toastText}>{toast.message} · 去照片墙看看</Text>
+            </Pressable>
+          ) : (
+            <View pointerEvents="none" style={styles.toast}>
+              <Text style={styles.toastText}>{toast.message}</Text>
+            </View>
+          )
+        ) : null}
+        {snapshot.syncStale ? (
+          <Text pointerEvents="none" style={styles.syncHint}>
+            {snapshot.syncError ?? '房间同步失败，照片墙可能不是最新'}
+          </Text>
+        ) : null}
         {stationId === 'desk' ? (
           <View style={styles.contextActionsRow}>
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                triggerWarmLamp();
-                showToast('轻触暖灯，一束 2400K 暖意已点亮');
+                void triggerWarmLamp().then((ok) =>
+                  showToast(ok ? '轻触暖灯，暖意已点亮' : '暖灯没点亮，请检查网络后重试'),
+                );
               }}
               style={styles.actionPill}
             >
@@ -392,9 +425,7 @@ export default function ImmersiveRoomScreen() {
           <View style={styles.contextActionsRow}>
             <Pressable
               accessibilityRole="button"
-              onPress={() =>
-                showToast(`照片墙 ${snapshot.prints.length}/${ROOM_PHOTO_WALL_LIMIT} · 轻触拍立得翻看手记`)
-              }
+              onPress={() => setPrintListOpen(true)}
               style={styles.actionPill}
             >
               <Text style={styles.actionPillText}>
@@ -443,7 +474,11 @@ export default function ImmersiveRoomScreen() {
       <RoomAtmosphereSheet
         visible={atmoSheetOpen}
         current={snapshot.atmosphere}
-        onSelect={setAtmosphere}
+        onSelect={(next) => {
+          void setAtmosphere(next).then((ok) => {
+            if (!ok) showToast('氛围没切换成功，请检查网络后重试');
+          });
+        }}
         onClose={() => setAtmoSheetOpen(false)}
       />
 
@@ -451,20 +486,70 @@ export default function ImmersiveRoomScreen() {
         visible={darkroomOpen}
         prints={snapshot.prints}
         onClose={() => setDarkroomOpen(false)}
-        onSubmit={(input) => {
-          const res = addDarkroomPrint(input);
+        onSubmit={async (input) => {
+          const res = await addDarkroomPrint(input);
           if (res.status === 'added') {
-            showToast(`已冲印上墙 · 槽位 #${formatSlotTag(res.print.slotIndex)}`);
+            showToast('已冲印上墙', res.print.slotIndex);
           } else if (res.status === 'replaced') {
-            showToast(`已替换槽位 #${formatSlotTag(res.print.slotIndex)}，原回忆未删`);
+            showToast('已替换上墙，原回忆未删', res.print.slotIndex);
           }
           return res;
         }}
-        onRemoveSlot={(slotIndex) => {
-          removeWallPrint(slotIndex);
-          showToast(`已取下 #${formatSlotTag(slotIndex)}，原回忆/聊天照片保留`);
+        onRemoveSlot={async (slotIndex) => {
+          const removed = await removeWallPrint(slotIndex);
+          return removed !== null;
         }}
       />
+
+      <Modal
+        transparent
+        animationType="slide"
+        visible={printListOpen}
+        onRequestClose={() => setPrintListOpen(false)}
+      >
+        <Pressable style={styles.listBackdrop} onPress={() => setPrintListOpen(false)}>
+          <Pressable style={styles.listSheet} onPress={() => {}}>
+            <Text style={styles.listTitle}>
+              照片墙 {snapshot.prints.length}/{ROOM_PHOTO_WALL_LIMIT}
+            </Text>
+            {snapshot.prints.length === 0 ? (
+              <Text style={styles.listEmpty}>墙上还空着，冲印一张挂上来吧</Text>
+            ) : (
+              <ScrollView contentContainerStyle={styles.listContent}>
+                {snapshot.prints.map((print) => (
+                  <Pressable
+                    key={print.slotIndex}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setPrintListOpen(false);
+                      setActiveSlotIndex(print.slotIndex);
+                    }}
+                    style={styles.listRow}
+                  >
+                    {print.photoUrl ? (
+                      <Image
+                        source={{ uri: print.photoUrl }}
+                        style={styles.listThumb}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <View style={[styles.listThumb, styles.listThumbEmpty]} />
+                    )}
+                    <View style={styles.listMeta}>
+                      <Text numberOfLines={1} style={styles.listNote}>
+                        {print.note || '未写手记的拍立得'}
+                      </Text>
+                      <Text style={styles.listDate}>
+                        {new Date(print.createdAt).toLocaleDateString('zh-CN')} 冲印
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <PolaroidDetailSheet
         print={activePrint}
@@ -472,16 +557,26 @@ export default function ImmersiveRoomScreen() {
         onSaveNote={(slotIndex, note) => {
           const decision = requestAccess('room_darkroom_print', '/room');
           if (decision.outcome !== 'allow') return;
-          updatePrintNote(slotIndex, note);
-          setActiveSlotIndex(null);
-          showToast(`已更新 #${formatSlotTag(slotIndex)} 背面手记`);
+          void updatePrintNote(slotIndex, note).then((ok) => {
+            if (ok) {
+              setActiveSlotIndex(null);
+              showToast('背面手记已保存');
+            } else {
+              showToast('手记没保存成功，请检查网络后重试');
+            }
+          });
         }}
         onRemove={(slotIndex) => {
           const decision = requestAccess('room_darkroom_print', '/room');
           if (decision.outcome !== 'allow') return;
-          removeWallPrint(slotIndex);
-          setActiveSlotIndex(null);
-          showToast(`已从照片墙取下 #${formatSlotTag(slotIndex)}，原照片保留`);
+          void removeWallPrint(slotIndex).then((removed) => {
+            if (removed) {
+              setActiveSlotIndex(null);
+              showToast('已从照片墙取下，原照片保留');
+            } else {
+              showToast('取下失败，请检查网络后重试');
+            }
+          });
         }}
       />
     </View>
@@ -514,6 +609,7 @@ const styles = StyleSheet.create({
   },
   panorama: { width: '100%', aspectRatio: 16 / 9 },
   loadingOverlay: {
+    zIndex: ROOM_LAYERS.loading,
     position: 'absolute',
     left: 0,
     right: 0,
@@ -537,6 +633,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   errorCard: {
+    zIndex: ROOM_LAYERS.error,
     position: 'absolute',
     left: 24,
     right: 24,
@@ -552,18 +649,20 @@ const styles = StyleSheet.create({
   errorTitle: { color: '#FFF9EE', fontSize: 16, fontWeight: '700' },
   errorDesc: { color: 'rgba(228,212,199,0.78)', fontSize: 12, textAlign: 'center' },
   topBar: {
+    zIndex: ROOM_LAYERS.hud,
     position: 'absolute',
     left: 14,
     right: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
   },
   hudGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    flexShrink: 1,
   },
   hudIconBtn: {
     width: 32,
@@ -576,6 +675,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(243, 211, 156, 0.24)',
   },
   demoBanner: {
+    zIndex: ROOM_LAYERS.banner,
     position: 'absolute',
     left: 14,
     right: 14,
@@ -583,7 +683,8 @@ const styles = StyleSheet.create({
   glassPillRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   glassPill: {
     borderRadius: 999,
-    paddingHorizontal: 12,
+    flexShrink: 1,
+    paddingHorizontal: 10,
     paddingVertical: 7,
     backgroundColor: 'rgba(24, 17, 12, 0.84)',
     borderWidth: 1,
@@ -595,16 +696,19 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   pillText: {
+    flexShrink: 1,
     color: '#FFF9EE',
     fontSize: 12,
     fontWeight: '600',
   },
   pillAccent: {
+    flexShrink: 1,
     color: '#F3D39C',
     fontSize: 12,
     fontWeight: '700',
   },
   bottomDock: {
+    zIndex: ROOM_LAYERS.dock,
     position: 'absolute',
     left: 12,
     right: 12,
@@ -640,8 +744,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   toast: {
-    position: 'absolute',
+    zIndex: ROOM_LAYERS.toast,
     alignSelf: 'center',
+    maxWidth: '92%',
     borderRadius: 999,
     paddingHorizontal: 14,
     paddingVertical: 7,
@@ -653,6 +758,15 @@ const styles = StyleSheet.create({
     color: '#F3D39C',
     fontSize: 12,
     fontWeight: '600',
+    textAlign: 'center',
+  },
+  syncHint: {
+    color: 'rgba(255, 214, 170, 0.9)',
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
+    textShadowColor: 'rgba(0, 0, 0, 0.65)',
+    textShadowRadius: 6,
   },
   stationDock: {
     alignSelf: 'stretch',
@@ -684,5 +798,65 @@ const styles = StyleSheet.create({
   },
   stationTextActive: {
     color: '#F3D39C',
+  },
+  listBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(10,6,3,0.62)',
+    paddingHorizontal: 12,
+    paddingBottom: 16,
+  },
+  listSheet: {
+    maxHeight: '78%',
+    borderRadius: 24,
+    backgroundColor: 'rgba(28, 19, 12, 0.97)',
+    borderWidth: 1,
+    borderColor: 'rgba(243, 211, 156, 0.28)',
+    padding: 18,
+    gap: 12,
+  },
+  listTitle: {
+    color: '#FFF9EE',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  listEmpty: {
+    color: 'rgba(228,212,199,0.78)',
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 20,
+  },
+  listContent: {
+    gap: 8,
+  },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(243, 211, 156, 0.20)',
+    borderRadius: 14,
+    padding: 8,
+  },
+  listThumb: {
+    width: 56,
+    height: 42,
+    borderRadius: 8,
+  },
+  listThumbEmpty: {
+    backgroundColor: 'rgba(243, 211, 156, 0.18)',
+  },
+  listMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  listNote: {
+    color: '#FFF9EE',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  listDate: {
+    color: 'rgba(228,212,199,0.66)',
+    fontSize: 11,
   },
 });

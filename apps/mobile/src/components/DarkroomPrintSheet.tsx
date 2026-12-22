@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import {
   Image,
   Modal,
@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type ViewStyle,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,6 +24,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Flashlight, Sun } from 'lucide-react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, FeColorMatrix, Filter, Image as SvgImage } from 'react-native-svg';
 
 import {
   DARKROOM_SNAP_LIFT_Y,
@@ -32,18 +36,20 @@ import {
   isHeldToWarmLight,
   shouldSnapToWarmLight,
 } from '../room/darkroomReveal';
-
+import { FILM_NEGATIVE_MATRIX } from '../room/filmNegative';
 import {
   POLAROID_NOTE_MAX_CHARS,
   ROOM_PHOTO_WALL_LIMIT,
-  clampPolaroidDimensions,
-  formatSlotTag,
-  type DarkroomPrintSourceType,
   type PlanPhotoWallAddInput,
-  type PlanPhotoWallAddResult,
   type RoomPrintDto,
 } from '../state/room';
-import { useCommonMemories, useStatusCards } from '../providers';
+import {
+  createDarkroomSession,
+  darkroomMemoryChoices,
+  reduceDarkroomSession,
+} from '../state/darkroomSession';
+import { useCommonMemories } from '../providers';
+import type { AddDarkroomPrintResult } from '../providers/RoomProvider';
 import { useThemeTokens } from '../theme';
 import { PrimaryButton, SecondaryButton } from './Buttons';
 import { GlassSurface } from './GlassSurface';
@@ -60,12 +66,40 @@ const AnimatedStageView = (Animated as unknown as {
 
 const SPROCKETS = [0, 1, 2, 3, 4, 5, 6];
 
+/**
+ * True film negative rendered on-device: one feColorMatrix inverts the
+ * photo and applies the warm C-41 channel scaling. No upload, no server
+ * round-trip, works for album and memory photos alike.
+ */
+function FilmNegativePhoto({ uri }: { uri: string }) {
+  return (
+    <Svg width="100%" height="100%" viewBox="0 0 100 75" preserveAspectRatio="xMidYMid slice">
+      <Defs>
+        <Filter id="filmNegative" x="0" y="0" width="100%" height="100%">
+          <FeColorMatrix type="matrix" values={FILM_NEGATIVE_MATRIX} />
+        </Filter>
+      </Defs>
+      <SvgImage
+        href={{ uri }}
+        x={0}
+        y={0}
+        width={100}
+        height={75}
+        preserveAspectRatio="xMidYMid slice"
+        filter="url(#filmNegative)"
+      />
+    </Svg>
+  );
+}
+
 export interface DarkroomPrintSheetProps {
   visible: boolean;
   prints: readonly RoomPrintDto[];
   onClose: () => void;
-  onSubmit: (input: Omit<PlanPhotoWallAddInput, 'authorId' | 'id'>) => PlanPhotoWallAddResult;
-  onRemoveSlot: (slotIndex: number) => void;
+  onSubmit: (
+    input: Omit<PlanPhotoWallAddInput, 'authorId' | 'id'>,
+  ) => Promise<AddDarkroomPrintResult>;
+  onRemoveSlot: (slotIndex: number) => Promise<boolean>;
 }
 
 export function DarkroomPrintSheet({
@@ -76,19 +110,25 @@ export function DarkroomPrintSheet({
   onRemoveSlot,
 }: DarkroomPrintSheetProps) {
   const tokens = useThemeTokens();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { items: memoryItems } = useCommonMemories();
-  const { myCard, partnerCard } = useStatusCards();
 
-  const [sourceType, setSourceType] = useState<DarkroomPrintSourceType>('upload');
-  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
-  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
-  const [rawDims, setRawDims] = useState({ width: 1600, height: 1200 });
-  const [note, setNote] = useState('');
-  const [errorHint, setErrorHint] = useState<string | null>(null);
+  const [session, dispatch] = useReducer(reduceDarkroomSession, undefined, createDarkroomSession);
   const [fullWallChoice, setFullWallChoice] = useState<RoomPrintDto[] | null>(null);
-  const [developing, setDeveloping] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [heldToLight, setHeldToLight] = useState(false);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const {
+    sourceType,
+    selectedSourceId,
+    photoUrl,
+    rawDims,
+    note,
+    errorHint,
+    statusMessage,
+    developing,
+    heldToLight,
+  } = session;
 
   // Negative lift-to-warm-light stage: one reveal progress drives the
   // negative/positive crossfade, frame lift and lamp halo together.
@@ -99,19 +139,27 @@ export function DarkroomPrintSheet({
   const resetFrameLight = () => {
     reveal.value = withTiming(0, { duration: 180 });
     liftY.value = withSpring(0, { damping: 18, stiffness: 180 });
-    setHeldToLight(false);
+  };
+
+  // Closing is a true cancel: the whole draft resets and any in-flight
+  // commit generation is invalidated, so a late callback can neither
+  // submit nor close a freshly reopened sheet.
+  const handleClose = () => {
+    dispatch({ type: 'close' });
+    setFullWallChoice(null);
+    reveal.value = 0;
+    liftY.value = 0;
+    developOpacity.value = 0;
+    onClose();
   };
 
   useEffect(() => {
     if (!visible) {
-      setErrorHint(null);
+      dispatch({ type: 'close' });
       setFullWallChoice(null);
-      setDeveloping(false);
-      setStatusMessage(null);
       reveal.value = 0;
       liftY.value = 0;
       developOpacity.value = 0;
-      setHeldToLight(false);
     }
   }, [visible, reveal, liftY, developOpacity]);
 
@@ -123,17 +171,17 @@ export function DarkroomPrintSheet({
           liftY.value = clampedUp;
           const progress = darkroomRevealForLift(clampedUp);
           reveal.value = progress;
-          runOnJS(setHeldToLight)(isHeldToWarmLight(progress));
+          runOnJS(dispatch)({ type: 'setHeldToLight', held: isHeldToWarmLight(progress) });
         })
         .onEnd(() => {
           if (shouldSnapToWarmLight(reveal.value)) {
             reveal.value = withTiming(1, { duration: 220 });
             liftY.value = withSpring(DARKROOM_SNAP_LIFT_Y, { damping: 16, stiffness: 160 });
-            runOnJS(setHeldToLight)(true);
+            runOnJS(dispatch)({ type: 'setHeldToLight', held: true });
           } else {
             reveal.value = withTiming(0, { duration: 220 });
             liftY.value = withSpring(0, { damping: 16, stiffness: 180 });
-            runOnJS(setHeldToLight)(false);
+            runOnJS(dispatch)({ type: 'setHeldToLight', held: false });
           }
         }),
     [liftY, reveal],
@@ -141,7 +189,7 @@ export function DarkroomPrintSheet({
 
   const toggleHoldToLight = () => {
     const next = !heldToLight;
-    setHeldToLight(next);
+    dispatch({ type: 'setHeldToLight', held: next });
     reveal.value = withTiming(next ? 1 : 0, {
       duration: 360,
       easing: Easing.out(Easing.cubic),
@@ -168,29 +216,22 @@ export function DarkroomPrintSheet({
     opacity: interpolate(reveal.value, [0, 1], [0.22, 0.88]),
     transform: [{ scale: interpolate(reveal.value, [0, 1], [0.85, 1.18]) }],
   }));
+  // Safelight red only while developing; at rest the negative is clean.
   const safelightStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: interpolate(developOpacity.value, [0, 0.5, 1], [0.75, 0.45, 0]),
+    opacity: interpolate(developOpacity.value, [0, 0.5, 1], [0, 0.45, 0]),
   }));
 
-  // Only show status cards that actually have a photo (darkroom prints require an image).
-  const statusCardChoices = useMemo(
-    () => [
-      ...(myCard && myCard.photoUrl
-        ? [{ id: myCard.id, label: `我的状态卡 · ${myCard.note || myCard.emotion}`, photoUrl: myCard.photoUrl }]
-        : []),
-      ...(partnerCard && partnerCard.photoUrl
-        ? [{ id: partnerCard.id, label: `TA 的状态卡 · ${partnerCard.note || partnerCard.emotion}`, photoUrl: partnerCard.photoUrl }]
-        : []),
-    ],
-    [myCard, partnerCard],
+  // History status cards arrive through common memories; only entries
+  // with a photo can be printed, and duplicates are marked.
+  const memoryChoices = useMemo(
+    () => darkroomMemoryChoices(memoryItems, prints),
+    [memoryItems, prints],
   );
-
-  const clamped = clampPolaroidDimensions(rawDims.width, rawDims.height);
 
   if (!visible) return null;
 
   const handlePickPhoto = async () => {
-    setErrorHint(null);
+    dispatch({ type: 'setError', message: null });
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -200,42 +241,33 @@ export function DarkroomPrintSheet({
       if (!res.canceled && res.assets[0]) {
         const asset = res.assets[0];
         const mime = asset.mimeType || 'image/jpeg';
-        setPhotoUrl(asset.base64 ? `data:${mime};base64,${asset.base64}` : asset.uri);
-        setSelectedSourceId(null);
+        dispatch({
+          type: 'selectUpload',
+          photoUrl: asset.base64 ? `data:${mime};base64,${asset.base64}` : asset.uri,
+          width: asset.width || 1600,
+          height: asset.height || 1200,
+        });
         resetFrameLight();
-        setRawDims({ width: asset.width || 1600, height: asset.height || 1200 });
       }
     } catch {
-      setErrorHint('暂时无法打开相册，请检查相册权限后重试');
+      dispatch({ type: 'setError', message: '暂时无法打开相册，请检查相册权限后重试' });
     }
   };
 
-  const buildPayload = (replaceSlotIndex?: number) => ({
-    sourceType,
-    sourceId: selectedSourceId,
-    photoUrl,
-    width: rawDims.width,
-    height: rawDims.height,
-    note,
-    replaceSlotIndex,
-  });
-
   const handleCommit = async (replaceSlotIndex?: number) => {
-    if (developing) return;
-    setErrorHint(null);
-    if (replaceSlotIndex === undefined) {
-      if (sourceType === 'upload' && !photoUrl) {
-        setErrorHint('请先从手机相册选择一张照片');
-        return;
-      }
-      if ((sourceType === 'memory' || sourceType === 'status_card') && !selectedSourceId) {
-        setErrorHint(sourceType === 'memory' ? '请先选择一条共同回忆' : '请先选择一张状态卡片');
-        return;
-      }
+    if (sessionRef.current.developing) return;
+    if (!photoUrl) {
+      dispatch({
+        type: 'setError',
+        message:
+          sourceType === 'upload'
+            ? '请先从手机相册选择一张照片'
+            : '请先选择一条带照片的共同回忆',
+      });
+      return;
     }
-    // Darkroom safelight developing beat before the print goes on the wall.
-    setDeveloping(true);
-    setStatusMessage('暗房安全灯显影中…');
+    dispatch({ type: 'beginCommit' });
+    const generation = sessionRef.current.commitGeneration + 1;
     developOpacity.value = 0;
     developOpacity.value = withTiming(1, {
       duration: 1200,
@@ -243,30 +275,62 @@ export function DarkroomPrintSheet({
     });
     try {
       await new Promise((resolve) => setTimeout(resolve, 950));
-      const result = onSubmit(buildPayload(replaceSlotIndex));
-      if (result.status === 'full_requires_choice') {
-        setFullWallChoice(result.existingPrints);
-        setStatusMessage(null);
+      // Cancelled (or reopened) during developing: never submit.
+      if (sessionRef.current.commitGeneration !== generation) return;
+      const result = await onSubmit({
+        sourceType,
+        sourceId: selectedSourceId,
+        photoUrl,
+        width: rawDims.width,
+        height: rawDims.height,
+        note,
+        replaceSlotIndex,
+      });
+      if (sessionRef.current.commitGeneration !== generation) return;
+      if (result.status === 'failed') {
+        dispatch({ type: 'setError', message: result.message });
+        dispatch({ type: 'setStatus', message: null });
         return;
       }
-      setStatusMessage('已用木夹子挂上房间晾片墙');
+      if (result.status === 'full_requires_choice') {
+        setFullWallChoice(result.existingPrints);
+        dispatch({ type: 'setStatus', message: null });
+        return;
+      }
       setFullWallChoice(null);
-      setNote('');
-      setPhotoUrl(null);
-      setSelectedSourceId(null);
-      onClose();
+      handleClose();
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : '冲印失败，请稍后重试');
+      if (sessionRef.current.commitGeneration !== generation) return;
+      dispatch({
+        type: 'setError',
+        message: err instanceof Error ? err.message : '冲印失败，请稍后重试',
+      });
+      dispatch({ type: 'setStatus', message: null });
     } finally {
-      setDeveloping(false);
+      dispatch({ type: 'endCommit', generation });
+      developOpacity.value = 0;
     }
   };
 
   return (
-    <Modal transparent animationType="slide" visible onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
+    <Modal transparent animationType="slide" visible onRequestClose={handleClose}>
+      <Pressable
+        style={[styles.backdrop, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}
+        onPress={handleClose}
+      >
         <Pressable style={styles.sheetWrap} onPress={() => {}}>
-          <GlassSurface level="L2" opaque borderRadius={24} contentStyle={styles.content}>
+          <GlassSurface
+            level="L2"
+            opaque
+            borderRadius={24}
+            style={{ maxHeight: Math.round(windowHeight * 0.92) }}
+            contentStyle={styles.content}
+          >
+            <KeyboardAwareScrollView
+              style={styles.sheetScroll}
+              contentContainerStyle={styles.sheetScrollContent}
+              keyboardShouldPersistTaps="handled"
+            >
             <View style={styles.header}>
               <Text style={[styles.title, { color: tokens.textPrimary }]}>暗房冲印</Text>
               <View style={[styles.meter, { backgroundColor: tokens.tabBarActiveBg }]}>
@@ -291,9 +355,6 @@ export function DarkroomPrintSheet({
                       style={[styles.fullRow, { borderColor: tokens.l1Border }]}
                     >
                       <View style={styles.fullMeta}>
-                        <Text style={[styles.fullSlot, { color: tokens.textPrimary }]}>
-                          #{formatSlotTag(item.slotIndex)}
-                        </Text>
                         <Text
                           numberOfLines={1}
                           style={[styles.fullNote, { color: tokens.textSecondary }]}
@@ -306,8 +367,21 @@ export function DarkroomPrintSheet({
                           compact
                           label="先取下"
                           onPress={() => {
-                            onRemoveSlot(item.slotIndex);
-                            setFullWallChoice(null);
+                            void (async () => {
+                              const ok = await onRemoveSlot(item.slotIndex);
+                              if (ok) {
+                                setFullWallChoice(null);
+                                dispatch({
+                                  type: 'setStatus',
+                                  message: '已取下一张，现在可以冲印上墙了',
+                                });
+                              } else {
+                                dispatch({
+                                  type: 'setError',
+                                  message: '取下失败，请检查网络后重试',
+                                });
+                              }
+                            })();
                           }}
                         />
                         <PrimaryButton
@@ -319,6 +393,9 @@ export function DarkroomPrintSheet({
                     </View>
                   ))}
                 </ScrollView>
+                {errorHint ? (
+                  <Text style={[styles.errorHint, { color: tokens.textAccent }]}>{errorHint}</Text>
+                ) : null}
                 <SecondaryButton
                   label="返回编辑"
                   onPress={() => setFullWallChoice(null)}
@@ -331,7 +408,6 @@ export function DarkroomPrintSheet({
                     [
                       ['upload', '手机相册'],
                       ['memory', '共同回忆'],
-                      ['status_card', '状态卡片'],
                     ] as const
                   ).map(([key, label]) => {
                     const active = sourceType === key;
@@ -339,11 +415,7 @@ export function DarkroomPrintSheet({
                       <Pressable
                         key={key}
                         onPress={() => {
-                          setSourceType(key);
-                          setSelectedSourceId(null);
-                          setPhotoUrl(null);
-                          setRawDims({ width: 1600, height: 1200 });
-                          setErrorHint(null);
+                          dispatch({ type: 'switchTab', sourceType: key });
                           resetFrameLight();
                         }}
                         style={[
@@ -376,64 +448,31 @@ export function DarkroomPrintSheet({
                       {photoUrl ? '已选定照片 · 点此更换' : '从手机相册选择一张照片'}
                     </Text>
                     <Text style={[styles.pickerHint, { color: tokens.textSecondary }]}>
-                      墙面渲染缩放至 {clamped.width}×{clamped.height}（关 mipmap，严守显存预算）
+                      冲印后会挂到你们共享的照片墙上
                     </Text>
                   </Pressable>
                 ) : null}
 
                 {sourceType === 'memory' ? (
                   <ScrollView style={styles.sourceList} contentContainerStyle={styles.sourceInner}>
-                    {memoryItems.length === 0 ? (
+                    {memoryChoices.length === 0 ? (
                       <Text style={[styles.emptyText, { color: tokens.textSecondary }]}>
-                        暂无共同回忆条目，可切换「手机相册」导入
+                        共同回忆里还没有带照片的条目，可切换「手机相册」导入
                       </Text>
                     ) : (
-                      memoryItems.slice(0, 8).map((item) => {
-                        const active = selectedSourceId === item.id;
+                      memoryChoices.map((choice) => {
+                        const active = selectedSourceId === choice.sourceId;
                         return (
                           <Pressable
-                            key={item.id}
+                            key={choice.sourceId}
+                            disabled={choice.alreadyOnWall}
                             onPress={() => {
-                              setSelectedSourceId(item.id);
-                              setPhotoUrl(item.photoUrl);
-                              if (!note) setNote(item.body.slice(0, POLAROID_NOTE_MAX_CHARS));
-                            }}
-                            style={[
-                              styles.choiceRow,
-                              {
-                                borderColor: active ? tokens.textAccent : tokens.l1Border,
-                                backgroundColor: active ? tokens.tabBarActiveBg : 'transparent',
-                              },
-                            ]}
-                          >
-                            <Text
-                              numberOfLines={1}
-                              style={[styles.choiceText, { color: tokens.textPrimary }]}
-                            >
-                              {item.body}
-                            </Text>
-                          </Pressable>
-                        );
-                      })
-                    )}
-                  </ScrollView>
-                ) : null}
-
-                {sourceType === 'status_card' ? (
-                  <View style={styles.sourceInner}>
-                    {statusCardChoices.length === 0 ? (
-                      <Text style={[styles.emptyText, { color: tokens.textSecondary }]}>
-                        当前暂无 48h 生效状态卡，可切换其他来源
-                      </Text>
-                    ) : (
-                      statusCardChoices.map((card) => {
-                        const active = selectedSourceId === card.id;
-                        return (
-                          <Pressable
-                            key={card.id}
-                            onPress={() => {
-                              setSelectedSourceId(card.id);
-                              setPhotoUrl(card.photoUrl);
+                              dispatch({
+                                type: 'selectMemory',
+                                sourceId: choice.sourceId,
+                                photoUrl: choice.photoUrl,
+                                suggestedNote: choice.body,
+                              });
                               resetFrameLight();
                             }}
                             style={[
@@ -441,6 +480,7 @@ export function DarkroomPrintSheet({
                               {
                                 borderColor: active ? tokens.textAccent : tokens.l1Border,
                                 backgroundColor: active ? tokens.tabBarActiveBg : 'transparent',
+                                opacity: choice.alreadyOnWall ? 0.45 : 1,
                               },
                             ]}
                           >
@@ -448,13 +488,14 @@ export function DarkroomPrintSheet({
                               numberOfLines={1}
                               style={[styles.choiceText, { color: tokens.textPrimary }]}
                             >
-                              {card.label}
+                              {choice.body || '带照片的共同回忆'}
+                              {choice.alreadyOnWall ? ' · 已在照片墙上' : ''}
                             </Text>
                           </Pressable>
                         );
                       })
                     )}
-                  </View>
+                  </ScrollView>
                 ) : null}
 
                 {photoUrl ? (
@@ -465,14 +506,6 @@ export function DarkroomPrintSheet({
                         style={StyleSheet.absoluteFill}
                       />
                     </AnimatedStageView>
-                    <View style={styles.lampHintRow}>
-                      <Sun size={14} color={tokens.textAccent} />
-                      <Text style={[styles.lampHintText, { color: tokens.textAccent }]}>
-                        {heldToLight
-                          ? '暖灯显影中 · 已还原正片色彩'
-                          : '向上拖起底片举向暖灯，查看负片转正片'}
-                      </Text>
-                    </View>
 
                     <GestureDetector gesture={liftGesture}>
                       <AnimatedStageView style={[styles.filmFrameCard, liftedFrameStyle]}>
@@ -482,16 +515,12 @@ export function DarkroomPrintSheet({
                           ))}
                         </View>
                         <View style={styles.frameViewport}>
-                          {/* Negative layer: photo under the orange film mask */}
+                          {/* True negative: inverted photo, warm film mask
+                              folded into the color matrix. */}
                           <AnimatedStageView
                             style={[StyleSheet.absoluteFill, negativeLayerStyle]}
                           >
-                            <Image
-                              source={{ uri: photoUrl }}
-                              style={styles.frameImage}
-                              resizeMode="cover"
-                            />
-                            <View style={styles.negativeMask} />
+                            <FilmNegativePhoto uri={photoUrl} />
                           </AnimatedStageView>
 
                           {/* Positive layer revealed under the warm light */}
@@ -505,7 +534,7 @@ export function DarkroomPrintSheet({
                             />
                           </AnimatedStageView>
 
-                          {/* Darkroom red safelight developing overlay */}
+                          {/* Darkroom red safelight, developing only */}
                           <AnimatedStageView
                             pointerEvents="none"
                             style={[styles.safelightOverlay, safelightStyle]}
@@ -518,6 +547,15 @@ export function DarkroomPrintSheet({
                         </View>
                       </AnimatedStageView>
                     </GestureDetector>
+
+                    <View style={styles.lampHintRow}>
+                      <Sun size={14} color={tokens.textAccent} />
+                      <Text style={[styles.lampHintText, { color: tokens.textAccent }]}>
+                        {heldToLight
+                          ? '暖灯显影中 · 已还原正片色彩'
+                          : '向上拖起底片举向暖灯，查看负片转正片'}
+                      </Text>
+                    </View>
 
                     <Pressable
                       accessibilityRole="button"
@@ -536,7 +574,7 @@ export function DarkroomPrintSheet({
                 <View style={styles.noteWrap}>
                   <TextInput
                     value={note}
-                    onChangeText={(text) => setNote(text.slice(0, POLAROID_NOTE_MAX_CHARS))}
+                    onChangeText={(text) => dispatch({ type: 'setNote', note: text })}
                     maxLength={POLAROID_NOTE_MAX_CHARS}
                     placeholder="拍立得背面手记（选填，最多 120 字）"
                     placeholderTextColor={tokens.textSecondary}
@@ -561,7 +599,7 @@ export function DarkroomPrintSheet({
                 ) : null}
 
                 <View style={styles.actions}>
-                  <SecondaryButton flex label="取消" onPress={onClose} />
+                  <SecondaryButton flex label="取消" onPress={handleClose} />
                   <PrimaryButton
                     flex
                     label={developing ? '显影中…' : '冲印上墙'}
@@ -570,6 +608,7 @@ export function DarkroomPrintSheet({
                 </View>
               </>
             )}
+            </KeyboardAwareScrollView>
           </GlassSurface>
         </Pressable>
       </Pressable>
@@ -583,13 +622,17 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(10,6,3,0.62)',
     paddingHorizontal: 12,
-    paddingBottom: 16,
   },
   sheetWrap: {
     width: '100%',
   },
   content: {
     padding: 18,
+  },
+  sheetScroll: {
+    flexShrink: 1,
+  },
+  sheetScrollContent: {
     gap: 12,
   },
   header: {
@@ -666,12 +709,17 @@ const styles = StyleSheet.create({
   lightStage: {
     alignItems: 'center',
     gap: 8,
-    paddingTop: 26,
-    overflow: 'visible',
+    // Room for the lifted film frame inside the stage: the frame rises
+    // into this padding instead of covering the hint or the picker above.
+    paddingTop: 84,
+    paddingBottom: 4,
+    width: '100%',
+    borderRadius: 16,
+    overflow: 'hidden',
   },
   warmLampBeam: {
     position: 'absolute',
-    top: -8,
+    top: 0,
     width: 220,
     height: 150,
     borderRadius: 110,
@@ -714,14 +762,6 @@ const styles = StyleSheet.create({
   frameImage: {
     width: '100%',
     height: '100%',
-  },
-  negativeMask: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(198, 96, 36, 0.58)',
   },
   safelightOverlay: {
     position: 'absolute',
