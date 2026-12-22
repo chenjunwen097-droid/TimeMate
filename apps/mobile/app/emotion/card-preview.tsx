@@ -31,6 +31,7 @@ export default function StatusCardPreviewScreen() {
   const [archivedDraft, setArchivedDraft] = useState<StatusCardDraft | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
 
   const cardScale = useRef(new Animated.Value(1)).current;
   const cardTranslateY = useRef(new Animated.Value(0)).current;
@@ -127,11 +128,18 @@ export default function StatusCardPreviewScreen() {
     });
   };
 
-  const handlePublish = () => {
+  const handlePublish = async () => {
     if (isArchiving) return;
     setIsArchiving(true);
+    setPublishError(null);
     setArchivedDraft(activeDraft);
-    publishCard(activeDraft);
+    const outcome = await publishCard(activeDraft);
+    if (outcome.status === 'failed' || outcome.status === 'support') {
+      setArchivedDraft(null);
+      setIsArchiving(false);
+      setPublishError(outcome.message);
+      return;
+    }
     runPublishCeremony(() => {
       setDraft(null);
       router.replace('/(tabs)' as never);
@@ -303,6 +311,12 @@ export default function StatusCardPreviewScreen() {
             </View>
           ) : null}
         </View>
+
+        {publishError ? (
+          <Text accessibilityRole="alert" style={[styles.footerDisclaimer, { color: mutedInk }]}>
+            {publishError}
+          </Text>
+        ) : null}
 
         {/* Side-by-Side Action Buttons */}
         <View style={styles.actionsRow}>

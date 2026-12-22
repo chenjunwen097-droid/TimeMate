@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -14,7 +14,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, CircleX, Heart, PenLine, X } from 'lucide-react-native';
@@ -328,7 +328,7 @@ export default function HomeScreen() {
   const { myState, partnerState, partnerStateKnown, dndEnabled } = useDoll();
   const partnerLamp = resolvePartnerLamp(tier, partnerState, partnerStateKnown);
   const myLampLabel = `你 · ${DOLL_LIGHT_META[dndEnabled ? 'dnd' : myState].label}`;
-  const { myCard, partnerCard, removeMyCard } = useStatusCards();
+  const { myCard, partnerCard, removeMyCard, refreshStatusCards } = useStatusCards();
   const { capsules } = useCapsules();
   const { messages: partnerMessages } = usePartnerChat();
   const { overlayState, pendingShareInviteId } = useGuardReview();
@@ -364,9 +364,18 @@ export default function HomeScreen() {
     isOwn: boolean;
   } | null>(null);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removingCard, setRemovingCard] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshStatusCards();
+    }, [refreshStatusCards]),
+  );
 
   const closeSelectedCard = () => {
     setConfirmingRemove(false);
+    setRemoveError(null);
     setSelectedCard(null);
   };
   const layout = getHomeStatusLayout(myCard, partnerCard);
@@ -907,7 +916,7 @@ export default function HomeScreen() {
                 </Text>
               </GlassSurface>
 
-              <View style={styles.modalActions}>
+            <View style={styles.modalActions}>
                 {selectedCard.isOwn ? (
                   <>
                     <DangerButton
@@ -971,6 +980,14 @@ export default function HomeScreen() {
                 ? '这只会撤下当前状态卡，48 小时内的历史记录仍会保留在共同回忆中。'
                 : '这只会撤下首页的当前状态展示（本机演示），不会同步给 TA。'}
             </Text>
+            {removeError ? (
+              <Text
+                accessibilityRole="alert"
+                style={[styles.modalNote, { color: tokens.textSecondary }]}
+              >
+                {removeError}
+              </Text>
+            ) : null}
             <View style={styles.modalActions}>
               <SecondaryButton
                 accessibilityLabel="取消撤下"
@@ -986,8 +1003,16 @@ export default function HomeScreen() {
                 flex
                 height={48}
                 style={styles.modalActionBtn}
-                onPress={() => {
-                  removeMyCard();
+                onPress={async () => {
+                  if (removingCard) return;
+                  setRemovingCard(true);
+                  setRemoveError(null);
+                  const outcome = await removeMyCard();
+                  setRemovingCard(false);
+                  if (outcome.status === 'failed') {
+                    setRemoveError(outcome.message);
+                    return;
+                  }
                   closeSelectedCard();
                 }}
               />

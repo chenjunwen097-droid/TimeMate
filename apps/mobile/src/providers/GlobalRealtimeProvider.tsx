@@ -17,6 +17,7 @@ import {
   type RealtimeListener,
   type RealtimeStatus,
 } from '../transport/realtimeClient';
+import { getConfiguredAuthClient } from '../auth/authClient';
 import { createSecureTokenStorage } from '../transport/secureTokenStorage';
 import { useCouple } from './CoupleProvider';
 
@@ -43,6 +44,8 @@ function createDefaultRealtimeClient(): RealtimeClient {
   return createWebSocketRealtimeClient({
     baseWsUrl: httpBaseUrlToWsLiveUrl(baseUrl, '/api/v1/messages/live'),
     getAccessToken: async () => (await tokenStorage.getTokens())?.accessToken ?? null,
+    refreshAccessToken: async (failedToken) =>
+      getConfiguredAuthClient()?.apiClient.refreshAccessToken(failedToken) ?? null,
   });
 }
 

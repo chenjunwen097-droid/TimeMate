@@ -426,6 +426,8 @@ export function RoomProvider({ children }: RoomProviderProps) {
     roomClientRef.current = createWebSocketRealtimeClient({
       baseWsUrl: httpBaseUrlToWsLiveUrl(baseUrl, '/api/v1/room/live'),
       getAccessToken: async () => (await tokenStorage.getTokens())?.accessToken ?? null,
+      refreshAccessToken: async (failedToken) =>
+        getConfiguredAuthClient()?.apiClient.refreshAccessToken(failedToken) ?? null,
     });
     return roomClientRef.current;
   }, []);

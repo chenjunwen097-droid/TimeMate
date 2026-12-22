@@ -8,10 +8,18 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { AppState } from 'react-native';
 import { getConfiguredAuthClient } from '../auth/authClient';
 import type { EmotionKey } from '../assets/placeholderSpec';
 import type { StatusCardDto } from '../contracts/api';
 import { createStatusCard } from '../state/statusCard';
+import {
+  publishStatusCardConfirmed,
+  removeStatusCardConfirmed,
+  shouldPollStatusCards,
+  type StatusCardPublishOutcome,
+  type StatusCardRemoveOutcome,
+} from '../state/statusCardSync';
 import { unixSecondsToIso } from '../transport/contract';
 import { useAuth } from './AuthProvider';
 import { useGlobalRealtime } from './GlobalRealtimeProvider';
@@ -27,8 +35,11 @@ export interface StatusCardContextValue {
   partnerCard: StatusCardDto | null;
   draft: StatusCardDraft | null;
   setDraft: (draft: StatusCardDraft | null) => void;
-  publishCard: (input: StatusCardDraft) => StatusCardDto;
-  removeMyCard: () => void;
+  publishCard: (
+    input: StatusCardDraft,
+  ) => Promise<StatusCardPublishOutcome<StatusCardDto>>;
+  removeMyCard: () => Promise<StatusCardRemoveOutcome>;
+  refreshStatusCards: () => Promise<void>;
 }
 
 interface MappedStatusCard {
@@ -92,7 +103,7 @@ export interface StatusCardProviderProps {
 
 export function StatusCardProvider({ children }: StatusCardProviderProps) {
   const { user, tier, guestSandbox } = useAuth();
-  const { subscribe } = useGlobalRealtime();
+  const { subscribe, status: realtimeStatus } = useGlobalRealtime();
   const [myCard, setMyCard] = useState<StatusCardDto | null>(null);
   const [partnerCard, setPartnerCard] = useState<StatusCardDto | null>(null);
   const [draft, setDraft] = useState<StatusCardDraft | null>(null);
@@ -211,94 +222,124 @@ export function StatusCardProvider({ children }: StatusCardProviderProps) {
     });
   }, [liveEnabled, userId, subscribe, refreshStatusCards, applyMappedCard]);
 
+  // Foreground + reconnect reconciliation: partner card must not depend
+  // solely on WS events that may have been missed while backgrounded.
+  useEffect(() => {
+    if (!liveEnabled) return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') void refreshStatusCards();
+    });
+    return () => sub.remove();
+  }, [liveEnabled, refreshStatusCards]);
+
+  useEffect(() => {
+    if (liveEnabled && realtimeStatus === 'connected') {
+      void refreshStatusCards();
+    }
+  }, [liveEnabled, realtimeStatus, refreshStatusCards]);
+
+  // Safety-net poll only while WS is not connected (same cadence as chat).
+  useEffect(() => {
+    if (!shouldPollStatusCards(liveEnabled, realtimeStatus)) return;
+    const timer = setInterval(() => {
+      void refreshStatusCards();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [liveEnabled, realtimeStatus, refreshStatusCards]);
+
   const publishCard = useCallback(
-    (input: StatusCardDraft): StatusCardDto => {
+    async (
+      input: StatusCardDraft,
+    ): Promise<StatusCardPublishOutcome<StatusCardDto>> => {
       const localPhotoUrl = tier === 'paired' ? input.photoUrl : null;
-      const card = createStatusCard({
-        authorId: user?.id ?? 'guest-sandbox',
-        emotion: input.emotion,
-        note: input.note,
-        photoUrl: localPhotoUrl,
-      });
-      if (localPhotoUrl) {
-        photoUrlCacheRef.current.set(card.id, localPhotoUrl);
-      }
-      setMyCard(card);
-      if (tier === 'guest') {
-        guestSandbox.setDemoStatusCard({
-          emotion: input.emotion,
-          note: input.note,
-        });
-      } else if (liveEnabled && authClient) {
-        void (async () => {
-          let photoObjectKey: string | null = null;
-          if (localPhotoUrl) {
-            try {
-              const blob = await (await fetch(localPhotoUrl)).blob();
-              const presigned = await authClient.apiClient.request<{
-                object_key?: string;
-                url?: string;
-              }>({
-                method: 'POST',
-                path: '/api/v1/media/presign',
-                body: {
-                  kind: 'image',
-                  filename: guessImageFilename(localPhotoUrl),
-                  size: blob.size,
-                },
-              });
-              if (presigned?.object_key && presigned?.url) {
-                const put = await fetch(presigned.url, { method: 'PUT', body: blob });
-                if (put.ok) {
-                  photoObjectKey = presigned.object_key;
+      const outcome = await publishStatusCardConfirmed<StatusCardDto>({
+        tier,
+        draft: input,
+        previousCard: myCard,
+        createLocalCard: () => {
+          const card = createStatusCard({
+            authorId: user?.id ?? 'guest-sandbox',
+            emotion: input.emotion,
+            note: input.note,
+            photoUrl: localPhotoUrl,
+          });
+          if (localPhotoUrl) photoUrlCacheRef.current.set(card.id, localPhotoUrl);
+          return card;
+        },
+        setMyCard,
+        setDraft: () => setDraft(input),
+        saveGuestDemo: () =>
+          guestSandbox.setDemoStatusCard({ emotion: input.emotion, note: input.note }),
+        uploadPhoto:
+          liveEnabled && authClient
+            ? async (photoUrl) => {
+                const blob = await (await fetch(photoUrl)).blob();
+                const presigned = await authClient.apiClient.request<{
+                  object_key?: string;
+                  url?: string;
+                }>({
+                  method: 'POST',
+                  path: '/api/v1/media/presign',
+                  body: {
+                    kind: 'image',
+                    filename: guessImageFilename(photoUrl),
+                    size: blob.size,
+                  },
+                });
+                if (!presigned?.object_key || !presigned?.url) {
+                  throw new Error('photo presign failed');
                 }
+                const put = await fetch(presigned.url, { method: 'PUT', body: blob });
+                if (!put.ok) throw new Error('photo upload failed');
+                return presigned.object_key;
               }
-            } catch {
-              // Proceed without server photo key; sender still sees optimistic local photo.
-            }
+            : undefined,
+        postCard:
+          liveEnabled && authClient
+            ? (photoObjectKey) =>
+                authClient.apiClient.request<Record<string, unknown>>({
+                  method: 'POST',
+                  path: '/api/v1/status-cards',
+                  body: {
+                    note: input.note,
+                    emotion: input.emotion,
+                    ...(photoObjectKey ? { photo_object_key: photoObjectKey } : {}),
+                  },
+                })
+            : undefined,
+        mapServerCard: (row) => {
+          const mapped = mapStatusCardRow(row);
+          if (!mapped) return null;
+          const nextUrl = mapped.card.photoUrl ?? localPhotoUrl;
+          if (nextUrl) photoUrlCacheRef.current.set(mapped.card.id, nextUrl);
+          if (mapped.photoObjectKey && !nextUrl) {
+            void resolveCardPhotoUrl(mapped.card.id, true);
           }
-          try {
-            const res = await authClient.apiClient.request<Record<string, unknown>>({
-              method: 'POST',
-              path: '/api/v1/status-cards',
-              body: {
-                note: input.note,
-                emotion: input.emotion,
-                ...(photoObjectKey ? { photo_object_key: photoObjectKey } : {}),
-              },
-            });
-            if (res && res.type !== 'support') {
-              const mapped = mapStatusCardRow(res);
-              if (mapped) {
-                applyMappedCard(mapped, true, localPhotoUrl);
-              }
-            }
-          } catch {
-            // Keep optimistic card; next refresh reconciles.
-          }
-        })();
-      }
-      return card;
+          return { ...mapped.card, photoUrl: nextUrl };
+        },
+      });
+      return outcome;
     },
-    [user?.id, tier, guestSandbox, liveEnabled, authClient, applyMappedCard],
+    [user?.id, tier, guestSandbox, liveEnabled, authClient, myCard, resolveCardPhotoUrl],
   );
 
-  const removeMyCard = useCallback(() => {
-    setMyCard(null);
-    if (tier === 'guest') {
-      guestSandbox.clearDemoStatusCard();
-    } else if (liveEnabled && authClient) {
-      void authClient.apiClient
-        .request({
-          method: 'POST',
-          path: '/api/v1/status-cards',
-          body: { remove: true },
-        })
-        .catch(() => {
-          // Ignore transient delete error; next refresh reconciles.
-        });
-    }
-  }, [tier, guestSandbox, liveEnabled, authClient]);
+  const removeMyCard = useCallback(async (): Promise<StatusCardRemoveOutcome> => {
+    return removeStatusCardConfirmed<StatusCardDto>({
+      tier,
+      previousCard: myCard,
+      setMyCard,
+      clearGuestDemo: () => guestSandbox.clearDemoStatusCard(),
+      requestRemove:
+        liveEnabled && authClient
+          ? () =>
+              authClient.apiClient.request({
+                method: 'POST',
+                path: '/api/v1/status-cards',
+                body: { remove: true },
+              })
+          : undefined,
+    });
+  }, [tier, guestSandbox, liveEnabled, authClient, myCard]);
 
   const value = useMemo<StatusCardContextValue>(
     () => ({
@@ -308,8 +349,9 @@ export function StatusCardProvider({ children }: StatusCardProviderProps) {
       setDraft,
       publishCard,
       removeMyCard,
+      refreshStatusCards,
     }),
-    [myCard, partnerCard, draft, publishCard, removeMyCard],
+    [myCard, partnerCard, draft, publishCard, removeMyCard, refreshStatusCards],
   );
 
   return <StatusCardContext.Provider value={value}>{children}</StatusCardContext.Provider>;
