@@ -6,7 +6,7 @@ import type { MaMaiStructuredBlock } from './structuredBlocks';
 
 export interface MaMaiStructuredBlocksProps {
   blocks: MaMaiStructuredBlock[];
-  /** Draft card tap: bring the text into the composer draft (never auto-send). */
+  /** Draft card tap: take the partner-bound sentence to the partner chat composer (never auto-send). */
   onDraftSelect?: (text: string) => void;
   /** Iceberg option tap: the user's explicit answer, sent as their message. */
   onIcebergSelect?: (label: string) => void;
@@ -106,7 +106,7 @@ export function MaMaiStructuredBlocks({
               </Text>
               <Text style={[styles.draftText, { color: tokens.textPrimary }]}>{block.text}</Text>
               <Text style={[styles.draftHint, { color: tokens.textSecondary }]}>
-                点按带入输入框，改好再发
+                点按带到 TA 的聊天框，改好再发
               </Text>
             </GlassSurface>
           </Pressable>
