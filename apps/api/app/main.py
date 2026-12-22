@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 
-from . import doll_bridge, doll_guest, media, profile, push, stt
+from . import doll_bridge, doll_guest, media, profile, push, stt, trace_admin
 from .accounts import (
     HTTPException,
     auth,
@@ -130,6 +130,9 @@ def dispatch(req,path,d,pending,callbacks):
         return auth(path[5:],d,req.client.host,callbacks)
     if path.startswith('doll/guest/'):
         return doll_guest.guest_doll(path[len('doll/guest/'):],d)
+    if path=='internal/traces' or path.startswith('internal/traces/'):
+        check(d is None,404,'Not found')
+        return trace_admin.trace_admin(path,req.headers,req.query_params)
     u=identity(req.headers)
     m=membership(u)
     if path=='me':
@@ -431,6 +434,26 @@ except ModuleNotFoundError:
     app=Starlette(routes=routes,lifespan=lifespan)
 else:
     app=FastAPI(routes=routes,lifespan=lifespan,openapi_url=None)
+class TraceAdminCors:
+    # Browser trace viewer is cross-origin; allow CORS only on the
+    # token-gated internal traces path (no credentials, token header only).
+    def __init__(self,app): self.app=app
+    async def __call__(self,scope,receive,send):
+        if scope.get('type')!='http' or not scope.get('path','').startswith(prefix+'internal/traces'):
+            return await self.app(scope,receive,send)
+        headers=[(b'access-control-allow-origin',b'*'),
+                 (b'access-control-allow-methods',b'GET,OPTIONS'),
+                 (b'access-control-allow-headers',b'X-Trace-Admin-Token'),
+                 (b'access-control-max-age',b'600')]
+        if scope.get('method')=='OPTIONS':
+            await send(dict(type='http.response.start',status=204,headers=headers))
+            return await send(dict(type='http.response.body',body=b''))
+        async def send_with_cors(message):
+            if message['type']=='http.response.start':
+                message=dict(message,headers=list(message.get('headers',[]))+headers)
+            await send(message)
+        return await self.app(scope,receive,send_with_cors)
+app.add_middleware(TraceAdminCors)
 if os.getenv('TIMEMATE_CORS_DEV','') in ('1','true','True'):
     # Dev-only browser access for `expo start --web` (native RN needs none).
     # Mirrors X:/TimeMate's development CORSMiddleware; disabled by default.
