@@ -44,6 +44,7 @@ export interface PartnerChatContextValue {
   loadOlderMessages: () => Promise<void>;
   hasMoreOlder: boolean;
   loadingOlder: boolean;
+  loadOlderError: string | null;
   sendTextMessage: (input: {
     content: string;
     replyToId?: string | null;
@@ -113,6 +114,10 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
   const [hasMoreOlder, setHasMoreOlder] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const loadingOlderRef = useRef(false);
+  const identityRef = useRef('');
+  identityRef.current = `${viewerId}:${coupleId}`;
+  const exhaustedOlderRef = useRef(false);
+  const [loadOlderError, setLoadOlderError] = useState<string | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
 
@@ -120,15 +125,22 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     if (!liveEnabled || !chatClient) {
       return;
     }
+    const identity = identityRef.current;
     setSyncing(true);
     try {
       const rows = await chatClient.listMessages({ limit: 100 });
+      if (identity !== identityRef.current) return;
       setMessages((prev) => {
         const merged = reconcileServerWindow(prev, rows, rows.length < 100);
         void cacheRef.current.save(viewerId, coupleId, merged);
         return merged;
       });
-      if (rows.length < 100) setHasMoreOlder(false);
+      if (rows.length < 100) {
+        exhaustedOlderRef.current = true;
+        setHasMoreOlder(false);
+      } else if (!exhaustedOlderRef.current) {
+        setHasMoreOlder(true);
+      }
       setLastSyncError(null);
     } catch (err) {
       setLastSyncError(err instanceof Error ? err.message : '消息同步失败');
@@ -140,26 +152,32 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
   const loadOlderMessages = useCallback(async () => {
     if (!liveEnabled || !chatClient || loadingOlderRef.current) return;
     const cursor = oldestServerCursor(messagesRef.current);
-    if (!cursor) {
-      setHasMoreOlder(false);
-      return;
-    }
+    if (!cursor) return; // first refresh not back yet; not exhaustion
     loadingOlderRef.current = true;
     setLoadingOlder(true);
-    const identity = `${viewerId}:${coupleId}`;
+    const identity = identityRef.current;
     try {
       const rows = await chatClient.listMessages({ limit: 50, before: cursor });
-      if (identity !== `${viewerId}:${coupleId}`) return;
-      if (rows.length < 50) setHasMoreOlder(false);
+      if (identity !== identityRef.current) return;
+      setLoadOlderError(null);
+      if (rows.length < 50) {
+        exhaustedOlderRef.current = true;
+        setHasMoreOlder(false);
+      }
       if (rows.length > 0) {
-        setMessages((prev) => mergeMessagesById(prev, rows));
+        setMessages((prev) => {
+          const next = mergeMessagesById(prev, rows);
+          void cacheRef.current.save(viewerId, coupleId, next);
+          return next;
+        });
       }
     } catch {
-      // Keep hasMoreOlder so scrolling again retries; surface via sync error.
-      setLastSyncError('更早的消息加载失败，上滑重试');
+      setLoadOlderError('更早的消息加载失败，点这里重试');
     } finally {
-      loadingOlderRef.current = false;
-      setLoadingOlder(false);
+      if (identity === identityRef.current) {
+        loadingOlderRef.current = false;
+        setLoadingOlder(false);
+      }
     }
   }, [liveEnabled, chatClient, viewerId, coupleId]);
 
@@ -173,6 +191,10 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     let cancelled = false;
     setMessages([]);
     setHasMoreOlder(true);
+    exhaustedOlderRef.current = false;
+    loadingOlderRef.current = false;
+    setLoadingOlder(false);
+    setLoadOlderError(null);
     void cacheRef.current.load(viewerId, coupleId).then((cached) => {
       if (cancelled || cached.length === 0) return;
       setMessages((prev) => mergeMessagesById(prev, cached));
@@ -535,6 +557,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       loadOlderMessages,
       hasMoreOlder,
       loadingOlder,
+      loadOlderError,
       sendTextMessage,
       sendMediaMessage,
       editMessageLive,
@@ -559,6 +582,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       loadOlderMessages,
       hasMoreOlder,
       loadingOlder,
+      loadOlderError,
       sendTextMessage,
       sendMediaMessage,
       editMessageLive,

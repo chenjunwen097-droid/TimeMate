@@ -32,6 +32,8 @@ export interface ChatMessage extends Omit<MessageDto, 'messageType'> {
   fileName?: string | null;
   fileSizeBytes?: number | null;
   deletedForViewerIds?: readonly string[];
+  /** Server delivery instant; pagination cursor ordering key. */
+  deliveredAt?: string | null;
 }
 
 export type MessageAction =

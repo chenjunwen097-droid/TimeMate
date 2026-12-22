@@ -99,6 +99,7 @@ export default function ConversationScreen() {
     loadOlderMessages,
     hasMoreOlder,
     loadingOlder,
+    loadOlderError,
     sendTextMessage,
     sendMediaMessage,
     editMessageLive,
@@ -588,7 +589,13 @@ export default function ConversationScreen() {
           }}
           onEndReachedThreshold={0.3}
           ListFooterComponent={
-            loadingOlder ? (
+            loadOlderError ? (
+              <Pressable onPress={() => void loadOlderMessages()}>
+                <Text style={[styles.timeSeparator, { color: tokens.textAccent }]}>
+                  {loadOlderError}
+                </Text>
+              </Pressable>
+            ) : loadingOlder ? (
               <Text style={[styles.timeSeparator, { color: tokens.textSecondary }]}>
                 正在加载更早的消息…
               </Text>

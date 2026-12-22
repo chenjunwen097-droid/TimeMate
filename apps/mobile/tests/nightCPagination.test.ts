@@ -40,3 +40,28 @@ describe('chat pagination cursor', () => {
     expect(conversation).toContain('loadOlderMessages');
   });
 });
+
+import { reconcileServerWindow } from '../src/state/partnerChatClient';
+
+describe('delivery-order cursor', () => {
+  it('capsule created long ago but delivered recently is not the cursor', () => {
+    const capsule = {
+      ...msg('cap-1', '2026-12-01T00:00:00.000Z'),
+      deliveredAt: '2026-12-22T00:00:00.000Z',
+    };
+    const older = msg('srv-old', '2026-12-10T00:00:00.000Z');
+    expect(oldestServerCursor([capsule, older])).toBe('srv-old');
+  });
+
+  it('reconcile keeps same-second rows older than the window boundary', () => {
+    const boundary = msg('b-id', '2026-12-20T00:00:00.000Z');
+    const sameSecondOlder = msg('a-id', '2026-12-20T00:00:00.000Z');
+    const deletedInWindow = msg('z-id', '2026-12-20T00:00:00.000Z');
+    const out = reconcileServerWindow(
+      [sameSecondOlder, deletedInWindow, boundary],
+      [boundary],
+      false,
+    );
+    expect(out.map((m) => m.id)).toEqual(['a-id', 'b-id']);
+  });
+});
