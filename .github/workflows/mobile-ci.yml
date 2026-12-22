@@ -45,12 +45,10 @@ jobs:
           cache: npm
           cache-dependency-path: apps/mobile/package-lock.json
 
-      # 用 npm install 而非 npm ci：当前 package-lock.json 与 package.json
-      # 不同步（npm ci 报 Missing: typescript@7.1.2 等 peer 条目，本地实测），
-      # npm ci 会直接失败。lockfile 同步应另开小票用 npm install 重新生成并提交，
-      # 之后再把这里换回 npm ci。
+      # package-lock.json 已与 package.json 同步（夜间批次D），用 npm ci
+      # 保证 CI 装的正是锁定版本；改依赖时须同步提交 lockfile。
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Typecheck
         run: npm run typecheck

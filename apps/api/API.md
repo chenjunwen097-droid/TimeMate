@@ -14,8 +14,8 @@
 | POST me/password | current_password、new_password（8–256 字符） | 新 access_token/refresh_token/user_id。当前密码错误 403；成功后旧会话全部失效 |
 | POST couples/invite | 空对象 | code 六位字符串、expires_at（Unix 整秒，24 小时） |
 | POST couples/invite/active | 空对象 | active 布尔、expires_at（无有效邀请码时为 null）。邀请码本身只存摘要、不可回查明文，客户端本地保存生成时的 code |
-| GET me/preferences；POST me/preferences、me/preferences/{id}、me/preferences/{id}/delete、me/preferences/clear | 个人沟通偏好（仅本人、未配对可用）：category 三选一 communication_preference/emotional_trigger/soothing_style，summary 1–240 字；上限 15 条、60 天过期，重复 summary 返回 409。隐私边界：列表/修改/删除/clear 只作用于用户手动保存的偏好行（手动 category 且 confidence=1.0），后端自动抽取的记忆（confidence=0.5）不在此端点可见或可删范围内，clear 不会删除自动抽取记忆 | 列表/单条含 id、category、summary、expires_at；delete 返回 deleted，clear 返回 cleared 条数（仅手动行） |
-| GET relationship-evaluations | 无参数。关系阶段评估只读列表，仅返回本人当前情侣关系内的评估；未配对/解绑冷静期/无数据返回空数组（不报错） | 数组含 id、state（normal/warning/conflict/high_risk 离散态）、summary（可为 null）、window_start_at、window_end_at、expires_at，按 window_end_at 倒序、最多 30 条；不含 confidence/signals 或任何数值分数。注：周期性阶段评估生成管线尚未接通，当前仅冲突提示路径会写入 state=conflict 且 summary 为 null 的行，空数组为多数情侣的预期状态，不要用示例数据冒充 |
+| GET me/preferences；POST me/preferences、me/preferences/{id}、me/preferences/{id}/delete、me/preferences/clear | 个人沟通偏好（仅本人、未配对可用）：category 三选一 communication_preference/emotional_trigger/soothing_style，summary 1–240 字；上限 15 条、60 天过期，重复 summary 返回 409。自动抽取的私人记忆（confidence=0.5）同样出现在列表中并带 source=auto（手动行为 source=manual），可单删、可 clear；修改（POST me/preferences/{id}）只作用于手动行 | 列表/单条含 id、category、summary、source、expires_at；delete 返回 deleted，clear 返回 cleared 条数（含自动行） |
+| GET relationship-evaluations | 无参数。关系阶段评估只读列表，仅当双方都已开启沟通守护同意时返回本人当前情侣关系内的评估；任一方未同意/未配对/解绑冷静期/无数据返回空数组（不报错） | 数组含 id、state（normal/warning/conflict/high_risk 离散态）、summary（可为 null）、window_start_at、window_end_at、expires_at，按 window_end_at 倒序、最多 30 条；不含 confidence/signals 或任何数值分数。注：周期性阶段评估生成管线尚未接通，当前仅冲突提示路径会写入 state=conflict 且 summary 为 null 的行，空数组为多数情侣的预期状态，不要用示例数据冒充 |
 | POST couples/join、unlink、restore、consent | join 传 code，可选 confirm_release 为旧关系 ID；consent 传 enabled 布尔值 | 统一顶层 couple_id、unlinked_at、purge_after_at、monitoring_consent_at（本人守护同意）、partner_monitoring_consent_at（伴侣守护同意）、undo（0/1），另含 partner（id、nickname、avatar_key、monitoring_consent_at；无伴侣时 null，头像 URL 需 media/presign download_avatar） |
 
 ## 消息与媒体
@@ -91,3 +91,46 @@ room/live 使用独立序号。事件格式为 type、seq、data，resync 只有
 | POST reviews/{id}/feedback | `rating` 枚举：`helpful` / `neutral` / `intrusive` | 更新反馈投票（被邀请方需已接受共享） |
 | POST reviews/{id}/archive | 需 `Idempotency-Key`；`target`（`capsule` / `memory`） | 真落库：`capsule` 生成仅发送者可见的未投递胶囊草稿（可在 `capsules/pending` 查到、不会自动投递）；`memory` 要求双方已同意共享（否则 403），把该胶囊投递并拆封，可在 `common-memories` 查到，首次落库才发 `relationship.archive_updated`。重复调用幂等返回同一 `archived_memory_id`（即该胶囊消息 id） |
 | POST reviews/{id}/delete | 空对象 | 删除复盘记录（未共享时发起方真删；已共享时仅隐藏本人副本；pending 被邀请方 403） |
+
+## 房间与照片墙
+
+- GET room 返回 state（房间状态行或 null）、photos（照片墙冲印行数组）、lights（双方灯语行）。照片 URL 不在行内，按 wall_slot_index 走 media/presign 下载签名（2 分钟）。
+- POST room/atmosphere 传 atmosphere（≤40 字符，五档手动氛围），返回房间状态行并发 room.atmosphere_updated。
+- POST room/lamp 空对象，记录暖灯共鸣（lamp_lit_by_user_id/lamp_lit_at），返回状态行加 by_user_id、at，发 room.lamp_resonance。
+- POST room/prints 传 wall_slot_index（1–30）、photo_object_key（kind=image 上传键，须属本人）或 source_type（upload/status_card/memory）+ source_id（memory/status_card 来源可省略 photo_object_key，服务端复用状态卡原图）、可选 note（≤120）、replace（true 时覆盖已占用槽位，否则占用返回 409）。返回 print DTO 并发 room.print_added。传 remove=true 只需 wall_slot_index，取下该槽位并发 room.print_removed。
+- POST room/prints/note 传 wall_slot_index、note（≤120，可为空串清除），槽位无冲印返回 404；返回 slot_index、wall_slot_index、note，发 room.print_note_updated。
+
+## 灯语
+
+- GET doll/light 返回 lights（双方灯语行：user_id、state、dnd_enabled、brightness_percent、rev、heartbeat_at），登录/配对后恢复本人与伴侣状态用。
+- POST doll/light 传 state（home/out/presleep/sleep/idle/lost/dnd/miss，另兼容 bedtime/night/waiting/offline 别名）、dnd_enabled 布尔、brightness_percent（10–100 整数）。miss 是事件不是状态：服务端保留底层真状态，事件 state=miss、underlying_state 为真状态；状态真变化才触发推送。返回本人行加 state_changed，发 doll_light 事件。
+
+## 推送设备
+
+- POST push/devices 传 registration_id、platform，登录即可（未配对可注册）；同设备换账号登录时绑定转移到新账号。返回 registered。
+- POST push/devices/unregister 传 registration_id，只解绑本人名下的该设备；登出请求也可带 registration_id 在同一请求内解绑（令牌失效前完成）。
+
+## 麦麦
+
+- GET mamai/messages 返回本人麦麦历史（最近 100 条，含 role、content、conversation_id、created_at、安全卡字段）；按 conversation_id 区分话题。
+- POST mamai/messages 传 content、client_request_id（幂等），可选 conversation_id（话题 ID，新话题换新 ID，服务端只取同话题最近 12 条作上下文；不传为旧客户端兼容的最近 12 条）、anchor_message_id（长按「跟麦麦聊这句」的文本消息 ID，服务端校验同 couple、文本、已投递、未撤回、未解绑、本人未删除，否则不带锚点上下文）、screen_context。返回回复 blocks 与 conversation_id。
+- POST mamai/messages/stream 同上，SSE 流式返回（event 行 + data JSON 信封）。
+- POST mamai/bilateral-relay 传草稿文本，返回温和/共情两版改写与 emotion_detected（仅发送者可见）；模型不可用返回 503，不回退模板。
+
+## 共同回忆移除与消息删除
+
+- GET me/memory-removals 返回本人已移除的共同回忆键数组；POST me/memory-removals 传 memory_key（status_card:/capsule:/favorite_message: 前缀，≤200 字符），幂等落库，重启/换设备不恢复；未配对可用。移除只影响本人视图。
+- POST messages/{id}/delete 删除本人视图中的该消息（delete-for-me）：本人多设备一致消失，对方不受影响；幂等，未投递/不存在返回 404。GET messages 与 common-memories 不再返回本人已删行。
+
+## 内部 Trace（管理）
+
+- GET internal/traces 与 GET internal/traces/{id} 需请求头 X-Trace-Admin-Token 与服务端 TRACE_ADMIN_TOKEN 一致；未配置/无令牌/错令牌一律 404（不泄露端点存在）。列表支持 scene/role 过滤、limit（≤100）、offset，按时间倒序；详情含 spans。只返回脱敏指标，不含原始 user_id 与私密倾诉内容。
+
+## 健康检查
+
+- GET health 返回服务存活；GET health/dependencies 返回数据库/对象存储等依赖就绪状态。两者无需登录。
+
+## 依赖锁定
+
+- 前端 apps/mobile/package-lock.json 与 package.json 同步，CI 用 npm ci；改依赖须同步提交 lockfile。
+- 后端锁定文件 requirements.lock.txt（生产）与 requirements-dev.lock.txt（含 dev），由 uv 生成并带哈希：`uv pip compile pyproject.toml --python-version 3.12 --generate-hashes -o requirements.lock.txt`（dev 版加 `--extra dev`）。Dockerfile 与 API CI 按锁定文件安装，改 pyproject 依赖后须重新生成两份锁定。
