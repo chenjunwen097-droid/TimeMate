@@ -43,31 +43,10 @@ import { createSecureTokenStorage } from '../transport/secureTokenStorage';
 import { useAuth } from './AuthProvider';
 import { useCouple } from './CoupleProvider';
 import { useDoll } from './DollProvider';
+import { mapServerDollState } from '../state/dollLightSync';
 import { useGlobalRealtime } from './GlobalRealtimeProvider';
 
 const MAX_PRINT_IMAGE_BYTES = 10 * 1024 * 1024;
-
-function mapServerDollState(raw: unknown): DollLightState | null {
-  if (typeof raw !== 'string') return null;
-  const s = raw.trim();
-  if (s === 'bedtime') return 'presleep';
-  if (s === 'offline') return 'lost';
-  if (s === 'waiting') return 'idle';
-  if (s === 'night') return 'dnd';
-  if (
-    s === 'home' ||
-    s === 'out' ||
-    s === 'presleep' ||
-    s === 'sleep' ||
-    s === 'miss' ||
-    s === 'lost' ||
-    s === 'idle' ||
-    s === 'dnd'
-  ) {
-    return s;
-  }
-  return null;
-}
 
 function mapRoomPhotoRow(row: Record<string, unknown>, coupleId: string): RoomPrintDto | null {
   const slotIndex = Number(row.wall_slot_index ?? row.slot_index ?? row.slotIndex);
@@ -261,7 +240,7 @@ export function RoomProvider({ children }: RoomProviderProps) {
               const ownerId = String(row.user_id ?? row.userId ?? '');
               if (!ownerId || ownerId === user.id) continue;
               const mappedState = mapServerDollState(row.state);
-              if (mappedState) setPartnerState(mappedState);
+              if (mappedState) setPartnerState(mappedState, row.dnd_enabled === 1 || row.dnd_enabled === true);
             }
           }
           const stateRow = data?.state ?? null;
@@ -408,7 +387,14 @@ export function RoomProvider({ children }: RoomProviderProps) {
         const ownerId = String(payload?.userId ?? payload?.user_id ?? '');
         if (ownerId && ownerId !== user.id) {
           const mappedState = mapServerDollState(payload?.state);
-          if (mappedState) setPartnerState(mappedState);
+          if (mappedState) {
+            setPartnerState(
+              mappedState,
+              payload?.dndEnabled === true ||
+                payload?.dnd_enabled === 1 ||
+                payload?.dnd_enabled === true,
+            );
+          }
         }
       }
     });

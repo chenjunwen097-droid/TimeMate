@@ -132,6 +132,24 @@ class PushFlow(unittest.TestCase):
         self.assertIn('在家', bodies[0])
         self.assertIn('出门', bodies[1])
 
+    def test_doll_light_get_restores_both_and_miss_keeps_state(self):
+        self.post('doll/light', self.a, dict(state='presleep', dnd_enabled=True,
+                                             brightness_percent=55))
+        self.post('doll/light', self.b, dict(state='home', brightness_percent=70))
+        # Miss is an event: it must not overwrite the underlying true state.
+        self.post('doll/light', self.a, dict(state='miss', dnd_enabled=True,
+                                             brightness_percent=55))
+        r = self.client.get(base + 'doll/light',
+                            headers={'Authorization': 'Bearer ' + self.a})
+        self.assertEqual(r.status_code, 200, r.text)
+        rows = {row['user_id']: row for row in r.json()['lights']}
+        mine = rows[self.user_id(self.a)]
+        partner = rows[self.user_id(self.b)]
+        self.assertEqual(mine['state'], 'presleep')
+        self.assertTrue(mine['dnd_enabled'])
+        self.assertEqual(mine['brightness_percent'], 55)
+        self.assertEqual(partner['state'], 'home')
+
     def seed_limit(self, bucket, count):
         from app.accounts import now
         for _ in range(count):

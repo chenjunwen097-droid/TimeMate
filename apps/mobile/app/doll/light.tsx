@@ -22,7 +22,6 @@ import {
   PrimaryButton,
   Screen,
 } from '../../src/components';
-import { getConfiguredAuthClient } from '../../src/auth/authClient';
 import { useAuth, useDoll } from '../../src/providers';
 import {
   DOLL_LIGHT_MATRIX_ORDER,
@@ -60,6 +59,8 @@ export default function DollLightScreen() {
     setDndEnabled,
     setMissPending,
     setBrightnessPercent,
+    commitBrightnessPercent,
+    sendMiss,
   } = useDoll();
 
   const breathingOpacity = useBreathingOpacity();
@@ -134,12 +135,13 @@ export default function DollLightScreen() {
     setNotice('已轻拍传暖（本地暖光散出，不发想念）');
   };
 
-  const applySelection = (next: DollLightSelectionState) => {
+  const applySelection = async (next: DollLightSelectionState) => {
+    let outcome: Awaited<ReturnType<typeof setMyState>> | null = null;
     if (next.myState !== myState) {
-      setMyState(next.myState);
+      outcome = await setMyState(next.myState);
     }
     if (next.dndEnabled !== effectiveDnd) {
-      setDndEnabled(next.dndEnabled);
+      outcome = await setDndEnabled(next.dndEnabled);
     }
     if (next.missPending !== missPending) {
       setMissPending(next.missPending);
@@ -151,11 +153,16 @@ export default function DollLightScreen() {
       setMissStartMs(null);
       setMissElapsedMs(0);
     }
+    return outcome;
   };
 
-  const handleSelectState = (state: DollLightState) => {
+  const handleSelectState = async (state: DollLightState) => {
     const next = reduceDollLightSelection(selection, { type: 'press', state });
-    applySelection(next);
+    const outcome = await applySelection(next);
+    if (outcome?.status === 'failed') {
+      setNotice(outcome.message);
+      return;
+    }
     if (state === 'dnd') {
       if (!next.dndEnabled && next.missPulseActive) {
         // 关守夜补呈现寄存想念（多次寄存合并为一次双脉）。
@@ -174,18 +181,15 @@ export default function DollLightScreen() {
       if (next.missPulseActive) {
         triggerWarmScatter();
         if (isLivePaired) {
-          const authClient = getConfiguredAuthClient();
-          if (authClient) {
-            void authClient.apiClient
-              .request({
-                method: 'POST',
-                path: '/api/v1/doll/light',
-                body: { state: 'miss', brightness_percent: brightnessPercent },
-              })
-              .then(() => setNotice('已向 TA 发送想念双脉灯语'))
-              .catch(() => setNotice('想念发送失败，请检查网络后重试'));
-            return;
-          }
+          const missOutcome = await sendMiss();
+          setNotice(
+            missOutcome.status === 'synced'
+              ? '已向 TA 发送想念双脉灯语'
+              : missOutcome.status === 'failed'
+                ? '想念发送失败，请检查网络后重试'
+                : '已触发 8 秒双脉想念灯语（本机演示）',
+          );
+          return;
         }
         setNotice('已触发 8 秒双脉想念灯语（本机演示）');
       } else {
@@ -194,7 +198,11 @@ export default function DollLightScreen() {
       }
       return;
     }
-    setNotice(`已切换至「${DOLL_LIGHT_META[state].label}」`);
+    setNotice(
+      outcome?.status === 'synced'
+        ? `已切换至「${DOLL_LIGHT_META[state].label}」，已同步给 TA`
+        : `已切换至「${DOLL_LIGHT_META[state].label}」（本机演示，未同步）`,
+    );
   };
 
   const brightnessSpan = DOLL_MAX_BRIGHTNESS - DOLL_MIN_BRIGHTNESS;
@@ -205,6 +213,7 @@ export default function DollLightScreen() {
   const trackWidthRef = useRef(0);
   trackWidthRef.current = trackWidth;
 
+  const brightnessStartRef = useRef<number | null>(null);
   const updateBrightnessFromX = (x: number) => {
     const width = trackWidthRef.current;
     if (width <= 0) return;
@@ -219,56 +228,41 @@ export default function DollLightScreen() {
         .hitSlop({ top: 14, bottom: 14, left: 10, right: 10 })
         .runOnJS(true)
         .onBegin((event) => {
+          brightnessStartRef.current = brightnessPercent;
           updateBrightnessFromX(event.x);
         })
         .onUpdate((event) => {
           updateBrightnessFromX(event.x);
+        })
+        .onEnd(() => {
+          const previous = brightnessStartRef.current ?? undefined;
+          brightnessStartRef.current = null;
+          void commitBrightnessPercent(brightnessPercent, previous).then((outcome) => {
+            if (outcome.status === 'failed') setNotice(outcome.message);
+          });
         }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [brightnessSpan],
+    [brightnessSpan, brightnessPercent, commitBrightnessPercent],
   );
 
   const isLivePaired = Boolean(
     tier === 'paired' && process.env.EXPO_PUBLIC_API_BASE_URL?.trim(),
   );
 
-  const handleSync = () => {
-    const authClient = getConfiguredAuthClient();
-    if (isLivePaired && authClient) {
-      const apiState =
-        myState === 'presleep'
-          ? 'bedtime'
-          : myState === 'lost'
-            ? 'offline'
-            : myState === 'idle'
-              ? 'waiting'
-              : myState === 'dnd'
-                ? 'night'
-                : myState;
-      void authClient.apiClient
-        .request({
-          method: 'POST',
-          path: '/api/v1/doll/light',
-          body: {
-            state: apiState,
-            dnd_enabled: effectiveDnd,
-            brightness_percent: Math.round(brightnessPercent),
-          },
-        })
-        .then(() => {
-          setNotice('灯语状态已发送');
-        })
-        .catch(() => {
-          setNotice('同步失败，请检查网络后重试');
-        });
+  const handleSync = async () => {
+    if (!isLivePaired) {
+      setNotice(
+        tier === 'paired'
+          ? '本机演示：灯语只保存在这台设备，不会同步给 TA'
+          : tier === 'unpaired'
+            ? '本机演示：未配对，灯语不会同步给对方'
+            : '访客本机演示：灯语不会同步给对方，登录后也不会迁移',
+      );
       return;
     }
+    const outcome = await commitBrightnessPercent(brightnessPercent);
     setNotice(
-      tier === 'paired'
-        ? '本机演示：灯语只保存在这台设备，不会同步给 TA'
-        : tier === 'unpaired'
-          ? '本机演示：未配对，灯语不会同步给对方'
-          : '访客本机演示：灯语不会同步给对方，登录后也不会迁移',
+      outcome.status === 'synced' ? '灯语状态已同步给 TA' : '同步失败，请检查网络后重试',
     );
   };
 
