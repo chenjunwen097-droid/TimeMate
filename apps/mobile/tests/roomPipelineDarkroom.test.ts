@@ -182,6 +182,6 @@ describe('room scene bridge contract (#127)', () => {
     expect(sheet).toContain('向上拖起底片举向暖灯');
     expect(sheet).toContain('举到暖灯下');
     expect(sheet).toContain('放回底片');
-    expect(sheet).toContain('暗房安全灯显影中');
+    expect(readApp('src/state/darkroomSession.ts')).toContain('暗房安全灯显影中');
   });
 });
