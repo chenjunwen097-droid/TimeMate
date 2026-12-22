@@ -72,8 +72,12 @@ export interface AuthClient {
     filename: string,
     size: number,
   ) => Promise<{ objectKey: string; url: string }>;
-  /** Short-lived presigned download URL for the current avatar, or null. */
-  fetchAvatarUrl: () => Promise<string | null>;
+  /**
+   * Short-lived presigned download URL for an avatar, or null when none.
+   * Without userId: own avatar. With userId: that user's avatar (backend
+   * only allows self or the paired partner).
+   */
+  fetchAvatarUrl: (userId?: string) => Promise<string | null>;
   /** Picked-file uri -> presign -> PUT bytes -> save avatar_key. */
   uploadAvatar: (uri: string) => Promise<MeResult>;
   createInvite: () => Promise<{ code: string; expiresAt: string | null }>;
@@ -156,11 +160,26 @@ export function relationshipToCoupleInfo(
   previous?: CoupleInfo | null,
 ): CoupleInfo {
   const cooling = relationship.unlinkedAt !== null;
+  // Partner avatar: the server's avatarKey is authoritative when present.
+  // Keep an already-resolved URL only for the same partner + same key;
+  // a changed/removed key clears the URL so it re-resolves (or falls back
+  // to the letter placeholder) instead of showing a stale avatar.
+  const partnerAvatarKey = relationship.partner
+    ? (relationship.partner.avatarKey ?? null)
+    : (previous?.partnerAvatarKey ?? null);
+  const partnerAvatarUrl =
+    previous &&
+    partnerAvatarKey !== null &&
+    previous.partnerId === (relationship.partner?.id || previous.partnerId) &&
+    previous.partnerAvatarKey === partnerAvatarKey
+      ? previous.partnerAvatarUrl
+      : null;
   return {
     id: relationship.coupleId,
     partnerId: relationship.partner?.id || previous?.partnerId || '',
     partnerNickname: relationship.partner?.nickname || previous?.partnerNickname || 'TA',
-    partnerAvatarUrl: previous?.partnerAvatarUrl ?? null,
+    partnerAvatarUrl,
+    partnerAvatarKey,
     myMonitoringConsentAt: relationship.monitoringConsentAt,
     partnerMonitoringConsentAt: relationship.partnerMonitoringConsentAt,
     cooldown: {
@@ -333,10 +352,13 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       snakeToCamelKeys<{ objectKey: string; url: string }>(
         await postAuthed('/media/presign', { avatar: true, kind: 'image', filename, size }),
       ),
-    fetchAvatarUrl: async () => {
+    fetchAvatarUrl: async (userId) => {
       try {
         const data = snakeToCamelKeys<{ url: string }>(
-          await postAuthed('/media/presign', { download_avatar: true }),
+          await postAuthed('/media/presign', {
+            download_avatar: true,
+            ...(userId ? { user_id: userId } : {}),
+          }),
         );
         return data.url ?? null;
       } catch (err) {

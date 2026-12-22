@@ -23,6 +23,7 @@ import {
   relationshipToCoupleInfo,
 } from '../auth/authClient';
 import { ApiError } from '../transport/apiClient';
+import { applyPartnerAvatarUrl, isAvatarUrlStale } from '../auth/avatarResolution';
 import { restoreSession } from '../auth/sessionRestore';
 import type { AuthTokens, CoupleInfo, UserProfile } from '../contracts/api';
 import { createGuestSandboxStore, type GuestSandboxStore } from '../state/guestSandbox';
@@ -177,13 +178,21 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => sub.remove();
   }, [sessionUnreachable, user, guestSandbox]);
 
-  // Hydrate the short-lived presigned avatar URL whenever a signed-in user has
-  // an avatarKey without a resolved avatarUrl (e.g. cold start / sign-in).
+  // Hydrate short-lived presigned avatar URLs (120s TTL) for self and the
+  // paired partner. Resolve when missing, and re-resolve once stale on the
+  // next foreground pass (avatarRefreshTick) instead of keeping a dead link.
+  const [avatarRefreshTick, setAvatarRefreshTick] = useState(0);
+  const selfAvatarResolvedRef = useRef<{ id: string; key: string; at: number } | null>(null);
+  const partnerAvatarResolvedRef = useRef<{ id: string; key: string; at: number } | null>(null);
   const userId = user?.id ?? null;
   const userAvatarKey = user?.avatarKey ?? null;
   const userAvatarUrl = user?.avatarUrl ?? null;
   useEffect(() => {
-    if (!userId || !userAvatarKey || userAvatarUrl) return;
+    if (!userId || !userAvatarKey) return;
+    const resolved = selfAvatarResolvedRef.current;
+    const resolvedAt =
+      resolved && resolved.id === userId && resolved.key === userAvatarKey ? resolved.at : null;
+    if (userAvatarUrl && !isAvatarUrlStale(resolvedAt, Date.now())) return;
     const client = getConfiguredAuthClient();
     if (!client) return;
     let cancelled = false;
@@ -191,6 +200,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       .fetchAvatarUrl()
       .then((url) => {
         if (cancelled || !url) return;
+        selfAvatarResolvedRef.current = { id: userId, key: userAvatarKey, at: Date.now() };
         setUser((prev) =>
           prev && prev.id === userId && prev.avatarKey === userAvatarKey
             ? { ...prev, avatarUrl: url }
@@ -203,7 +213,37 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return () => {
       cancelled = true;
     };
-  }, [userId, userAvatarKey, userAvatarUrl]);
+  }, [userId, userAvatarKey, userAvatarUrl, avatarRefreshTick]);
+
+  const partnerId = couple?.partnerId || null;
+  const partnerAvatarKey = couple?.partnerAvatarKey ?? null;
+  const partnerAvatarUrl = couple?.partnerAvatarUrl ?? null;
+  useEffect(() => {
+    if (!userId || !partnerId || !partnerAvatarKey) return;
+    const resolved = partnerAvatarResolvedRef.current;
+    const resolvedAt =
+      resolved && resolved.id === partnerId && resolved.key === partnerAvatarKey
+        ? resolved.at
+        : null;
+    if (partnerAvatarUrl && !isAvatarUrlStale(resolvedAt, Date.now())) return;
+    const client = getConfiguredAuthClient();
+    if (!client) return;
+    let cancelled = false;
+    client
+      .fetchAvatarUrl(partnerId)
+      .then((url) => {
+        // 404 (partner has no avatar) resolves null: keep letter placeholder.
+        if (cancelled || !url) return;
+        partnerAvatarResolvedRef.current = { id: partnerId, key: partnerAvatarKey, at: Date.now() };
+        setCouple((prev) => applyPartnerAvatarUrl(prev, partnerId, partnerAvatarKey, url));
+      })
+      .catch(() => {
+        // Keep letter fallback on transient presign failure.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, partnerId, partnerAvatarKey, partnerAvatarUrl, avatarRefreshTick]);
 
   const tier = deriveAccessTier({
     isAuthenticated: user !== null,
@@ -309,6 +349,23 @@ export function AuthProvider({ children }: AuthProviderProps) {
       return null;
     }
   }, []);
+
+  // Foreground: refresh relationship (picks up partner avatar/nickname
+  // changes) and re-resolve any stale presigned avatar URLs. Throttled so
+  // rapid foreground flapping does not spam /me.
+  const lastForegroundRefreshRef = useRef(0);
+  useEffect(() => {
+    if (!userId) return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      const now = Date.now();
+      if (now - lastForegroundRefreshRef.current < 30_000) return;
+      lastForegroundRefreshRef.current = now;
+      setAvatarRefreshTick((tick) => tick + 1);
+      void refreshRelationship();
+    });
+    return () => sub.remove();
+  }, [userId, refreshRelationship]);
 
   const updateProfile = useCallback(
     (patch: Partial<Pick<UserProfile, 'nickname' | 'avatarUrl' | 'avatarKey' | 'gender'>>) => {
