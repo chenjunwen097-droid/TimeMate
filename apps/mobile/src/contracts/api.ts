@@ -33,6 +33,8 @@ export interface CoupleInfo {
   partnerId: string;
   partnerNickname: string;
   partnerAvatarUrl: string | null;
+  /** Backend object key for the partner avatar; URL needs media presign. */
+  partnerAvatarKey?: string | null;
   myMonitoringConsentAt: string | null;
   partnerMonitoringConsentAt: string | null;
   cooldown: UnbindCooldownState;
