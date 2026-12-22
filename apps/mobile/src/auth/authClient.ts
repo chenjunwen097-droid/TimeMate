@@ -54,7 +54,7 @@ export interface AuthClient {
   forgotPassword: (email: string) => Promise<{ accepted: boolean; devCode?: string }>;
   resetPassword: (email: string, code: string, password: string) => Promise<AuthSession>;
   refresh: (refreshToken: string) => Promise<AuthTokens>;
-  logout: (refreshToken: string) => Promise<void>;
+  logout: (refreshToken: string, registrationId?: string | null) => Promise<void>;
   /** Persist session tokens so authenticated calls (me/couples) can run. */
   persistSession: (session: AuthSession) => Promise<void>;
   me: () => Promise<MeResult>;
@@ -318,8 +318,13 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
     resetPassword: async (email, code, password) =>
       toSession(await postPublic('/auth/reset', { email, code, password })),
     refresh,
-    logout: async (refreshToken) => {
-      await postPublic('/auth/logout', { refresh_token: refreshToken });
+    logout: async (refreshToken, registrationId) => {
+      // The server detaches this device's push registration in the same
+      // request, while the refresh token still identifies the account.
+      await postPublic('/auth/logout', {
+        refresh_token: refreshToken,
+        ...(registrationId ? { registration_id: registrationId } : {}),
+      });
     },
     persistSession: async (session) => {
       await config.tokenStorage.setTokens(session.tokens);

@@ -142,6 +142,8 @@ def dispatch(req,path,d,pending,callbacks):
     if path=='me/password' and d is not None: return profile.change_password(u,d)
     if path=='me/preferences' or path.startswith('me/preferences/'):
         return profile.preferences(u,path,d)
+    if path=='me/memory-removals':
+        return profile.memory_removals(u,d)
     if path=='media/transcribe' and d is not None: return stt.transcribe(u,d)
     if path=='push/devices' and d is not None: return push.register(u,d)
     if path=='push/devices/unregister' and d is not None: return push.unregister(u,d)

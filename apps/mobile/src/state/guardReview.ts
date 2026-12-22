@@ -55,6 +55,8 @@ export const PREFERENCE_TTL_MS = 60 * 24 * 60 * 60 * 1000;
 export interface PersonalPreference {
   id: string;
   category: PreferenceCategory;
+  /** manual = saved by the user; auto = extracted by MaMai, deletable but not editable. */
+  source?: 'manual' | 'auto';
   summary: string;
   createdAt: string;
   expiresAt: string;

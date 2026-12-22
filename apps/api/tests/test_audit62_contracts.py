@@ -219,8 +219,8 @@ class Audit62Contracts(unittest.TestCase):
         heads = set(revisions) - downs
         self.assertEqual(len(heads), 1, revisions)
         head = heads.pop()
-        self.assertEqual(head, '0007')
-        self.assertEqual(revisions[head], '0006')
+        self.assertEqual(head, '0008')
+        self.assertEqual(revisions[head], '0007')
 
     def test_0006_creates_review_tables_idempotently(self):
         # The five conflict-review tables were appended to schema.sql/0002.sql

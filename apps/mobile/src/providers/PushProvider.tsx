@@ -14,7 +14,6 @@ import { getConfiguredAuthClient } from '../auth/authClient';
 import { addPushOpenedListener } from '../push/jpushBridge';
 import { parsePushRoute } from '../push/pushClient';
 import {
-  removePushRegistration,
   startPushRegistrationRetry,
   type PushRegistrationRetryHandle,
   type PushStatus,
@@ -54,7 +53,9 @@ export function PushProvider({ children }: PushProviderProps) {
     if (!user) {
       setRegistrationId(null);
       setPushStatus({ kind: 'idle' });
-      if (apiClient) void removePushRegistration(apiClient);
+      // No unbind here: by the time user is null the tokens are already
+      // cleared, so an authenticated unbind would always fail. signOut
+      // detaches before clearing, and the server detaches on logout.
       return;
     }
     if (!apiClient) return;

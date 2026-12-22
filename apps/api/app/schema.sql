@@ -4,6 +4,7 @@ CREATE TABLE account_tokens(email text,purpose text,digest text,expires_at bigin
 CREATE TABLE limits(bucket text,ts bigint);
 CREATE INDEX limits_by_time ON limits(bucket,ts);
 CREATE TABLE push_devices(user_id text,registration_id text primary key,platform text,enabled int);
+CREATE TABLE memory_removals(user_id text,memory_key text,removed_at bigint,primary key(user_id,memory_key));
 CREATE TABLE couples(id text primary key,unlinked_at bigint,purge_after_at bigint);
 CREATE TABLE couple_members(couple_id text references couples on delete cascade,user_id text primary key references users,monitoring_consent_at bigint,undo int default 0);
 CREATE TABLE couple_invitations(digest text primary key,user_id text unique,expires_at bigint);

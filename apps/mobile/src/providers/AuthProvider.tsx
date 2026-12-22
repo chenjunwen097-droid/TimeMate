@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState } from 'react-native';
+import { getJPushRegistrationId } from '../push/jpushBridge';
 import { removePushRegistration } from '../push/pushRegistration';
 import {
   deriveAccessTier,
@@ -297,13 +298,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
     // Best-effort server-side refresh-family revocation; local sign-out
     // proceeds even when the backend is unreachable.
     const client = getConfiguredAuthClient();
+    let registrationId: string | null = null;
     if (client) {
-      // Detach push registration while the access token is still valid.
+      // Detach push registration while the access token is still valid,
+      // and carry the id into logout so the server detaches it too even
+      // if the unbind request above never landed.
+      registrationId = await getJPushRegistrationId().catch(() => null);
       await removePushRegistration(client.apiClient).catch(() => {});
     }
     const tokens = await tokenStorageRef.current.getTokens().catch(() => null);
     if (client && tokens?.refreshToken) {
-      await client.logout(tokens.refreshToken).catch(() => {});
+      await client.logout(tokens.refreshToken, registrationId).catch(() => {});
     }
     await tokenStorageRef.current.clearTokens().catch(() => {});
     setUser(null);

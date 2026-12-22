@@ -8,11 +8,12 @@ PREFERENCE_CATEGORIES = ("communication_preference", "emotional_trigger", "sooth
 PREFERENCE_MAX_COUNT = 15
 PREFERENCE_MAX_LENGTH = 240
 PREFERENCE_TTL_SECONDS = 60 * 86400
-# Manual-preference boundary (F4② #61): jobs.sweep auto-extracts memories
-# into the same table under a manual category too, distinguished only by
-# confidence (manual 1.0, auto-extracted 0.5). Every preference read/write
-# below filters on BOTH the manual categories and confidence so the
-# preference endpoints can never list, edit or delete auto-extracted rows.
+# Manual vs auto-extracted rows share this table, distinguished only by
+# confidence (manual 1.0, jobs.sweep auto-extracted 0.5). Auto-extracted
+# private memories feed the MaMai context, so the owner must be able to
+# see and delete them: list exposes them with source='auto', delete/clear
+# cover them, but update stays manual-only so an auto row can never be
+# silently rewritten into a manual preference.
 _MANUAL_PREFERENCE = (
     "category in ('communication_preference','emotional_trigger','soothing_style')"
     " and confidence>=1.0"
@@ -21,7 +22,8 @@ _MANUAL_PREFERENCE = (
 
 def _preference_row(row):
     return dict(id=row["id"], category=row["category"], summary=row["summary"],
-                expires_at=row["expires_at"])
+                expires_at=row["expires_at"],
+                source="manual" if row["confidence"] >= 1.0 else "auto")
 
 
 def _checked_preference_input(data):
@@ -39,15 +41,16 @@ def preferences(u, path, data=None):
 
     Personal data: available to any signed-in user, paired or not, and only
     ever visible to its owner. Rows the backend auto-extracts (jobs.sweep)
-    share the same table, cap and 60-day TTL, but sit outside this
-    endpoint's boundary (see _MANUAL_PREFERENCE): list/update/delete/clear
-    only ever touch rows the user saved manually.
+    share the same table, cap and 60-day TTL and are listed with
+    source='auto' so the owner can see and delete what MaMai remembered;
+    only update is manual-only (see _MANUAL_PREFERENCE).
     """
     t = now()
     if path == "me/preferences" and data is None:
         return [_preference_row(r) for r in rows(
-            f"""select id,category,summary,expires_at from user_private_memories
-               where user_id=? and expires_at>? and {_MANUAL_PREFERENCE}
+            """select id,category,summary,expires_at,confidence
+               from user_private_memories
+               where user_id=? and expires_at>?
                order by expires_at desc,id""", u, t)]
     if path == "me/preferences" and data is not None:
         category, summary = _checked_preference_input(data)
@@ -60,12 +63,11 @@ def preferences(u, path, data=None):
         run("insert into user_private_memories values(?,?,?,?,1.0,?)",
             pref_id, u, category, summary, t + PREFERENCE_TTL_SECONDS)
         return _preference_row(one(
-            "select id,category,summary,expires_at from user_private_memories where id=?",
+            "select id,category,summary,expires_at,confidence from user_private_memories where id=?",
             pref_id))
     if path == "me/preferences/clear" and data is not None:
         cleared = run(
-            f"delete from user_private_memories where user_id=? and {_MANUAL_PREFERENCE}",
-            u).rowcount
+            "delete from user_private_memories where user_id=?", u).rowcount
         return {"cleared": cleared}
     parts = path.split("/")
     if len(parts) == 3 and data is not None:
@@ -77,14 +79,36 @@ def preferences(u, path, data=None):
                      where id=? and user_id=? and {_MANUAL_PREFERENCE}""",
                   category, summary, parts[2], u).rowcount, 404)
         return _preference_row(one(
-            "select id,category,summary,expires_at from user_private_memories where id=?",
+            "select id,category,summary,expires_at,confidence from user_private_memories where id=?",
             parts[2]))
     if len(parts) == 4 and parts[3] == "delete" and data is not None:
-        check(run(f"delete from user_private_memories where id=? and user_id=?"
-                  f" and {_MANUAL_PREFERENCE}",
+        check(run("delete from user_private_memories where id=? and user_id=?",
                   parts[2], u).rowcount, 404)
         return {"deleted": True}
     check(False, 404)
+
+
+_MEMORY_KEY_PREFIXES = ("status_card:", "capsule:", "favorite_message:")
+
+
+def memory_removals(u, data=None):
+    """Per-user common-memory removals (hide from my timeline only).
+
+    The underlying message/status card/capsule is never deleted and the
+    partner's timeline is unaffected; the removal row is what makes the
+    hide survive restarts and devices.
+    """
+    if data is None:
+        return rows(
+            "select memory_key,removed_at from memory_removals "
+            "where user_id=? order by removed_at,memory_key", u)
+    key = data.get("memory_key")
+    check(isinstance(key, str) and key.startswith(_MEMORY_KEY_PREFIXES)
+          and len(key) <= 200 and all(c.isalnum() or c in ':_-.' for c in key),
+          422, "Invalid memory_key")
+    run("insert into memory_removals values(?,?,?) on conflict do nothing",
+        u, key, now())
+    return {"memory_key": key, "removed": True}
 
 
 def profile(u, data=None):
@@ -132,7 +156,7 @@ def close_account(u,m,data):
     limit("delete:"+u,5)
     check(hmac.compare_digest(password(data["password"],expected.split(":")[0]),expected),403)
     for table in ("refresh_tokens","couple_invitations","push_devices","assistant_messages",
-                  "assistant_episodes","user_private_memories","mamai_traces","message_reads",
+                  "assistant_episodes","user_private_memories","mamai_traces","message_reads","memory_removals",
                   "message_deletions","understanding_feedbacks"):
         run(f"delete from {table} where user_id=?",u)
     run("delete from account_tokens where email=?",account["email"])

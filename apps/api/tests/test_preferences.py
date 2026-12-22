@@ -108,33 +108,26 @@ class PreferencesApiTests(unittest.TestCase):
         self.post('me/preferences', self.a,
                   {'category': 'soothing_style', 'summary': '第十六条'}, status=409)
 
-    def test_auto_extracted_memories_are_outside_preference_boundary(self):
-        # F4② (#61): jobs.sweep auto-extracts into the same table with
-        # confidence 0.5 (manual rows are 1.0), even under a manual
-        # category. Preference list/update/delete/clear must only ever
-        # touch manual rows and never delete auto-extracted memory.
+    def test_auto_extracted_memories_are_visible_and_deletable(self):
+        # Auto-extracted rows (confidence 0.5) feed the MaMai context, so
+        # the owner must see them (source='auto') and be able to delete
+        # them; only editing stays manual-only.
         me = self.get('me', self.a)['user']
-        auto_id, other_id = uid(), uid()
+        auto_id = uid()
         run('insert into user_private_memories values(?,?,?,?,0.5,?)',
             auto_id, me['id'], 'communication_preference',
             '我希望沟通时先听我说完。', now() + 86400)
-        run('insert into user_private_memories values(?,?,?,?,0.5,?)',
-            other_id, me['id'], 'auto_memory', '自动抽取的其他记忆。', now() + 86400)
         manual = self.post('me/preferences', self.a, {
             'category': 'soothing_style', 'summary': '手动偏好。',
         })
-        self.assertEqual([i['id'] for i in self.get('me/preferences', self.a)],
-                         [manual['id']])
-        # Auto rows are not addressable through the preference endpoints.
+        items = {i['id']: i for i in self.get('me/preferences', self.a)}
+        self.assertEqual(items[auto_id]['source'], 'auto')
+        self.assertEqual(items[manual['id']]['source'], 'manual')
         self.post(f'me/preferences/{auto_id}', self.a,
                   {'category': 'soothing_style', 'summary': '篡改'}, status=404)
-        self.post(f'me/preferences/{auto_id}/delete', self.a, status=404)
-        cleared = self.post('me/preferences/clear', self.a)
-        self.assertEqual(cleared['cleared'], 1)
-        self.assertEqual(self.get('me/preferences', self.a), [])
-        remaining = {r['id'] for r in rows(
-            'select id from user_private_memories where user_id=?', me['id'])}
-        self.assertEqual(remaining, {auto_id, other_id})
+        self.post(f'me/preferences/{auto_id}/delete', self.a)
+        self.assertEqual([i['id'] for i in self.get('me/preferences', self.a)],
+                         [manual['id']])
 
     def test_expired_preferences_are_not_listed(self):
         created = self.post('me/preferences', self.a,

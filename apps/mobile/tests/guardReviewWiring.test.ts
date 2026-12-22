@@ -125,6 +125,7 @@ describe('preferenceClient real CRUD against /api/v1/me/preferences', () => {
       {
         id: 'pref-1',
         category: 'soothing_style',
+        source: 'manual',
         summary: '一句轻声的确认就能让我平静下来。',
         createdAt: new Date((1802851200 - 60 * 24 * 60 * 60) * 1000).toISOString(),
         expiresAt: new Date(1802851200 * 1000).toISOString(),

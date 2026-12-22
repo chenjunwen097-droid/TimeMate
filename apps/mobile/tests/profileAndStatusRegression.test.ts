@@ -14,13 +14,13 @@ describe('Real-device bug fixes: avatar display, mamai-settings text-only, statu
     expect(auth).toContain('.fetchAvatarUrl()');
   });
 
-  test('mamai-settings removes interactive switches and keeps default-terms explanatory copy', () => {
+  test('mamai-settings has explicit opt-in switches, guard never bundled with login', () => {
     const screen = readApp('app/profile/mamai-settings.tsx');
-    expect(screen).not.toContain('<Switch');
-    expect(screen).not.toContain('toggleMyGuard');
-    expect(screen).not.toContain('toggleVocalEmotion');
-    expect(screen).toContain('随条款默认开启');
-    expect(screen).toContain('隐私保护与沟通守护条款');
+    expect(screen).toContain('<Switch');
+    expect(screen).toContain('toggleMyGuard');
+    expect(screen).toContain('toggleVocalEmotion');
+    expect(screen).not.toContain('随条款默认开启');
+    expect(screen).toContain('不会随登录开启');
     expect(screen).toContain('语音语气隐式感知');
     expect(screen).toContain('麦麦沟通守护');
   });
