@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   getProfileAvatarLetter,
@@ -10,6 +10,8 @@ import { ChevronRight } from 'lucide-react-native';
 import { GlassSurface, Screen, SecondaryButton } from '../../src/components';
 import { AppIcon, AppIconTile } from '../../src/components/AppIcon';
 import { useAuth, useCouple } from '../../src/providers';
+import { usePush } from '../../src/providers/PushProvider';
+import { pushStatusLabel } from '../../src/push/pushRegistration';
 import { getCooldownRemainingDays } from '../../src/state/pairing';
 import { useTheme, useThemeTokens } from '../../src/theme';
 
@@ -26,6 +28,7 @@ export default function ProfileScreen() {
     refreshRelationship,
   } = useAuth();
   const { couple, unbindCooldown } = useCouple();
+  const { pushStatus } = usePush();
 
   useFocusEffect(
     useCallback(() => {
@@ -203,6 +206,24 @@ export default function ProfileScreen() {
             <AppIconTile name="key" mode={mode} />
             <Text style={[styles.settingLabel, { color: tokens.textPrimary }]}>账号与安全</Text>
             <ChevronRight size={16} color={tokens.textSecondary} strokeWidth={2} />
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              if (
+                pushStatus.kind === 'failed' ||
+                (pushStatus.kind === 'registered' && !pushStatus.permissionGranted)
+              ) {
+                void Linking.openSettings();
+              }
+            }}
+            style={[styles.settingRow, { borderBottomColor: tokens.l1Border }]}
+          >
+            <AppIconTile name="bell" mode={mode} />
+            <Text style={[styles.settingLabel, { color: tokens.textPrimary }]}>消息推送</Text>
+            <Text style={[styles.settingValue, { color: tokens.textAccent }]}>
+              {pushStatusLabel(pushStatus)}
+            </Text>
           </Pressable>
 
           <Pressable onPress={handleDollConnectPress} style={styles.settingRowLast}>

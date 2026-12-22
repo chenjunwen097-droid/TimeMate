@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 import {
+  Bell,
   Bluetooth,
   CloudUpload,
   Heart,
@@ -31,7 +32,8 @@ export type AppIconName =
   | 'bluetooth'
   | 'smile'
   | 'cloudUpload'
-  | 'heart';
+  | 'heart'
+  | 'bell';
 
 const GLYPHS: Record<AppIconName, LucideIcon> = {
   link: Link2,
@@ -42,6 +44,7 @@ const GLYPHS: Record<AppIconName, LucideIcon> = {
   smile: Smile,
   cloudUpload: CloudUpload,
   heart: Heart,
+  bell: Bell,
 };
 
 export const APP_ICON_GOLD: Record<ThemeMode, string> = {

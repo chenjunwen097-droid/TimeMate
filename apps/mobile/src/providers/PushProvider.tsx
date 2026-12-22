@@ -7,17 +7,25 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { AppState } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { getConfiguredAuthClient } from '../auth/authClient';
 import { addPushOpenedListener } from '../push/jpushBridge';
 import { parsePushRoute } from '../push/pushClient';
-import { ensurePushRegistration, removePushRegistration } from '../push/pushRegistration';
+import {
+  removePushRegistration,
+  startPushRegistrationRetry,
+  type PushRegistrationRetryHandle,
+  type PushStatus,
+} from '../push/pushRegistration';
 import { useAuth } from './AuthProvider';
 
 export interface PushContextValue {
   registrationId: string | null;
   setRegistrationId: (id: string | null) => void;
+  /** Honest registration state for the profile page; never silent. */
+  pushStatus: PushStatus;
 }
 
 const PushContext = createContext<PushContextValue | null>(null);
@@ -28,27 +36,42 @@ export interface PushProviderProps {
 
 export function PushProvider({ children }: PushProviderProps) {
   const [registrationId, setRegistrationId] = useState<string | null>(null);
+  const [pushStatus, setPushStatus] = useState<PushStatus>({ kind: 'idle' });
   const { user } = useAuth();
   const router = useRouter();
-  const registeredForRef = useRef<string | null>(null);
+  const retryHandleRef = useRef<PushRegistrationRetryHandle | null>(null);
 
   // Login (or cold-start restore) -> report this phone's JPush
-  // registration_id; logout -> best-effort detach (backend ownership
-  // transfer on the next login is the backstop).
+  // registration_id with backoff retry (the id is generated async after
+  // SDK init, so a single read often yields empty) plus a foreground
+  // retry; only backend confirmation settles as registered. Logout or
+  // account switch cancels retries and detaches best-effort (backend
+  // ownership transfer on the next login is the backstop).
   useEffect(() => {
     const apiClient = getConfiguredAuthClient()?.apiClient;
-    if (!apiClient) return;
-    if (user && registeredForRef.current !== user.id) {
-      registeredForRef.current = user.id;
-      void ensurePushRegistration(apiClient).then((result) => {
-        if (result.status === 'registered') setRegistrationId(result.registrationId);
-      });
-    } else if (!user && registeredForRef.current) {
-      registeredForRef.current = null;
+    retryHandleRef.current?.cancel();
+    retryHandleRef.current = null;
+    if (!user) {
       setRegistrationId(null);
-      void removePushRegistration(apiClient);
+      setPushStatus({ kind: 'idle' });
+      if (apiClient) void removePushRegistration(apiClient);
+      return;
     }
-  }, [user]);
+    if (!apiClient) return;
+    const handle = startPushRegistrationRetry(apiClient, {
+      onStatus: setPushStatus,
+      onRegistered: setRegistrationId,
+    });
+    retryHandleRef.current = handle;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') handle.retryNow();
+    });
+    return () => {
+      sub.remove();
+      handle.cancel();
+      if (retryHandleRef.current === handle) retryHandleRef.current = null;
+    };
+  }, [user?.id]);
 
   // Notification tap -> whitelisted in-app route only.
   useEffect(() => {
@@ -59,7 +82,10 @@ export function PushProvider({ children }: PushProviderProps) {
     return () => unsubscribe?.();
   }, [router]);
 
-  const value = useMemo(() => ({ registrationId, setRegistrationId }), [registrationId]);
+  const value = useMemo(
+    () => ({ registrationId, setRegistrationId, pushStatus }),
+    [registrationId, pushStatus],
+  );
   return <PushContext.Provider value={value}>{children}</PushContext.Provider>;
 }
 
