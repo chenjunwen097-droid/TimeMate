@@ -12,7 +12,9 @@ function formatOf(uri: string): 'm4a' | 'wav' | 'mp3' {
 }
 
 async function defaultReadBase64(uri: string): Promise<string> {
-  const blob = await (await fetch(uri)).blob();
+  const res = await fetch(uri);
+  if (!res.ok) throw new Error(`audio download failed: ${res.status}`);
+  const blob = await res.blob();
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('read audio failed'));
@@ -49,7 +51,7 @@ export async function transcribeAudioUri(
     body: {
       audio_base64: audioBase64,
       format: formatOf(uri),
-      duration_sec: Math.max(1, Math.min(60, Math.round(durationSec))),
+      duration_sec: Math.max(1, Math.min(60, Math.round(durationSec) || 1)),
     },
   });
   const text = result?.text?.trim();
