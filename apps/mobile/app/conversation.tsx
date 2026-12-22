@@ -28,7 +28,10 @@ import {
 import type { MessageAnchorRect } from '../src/components/conversation/messageMenuLayout';
 import { MaMaiChatContent } from '../src/mamai';
 import { mergePartnerDraft } from '../src/mamai/partnerDraft';
-import { transcribeAudioUri } from '../src/media/transcribeClient';
+import {
+  transcribeAudioUri,
+  transcribeServerVoiceMessage,
+} from '../src/media/transcribeClient';
 import { useAuth, useCouple, useGlobalRealtime, usePartnerChat } from '../src/providers';
 import {
   deleteMessageForMe,
@@ -241,12 +244,14 @@ export default function ConversationScreen() {
   };
 
   const handleRequestTranscript = (message: ChatMessage) => {
-    if (!message.mediaUrl) {
-      setNotice('这条语音的原声还没同步到本机，暂时转不了文字。');
-      return;
-    }
     setNotice('转文字中…');
-    transcribeAudioUri(message.mediaUrl, message.voiceDurationSec ?? 1)
+    const duration = message.voiceDurationSec ?? 1;
+    const job = message.mediaUrl
+      ? transcribeAudioUri(message.mediaUrl, duration)
+      : isLive && !message.id.startsWith('local-')
+        ? transcribeServerVoiceMessage(message.id, duration)
+        : Promise.reject(new Error('voice not on this device'));
+    job
       .then((text) => {
         replaceMessage({ ...message, transcript: text });
         setNotice(null);

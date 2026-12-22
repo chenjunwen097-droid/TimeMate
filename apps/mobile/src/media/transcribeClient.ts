@@ -56,3 +56,33 @@ export async function transcribeAudioUri(
   if (!text) throw new Error('empty transcript');
   return text;
 }
+
+/**
+ * Transcribe a partner voice message stored on the server: presign a
+ * short-lived download URL by message_id (backend enforces same-couple,
+ * delivered, not recalled), then run cloud STT on it. Throws on any
+ * failure so callers show honest copy instead of a fabricated transcript.
+ */
+export async function transcribeServerVoiceMessage(
+  messageId: string,
+  durationSec: number,
+  deps?: TranscribeDeps,
+): Promise<string> {
+  const request =
+    deps?.request ??
+    ((options: ApiRequestOptions) => {
+      const authClient = getConfiguredAuthClient();
+      if (!authClient) throw new Error('STT requires sign-in');
+      return authClient.apiClient.request<{ text?: string }>(options);
+    });
+  const presigned = (await request({
+    method: 'POST',
+    path: '/api/v1/media/presign',
+    body: { message_id: messageId },
+  })) as { url?: string };
+  if (!presigned?.url) throw new Error('voice download unavailable');
+  return transcribeAudioUri(presigned.url, durationSec, {
+    readBase64: deps?.readBase64 ?? defaultReadBase64,
+    request,
+  });
+}
