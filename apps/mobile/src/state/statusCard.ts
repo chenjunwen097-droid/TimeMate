@@ -4,6 +4,16 @@ import type { StatusCardDto } from '../contracts/api';
 export const STATUS_CARD_TTL_MS = 48 * 60 * 60 * 1000;
 export const STATUS_CARD_MAX_NOTE_LENGTH = 120;
 
+/**
+ * 首页状态卡固定高度: 空/单/双三态同值, 发没发卡都不顶动下方模块。
+ * 120 取旧版卡高; 旧版是 minHeight 可被内容撑高, 这里有意改固定高。
+ */
+export const HOME_STATUS_CARD_HEIGHT = 120;
+/** 首页单人卡右侧照片/情绪占位: 固定圆角正方形, cover 裁切。 */
+export const HOME_STATUS_SINGLE_PHOTO_SIZE = 88;
+/** 首页双人卡右侧照片/情绪占位: 半宽放不下 88, 取旧版 60。 */
+export const HOME_STATUS_PAIR_PHOTO_SIZE = 60;
+
 export const EMOTION_LABELS: Record<EmotionKey, string> = {
   joy: '开心',
   excited: '兴奋',

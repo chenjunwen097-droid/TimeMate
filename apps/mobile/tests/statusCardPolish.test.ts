@@ -17,10 +17,13 @@ describe('status card polish (device feedback)', () => {
   test('home status section drops connected line, thumbs bigger, fixed card height', () => {
     const src = read('app/(tabs)/index.tsx');
     expect(src).not.toContain('已连接 · 48 小时后下线');
-    expect(src).toContain('pairThumb: { width: 56, height: 56');
-    expect(src).toContain('singleThumb: { width: 64, height: 64');
-    expect(src).toMatch(/pairStatusCard: \{[^}]*height: 132/);
-    expect(src).toMatch(/singleStatusCard: \{[^}]*height: 132/);
+    // Superseded by old-layout fixed-height card: pair 60 / single 88,
+    // empty/single/pair all HOME_STATUS_CARD_HEIGHT (120).
+    expect(src).toMatch(/pairThumb: \{[^}]*width: HOME_STATUS_PAIR_PHOTO_SIZE/);
+    expect(src).toMatch(/singleThumb: \{[^}]*width: HOME_STATUS_SINGLE_PHOTO_SIZE/);
+    expect(src).toMatch(/pairStatusCard: \{[^}]*height: HOME_STATUS_CARD_HEIGHT/);
+    expect(src).toMatch(/singleStatusCard: \{[^}]*height: HOME_STATUS_CARD_HEIGHT/);
+    expect(src).toMatch(/emptyStatusCard: \{[^}]*height: HOME_STATUS_CARD_HEIGHT/);
   });
   test('danger button background is opaque in both modes', () => {
     const src = read('src/theme/tokens.ts');
