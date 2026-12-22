@@ -5,6 +5,7 @@ import { createMaMaiHistoryAndRelayClient } from '../src/mamai/mamaiClient';
 function createFakeApi(handler: (opts: ApiRequestOptions) => unknown): ApiClient {
   return {
     request: async <T = unknown>(opts: ApiRequestOptions) => handler(opts) as T,
+    refreshAccessToken: async () => null,
   };
 }
 

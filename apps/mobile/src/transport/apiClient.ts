@@ -57,6 +57,8 @@ export class ApiError extends Error {
 
 export interface ApiClient {
   request: <T = unknown>(options: ApiRequestOptions) => Promise<T>;
+  /** Refresh (single-flight) and return the fresh access token, or null. */
+  refreshAccessToken: (failedAccessToken?: string) => Promise<string | null>;
 }
 
 export interface ApiClientConfig {
@@ -189,5 +191,13 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
 
   return {
     request: <T = unknown>(options: ApiRequestOptions) => execute<T>(options, false),
+    refreshAccessToken: async (failedAccessToken?: string) => {
+      try {
+        const tokens = await runSingleFlightRefresh(failedAccessToken);
+        return tokens.accessToken ?? null;
+      } catch {
+        return null;
+      }
+    },
   };
 }

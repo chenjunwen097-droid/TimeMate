@@ -65,6 +65,8 @@ export interface WebSocketLike {
 export interface WebSocketRealtimeClientConfig {
   baseWsUrl: string;
   getAccessToken: () => Promise<string | null>;
+  /** On 4403, refresh once and reconnect; return fresh token or null. */
+  refreshAccessToken?: (failedAccessToken: string) => Promise<string | null>;
   createSocket?: (url: string, protocols?: string | string[]) => WebSocketLike;
   setTimeoutFn?: (fn: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
   clearTimeoutFn?: (id: ReturnType<typeof setTimeout>) => void;
@@ -78,7 +80,8 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
  * Real WebSocket client matching `apps/api/API.md`:
  * - Subprotocol auth `['timemate', accessToken]` (never puts tokens in URL)
  * - `?since_seq=` monotonic replay + `resync` envelope pass-through
- * - Exponential backoff reconnect (`1s..30s`), halted cleanly on `disconnect()` or `4403`
+ * - Exponential backoff reconnect (`1s..30s`); on `4403` refresh the token
+ *   once and reconnect, halted cleanly on `disconnect()` or refresh failure
  * - Relies on server RFC 6455 ping/pong (`ws_ping_interval=25, ws_ping_timeout=10`)
  */
 export function createWebSocketRealtimeClient(
@@ -103,6 +106,7 @@ export function createWebSocketRealtimeClient(
   let attempt = 0;
   let generation = 0;
   let manuallyClosed = false;
+  let authRefreshAttempted = false;
 
   const listeners = new Set<RealtimeListener>();
   const statusListeners = new Set<RealtimeStatusListener>();
@@ -155,13 +159,15 @@ export function createWebSocketRealtimeClient(
     }, delay);
   };
 
-  const openSocket = async (coupleId: string) => {
+  const openSocket = async (coupleId: string, tokenOverride?: string) => {
     const myGen = ++generation;
-    let token: string | null = null;
-    try {
-      token = await config.getAccessToken();
-    } catch {
-      token = null;
+    let token: string | null = tokenOverride ?? null;
+    if (!token) {
+      try {
+        token = await config.getAccessToken();
+      } catch {
+        token = null;
+      }
     }
     if (manuallyClosed || myGen !== generation) {
       return;
@@ -196,6 +202,7 @@ export function createWebSocketRealtimeClient(
       if (socket !== nextSocket || manuallyClosed) return;
       clearConnectTimer();
       attempt = 0;
+      authRefreshAttempted = false;
       status = 'connected';
       notifyStatus();
     };
@@ -226,8 +233,37 @@ export function createWebSocketRealtimeClient(
       if (socket !== nextSocket) return;
       clearConnectTimer();
       socket = null;
-      if (manuallyClosed || event?.code === WS_CLOSE_AUTH_DENIED) {
+      if (manuallyClosed) {
         clearReconnectTimer();
+        status = 'disconnected';
+        notifyStatus();
+        return;
+      }
+      if (event?.code === WS_CLOSE_AUTH_DENIED) {
+        clearReconnectTimer();
+        if (config.refreshAccessToken && token && !authRefreshAttempted) {
+          authRefreshAttempted = true;
+          status = 'reconnecting';
+          notifyStatus();
+          const refreshGen = generation;
+          void config
+            .refreshAccessToken(token)
+            .then((freshToken) => {
+              if (manuallyClosed || refreshGen !== generation || !activeCoupleId) return;
+              if (freshToken) {
+                void openSocket(activeCoupleId, freshToken);
+              } else {
+                status = 'disconnected';
+                notifyStatus();
+              }
+            })
+            .catch(() => {
+              if (manuallyClosed || refreshGen !== generation) return;
+              status = 'disconnected';
+              notifyStatus();
+            });
+          return;
+        }
         status = 'disconnected';
         notifyStatus();
         return;
@@ -261,6 +297,7 @@ export function createWebSocketRealtimeClient(
       clearReconnectTimer();
       teardownSocket();
       attempt = 0;
+      authRefreshAttempted = false;
       status = 'connecting';
       notifyStatus();
       void openSocket(coupleId);
