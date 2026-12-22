@@ -96,6 +96,9 @@ export default function ConversationScreen() {
     appendMessage,
     replaceMessage,
     refreshMessages,
+    loadOlderMessages,
+    hasMoreOlder,
+    loadingOlder,
     sendTextMessage,
     sendMediaMessage,
     editMessageLive,
@@ -580,6 +583,21 @@ export default function ConversationScreen() {
         <FlatList
           inverted
           data={visibleMessages}
+          onEndReached={() => {
+            if (hasMoreOlder && !loadingOlder) void loadOlderMessages();
+          }}
+          onEndReachedThreshold={0.3}
+          ListFooterComponent={
+            loadingOlder ? (
+              <Text style={[styles.timeSeparator, { color: tokens.textSecondary }]}>
+                正在加载更早的消息…
+              </Text>
+            ) : !hasMoreOlder && visibleMessages.length > 0 ? (
+              <Text style={[styles.timeSeparator, { color: tokens.textSecondary }]}>
+                已经是最早的消息了
+              </Text>
+            ) : undefined
+          }
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
           renderItem={({ item, index }) => {

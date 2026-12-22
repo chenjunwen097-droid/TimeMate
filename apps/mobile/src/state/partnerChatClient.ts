@@ -201,6 +201,23 @@ export function reconcileServerWindow(
   return mergeMessagesById(kept, page);
 }
 
+/** Cursor for loading the next older page: oldest server row id. */
+export function oldestServerCursor(
+  messages: readonly ChatMessage[],
+): string | null {
+  let best: ChatMessage | null = null;
+  for (const m of messages) {
+    if (!m.id || m.id.startsWith('local-')) continue;
+    if (
+      !best ||
+      (Date.parse(m.createdAt) || 0) < (Date.parse(best.createdAt) || 0)
+    ) {
+      best = m;
+    }
+  }
+  return best?.id ?? null;
+}
+
 export function buildChatCacheKey(userId: string, coupleId: string): string {
   return `timemate:chat:${encodeURIComponent(userId)}:${encodeURIComponent(coupleId)}`;
 }

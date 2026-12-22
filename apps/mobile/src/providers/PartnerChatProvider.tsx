@@ -17,6 +17,7 @@ import {
   mapApiMessageToChatMessage,
   mergeMessagesById,
   reconcileServerWindow,
+  oldestServerCursor,
   type SendMessageOutcome,
 } from '../state/partnerChatClient';
 import { useAuth } from './AuthProvider';
@@ -40,6 +41,9 @@ export interface PartnerChatContextValue {
   appendMessage: (message: ChatMessage) => void;
   replaceMessage: (next: ChatMessage) => void;
   refreshMessages: () => Promise<void>;
+  loadOlderMessages: () => Promise<void>;
+  hasMoreOlder: boolean;
+  loadingOlder: boolean;
   sendTextMessage: (input: {
     content: string;
     replyToId?: string | null;
@@ -106,6 +110,11 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
   );
   const [syncing, setSyncing] = useState(false);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
+  const [hasMoreOlder, setHasMoreOlder] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const loadingOlderRef = useRef(false);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  messagesRef.current = messages;
 
   const refreshMessages = useCallback(async () => {
     if (!liveEnabled || !chatClient) {
@@ -119,11 +128,38 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
         void cacheRef.current.save(viewerId, coupleId, merged);
         return merged;
       });
+      if (rows.length < 100) setHasMoreOlder(false);
       setLastSyncError(null);
     } catch (err) {
       setLastSyncError(err instanceof Error ? err.message : '消息同步失败');
     } finally {
       setSyncing(false);
+    }
+  }, [liveEnabled, chatClient, viewerId, coupleId]);
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!liveEnabled || !chatClient || loadingOlderRef.current) return;
+    const cursor = oldestServerCursor(messagesRef.current);
+    if (!cursor) {
+      setHasMoreOlder(false);
+      return;
+    }
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    const identity = `${viewerId}:${coupleId}`;
+    try {
+      const rows = await chatClient.listMessages({ limit: 50, before: cursor });
+      if (identity !== `${viewerId}:${coupleId}`) return;
+      if (rows.length < 50) setHasMoreOlder(false);
+      if (rows.length > 0) {
+        setMessages((prev) => mergeMessagesById(prev, rows));
+      }
+    } catch {
+      // Keep hasMoreOlder so scrolling again retries; surface via sync error.
+      setLastSyncError('更早的消息加载失败，上滑重试');
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
     }
   }, [liveEnabled, chatClient, viewerId, coupleId]);
 
@@ -136,6 +172,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     }
     let cancelled = false;
     setMessages([]);
+    setHasMoreOlder(true);
     void cacheRef.current.load(viewerId, coupleId).then((cached) => {
       if (cancelled || cached.length === 0) return;
       setMessages((prev) => mergeMessagesById(prev, cached));
@@ -495,6 +532,9 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       appendMessage,
       replaceMessage,
       refreshMessages,
+      loadOlderMessages,
+      hasMoreOlder,
+      loadingOlder,
       sendTextMessage,
       sendMediaMessage,
       editMessageLive,
@@ -516,6 +556,9 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       appendMessage,
       replaceMessage,
       refreshMessages,
+      loadOlderMessages,
+      hasMoreOlder,
+      loadingOlder,
       sendTextMessage,
       sendMediaMessage,
       editMessageLive,
