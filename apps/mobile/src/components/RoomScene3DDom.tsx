@@ -99,7 +99,7 @@ function drawPolaroidFrontBase(
     ctx.fillRect(28, 24, 456, 286);
     ctx.fillStyle = '#6C533C';
     ctx.font = 'bold 22px sans-serif';
-    ctx.fillText(`记忆 #${tag}`, 32, 352);
+    ctx.fillText('我们的照片', 32, 352);
   } else {
     ctx.strokeStyle = 'rgba(140, 108, 78, 0.35)';
     ctx.setLineDash([8, 8]);
@@ -107,7 +107,7 @@ function drawPolaroidFrontBase(
     ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(110, 82, 58, 0.55)';
     ctx.font = '20px sans-serif';
-    ctx.fillText(`空夹 #${tag}`, 32, 352);
+    ctx.fillText('空着的夹子', 32, 352);
   }
 }
 
@@ -170,7 +170,7 @@ function createPolaroidBackNoteTexture(slotIdx: number, note: string): THREE.Can
     }
     ctx.fillStyle = '#5C4028';
     ctx.font = 'bold 26px sans-serif';
-    ctx.fillText(`#${formatSlotTag(slotIdx)} 背面手记`, 40, 62);
+    ctx.fillText('背面手记', 40, 62);
 
     ctx.font = '20px sans-serif';
     const text = (note || '还未写下手记，点进卡片可以补充。').slice(0, 120);
@@ -192,7 +192,7 @@ function createPolaroidBackNoteTexture(slotIdx: number, note: string): THREE.Can
 
     ctx.fillStyle = '#9B744F';
     ctx.font = '16px sans-serif';
-    ctx.fillText('2400K · 暗房冲印', 40, 356);
+    ctx.fillText('暗房冲印', 40, 356);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

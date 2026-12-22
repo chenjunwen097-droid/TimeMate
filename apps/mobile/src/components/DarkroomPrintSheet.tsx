@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type ViewStyle,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -23,6 +24,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Flashlight, Sun } from 'lucide-react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   DARKROOM_SNAP_LIFT_Y,
@@ -79,6 +82,8 @@ export function DarkroomPrintSheet({
   onRemoveSlot,
 }: DarkroomPrintSheetProps) {
   const tokens = useThemeTokens();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { items: memoryItems } = useCommonMemories();
   const { myCard, partnerCard } = useStatusCards();
 
@@ -273,9 +278,23 @@ export function DarkroomPrintSheet({
 
   return (
     <Modal transparent animationType="slide" visible onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable
+        style={[styles.backdrop, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}
+        onPress={onClose}
+      >
         <Pressable style={styles.sheetWrap} onPress={() => {}}>
-          <GlassSurface level="L2" opaque borderRadius={24} contentStyle={styles.content}>
+          <GlassSurface
+            level="L2"
+            opaque
+            borderRadius={24}
+            style={{ maxHeight: Math.round(windowHeight * 0.92) }}
+            contentStyle={styles.content}
+          >
+            <KeyboardAwareScrollView
+              style={styles.sheetScroll}
+              contentContainerStyle={styles.sheetScrollContent}
+              keyboardShouldPersistTaps="handled"
+            >
             <View style={styles.header}>
               <Text style={[styles.title, { color: tokens.textPrimary }]}>暗房冲印</Text>
               <View style={[styles.meter, { backgroundColor: tokens.tabBarActiveBg }]}>
@@ -395,7 +414,7 @@ export function DarkroomPrintSheet({
                       {photoUrl ? '已选定照片 · 点此更换' : '从手机相册选择一张照片'}
                     </Text>
                     <Text style={[styles.pickerHint, { color: tokens.textSecondary }]}>
-                      墙面渲染缩放至 {clamped.width}×{clamped.height}（关 mipmap，严守显存预算）
+                      冲印后会挂到你们共享的照片墙上
                     </Text>
                   </Pressable>
                 ) : null}
@@ -484,15 +503,6 @@ export function DarkroomPrintSheet({
                         style={StyleSheet.absoluteFill}
                       />
                     </AnimatedStageView>
-                    <View style={styles.lampHintRow}>
-                      <Sun size={14} color={tokens.textAccent} />
-                      <Text style={[styles.lampHintText, { color: tokens.textAccent }]}>
-                        {heldToLight
-                          ? '暖灯显影中 · 已还原正片色彩'
-                          : '向上拖起底片举向暖灯，查看负片转正片'}
-                      </Text>
-                    </View>
-
                     <GestureDetector gesture={liftGesture}>
                       <AnimatedStageView style={[styles.filmFrameCard, liftedFrameStyle]}>
                         <View style={styles.sprocketRow}>
@@ -537,6 +547,15 @@ export function DarkroomPrintSheet({
                         </View>
                       </AnimatedStageView>
                     </GestureDetector>
+
+                    <View style={styles.lampHintRow}>
+                      <Sun size={14} color={tokens.textAccent} />
+                      <Text style={[styles.lampHintText, { color: tokens.textAccent }]}>
+                        {heldToLight
+                          ? '暖灯显影中 · 已还原正片色彩'
+                          : '向上拖起底片举向暖灯，查看负片转正片'}
+                      </Text>
+                    </View>
 
                     <Pressable
                       accessibilityRole="button"
@@ -589,6 +608,7 @@ export function DarkroomPrintSheet({
                 </View>
               </>
             )}
+            </KeyboardAwareScrollView>
           </GlassSurface>
         </Pressable>
       </Pressable>
@@ -602,13 +622,17 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(10,6,3,0.62)',
     paddingHorizontal: 12,
-    paddingBottom: 16,
   },
   sheetWrap: {
     width: '100%',
   },
   content: {
     padding: 18,
+  },
+  sheetScroll: {
+    flexShrink: 1,
+  },
+  sheetScrollContent: {
     gap: 12,
   },
   header: {
@@ -685,12 +709,17 @@ const styles = StyleSheet.create({
   lightStage: {
     alignItems: 'center',
     gap: 8,
-    paddingTop: 26,
-    overflow: 'visible',
+    // Room for the lifted film frame inside the stage: the frame rises
+    // into this padding instead of covering the hint or the picker above.
+    paddingTop: 84,
+    paddingBottom: 4,
+    width: '100%',
+    borderRadius: 16,
+    overflow: 'hidden',
   },
   warmLampBeam: {
     position: 'absolute',
-    top: -8,
+    top: 0,
     width: 220,
     height: 150,
     borderRadius: 110,

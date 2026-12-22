@@ -247,7 +247,7 @@ export const ROOM_ATMOSPHERES: Record<RoomAtmosphere, AtmosphereLightingPreset> 
   warm_lamp: {
     id: 'warm_lamp',
     label: '深夜暖灯',
-    description: '2400K 琥珀台灯与深靛窗夜',
+    description: '琥珀台灯与深靛窗夜',
     swatchHex: '#F59E2D',
     backgroundHex: '#120E0B',
     fogDensity: 0.008,
