@@ -392,7 +392,12 @@ export default function ConversationScreen() {
     const now = Date.now();
     switch (action) {
       case 'mamai_chat':
-        openMaMaiSheet(quotePreviewFor(message, viewerId, now), message.id);
+        openMaMaiSheet(
+          quotePreviewFor(message, viewerId, now),
+          // Backend anchor context is text-only; media anchors would 403
+          // the whole MaMai turn, so only the preview travels for them.
+          message.messageType === 'text' ? message.id : null,
+        );
         break;
       case 'transcribe':
         if (message.transcript) {

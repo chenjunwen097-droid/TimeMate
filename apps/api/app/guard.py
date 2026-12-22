@@ -235,8 +235,11 @@ def assistant(u,d,key,relay,headers):
             check(isinstance(anchor_id,str) and 0<len(anchor_id)<=128)
             anchor=one('''select m.sender_id,m.content from messages m
                 join couple_members cm on cm.couple_id=m.couple_id and cm.user_id=?
+                join couples cp on cp.id=m.couple_id and cp.unlinked_at is null
                 where m.id=? and m.message_type='text' and m.recalled_at is null
-                and m.delivered_at is not null''',u,anchor_id)
+                and m.delivered_at is not null
+                and m.id not in (select message_id from message_deletions where user_id=?)''',
+                u,anchor_id,u)
             check(anchor,403)
             if not injection.search(anchor['content']) and not risk.search(anchor['content']):
                 selected_context=anchor['content']

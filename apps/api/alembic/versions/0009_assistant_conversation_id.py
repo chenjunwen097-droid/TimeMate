@@ -11,6 +11,10 @@ def upgrade():
     op.execute(
         "ALTER TABLE assistant_messages ADD COLUMN IF NOT EXISTS conversation_id text"
     )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_assistant_messages_user_conversation "
+        "ON assistant_messages (user_id, conversation_id, created_at)"
+    )
 
 
 def downgrade():

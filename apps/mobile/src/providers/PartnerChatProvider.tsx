@@ -16,6 +16,7 @@ import {
   createPartnerChatClient,
   mapApiMessageToChatMessage,
   mergeMessagesById,
+  reconcileServerWindow,
   type SendMessageOutcome,
 } from '../state/partnerChatClient';
 import { useAuth } from './AuthProvider';
@@ -114,7 +115,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     try {
       const rows = await chatClient.listMessages({ limit: 100 });
       setMessages((prev) => {
-        const merged = mergeMessagesById(prev, rows);
+        const merged = reconcileServerWindow(prev, rows, rows.length < 100);
         void cacheRef.current.save(viewerId, coupleId, merged);
         return merged;
       });
