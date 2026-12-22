@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   AppState,
   Image,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -57,6 +58,7 @@ export default function ImmersiveRoomScreen() {
   const [paused, setPaused] = useState(false);
   const [atmoSheetOpen, setAtmoSheetOpen] = useState(false);
   const [darkroomOpen, setDarkroomOpen] = useState(false);
+  const [printListOpen, setPrintListOpen] = useState(false);
   const [activeSlotIndex, setActiveSlotIndex] = useState<number | null>(null);
   const [highlightSlotIndex, setHighlightSlotIndex] = useState<number | null>(null);
   const [toast, setToast] = useState<{ message: string; actionSlot?: number } | null>(null);
@@ -423,9 +425,7 @@ export default function ImmersiveRoomScreen() {
           <View style={styles.contextActionsRow}>
             <Pressable
               accessibilityRole="button"
-              onPress={() =>
-                showToast(`照片墙 ${snapshot.prints.length}/${ROOM_PHOTO_WALL_LIMIT} · 轻触拍立得翻看手记`)
-              }
+              onPress={() => setPrintListOpen(true)}
               style={styles.actionPill}
             >
               <Text style={styles.actionPillText}>
@@ -500,6 +500,56 @@ export default function ImmersiveRoomScreen() {
           return removed !== null;
         }}
       />
+
+      <Modal
+        transparent
+        animationType="slide"
+        visible={printListOpen}
+        onRequestClose={() => setPrintListOpen(false)}
+      >
+        <Pressable style={styles.listBackdrop} onPress={() => setPrintListOpen(false)}>
+          <Pressable style={styles.listSheet} onPress={() => {}}>
+            <Text style={styles.listTitle}>
+              照片墙 {snapshot.prints.length}/{ROOM_PHOTO_WALL_LIMIT}
+            </Text>
+            {snapshot.prints.length === 0 ? (
+              <Text style={styles.listEmpty}>墙上还空着，冲印一张挂上来吧</Text>
+            ) : (
+              <ScrollView contentContainerStyle={styles.listContent}>
+                {snapshot.prints.map((print) => (
+                  <Pressable
+                    key={print.slotIndex}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setPrintListOpen(false);
+                      setActiveSlotIndex(print.slotIndex);
+                    }}
+                    style={styles.listRow}
+                  >
+                    {print.photoUrl ? (
+                      <Image
+                        source={{ uri: print.photoUrl }}
+                        style={styles.listThumb}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <View style={[styles.listThumb, styles.listThumbEmpty]} />
+                    )}
+                    <View style={styles.listMeta}>
+                      <Text numberOfLines={1} style={styles.listNote}>
+                        {print.note || '未写手记的拍立得'}
+                      </Text>
+                      <Text style={styles.listDate}>
+                        {new Date(print.createdAt).toLocaleDateString('zh-CN')} 冲印
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <PolaroidDetailSheet
         print={activePrint}
@@ -748,5 +798,65 @@ const styles = StyleSheet.create({
   },
   stationTextActive: {
     color: '#F3D39C',
+  },
+  listBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(10,6,3,0.62)',
+    paddingHorizontal: 12,
+    paddingBottom: 16,
+  },
+  listSheet: {
+    maxHeight: '78%',
+    borderRadius: 24,
+    backgroundColor: 'rgba(28, 19, 12, 0.97)',
+    borderWidth: 1,
+    borderColor: 'rgba(243, 211, 156, 0.28)',
+    padding: 18,
+    gap: 12,
+  },
+  listTitle: {
+    color: '#FFF9EE',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  listEmpty: {
+    color: 'rgba(228,212,199,0.78)',
+    fontSize: 13,
+    textAlign: 'center',
+    paddingVertical: 20,
+  },
+  listContent: {
+    gap: 8,
+  },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(243, 211, 156, 0.20)',
+    borderRadius: 14,
+    padding: 8,
+  },
+  listThumb: {
+    width: 56,
+    height: 42,
+    borderRadius: 8,
+  },
+  listThumbEmpty: {
+    backgroundColor: 'rgba(243, 211, 156, 0.18)',
+  },
+  listMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  listNote: {
+    color: '#FFF9EE',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  listDate: {
+    color: 'rgba(228,212,199,0.66)',
+    fontSize: 11,
   },
 });
