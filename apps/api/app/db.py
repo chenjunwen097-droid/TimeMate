@@ -73,7 +73,8 @@ else:
             ("status_cards", "photo_object_key", "text"),
             ("room_darkroom_prints", "author_id", "text"),
             ("room_darkroom_prints", "note", "text"),
-            ("room_darkroom_prints", "created_at", "bigint")]:
+            ("room_darkroom_prints", "created_at", "bigint"),
+            ("room_darkroom_prints", "source_id", "text")]:
         existing = [r[1] for r in db.execute(f"pragma table_info({table})")]
         if existing and column not in existing:
             db.execute(f"alter table {table} add column {column} {kind}")

@@ -50,6 +50,7 @@ export default function ImmersiveRoomScreen() {
     addDarkroomPrint,
     removeWallPrint,
     updatePrintNote,
+    refreshPrintPhotoUrl,
   } = useRoom();
 
   const [stationId, setStationId] = useState<RoomStationId>('center');
@@ -156,8 +157,9 @@ export default function ImmersiveRoomScreen() {
       }
       switch (action) {
         case 'warm_lamp':
-          triggerWarmLamp();
-          showToast('轻触暖灯，一束 2400K 暖意已点亮');
+          void triggerWarmLamp().then((ok) =>
+            showToast(ok ? '轻触暖灯，暖意已点亮' : '暖灯没点亮，请检查网络后重试'),
+          );
           break;
         case 'open_darkroom':
           handleOpenDarkroom();
@@ -253,6 +255,7 @@ export default function ImmersiveRoomScreen() {
           prints={snapshot.prints}
           activeSlotIndex={activeSlotIndex}
           onNodeAction={handleNodeAction}
+          onPrintPhotoError={refreshPrintPhotoUrl}
           onReady={() => setSceneReady(true)}
           onError={handleSceneError}
         />
@@ -363,8 +366,9 @@ export default function ImmersiveRoomScreen() {
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                triggerWarmLamp();
-                showToast('轻触暖灯，一束 2400K 暖意已点亮');
+                void triggerWarmLamp().then((ok) =>
+                  showToast(ok ? '轻触暖灯，暖意已点亮' : '暖灯没点亮，请检查网络后重试'),
+                );
               }}
               style={styles.actionPill}
             >
@@ -443,7 +447,11 @@ export default function ImmersiveRoomScreen() {
       <RoomAtmosphereSheet
         visible={atmoSheetOpen}
         current={snapshot.atmosphere}
-        onSelect={setAtmosphere}
+        onSelect={(next) => {
+          void setAtmosphere(next).then((ok) => {
+            if (!ok) showToast('氛围没切换成功，请检查网络后重试');
+          });
+        }}
         onClose={() => setAtmoSheetOpen(false)}
       />
 
@@ -451,18 +459,18 @@ export default function ImmersiveRoomScreen() {
         visible={darkroomOpen}
         prints={snapshot.prints}
         onClose={() => setDarkroomOpen(false)}
-        onSubmit={(input) => {
-          const res = addDarkroomPrint(input);
+        onSubmit={async (input) => {
+          const res = await addDarkroomPrint(input);
           if (res.status === 'added') {
-            showToast(`已冲印上墙 · 槽位 #${formatSlotTag(res.print.slotIndex)}`);
+            showToast('已冲印上墙');
           } else if (res.status === 'replaced') {
-            showToast(`已替换槽位 #${formatSlotTag(res.print.slotIndex)}，原回忆未删`);
+            showToast('已替换上墙，原回忆未删');
           }
           return res;
         }}
-        onRemoveSlot={(slotIndex) => {
-          removeWallPrint(slotIndex);
-          showToast(`已取下 #${formatSlotTag(slotIndex)}，原回忆/聊天照片保留`);
+        onRemoveSlot={async (slotIndex) => {
+          const removed = await removeWallPrint(slotIndex);
+          return removed !== null;
         }}
       />
 
@@ -472,16 +480,26 @@ export default function ImmersiveRoomScreen() {
         onSaveNote={(slotIndex, note) => {
           const decision = requestAccess('room_darkroom_print', '/room');
           if (decision.outcome !== 'allow') return;
-          updatePrintNote(slotIndex, note);
-          setActiveSlotIndex(null);
-          showToast(`已更新 #${formatSlotTag(slotIndex)} 背面手记`);
+          void updatePrintNote(slotIndex, note).then((ok) => {
+            if (ok) {
+              setActiveSlotIndex(null);
+              showToast('背面手记已保存');
+            } else {
+              showToast('手记没保存成功，请检查网络后重试');
+            }
+          });
         }}
         onRemove={(slotIndex) => {
           const decision = requestAccess('room_darkroom_print', '/room');
           if (decision.outcome !== 'allow') return;
-          removeWallPrint(slotIndex);
-          setActiveSlotIndex(null);
-          showToast(`已从照片墙取下 #${formatSlotTag(slotIndex)}，原照片保留`);
+          void removeWallPrint(slotIndex).then((removed) => {
+            if (removed) {
+              setActiveSlotIndex(null);
+              showToast('已从照片墙取下，原照片保留');
+            } else {
+              showToast('取下失败，请检查网络后重试');
+            }
+          });
         }}
       />
     </View>

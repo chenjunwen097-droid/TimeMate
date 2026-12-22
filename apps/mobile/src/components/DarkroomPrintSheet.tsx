@@ -44,6 +44,7 @@ import {
   type RoomPrintDto,
 } from '../state/room';
 import { useCommonMemories, useStatusCards } from '../providers';
+import type { AddDarkroomPrintResult } from '../providers/RoomProvider';
 import { useThemeTokens } from '../theme';
 import { PrimaryButton, SecondaryButton } from './Buttons';
 import { GlassSurface } from './GlassSurface';
@@ -64,8 +65,10 @@ export interface DarkroomPrintSheetProps {
   visible: boolean;
   prints: readonly RoomPrintDto[];
   onClose: () => void;
-  onSubmit: (input: Omit<PlanPhotoWallAddInput, 'authorId' | 'id'>) => PlanPhotoWallAddResult;
-  onRemoveSlot: (slotIndex: number) => void;
+  onSubmit: (
+    input: Omit<PlanPhotoWallAddInput, 'authorId' | 'id'>,
+  ) => Promise<AddDarkroomPrintResult>;
+  onRemoveSlot: (slotIndex: number) => Promise<boolean>;
 }
 
 export function DarkroomPrintSheet({
@@ -243,7 +246,13 @@ export function DarkroomPrintSheet({
     });
     try {
       await new Promise((resolve) => setTimeout(resolve, 950));
-      const result = onSubmit(buildPayload(replaceSlotIndex));
+      const result = await onSubmit(buildPayload(replaceSlotIndex));
+      if (result.status === 'failed') {
+        // Draft stays exactly as-is so the user can retry.
+        setErrorHint(result.message);
+        setStatusMessage(null);
+        return;
+      }
       if (result.status === 'full_requires_choice') {
         setFullWallChoice(result.existingPrints);
         setStatusMessage(null);
@@ -306,8 +315,15 @@ export function DarkroomPrintSheet({
                           compact
                           label="先取下"
                           onPress={() => {
-                            onRemoveSlot(item.slotIndex);
-                            setFullWallChoice(null);
+                            void (async () => {
+                              const ok = await onRemoveSlot(item.slotIndex);
+                              if (ok) {
+                                setFullWallChoice(null);
+                                setStatusMessage('已取下一张，现在可以冲印上墙了');
+                              } else {
+                                setErrorHint('取下失败，请检查网络后重试');
+                              }
+                            })();
                           }}
                         />
                         <PrimaryButton
@@ -319,6 +335,9 @@ export function DarkroomPrintSheet({
                     </View>
                   ))}
                 </ScrollView>
+                {errorHint ? (
+                  <Text style={[styles.errorHint, { color: tokens.textAccent }]}>{errorHint}</Text>
+                ) : null}
                 <SecondaryButton
                   label="返回编辑"
                   onPress={() => setFullWallChoice(null)}

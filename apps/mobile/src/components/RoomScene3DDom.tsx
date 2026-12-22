@@ -52,6 +52,10 @@ export interface RoomScene3DDomProps {
   prints: RoomPrintDto[];
   activeSlotIndex: number | null;
   onNodeAction: (action: RoomActionKind, slotIndex?: number, stationId?: RoomStationId) => void;
+  /** A print texture failed to load (e.g. expired signed URL). */
+  onPrintPhotoError?: (slotIndex: number) => void;
+  /** Slot to glow briefly (just printed), without flipping it. */
+  highlightSlotIndex?: number | null;
   onReady: () => void;
   onError: (message: string) => void;
 }
@@ -110,6 +114,7 @@ function drawPolaroidFrontBase(
 function createPolaroidFrontTexture(
   slotIdx: number,
   dto: RoomPrintDto | null,
+  onPhotoError?: (slotIndex: number) => void,
 ): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = POLAROID_TARGET_WIDTH;
@@ -136,6 +141,11 @@ function createPolaroidFrontTexture(
       const sy = (img.height - sh) * 0.5;
       ctx.drawImage(img, sx, sy, sw, sh, frameX, frameY, frameW, frameH);
       tex.needsUpdate = true;
+    };
+    img.onerror = () => {
+      // Expired signed URL or network failure: ask the host to re-sign
+      // instead of silently leaving the gradient placeholder up.
+      onPhotoError?.(slotIdx);
     };
     img.src = dto.photoUrl;
   }
@@ -496,6 +506,8 @@ export default function RoomScene3DDom({
   prints,
   activeSlotIndex,
   onNodeAction,
+  onPrintPhotoError,
+  highlightSlotIndex,
   onReady,
   onError,
 }: RoomScene3DDomProps) {
@@ -507,6 +519,7 @@ export default function RoomScene3DDom({
     partnerInRoom: Boolean(partnerInRoom),
     prints,
     onNodeAction,
+    onPrintPhotoError,
     onReady,
     onError,
     onInitGlbRead,
@@ -519,6 +532,7 @@ export default function RoomScene3DDom({
     partnerInRoom: Boolean(partnerInRoom),
     prints,
     onNodeAction,
+    onPrintPhotoError,
     onReady,
     onError,
     onInitGlbRead,
@@ -532,6 +546,7 @@ export default function RoomScene3DDom({
     setPaused: (next: boolean) => void;
     syncPrints: (nextPrints: RoomPrintDto[]) => void;
     syncActiveSlot: (slotIndex: number | null) => void;
+    syncHighlightSlot: (slotIndex: number | null) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -864,7 +879,7 @@ export default function RoomScene3DDom({
         const signature = dto ? `${dto.id}|${dto.photoUrl ?? ''}` : 'empty';
         if (signature !== entry.frontSignature) {
           entry.frontTex?.dispose();
-          entry.frontTex = createPolaroidFrontTexture(slotIndex, dto);
+          entry.frontTex = createPolaroidFrontTexture(slotIndex, dto, stateRef.current.onPrintPhotoError);
           entry.frontSignature = signature;
           if (entry.frontMesh.material instanceof THREE.MeshStandardMaterial) {
             entry.frontMesh.material.map = entry.frontTex;
@@ -885,6 +900,21 @@ export default function RoomScene3DDom({
           flipEntry(entry, true, dto.note);
         } else if (entry.flipped) {
           flipEntry(entry, false, '');
+        }
+      }
+    };
+
+    const syncHighlightSlot = (slot: number | null) => {
+      for (const [slotIndex, entry] of polaroidEntries.entries()) {
+        const mat = entry.frontMesh.material;
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          if (slot !== null && slotIndex === slot) {
+            mat.emissive = new THREE.Color('#F59E2D');
+            mat.emissiveIntensity = 0.55;
+          } else {
+            mat.emissiveIntensity = 0;
+          }
+          mat.needsUpdate = true;
         }
       }
     };
@@ -1369,6 +1399,7 @@ export default function RoomScene3DDom({
       setPaused,
       syncPrints,
       syncActiveSlot,
+      syncHighlightSlot,
     };
 
     return () => {
@@ -1430,6 +1461,10 @@ export default function RoomScene3DDom({
   useEffect(() => {
     runtimeRef.current?.syncActiveSlot(activeSlotIndex);
   }, [activeSlotIndex]);
+
+  useEffect(() => {
+    runtimeRef.current?.syncHighlightSlot(highlightSlotIndex ?? null);
+  }, [highlightSlotIndex]);
 
   return (
     <div
