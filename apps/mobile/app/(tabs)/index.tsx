@@ -44,6 +44,10 @@ import {
 import { selectHomeNotice } from '../../src/state/homeNotice';
 import {
   EMOTION_LABELS,
+  EMOTION_TINTS,
+  HOME_STATUS_CARD_HEIGHT,
+  HOME_STATUS_PAIR_PHOTO_SIZE,
+  HOME_STATUS_SINGLE_PHOTO_SIZE,
   getHomeStatusLayout,
   getRemainingHoursLabel,
   isStatusCardActive,
@@ -209,6 +213,97 @@ function PillConvexGlass({ mode }: { mode: ThemeMode }) {
   );
 }
 
+/** 首页状态卡头像: 有头像图用图, 没有用名字首字占位 (旧版同款逻辑)。 */
+function StatusAvatar({
+  avatarUrl,
+  name,
+  size,
+  mode,
+}: {
+  avatarUrl: string | null | undefined;
+  name: string;
+  size: number;
+  mode: ThemeMode;
+}) {
+  const round = { width: size, height: size, borderRadius: size / 2 };
+  if (avatarUrl) {
+    return <Image source={{ uri: avatarUrl }} style={round} resizeMode="cover" />;
+  }
+  return (
+    <View
+      style={[
+        round,
+        styles.statusAvatarFallback,
+        { backgroundColor: mode === 'dark' ? 'rgba(243,211,156,0.22)' : '#F7E7E2' },
+      ]}
+    >
+      <Text style={[styles.statusAvatarLetter, { fontSize: size * 0.42 }]}>
+        {name.trim().slice(0, 1) || 'TA'}
+      </Text>
+    </View>
+  );
+}
+
+/** 情绪胶囊: 图标 16 + 标签, 全圆角 (旧版 statusMood 参数)。 */
+function StatusMoodPill({
+  emotion,
+  mode,
+  iconSize = 16,
+}: {
+  emotion: StatusCardDto['emotion'];
+  mode: ThemeMode;
+  iconSize?: number;
+}) {
+  const tint = EMOTION_TINTS[emotion];
+  return (
+    <View
+      style={[
+        styles.statusMoodPill,
+        { backgroundColor: mode === 'dark' ? tint.darkBg : tint.lightBg },
+      ]}
+    >
+      <Image
+        source={EMOTION_ASSETS[emotion]}
+        style={{ width: iconSize, height: iconSize }}
+      />
+      <Text style={[styles.statusMoodText, { color: tint.accent }]}>
+        {EMOTION_LABELS[emotion]}
+      </Text>
+    </View>
+  );
+}
+
+/** 没照片时右侧等大占位: 情绪大图居中, 框尺寸与照片完全一致。 */
+function StatusEmotionPlaceholder({
+  emotion,
+  mode,
+  size,
+}: {
+  emotion: StatusCardDto['emotion'];
+  mode: ThemeMode;
+  size: number;
+}) {
+  const tint = EMOTION_TINTS[emotion];
+  return (
+    <View
+      style={[
+        styles.statusEmotionPlaceholder,
+        {
+          width: size,
+          height: size,
+          backgroundColor: mode === 'dark' ? tint.darkBg : tint.lightBg,
+        },
+      ]}
+    >
+      <Image
+        source={EMOTION_ASSETS[emotion]}
+        style={{ width: size * 0.62, height: size * 0.62 }}
+        resizeMode="contain"
+      />
+    </View>
+  );
+}
+
 export default function HomeScreen() {
   const mode = useThemeMode();
   const tokens = useThemeTokens(mode);
@@ -225,7 +320,7 @@ export default function HomeScreen() {
   const sectionGap = layoutTier === 'tight' ? 12 : layoutTier === 'compact' ? 16 : 22;
   const heroPadV = layoutTier === 'tight' ? 16 : layoutTier === 'compact' ? 22 : 28;
   const quickHeight = layoutTier === 'tight' ? 98 : layoutTier === 'compact' ? 106 : 114;
-  const noticeMinH = layoutTier === 'tight' ? 60 : layoutTier === 'compact' ? 66 : 72;
+  const noticeHeight = layoutTier === 'tight' ? 60 : layoutTier === 'compact' ? 66 : 72;
   const bottomPad = tabBarReserved + (layoutTier === 'tight' ? 12 : 16);
 
   const { user, tier, requestAccess } = useAuth();
@@ -436,26 +531,43 @@ export default function HomeScreen() {
               const activeCard = isStatusCardActive(myCard) ? myCard : partnerCard;
               if (!activeCard) return null;
               const isOwn = activeCard.id === myCard?.id;
+              const ownerName = isOwn
+                ? user?.nickname?.trim() || '我'
+                : couple?.partnerNickname?.trim() || 'TA';
+              const ownerAvatarUrl = isOwn ? user?.avatarUrl : couple?.partnerAvatarUrl;
               return (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`查看${isOwn ? '我' : 'TA'}的状态卡：${EMOTION_LABELS[activeCard.emotion]}`}
+                  accessibilityLabel={`查看${ownerName}的状态卡：${EMOTION_LABELS[activeCard.emotion]}`}
                   onPress={() => setSelectedCard({ card: activeCard, isOwn })}
                 >
                   <GlassSurface level="L2" contentStyle={styles.singleStatusCard}>
-                    <Image
-                      source={EMOTION_ASSETS[activeCard.emotion]}
-                      style={styles.statusEmotionIcon}
-                    />
                     <View style={styles.singleStatusBody}>
-                      <View style={styles.statusTopLine}>
-                        <Text style={[styles.statusOwner, { color: tokens.textAccent }]}>
-                          {isOwn ? '我' : 'TA'} · {EMOTION_LABELS[activeCard.emotion]}
-                        </Text>
-                        <Text style={[styles.statusRemaining, { color: tokens.textSecondary }]}>
-                          {getRemainingHoursLabel(activeCard)}
-                        </Text>
+                      <View style={styles.statusOwnerRow}>
+                        <View style={styles.statusAvatarSingle}>
+                          <StatusAvatar
+                            avatarUrl={ownerAvatarUrl}
+                            name={ownerName}
+                            size={30}
+                            mode={mode}
+                          />
+                        </View>
+                        <View style={styles.statusOwnerText}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.statusOwnerName, { color: tokens.textPrimary }]}
+                          >
+                            {ownerName}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.statusRemaining, { color: tokens.textSecondary }]}
+                          >
+                            {getRemainingHoursLabel(activeCard)}
+                          </Text>
+                        </View>
                       </View>
+                      <StatusMoodPill emotion={activeCard.emotion} mode={mode} />
                       <Text
                         numberOfLines={2}
                         style={[styles.statusNote, { color: tokens.textPrimary }]}
@@ -463,10 +575,27 @@ export default function HomeScreen() {
                         {activeCard.note}
                       </Text>
                     </View>
+                    <View style={styles.statusHeartWrap} pointerEvents="none">
+                      <Heart
+                        size={22}
+                        color={mode === 'dark' ? '#E4AD67' : '#DFAA65'}
+                        strokeWidth={1.8}
+                        style={styles.statusHeartIcon}
+                      />
+                    </View>
                     {activeCard.photoUrl ? (
-                      <Image source={{ uri: activeCard.photoUrl }} style={styles.singleThumb} />
+                      <Image
+                        accessibilityLabel={`${ownerName}的状态照片`}
+                        source={{ uri: activeCard.photoUrl }}
+                        style={styles.singleThumb}
+                        resizeMode="cover"
+                      />
                     ) : (
-                      <View style={styles.singleThumb} />
+                      <StatusEmotionPlaceholder
+                        emotion={activeCard.emotion}
+                        mode={mode}
+                        size={HOME_STATUS_SINGLE_PHOTO_SIZE}
+                      />
                     )}
                   </GlassSurface>
                 </Pressable>
@@ -475,8 +604,18 @@ export default function HomeScreen() {
           ) : (
             <View style={styles.pairRow}>
               {[
-                { card: myCard, isOwn: true, label: '我' },
-                { card: partnerCard, isOwn: false, label: 'TA' },
+                {
+                  card: myCard,
+                  isOwn: true,
+                  name: user?.nickname?.trim() || '我',
+                  avatarUrl: user?.avatarUrl,
+                },
+                {
+                  card: partnerCard,
+                  isOwn: false,
+                  name: couple?.partnerNickname?.trim() || 'TA',
+                  avatarUrl: couple?.partnerAvatarUrl,
+                },
               ].map((item) => {
                 if (!item.card) return null;
                 const currentCard = item.card;
@@ -484,38 +623,61 @@ export default function HomeScreen() {
                   <Pressable
                     key={currentCard.id}
                     accessibilityRole="button"
-                    accessibilityLabel={`查看${item.label}的状态卡：${EMOTION_LABELS[currentCard.emotion]}`}
+                    accessibilityLabel={`查看${item.name}的状态卡：${EMOTION_LABELS[currentCard.emotion]}`}
                     onPress={() => setSelectedCard({ card: currentCard, isOwn: item.isOwn })}
                     style={styles.halfCardWrap}
                   >
                     <GlassSurface level="L2" contentStyle={styles.pairStatusCard}>
-                      <View style={styles.statusTopLine}>
-                        <Image
-                          source={EMOTION_ASSETS[currentCard.emotion]}
-                          style={styles.pairEmotionIcon}
-                        />
-                        <Text style={[styles.statusOwner, { color: tokens.textAccent }]}>
-                          {item.label} · {EMOTION_LABELS[currentCard.emotion]}
-                        </Text>
-                      </View>
-                      <View style={styles.pairBodyRow}>
-                        <Text
-                          numberOfLines={2}
-                          style={[styles.statusNote, styles.pairNoteFlex, { color: tokens.textPrimary }]}
-                        >
-                          {currentCard.note}
-                        </Text>
+                      <View style={styles.pairTopRow}>
+                        <View style={styles.pairLead}>
+                          <View style={styles.statusOwnerRow}>
+                            <StatusAvatar
+                              avatarUrl={item.avatarUrl}
+                              name={item.name}
+                              size={26}
+                              mode={mode}
+                            />
+                            <View style={styles.statusOwnerText}>
+                              <Text
+                                numberOfLines={1}
+                                style={[styles.statusOwnerName, { color: tokens.textPrimary }]}
+                              >
+                                {item.name}
+                              </Text>
+                              <Text
+                                numberOfLines={1}
+                                style={[styles.statusRemaining, { color: tokens.textSecondary }]}
+                              >
+                                {getRemainingHoursLabel(currentCard)}
+                              </Text>
+                            </View>
+                          </View>
+                          <StatusMoodPill
+                            emotion={currentCard.emotion}
+                            mode={mode}
+                            iconSize={15}
+                          />
+                        </View>
                         {currentCard.photoUrl ? (
                           <Image
+                            accessibilityLabel={`${item.name}的状态照片`}
                             source={{ uri: currentCard.photoUrl }}
                             style={styles.pairThumb}
+                            resizeMode="cover"
                           />
                         ) : (
-                          <View style={styles.pairThumb} />
+                          <StatusEmotionPlaceholder
+                            emotion={currentCard.emotion}
+                            mode={mode}
+                            size={HOME_STATUS_PAIR_PHOTO_SIZE}
+                          />
                         )}
                       </View>
-                      <Text style={[styles.statusRemaining, { color: tokens.textSecondary }]}>
-                        {getRemainingHoursLabel(currentCard)}
+                      <Text
+                        numberOfLines={2}
+                        style={[styles.statusNote, { color: tokens.textPrimary }]}
+                      >
+                        {currentCard.note}
                       </Text>
                     </GlassSurface>
                   </Pressable>
@@ -533,7 +695,7 @@ export default function HomeScreen() {
         >
           <GlassSurface
             level="L2"
-            contentStyle={[styles.noticeCard, { minHeight: noticeMinH }]}
+            contentStyle={[styles.noticeCard, { height: noticeHeight }]}
           >
             <Image source={MAMAI_AVATAR} style={styles.noticeAvatar} resizeMode="contain" />
             <View style={styles.noticeBody}>
@@ -964,52 +1126,85 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 17, fontWeight: '700' },
   sectionMeta: { fontSize: 12 },
   sectionMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  // 空/单/双三态同一固定高: 发没发卡下方模块都不跳。
   emptyStatusCard: {
+    height: HOME_STATUS_CARD_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 20,
-    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 12,
   },
   emptyTextWrap: { flex: 1, gap: 3 },
   emptyTitle: { fontSize: 14, fontWeight: '600' },
-  emptySub: { fontSize: 12 },
+  emptySub: { fontSize: 12, lineHeight: 17 },
   singleStatusCard: {
-    height: 132,
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-    gap: 12,
-  },
-  statusEmotionIcon: { width: 40, height: 40 },
-  singleStatusBody: { flex: 1, gap: 4 },
-  singleThumb: { width: 64, height: 64, borderRadius: 12 },
-  statusTopLine: {
+    height: HOME_STATUS_CARD_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 12,
   },
-  statusOwner: { fontSize: 12, fontWeight: '600' },
+  singleStatusBody: { flex: 1, gap: 6 },
+  statusOwnerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  statusAvatarSingle: { width: 30, height: 30 },
+  statusAvatarFallback: { alignItems: 'center', justifyContent: 'center' },
+  statusAvatarLetter: { fontWeight: '700', color: '#704746' },
+  statusOwnerText: { flex: 1, gap: 1 },
+  statusOwnerName: { fontSize: 12, fontWeight: '700' },
+  statusMoodPill: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    minHeight: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statusMoodText: { fontSize: 10, fontWeight: '700' },
+  statusHeartWrap: {
+    width: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusHeartIcon: { transform: [{ rotate: '-10deg' }], opacity: 0.9 },
+  singleThumb: {
+    width: HOME_STATUS_SINGLE_PHOTO_SIZE,
+    height: HOME_STATUS_SINGLE_PHOTO_SIZE,
+    borderRadius: 14,
+  },
+  statusEmotionPlaceholder: {
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   statusRemaining: { fontSize: 11 },
-  statusNote: { fontSize: 13, lineHeight: 18 },
+  statusNote: { fontSize: 12, lineHeight: 16 },
   pairRow: {
     flexDirection: 'row',
     gap: 14,
   },
   halfCardWrap: { flex: 1 },
   pairStatusCard: {
-    height: 132,
-    padding: 14,
+    height: HOME_STATUS_CARD_HEIGHT,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     gap: 8,
   },
-  pairBodyRow: {
+  pairTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
-  pairNoteFlex: { flex: 1 },
-  pairThumb: { width: 56, height: 56, borderRadius: 10 },
-  pairEmotionIcon: { width: 24, height: 24 },
+  pairLead: { flex: 1, gap: 6 },
+  pairThumb: {
+    width: HOME_STATUS_PAIR_PHOTO_SIZE,
+    height: HOME_STATUS_PAIR_PHOTO_SIZE,
+    borderRadius: 14,
+  },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionAccentBar: { width: 3, height: 16, borderRadius: 2 },
   noticeCard: {
@@ -1017,7 +1212,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 12,
-    minHeight: 72,
     gap: 12,
   },
   noticeAvatar: { width: 36, height: 36 },
