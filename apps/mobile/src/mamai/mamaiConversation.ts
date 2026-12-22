@@ -19,8 +19,18 @@ export interface MaMaiConversationState {
   nextId: number;
 }
 
+let topicCounter = 0;
+
+/** Each topic gets its own id so the backend scopes history per topic. */
+export function newMaMaiTopicId(): string {
+  topicCounter += 1;
+  return `topic-${Date.now().toString(36)}-${topicCounter.toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+}
+
 export function initialMaMaiConversation(): MaMaiConversationState {
-  return { items: [], conversationId: null, showIcebreakers: true, nextId: 1 };
+  return { items: [], conversationId: newMaMaiTopicId(), showIcebreakers: true, nextId: 1 };
 }
 
 export function appendUserMessage(
@@ -106,7 +116,7 @@ export function clearStreamingAssistant(state: MaMaiConversationState): MaMaiCon
 export function startNewTopic(state: MaMaiConversationState): MaMaiConversationState {
   return {
     ...state,
-    conversationId: null,
+    conversationId: newMaMaiTopicId(),
     showIcebreakers: true,
     nextId: state.nextId + 1,
     items: [...state.items, { kind: 'divider', id: `item-${state.nextId}`, label: '开始新话题' }],

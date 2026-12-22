@@ -10,6 +10,8 @@ export interface MaMaiSendRequest {
   text: string;
   conversationId: string | null;
   clientRequestId: string;
+  /** Partner message this session is anchored to (long-press coach). */
+  anchorMessageId?: string | null;
 }
 
 export interface MaMaiReplayResult {
@@ -41,6 +43,7 @@ export interface MaMaiClient {
   sendMessage: (input: {
     text: string;
     conversationId?: string | null;
+    anchorMessageId?: string | null;
     clientRequestId?: string;
     onEvent?: (event: MaMaiStreamEvent) => void;
   }) => Promise<MaMaiTurnResult>;
@@ -153,6 +156,7 @@ export function createMaMaiClient(config: MaMaiClientConfig): MaMaiClient {
         {
           text: input.text,
           conversationId: input.conversationId ?? null,
+          anchorMessageId: input.anchorMessageId ?? null,
           clientRequestId,
         },
         input.onEvent,
@@ -200,6 +204,8 @@ export function createFetchMaMaiTransports(config: FetchMaMaiTransportsConfig): 
     JSON.stringify({
       content: req.text,
       client_request_id: req.clientRequestId,
+      ...(req.conversationId ? { conversation_id: req.conversationId } : {}),
+      ...(req.anchorMessageId ? { anchor_message_id: req.anchorMessageId } : {}),
     });
 
   const streamTransport: MaMaiStreamTransport = async (req) => {
@@ -265,6 +271,7 @@ export interface MaMaiHistoryEntry {
   content: string;
   createdAt: string;
   safetyCard: boolean;
+  conversationId?: string | null;
 }
 
 export interface MaMaiRelayResult {
@@ -330,6 +337,8 @@ export function createMaMaiHistoryAndRelayClient(
           content: typeof row.content === 'string' ? row.content : '',
           createdAt,
           safetyCard,
+          conversationId:
+            typeof row.conversation_id === 'string' ? row.conversation_id : null,
         });
       }
       // Backend returns newest-first; sort ascending for chat timeline.

@@ -29,7 +29,7 @@ def normalize(text):
 
 def on_multimodal_metadata_persisted(u,source,text):
     if not risk.search(normalize(text)): return False
-    run("""insert into assistant_messages values(?,?,'system_card',?,?,?,?)
+    run("""insert into assistant_messages(id,user_id,role,content,metadata_json,created_at,request_id) values(?,?,'system_card',?,?,?,?)
            on conflict(user_id,request_id) do nothing""",uid(),u,'请联系可信任的人或当地紧急服务寻求帮助。','{"type":"support"}',now(),'safety:'+source)
     return True
 
@@ -187,7 +187,7 @@ def assistant(u,d,key,relay,headers):
         result=json.loads(cached['metadata_json'])
         return _with_relay_labels(result) if relay else result
     if contains_safety_risk(text) and not risk.search(text):
-        run("""insert into assistant_messages values(?,?,'system_card',?,?,?,?)
+        run("""insert into assistant_messages(id,user_id,role,content,metadata_json,created_at,request_id) values(?,?,'system_card',?,?,?,?)
                on conflict(user_id,request_id) do nothing""",uid(),u,'请联系可信任的人或当地紧急服务寻求帮助。','{"type":"support"}',now(),'safety:'+req)
         return dict(type='support')
     if on_multimodal_metadata_persisted(u,req,text): return dict(type='support')
@@ -217,7 +217,16 @@ def assistant(u,d,key,relay,headers):
     else:
         limit('assistant:'+u,30)
         recent=rows('select metrics from mamai_traces where user_id=? order by expires_at desc,id desc limit 8',u)
-        history=rows("select role,content from assistant_messages where user_id=? and role in ('user','assistant') order by created_at desc,id desc limit 12",u)
+        conversation_id=d.get('conversation_id')
+        if conversation_id is not None:
+            check(isinstance(conversation_id,str) and 0<len(conversation_id)<=128)
+            # Topic-scoped history: a new topic (new conversation_id)
+            # starts with an empty context, never the previous topic's.
+            history=rows("select role,content from assistant_messages where user_id=? and conversation_id=? and role in ('user','assistant') order by created_at desc,id desc limit 12",u,conversation_id)
+        else:
+            # Legacy clients without a conversation_id keep the old
+            # latest-12 behaviour until they update.
+            history=rows("select role,content from assistant_messages where user_id=? and role in ('user','assistant') order by created_at desc,id desc limit 12",u)
         memories=rows('select summary from user_private_memories where user_id=? and expires_at>? limit 15',u,now())
         selected_context=None
         selected_speaker=None
@@ -250,18 +259,19 @@ def assistant(u,d,key,relay,headers):
                     pass
             usage=dict(calls=0,tokens=0,structured_blocks=[],guardrail_hits=[],degraded=True)
             answer=dict(content=companion(text,selected,context,usage),
-                        structured_blocks=usage.get('structured_blocks',[]))
+                        structured_blocks=usage.get('structured_blocks',[]),
+                        conversation_id=conversation_id)
             with session(True):
                 check(identity(headers)==u,401)
                 cached=one('select metadata_json from assistant_messages where user_id=? and request_id=?',u,req)
                 if cached: return json.loads(cached['metadata_json'])
-                save(u,text,req,answer,selected,False,started,usage)
+                save(u,text,req,answer,selected,False,started,usage,conversation_id)
                 db.commit()
                 return answer
         return generate
 
 
-def save(u,text,req,result,card,relay,started,usage=None):
+def save(u,text,req,result,card,relay,started,usage=None,conversation_id=None):
     usage=usage or {}
     skill='bilateral-relay' if relay else 'mamai-chat'
     blocks=result.get('structured_blocks') or []
@@ -294,7 +304,7 @@ def save(u,text,req,result,card,relay,started,usage=None):
         latency_ms=metrics['elapsed_ms'],
         total_tokens=usage.get('tokens',0)),ensure_ascii=False))
     for role,body,request in [('user',text,None),('assistant',result.get('content',''),req)]:
-        run('insert into assistant_messages values(?,?,?,?,?,?,?)',str(time.time_ns())+uid(),u,role,body,json.dumps(result,ensure_ascii=False) if request else '{}',now(),request)
+        run('insert into assistant_messages(id,user_id,role,content,metadata_json,created_at,request_id,conversation_id) values(?,?,?,?,?,?,?,?)',str(time.time_ns())+uid(),u,role,body,json.dumps(result,ensure_ascii=False) if request else '{}',now(),request,conversation_id)
     return result
 
 def evidence(c):

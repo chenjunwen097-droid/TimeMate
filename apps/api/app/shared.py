@@ -38,10 +38,11 @@ def shared(path,u,c,d,key,emit,params):
         emit(c,event,payload)
         return payload
     if path in ('messages','common-memories') and d is None:
-        sql='select * from messages where couple_id=? and delivered_at is not null'
+        sql='''select * from messages where couple_id=? and delivered_at is not null
+               and id not in (select message_id from message_deletions where user_id=?)'''
+        args=[c,u]
         if path=='common-memories':
             sql+=" and message_type='capsule' and capsule_opened_at is not null and recalled_at is null and memory_removed_at is null"
-        args=[c]
         if 'before' in params:
             cursor=check(one('select delivered_at,id from messages where couple_id=? and id=? and delivered_at is not null',c,params['before']),400)
             sql+=' and (delivered_at,id)<(?,?)'
@@ -118,6 +119,12 @@ def shared(path,u,c,d,key,emit,params):
     if path.startswith('messages/'):
         _,mid,action=path.split('/')
         m=check(one('select * from messages where id=? and couple_id=? and recalled_at is null',mid,c),404)
+        if action=='delete':
+            # Delete-for-me: hide from the caller's timeline on every
+            # device; the partner's copy is untouched.
+            check(m['delivered_at'])
+            run('insert into message_deletions values(?,?) on conflict do nothing',mid,u)
+            return dict(id=mid,deleted_for_me=True)
         if action in ('favorite','archive','feedback'):
             check(m['delivered_at'])
             if action=='feedback':

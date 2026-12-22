@@ -161,7 +161,7 @@ def dispatch(req,path,d,pending,callbacks):
         return relationship(current)
     key=req.headers.get('idempotency-key')
     if path=='mamai/messages' and d is None:
-        return rows('select role,content,metadata_json,created_at from assistant_messages where user_id=? order by created_at desc limit 100',u)
+        return rows('select role,content,metadata_json,created_at,conversation_id from assistant_messages where user_id=? order by created_at desc,id desc limit 100',u)
     if path in ('mamai/messages','mamai/messages/stream','mamai/bilateral-relay') and d is not None:
         relay=path.endswith('relay')
         if relay: check(m and not m['unlinked_at'],403)

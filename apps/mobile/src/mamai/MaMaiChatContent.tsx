@@ -158,7 +158,15 @@ export function MaMaiChatContent({
                   safetyCard: entry.safetyCard,
                 },
           );
-          return { ...prev, items };
+          // Continue the most recent topic so displayed history and
+          // model context stay the same conversation.
+          const latestTopic =
+            [...history].reverse().find((e) => e.conversationId)?.conversationId ?? null;
+          return {
+            ...prev,
+            items,
+            conversationId: latestTopic ?? prev.conversationId,
+          };
         });
       })
       .catch(() => {
@@ -201,6 +209,7 @@ export function MaMaiChatContent({
         const result = await client.sendMessage({
           text,
           conversationId: conversationRef.current.conversationId,
+          anchorMessageId,
           onEvent: (event) => {
             if (gen !== topicGenRef.current) return;
             if (event.type === 'delta') {
@@ -229,7 +238,7 @@ export function MaMaiChatContent({
         }
       }
     },
-    [client, gateIfGuest],
+    [anchorMessageId, client, gateIfGuest],
   );
 
   const handleTranscribeVoice = useCallback(
