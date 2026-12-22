@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, X } from 'lucide-react-native';
 import { BackButton, IconButton, PrimaryButton, Screen } from '../src/components';
 import {
@@ -27,6 +27,7 @@ import {
 } from '../src/components/conversation';
 import type { MessageAnchorRect } from '../src/components/conversation/messageMenuLayout';
 import { MaMaiChatContent } from '../src/mamai';
+import { mergePartnerDraft } from '../src/mamai/partnerDraft';
 import { transcribeAudioUri } from '../src/media/transcribeClient';
 import { useAuth, useCouple, useGlobalRealtime, usePartnerChat } from '../src/providers';
 import {
@@ -80,6 +81,9 @@ function nextLocalId(prefix: string): string {
 export default function ConversationScreen() {
   const tokens = useThemeTokens();
   const router = useRouter();
+  // A MaMai draft card tapped on the /mamai page arrives here as the
+  // composer draft, ready to edit and send to the partner.
+  const params = useLocalSearchParams<{ draft?: string }>();
   const { tier, requestAccess } = useAuth();
   const { couple } = useCouple();
   const { status: realtimeStatus } = useGlobalRealtime();
@@ -101,7 +105,7 @@ export default function ConversationScreen() {
   } = usePartnerChat();
   const isLive = Boolean(process.env.EXPO_PUBLIC_API_BASE_URL?.trim() && tier === 'paired' && couple);
 
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(params.draft ?? '');
   const [quoteTarget, setQuoteTarget] = useState<ChatMessage | null>(null);
   const [editingTarget, setEditingTarget] = useState<ChatMessage | null>(null);
   const [actionTarget, setActionTarget] = useState<ChatMessage | null>(null);
@@ -114,7 +118,9 @@ export default function ConversationScreen() {
   // applied deterministically on every open, not only first mount.
   const [maMaiSheetSeq, setMaMaiSheetSeq] = useState(0);
   const [mediationSheetVisible, setMediationSheetVisible] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(
+    params.draft ? '已带入麦麦的建议句，改好再发给 TA。' : null,
+  );
 
   const visibleMessages = useMemo(
     () =>
@@ -656,6 +662,28 @@ export default function ConversationScreen() {
           anchorPreview={maMaiContext}
           anchorMessageId={maMaiAnchorId}
           onClose={() => setMaMaiSheetVisible(false)}
+          onUsePartnerDraft={(text) => {
+            // Sheet variant of the same rule: close the drawer and put the
+            // selected sentence in this chat's composer. An unsent draft
+            // is kept above it; an in-progress edit is abandoned (the
+            // original message is untouched) so the suggestion is not
+            // merged into an edit. The quote target stays, so a reply
+            // coached from a partner message still replies to it.
+            setMaMaiSheetVisible(false);
+            if (editingTarget) {
+              setEditingTarget(null);
+              setDraft(text);
+              setNotice('已带入麦麦的建议句，改好再发给 TA。');
+            } else {
+              const hadDraft = draft.trim().length > 0 && draft.trim() !== text.trim();
+              setDraft((prev) => mergePartnerDraft(prev, text));
+              setNotice(
+                hadDraft
+                  ? '已带入麦麦的建议句，你原来写的一半还留着，改好再发。'
+                  : '已带入麦麦的建议句，改好再发给 TA。',
+              );
+            }
+          }}
           onOpenPreferences={() => {
             setMaMaiSheetVisible(false);
             router.push('/profile/mamai-settings' as never);

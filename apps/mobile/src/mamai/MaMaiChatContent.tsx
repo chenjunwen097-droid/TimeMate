@@ -27,6 +27,7 @@ import {
   createMaMaiHistoryAndRelayClient,
   type MaMaiClient,
 } from './mamaiClient';
+import { resolveMaMaiDraftDestination } from './partnerDraft';
 import {
   appendAssistantDelta,
   appendUserMessage,
@@ -57,6 +58,12 @@ export interface MaMaiChatContentProps {
   anchorPreview?: string | null;
   /** Source partner message ID when opened from a chat bubble long-press (`#68`). */
   anchorMessageId?: string | null;
+  /**
+   * Draft-card tap: the card is a sentence for the partner, so the host
+   * takes it to the partner chat composer (page host navigates, sheet
+   * host closes the sheet and fills its own composer). Never auto-sends.
+   */
+  onUsePartnerDraft?: (text: string) => void;
 }
 
 function createDefaultClient(): MaMaiClient {
@@ -90,6 +97,7 @@ export function MaMaiChatContent({
   transcribeVoice,
   anchorPreview = null,
   anchorMessageId = null,
+  onUsePartnerDraft,
 }: MaMaiChatContentProps) {
   const tokens = useThemeTokens();
   const { tier, requestAccess } = useAuth();
@@ -262,6 +270,22 @@ export function MaMaiChatContent({
     onOpenPreferences?.();
   }, [gateIfGuest, onOpenPreferences]);
 
+  const handleDraftSelect = useCallback(
+    (text: string) => {
+      const destination = resolveMaMaiDraftDestination(tier, Boolean(onUsePartnerDraft));
+      if (destination === 'partner_chat') {
+        onUsePartnerDraft?.(text);
+        return;
+      }
+      setNotice(
+        destination === 'needs_pairing'
+          ? '这句是说给 TA 的，完成配对后点它就能带到 TA 的聊天框。'
+          : '这句暂时带不到 TA 的聊天框，先复制下来再发吧。',
+      );
+    },
+    [onUsePartnerDraft, tier],
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: MaMaiConversationItem }) => {
       if (item.kind === 'divider') {
@@ -289,7 +313,7 @@ export function MaMaiChatContent({
             </Text>
             <MaMaiStructuredBlocks
               blocks={item.structuredBlocks}
-              onDraftSelect={setDraft}
+              onDraftSelect={handleDraftSelect}
               onIcebergSelect={(label) => void sendText(label)}
             />
             {item.safetyCard ? (
@@ -306,7 +330,7 @@ export function MaMaiChatContent({
         </View>
       );
     },
-    [sendText, tokens],
+    [handleDraftSelect, sendText, tokens],
   );
 
   return (
