@@ -108,6 +108,7 @@ describe('preferenceClient real CRUD against /api/v1/me/preferences', () => {
     category: 'soothing_style',
     summary: '一句轻声的确认就能让我平静下来。',
     expires_at: 1802851200,
+    source: 'manual',
   };
 
   test('list maps snake_case payload and derives createdAt from the 60-day TTL', async () => {

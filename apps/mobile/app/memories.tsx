@@ -198,9 +198,9 @@ export default function CommonMemoriesScreen() {
                     void removeFromMemories(item).then((ok) => {
                       if (ok) {
                         setNotice(
-                          isLivePaired
-                            ? '已从你的共同回忆中移除（原聊天消息未删除，对方那边不受影响）'
-                            : '本机演示：已在本机隐藏这条回忆，不会同步给对方（原聊天消息未删除）',
+                          tier === 'guest'
+                            ? '本机演示：已在本机隐藏这条回忆，不会同步给对方（原聊天消息未删除）'
+                            : '已从你的共同回忆中移除（原聊天消息未删除，对方那边不受影响）',
                         );
                       }
                     });

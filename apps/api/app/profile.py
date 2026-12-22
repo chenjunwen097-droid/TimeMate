@@ -191,6 +191,10 @@ def relationship_evaluations(m):
     """
     if not m or m.get("unlinked_at"):
         return []
+    # Guard evaluations exist only under mutual consent; if either side
+    # has not consented (or has paused), nothing is exposed via the API.
+    if not (m.get("monitoring_consent_at") and m.get("partner_monitoring_consent_at")):
+        return []
     return rows(
         """select id,state,rolling_summary as summary,
                   window_start_at,window_end_at,expires_at

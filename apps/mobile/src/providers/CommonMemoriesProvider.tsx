@@ -65,11 +65,14 @@ export function CommonMemoriesProvider({ children }: CommonMemoriesProviderProps
       })
       .then((rows) => {
         if (cancelled) return;
-        setRemovedMemoryIds(
-          Object.fromEntries(
+        // Merge, never replace: a removal confirmed while this GET was
+        // in flight must not be wiped by the older snapshot.
+        setRemovedMemoryIds((prev) => ({
+          ...Object.fromEntries(
             rows.map((r) => [r.memory_key, new Date(r.removed_at * 1000).toISOString()]),
           ),
-        );
+          ...prev,
+        }));
       })
       .catch(() => {
         if (!cancelled) {
