@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - main
+      - master
     paths:
       - "apps/api/**"
       - ".github/workflows/api-ci.yml"
@@ -84,3 +85,21 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://timemate:timemate@127.0.0.1:5432/timemate_test
         run: python tests/postgres_smoke.py
+
+  prod-lock:
+    name: production lock install (apps/api)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The production lock must install on its own; dev lock is a
+      # superset and would mask a broken production lock until deploy.
+      - name: Install production lock only
+        run: pip install -r requirements.lock.txt && python -c "import fastapi, uvicorn, psycopg, boto3, paho.mqtt.client"
