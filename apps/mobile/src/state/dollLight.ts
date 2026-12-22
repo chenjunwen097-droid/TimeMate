@@ -85,12 +85,17 @@ export function resolvePartnerLamp(
   tier: AccessTier,
   partnerState: DollLightState,
   partnerStateKnown: boolean,
+  partnerDndEnabled = false,
 ): PartnerLampDisplay {
   if (tier !== 'paired') {
     return { dotState: 'idle', label: 'TA · 待配对' };
   }
   if (!partnerStateKnown) {
     return { dotState: 'idle', label: 'TA · 待同步' };
+  }
+  // 守夜是覆盖层：对方开启守夜时首页显示守夜，不显示底层真状态。
+  if (partnerDndEnabled || partnerState === 'dnd') {
+    return { dotState: 'dnd', label: `TA · ${DOLL_LIGHT_META.dnd.label}` };
   }
   return { dotState: partnerState, label: `TA · ${DOLL_LIGHT_META[partnerState].label}` };
 }

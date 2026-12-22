@@ -311,6 +311,8 @@ def shared(path,u,c,d,key,emit,params):
         result=run('update device_tentative_alerts set dismissed_at=? where id=? and user_id=? and dismissed_at is null',t,alert_id,u)
         check(result.rowcount,404)
         return dict(id=alert_id,dismissed=True)
+    if path=='doll/light' and d is None:
+        return dict(lights=rows('select * from doll_light_states where couple_id=?',c))
     if path=='doll/light':
         check(d['state'] in ('miss','out','bedtime','presleep','sleep','home','offline','lost','waiting','idle','night','dnd'))
         b=d.get('brightness_percent',50)
@@ -318,8 +320,15 @@ def shared(path,u,c,d,key,emit,params):
         limit('doll-light:'+u,180)
         if d['state']=='miss': limit('doll-miss:'+u,60)
         prev=one('select state from doll_light_states where user_id=?',u)
+        # Miss is an event, not a state: keep the underlying true state stored
+        # so restore/partner display melt back to it after the double pulse.
+        stored=d['state']
+        if stored=='miss' and prev and prev['state']!='miss':
+            stored=prev['state']
         run('''insert into doll_light_states values(?,?,?,?,?,1,?) on conflict(user_id) do update set
           state=excluded.state,dnd_enabled=excluded.dnd_enabled,brightness_percent=excluded.brightness_percent,
-          rev=doll_light_states.rev+1,heartbeat_at=excluded.heartbeat_at''',c,u,d['state'],int(bool(d.get('dnd_enabled'))),b,t)
-        return send('doll_light',dict(one('select * from doll_light_states where user_id=?',u),state_changed=not prev or prev['state']!=d['state']))
+          rev=doll_light_states.rev+1,heartbeat_at=excluded.heartbeat_at''',c,u,stored,int(bool(d.get('dnd_enabled'))),b,t)
+        row=one('select * from doll_light_states where user_id=?',u)
+        return send('doll_light',dict(row,state=d['state'],underlying_state=row['state'],
+                                      state_changed=not prev or prev['state']!=d['state']))
     raise HTTPException(404)

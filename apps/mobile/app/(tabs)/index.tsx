@@ -325,8 +325,8 @@ export default function HomeScreen() {
 
   const { user, tier, requestAccess } = useAuth();
   const { couple } = useCouple();
-  const { myState, partnerState, partnerStateKnown, dndEnabled } = useDoll();
-  const partnerLamp = resolvePartnerLamp(tier, partnerState, partnerStateKnown);
+  const { myState, partnerState, partnerStateKnown, partnerDndEnabled, dndEnabled, refreshDollLight } = useDoll();
+  const partnerLamp = resolvePartnerLamp(tier, partnerState, partnerStateKnown, partnerDndEnabled);
   const myLampLabel = `你 · ${DOLL_LIGHT_META[dndEnabled ? 'dnd' : myState].label}`;
   const { myCard, partnerCard, removeMyCard, refreshStatusCards } = useStatusCards();
   const { capsules } = useCapsules();
@@ -370,7 +370,8 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       void refreshStatusCards();
-    }, [refreshStatusCards]),
+      void refreshDollLight();
+    }, [refreshStatusCards, refreshDollLight]),
   );
 
   const closeSelectedCard = () => {

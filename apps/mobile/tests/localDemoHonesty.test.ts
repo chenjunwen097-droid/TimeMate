@@ -88,7 +88,9 @@ const BANNED_CLAIMS: Record<string, string[]> = {
   'app/emotion/capsule-result.tsx': ['发送给 TA'],
   'app/emotion/card-preview.tsx': ['已发布', '彼此可见', '发布状态卡片', '正在发布'],
   'app/(tabs)/index.tsx': ['双方可见', '彼此可见'],
-  'app/doll/light.tsx': ['已同步', '同步我的灯语'],
+  // app/doll/light.tsx left the list once doll-light sync was wired for real
+  // (auto-post on select, rollback on failure); 已同步 claims there are now
+  // only shown after server confirmation.
   'app/room.tsx': ['独自在房间'],
   'app/memories.tsx': ['发布状态卡片'],
   'src/auth/permissions.ts': ['伴侣端显示「失联」'],

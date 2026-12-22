@@ -165,7 +165,7 @@ def dispatch(req,path,d,pending,callbacks):
     if path=='media/presign' and d is not None and ('message_id' in d or 'wall_slot_index' in d or 'status_card_id' in d): return media.presign(c,u,d)
     if d is None:
         check(
-            path in ('messages','capsules/pending','room','common-memories','status-cards','review','reviews','bilateral/invitations','doll/device','doll/conflict-alerts')
+            path in ('messages','capsules/pending','room','common-memories','status-cards','review','reviews','bilateral/invitations','doll/device','doll/conflict-alerts','doll/light')
             or (path.startswith('reviews/') and path.count('/')==1),
             405,
         )
