@@ -127,7 +127,7 @@ export function LaunchSplashOverlay({ appReady, onFirstPaint }: LaunchSplashOver
 
   return (
     <Animated.View
-      accessibilityLabel="Glowby 启动加载"
+      accessibilityLabel="TimeMate 启动加载"
       onLayout={handleOverlayLayout}
       pointerEvents={canExit ? 'none' : 'auto'}
       style={[
@@ -148,7 +148,7 @@ export function LaunchSplashOverlay({ appReady, onFirstPaint }: LaunchSplashOver
         />
         <Image source={SPLASH_LOGO} style={styles.iconImage} resizeMode="contain" />
         <Animated.View style={[styles.wordmarkWrap, { opacity: wordmarkOpacity }]}>
-          <Text style={styles.title}>Glowby</Text>
+          <Text style={styles.title}>TimeMate</Text>
         </Animated.View>
       </Animated.View>
     </Animated.View>

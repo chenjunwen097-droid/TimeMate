@@ -1,6 +1,6 @@
 # 来源与授权（Third-Party Notices）
 
-Glowby 本体以 Apache License 2.0 开源（见 [LICENSE](LICENSE)）。以下列明主要第三方开源组件、模型服务、数据/素材来源与 AI 工具使用情况。
+TimeMate 本体以 Apache License 2.0 开源（见 [LICENSE](LICENSE)）。以下列明主要第三方开源组件、模型服务、数据/素材来源与 AI 工具使用情况。
 
 ## 开源组件
 
