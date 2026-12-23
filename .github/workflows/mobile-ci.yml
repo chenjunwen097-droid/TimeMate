@@ -1,7 +1,6 @@
 name: Mobile CI
 
-# 只管 apps/mobile 的 typecheck + 单元测试。
-# 后端 apps/api 暂不纳入：既有风格欠账会让 CI 出生即红，待后端线清理后再加 job。
+# 只管 apps/mobile 的 typecheck + 单元测试；后端由 api-ci.yml 负责。
 # 注意 paths 过滤的坑：若将来把本 workflow 设为分支保护的 required check，
 # 不改 apps/mobile 的 PR（如纯后端 PR）不会触发它，required check 会一直
 # 处于 pending 导致无法合并。届时要么去掉 paths 过滤，要么不要设为 required。
@@ -14,6 +13,7 @@ on:
   push:
     branches:
       - main
+      - master
     paths:
       - "apps/mobile/**"
       - ".github/workflows/mobile-ci.yml"
@@ -45,12 +45,10 @@ jobs:
           cache: npm
           cache-dependency-path: apps/mobile/package-lock.json
 
-      # 用 npm install 而非 npm ci：当前 package-lock.json 与 package.json
-      # 不同步（npm ci 报 Missing: typescript@7.1.2 等 peer 条目，本地实测），
-      # npm ci 会直接失败。lockfile 同步应另开小票用 npm install 重新生成并提交，
-      # 之后再把这里换回 npm ci。
+      # package-lock.json 已与 package.json 同步（夜间批次D），用 npm ci
+      # 保证 CI 装的正是锁定版本；改依赖时须同步提交 lockfile。
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Typecheck
         run: npm run typecheck
