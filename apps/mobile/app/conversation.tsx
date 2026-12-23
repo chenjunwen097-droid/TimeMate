@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Clipboard,
   FlatList,
@@ -28,7 +28,10 @@ import {
 import type { MessageAnchorRect } from '../src/components/conversation/messageMenuLayout';
 import { MaMaiChatContent } from '../src/mamai';
 import { mergePartnerDraft } from '../src/mamai/partnerDraft';
-import { transcribeAudioUri } from '../src/media/transcribeClient';
+import {
+  transcribeAudioUri,
+  transcribeServerVoiceMessage,
+} from '../src/media/transcribeClient';
 import { useAuth, useCouple, useGlobalRealtime, usePartnerChat } from '../src/providers';
 import {
   deleteMessageForMe,
@@ -240,18 +243,33 @@ export default function ConversationScreen() {
       .catch(() => setNotice('转文字暂时不可用，这段原声没有被发送。'));
   };
 
+  const transcribingRef = useRef<Set<string>>(new Set());
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const handleRequestTranscript = (message: ChatMessage) => {
-    if (!message.mediaUrl) {
-      setNotice('这条语音的原声还没同步到本机，暂时转不了文字。');
-      return;
-    }
+    if (message.transcript || transcribingRef.current.has(message.id)) return;
+    transcribingRef.current.add(message.id);
     setNotice('转文字中…');
-    transcribeAudioUri(message.mediaUrl, message.voiceDurationSec ?? 1)
+    const duration = message.voiceDurationSec ?? 1;
+    // http(s) mediaUrl is a 120s signed URL that may already be dead;
+    // server messages always re-presign. Only local file URIs read direct.
+    const isLocalFile =
+      message.mediaUrl && !/^https?:\/\//.test(message.mediaUrl);
+    const job = isLocalFile
+      ? transcribeAudioUri(message.mediaUrl as string, duration)
+      : isLive && !message.id.startsWith('local-')
+        ? transcribeServerVoiceMessage(message.id, duration)
+        : Promise.reject(new Error('voice not on this device'));
+    job
       .then((text) => {
-        replaceMessage({ ...message, transcript: text });
+        const current = messagesRef.current.find((m) => m.id === message.id);
+        if (current && !current.recalledAt) {
+          replaceMessage({ ...current, transcript: text });
+        }
         setNotice(null);
       })
-      .catch(() => setNotice('转文字暂时不可用，稍后再试。'));
+      .catch(() => setNotice('转文字暂时不可用，稍后再试。'))
+      .finally(() => transcribingRef.current.delete(message.id));
   };
 
   const pickMedia = async (source: 'album' | 'camera') => {
