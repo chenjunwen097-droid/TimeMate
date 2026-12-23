@@ -16,6 +16,7 @@ import {
   createPartnerChatClient,
   mapApiMessageToChatMessage,
   mergeMessagesById,
+  reconcileServerWindow,
   type SendMessageOutcome,
 } from '../state/partnerChatClient';
 import { useAuth } from './AuthProvider';
@@ -55,6 +56,7 @@ export interface PartnerChatContextValue {
   editMessageLive: (messageId: string, content: string) => Promise<boolean>;
   recallMessageLive: (messageId: string) => Promise<boolean>;
   favoriteMessageLive: (messageId: string, enabled: boolean) => Promise<boolean>;
+  deleteMessageLive: (messageId: string) => Promise<boolean>;
   markMessageRead: (messageId: string) => Promise<void>;
   /**
    * Resolves only after the server confirms (`sent`), in local demo mode
@@ -113,7 +115,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     try {
       const rows = await chatClient.listMessages({ limit: 100 });
       setMessages((prev) => {
-        const merged = mergeMessagesById(prev, rows);
+        const merged = reconcileServerWindow(prev, rows, rows.length < 100);
         void cacheRef.current.save(viewerId, coupleId, merged);
         return merged;
       });
@@ -464,6 +466,23 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     [liveEnabled, authClient],
   );
 
+  const deleteMessageLive = useCallback(
+    async (messageId: string): Promise<boolean> => {
+      if (!liveEnabled || !authClient) return false;
+      try {
+        await authClient.apiClient.request({
+          method: 'POST',
+          path: `/api/v1/messages/${encodeURIComponent(messageId)}/delete`,
+          body: {},
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [liveEnabled, authClient],
+  );
+
   const value = useMemo<PartnerChatContextValue>(
     () => ({
       messages,
@@ -481,6 +500,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       editMessageLive,
       recallMessageLive,
       favoriteMessageLive,
+      deleteMessageLive,
       markMessageRead,
       sendConfirmedMediationMessage,
       sendBilateralInviteMessage,
@@ -501,6 +521,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       editMessageLive,
       recallMessageLive,
       favoriteMessageLive,
+      deleteMessageLive,
       markMessageRead,
       sendConfirmedMediationMessage,
       sendBilateralInviteMessage,

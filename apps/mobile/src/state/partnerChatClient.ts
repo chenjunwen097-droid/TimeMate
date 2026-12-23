@@ -173,6 +173,34 @@ export function mergeMessagesById(
   });
 }
 
+/**
+ * Merge a fresh server page (newest window) into local state.
+ * Server rows inside the page window that are absent from the page were
+ * deleted-for-me (possibly on another device) and must disappear here
+ * too; older local rows beyond the window and local optimistic rows
+ * are kept.
+ */
+export function reconcileServerWindow(
+  existing: readonly ChatMessage[],
+  page: readonly ChatMessage[],
+  completeHistory = false,
+): ChatMessage[] {
+  const pageIds = new Set(page.map((m) => m.id));
+  const oldest =
+    page.length > 0
+      ? Math.min(...page.map((m) => Date.parse(m.createdAt) || 0))
+      : Number.POSITIVE_INFINITY;
+  const kept = existing.filter(
+    (m) =>
+      m.id.startsWith('local-') ||
+      pageIds.has(m.id) ||
+      // Full page: older local rows are beyond the window, keep them.
+      // Short page: the server returned everything, absence = deleted.
+      (!completeHistory && (Date.parse(m.createdAt) || 0) < oldest),
+  );
+  return mergeMessagesById(kept, page);
+}
+
 export function buildChatCacheKey(userId: string, coupleId: string): string {
   return `timemate:chat:${encodeURIComponent(userId)}:${encodeURIComponent(coupleId)}`;
 }

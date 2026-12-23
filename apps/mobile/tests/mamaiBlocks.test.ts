@@ -30,12 +30,13 @@ describe('structured blocks', () => {
 });
 
 describe('conversation state', () => {
-  test('new topic inserts divider, clears conversation id, shows icebreakers', () => {
+  test('new topic inserts divider, starts a fresh conversation id, shows icebreakers', () => {
     let state = initialMaMaiConversation();
     state = appendUserMessage(state, '第一句');
     state = { ...state, conversationId: 'c1' };
     state = startNewTopic(state);
-    expect(state.conversationId).toBeNull();
+    expect(state.conversationId).toBeTruthy();
+    expect(state.conversationId).not.toBe('c1');
     expect(state.showIcebreakers).toBe(true);
     expect(state.items[state.items.length - 1]).toMatchObject({ kind: 'divider', label: '开始新话题' });
   });

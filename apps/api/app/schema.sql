@@ -18,7 +18,7 @@ CREATE INDEX status_cards_history ON status_cards(couple_id,created_at,id);
 CREATE INDEX status_cards_active ON status_cards(user_id,superseded_at,removed_at,expires_at);
 CREATE TABLE understanding_feedbacks(message_id text references messages on delete cascade,user_id text,feedback text);
 CREATE TABLE assistant_episodes(id text primary key,user_id text,status text,anchor_message_id text,summary text);
-CREATE TABLE assistant_messages(id text primary key,user_id text,role text,content text,metadata_json text,created_at bigint,request_id text,unique(user_id,request_id));
+CREATE TABLE assistant_messages(id text primary key,user_id text,role text,content text,metadata_json text,created_at bigint,request_id text,conversation_id text,unique(user_id,request_id));
 CREATE TABLE knowledge_cards(id text primary key,category text,tags text,region text,content text,embedding vector(1024));
 CREATE TABLE user_private_memories(id text primary key,user_id text,category text,summary text,confidence real,expires_at bigint,unique(user_id,summary));
 CREATE TABLE relationship_evaluations(id text primary key,couple_id text references couples on delete cascade,state text,confidence real,signals text,rolling_summary text,should_notify int,window_start_at bigint,window_end_at bigint,expires_at bigint);
@@ -41,3 +41,4 @@ CREATE INDEX IF NOT EXISTS ix_conflict_review_points_review ON conflict_review_p
 CREATE TABLE IF NOT EXISTS conflict_review_shares(review_id text primary key references conflict_reviews on delete cascade,couple_id text not null references couples on delete cascade,inviter_user_id text not null references users,invitee_user_id text not null references users,status text not null check(status in ('pending','accepted','declined','revoked')),invited_at bigint not null,responded_at bigint);
 CREATE TABLE IF NOT EXISTS conflict_review_feedbacks(review_id text not null references conflict_reviews on delete cascade,user_id text not null references users,rating text not null check(rating in ('helpful','neutral','intrusive')),updated_at bigint not null,primary key(review_id,user_id));
 CREATE TABLE IF NOT EXISTS conflict_review_deletions(review_id text not null references conflict_reviews on delete cascade,user_id text not null references users,deleted_at bigint not null,primary key(review_id,user_id));
+create index if not exists idx_assistant_messages_user_conversation on assistant_messages(user_id,conversation_id,created_at);

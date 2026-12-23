@@ -101,6 +101,7 @@ export default function ConversationScreen() {
     editMessageLive,
     recallMessageLive,
     favoriteMessageLive,
+    deleteMessageLive,
     sendBilateralInviteMessage,
   } = usePartnerChat();
   const isLive = Boolean(process.env.EXPO_PUBLIC_API_BASE_URL?.trim() && tier === 'paired' && couple);
@@ -391,7 +392,12 @@ export default function ConversationScreen() {
     const now = Date.now();
     switch (action) {
       case 'mamai_chat':
-        openMaMaiSheet(quotePreviewFor(message, viewerId, now), message.id);
+        openMaMaiSheet(
+          quotePreviewFor(message, viewerId, now),
+          // Backend anchor context is text-only; media anchors would 403
+          // the whole MaMai turn, so only the preview travels for them.
+          message.messageType === 'text' ? message.id : null,
+        );
         break;
       case 'transcribe':
         if (message.transcript) {
@@ -452,12 +458,24 @@ export default function ConversationScreen() {
         }
         break;
       }
-      case 'delete':
-        // No server-side delete endpoint yet: this only hides the message
-        // on this device, and the notice says so.
-        replaceMessage(deleteMessageForMe(message, viewerId));
-        setNotice('已在本机隐藏这条消息，对方仍能看到，刷新后可能恢复。');
+      case 'delete': {
+        // Delete-for-me, persisted server-side: hide only after the
+        // server confirms; the partner's copy is untouched.
+        if (!isLive || message.id.startsWith('local-')) {
+          replaceMessage(deleteMessageForMe(message, viewerId));
+          setNotice('本机演示：已在本机隐藏这条消息，对方仍能看到。');
+          break;
+        }
+        void deleteMessageLive(message.id).then((ok) => {
+          if (ok) {
+            replaceMessage(deleteMessageForMe(message, viewerId));
+            setNotice('已从你的聊天中删除这条消息，对方仍能看到。');
+          } else {
+            setNotice('删除没有同步成功，这条消息还留着，请检查网络后重试。');
+          }
+        });
         break;
+      }
     }
   };
 

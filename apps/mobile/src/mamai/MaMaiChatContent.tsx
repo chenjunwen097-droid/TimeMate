@@ -117,6 +117,8 @@ export function MaMaiChatContent({
   const topicGenRef = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [icebreakerGroup, setIcebreakerGroup] = useState(0);
+  const [activeAnchorId, setActiveAnchorId] = useState<string | null>(anchorMessageId);
+  const [activeAnchorPreview, setActiveAnchorPreview] = useState<string | null>(anchorPreview);
   const icebreakers = useMemo(() => pickIcebreakers(icebreakerGroup), [icebreakerGroup]);
 
   const isGuest = tier === 'guest';
@@ -142,23 +144,44 @@ export function MaMaiChatContent({
           if (prev.items.length > 0) {
             return prev;
           }
-          const items: MaMaiConversationItem[] = history.map((entry, idx) =>
-            entry.role === 'user'
-              ? {
-                  kind: 'user' as const,
-                  id: `hist-${idx}-${entry.createdAt}`,
-                  text: entry.content,
-                }
-              : {
-                  kind: 'assistant' as const,
-                  id: `hist-${idx}-${entry.createdAt}`,
-                  text: entry.content,
-                  streaming: false,
-                  structuredBlocks: [],
-                  safetyCard: entry.safetyCard,
-                },
-          );
-          return { ...prev, items };
+          const items: MaMaiConversationItem[] = [];
+          let prevTopic: string | null | undefined;
+          history.forEach((entry, idx) => {
+            const topic = entry.conversationId ?? null;
+            if (prevTopic !== undefined && topic !== prevTopic) {
+              items.push({
+                kind: 'divider',
+                id: `hist-divider-${idx}`,
+                label: '开始新话题',
+              });
+            }
+            prevTopic = topic;
+            items.push(
+              entry.role === 'user'
+                ? {
+                    kind: 'user' as const,
+                    id: `hist-${idx}-${entry.createdAt}`,
+                    text: entry.content,
+                  }
+                : {
+                    kind: 'assistant' as const,
+                    id: `hist-${idx}-${entry.createdAt}`,
+                    text: entry.content,
+                    streaming: false,
+                    structuredBlocks: [],
+                    safetyCard: entry.safetyCard,
+                  },
+            );
+          });
+          // Continue the most recent topic so displayed history and
+          // model context stay the same conversation.
+          const latestTopic =
+            [...history].reverse().find((e) => e.conversationId)?.conversationId ?? null;
+          return {
+            ...prev,
+            items,
+            conversationId: latestTopic ?? prev.conversationId,
+          };
         });
       })
       .catch(() => {
@@ -201,6 +224,7 @@ export function MaMaiChatContent({
         const result = await client.sendMessage({
           text,
           conversationId: conversationRef.current.conversationId,
+          anchorMessageId: activeAnchorId,
           onEvent: (event) => {
             if (gen !== topicGenRef.current) return;
             if (event.type === 'delta') {
@@ -229,7 +253,7 @@ export function MaMaiChatContent({
         }
       }
     },
-    [client, gateIfGuest],
+    [activeAnchorId, client, gateIfGuest],
   );
 
   const handleTranscribeVoice = useCallback(
@@ -261,6 +285,9 @@ export function MaMaiChatContent({
     setNotice(null);
     setConversation((prev) => startNewTopic(prev));
     setIcebreakerGroup(0);
+    // A new topic must not keep coaching around the old anchor.
+    setActiveAnchorId(null);
+    setActiveAnchorPreview(null);
   }, []);
 
   const handleOpenPreferences = useCallback(() => {
@@ -364,13 +391,13 @@ export function MaMaiChatContent({
         <SecondaryButton compact label="守护与偏好" onPress={handleOpenPreferences} />
       </View>
 
-      {variant === 'sheet' && anchorPreview ? (
+      {variant === 'sheet' && activeAnchorPreview ? (
         <View style={[styles.anchorBar, { borderColor: tokens.l1Border }]}>
           <Text
             numberOfLines={1}
             style={[styles.anchorText, { color: tokens.textSecondary }]}
           >
-            围绕这句聊：{anchorPreview}
+            围绕这句聊：{activeAnchorPreview}
           </Text>
         </View>
       ) : null}
