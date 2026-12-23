@@ -130,6 +130,7 @@ export function mapApiMessageToChatMessage(raw: Record<string, unknown>): ChatMe
     mediationSessionId: asString(raw.mediation_session_id ?? raw.mediationSessionId),
     replyToId: asString(raw.reply_to_id ?? raw.replyToId),
     createdAt,
+    deliveredAt,
     editedAt,
     recalledAt,
     favoriteAt: favorite ? toIsoMaybe(raw.favorite_at ?? raw.favoriteAt) ?? createdAt : null,
@@ -186,19 +187,50 @@ export function reconcileServerWindow(
   completeHistory = false,
 ): ChatMessage[] {
   const pageIds = new Set(page.map((m) => m.id));
-  const oldest =
+  const boundary =
     page.length > 0
-      ? Math.min(...page.map((m) => Date.parse(m.createdAt) || 0))
-      : Number.POSITIVE_INFINITY;
+      ? page.reduce((a, b) =>
+          deliveryMs(b) < deliveryMs(a) ||
+          (deliveryMs(b) === deliveryMs(a) && b.id < a.id)
+            ? b
+            : a,
+        )
+      : null;
   const kept = existing.filter(
     (m) =>
       m.id.startsWith('local-') ||
       pageIds.has(m.id) ||
-      // Full page: older local rows are beyond the window, keep them.
-      // Short page: the server returned everything, absence = deleted.
-      (!completeHistory && (Date.parse(m.createdAt) || 0) < oldest),
+      // Full page: rows older than the window (delivery order, id
+      // tiebreak) are beyond it, keep them. Short page: the server
+      // returned everything, absence = deleted.
+      (!completeHistory &&
+        boundary !== null &&
+        (deliveryMs(m) < deliveryMs(boundary) ||
+          (deliveryMs(m) === deliveryMs(boundary) && m.id < boundary.id))),
   );
   return mergeMessagesById(kept, page);
+}
+
+/** Cursor for loading the next older page: oldest server row id. */
+function deliveryMs(m: ChatMessage): number {
+  return Date.parse(m.deliveredAt ?? m.createdAt) || 0;
+}
+
+export function oldestServerCursor(
+  messages: readonly ChatMessage[],
+): string | null {
+  let best: ChatMessage | null = null;
+  for (const m of messages) {
+    if (!m.id || m.id.startsWith('local-')) continue;
+    if (
+      !best ||
+      deliveryMs(m) < deliveryMs(best) ||
+      (deliveryMs(m) === deliveryMs(best) && m.id < best.id)
+    ) {
+      best = m;
+    }
+  }
+  return best?.id ?? null;
 }
 
 export function buildChatCacheKey(userId: string, coupleId: string): string {
