@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import {
@@ -21,9 +21,9 @@ import { useThemeTokens } from '../../src/theme';
 /**
  * `/profile/mamai-settings` — 4-section layout (`spec.md` §2.3.6, ADR-0003, ADR-0005).
  *
- * 1. 麦麦沟通守护 (default-enabled via login/register terms; explanatory text only)
+ * 1. 麦麦沟通守护 (explicit opt-in toggle; login/register never enables it)
  * 2. 隐私与能力边界说明
- * 3. 语音语气隐式感知 (default-enabled via terms; never exposes emotion labels to partner)
+ * 3. 语音语气隐式感知 (explicit opt-in toggle, default off)
  * 4. 个人沟通偏好速览 (clear-all with inline confirm, per-item delete, link to 相处档案)
  */
 export default function MaMaiSettingsScreen() {
@@ -33,6 +33,10 @@ export default function MaMaiSettingsScreen() {
   const {
     guardStatus,
     guardNotice,
+    myGuardEnabled,
+    toggleMyGuard,
+    vocalEmotionEnabled,
+    toggleVocalEmotion,
     preferences,
     preferenceError,
     deletePreference,
@@ -97,16 +101,28 @@ export default function MaMaiSettingsScreen() {
                     },
                   ]}
                 >
-                  {isPaired ? statusLabel : '随条款默认开启'}
+                  {isPaired ? statusLabel : '配对后可开启'}
                 </Text>
               </View>
             </View>
           </View>
           <Text style={[styles.bodyText, { color: tokens.textSecondary }]}>
             {isPaired
-              ? '你在登录/注册时已默认同意《隐私保护与沟通守护条款》，系统会在双方均完成授权后提供情绪升温提醒与矛盾复盘，无需在此手动开关。'
-              : '你在登录/注册时已默认同意《隐私保护与沟通守护条款》，完成伴侣配对后将自动适用沟通守护，无需在此手动开关。'}
+              ? '沟通守护不会随登录开启。打开下面的开关即表示你单独授权；双方都开启后才生效，仅感知开启后的对话，绝不回溯历史。'
+              : '沟通守护不会随登录或配对自动开启。完成伴侣配对后，你和伴侣各自在这里单独打开，双方都开启后才生效。'}
           </Text>
+          {isPaired ? (
+            <View style={styles.cardHeader}>
+              <Text style={[styles.bodyText, { color: tokens.textPrimary }]}>
+                我的沟通守护授权
+              </Text>
+              <Switch
+                value={myGuardEnabled}
+                onValueChange={toggleMyGuard}
+                accessibilityLabel="我的沟通守护授权开关"
+              />
+            </View>
+          ) : null}
           {guardNotice ? (
             <View
               style={[
@@ -126,7 +142,7 @@ export default function MaMaiSettingsScreen() {
           <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>隐私与能力边界</Text>
           <View style={styles.bulletList}>
             <Text style={[styles.bodyText, { color: tokens.textSecondary }]}>
-              • 你已在登录/注册时阅读并同意《隐私保护与沟通守护条款》，沟通守护与语音语气隐式感知默认启用，无需手动开关。
+              • 登录/注册时同意的是条款本身，沟通守护与语音语气感知都不会随之开启，需你在这里单独打开；关闭后登录也不会重新开启。
             </Text>
             <Text style={[styles.bodyText, { color: tokens.textSecondary }]}>
               • 双方开启沟通守护后，每 5 轮授权对话轻度感知情绪升温或摩擦，结果仅私密推送给你及「矛盾复盘」；绝不回溯历史。
@@ -156,13 +172,23 @@ export default function MaMaiSettingsScreen() {
               ]}
             >
               <Text style={[styles.statusPillText, { color: tokens.textSecondary }]}>
-                随条款默认开启
+                {vocalEmotionEnabled ? '已开启' : '未开启'}
               </Text>
             </View>
           </View>
           <Text style={[styles.bodyText, { color: tokens.textSecondary }]}>
-            仅在麦麦对话与双边调解室发送语音时隐式参考声学语气，绝不向伴侣界面展示任何情绪标签，不影响语音转文字。
+            默认关闭。打开后仅在麦麦对话与双边调解室发送语音时隐式参考声学语气，绝不向伴侣界面展示任何情绪标签，不影响语音转文字。
           </Text>
+          <View style={styles.cardHeader}>
+            <Text style={[styles.bodyText, { color: tokens.textPrimary }]}>
+              语音语气感知
+            </Text>
+            <Switch
+              value={vocalEmotionEnabled}
+              onValueChange={toggleVocalEmotion}
+              accessibilityLabel="语音语气感知开关"
+            />
+          </View>
         </GlassSurface>
 
         {/* 4. 个人沟通偏好速览 */}
@@ -231,6 +257,7 @@ export default function MaMaiSettingsScreen() {
                   <View style={styles.prefContent}>
                     <Text style={[styles.prefTag, { color: tokens.textAccent }]}>
                       {PREFERENCE_CATEGORY_LABELS[item.category]}
+                      {item.source === 'auto' ? ' · 麦麦自动记住' : ''}
                     </Text>
                     <Text style={[styles.prefSummary, { color: tokens.textPrimary }]}>
                       {item.summary}

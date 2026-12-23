@@ -81,6 +81,11 @@ class RelationshipEvaluationsApiTests(unittest.TestCase):
         other_couple = self.pair(self.c, self.signup())
         self.insert_eval(other_couple, state='high_risk')
         self.insert_eval(couple_id, state='warning', expires=now() - 1)
+        # Without mutual guard consent nothing is exposed.
+        self.assertEqual(self.get('relationship-evaluations', self.a), [])
+        self.post('couples/consent', self.a, {'enabled': True})
+        self.assertEqual(self.get('relationship-evaluations', self.a), [])
+        self.post('couples/consent', self.b, {'enabled': True})
 
         items = self.get('relationship-evaluations', self.a)
         self.assertEqual([i['id'] for i in items], [newer, older])

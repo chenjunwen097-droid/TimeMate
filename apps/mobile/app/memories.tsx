@@ -30,7 +30,7 @@ export default function CommonMemoriesScreen() {
   const isLivePaired = Boolean(
     tier === 'paired' && process.env.EXPO_PUBLIC_API_BASE_URL?.trim(),
   );
-  const { items, stats, removeFromMemories } = useCommonMemories();
+  const { items, stats, removeFromMemories, removalError } = useCommonMemories();
 
   const [filter, setFilter] = useState<MemoryFilter>('all');
   const [confirmRemoveItem, setConfirmRemoveItem] = useState<MemoryItem | null>(null);
@@ -94,6 +94,7 @@ export default function CommonMemoriesScreen() {
         </ScrollView>
 
         {notice ? <Text style={[styles.notice, { color: tokens.textAccent }]}>{notice}</Text> : null}
+        {removalError ? <Text style={[styles.notice, { color: tokens.danger }]}>{removalError}</Text> : null}
 
         {visibleItems.length === 0 ? (
           <GlassSurface level="L1" contentStyle={styles.emptyCard}>
@@ -191,15 +192,19 @@ export default function CommonMemoriesScreen() {
                 compact
                 label="确认移除"
                 onPress={() => {
-                  if (confirmRemoveItem) {
-                    removeFromMemories(confirmRemoveItem);
-                    setNotice(
-                      isLivePaired
-                        ? '已从共同回忆中移除（原聊天消息未删除）'
-                        : '本机演示：已在本机隐藏这条回忆，不会同步给对方（原聊天消息未删除）',
-                    );
-                  }
+                  const item = confirmRemoveItem;
                   setConfirmRemoveItem(null);
+                  if (item) {
+                    void removeFromMemories(item).then((ok) => {
+                      if (ok) {
+                        setNotice(
+                          tier === 'guest'
+                            ? '本机演示：已在本机隐藏这条回忆，不会同步给对方（原聊天消息未删除）'
+                            : '已从你的共同回忆中移除（原聊天消息未删除，对方那边不受影响）',
+                        );
+                      }
+                    });
+                  }
                 }}
               />
             </View>

@@ -61,6 +61,13 @@ def auth(action,data,ip,after_commit):
                 raise HTTPException(409,'Refresh already in flight')
             run('delete from refresh_tokens where token_family_id=?',family)
             check(action=='logout',401)
+            # Detach this device's push registration in the same request:
+            # after logout the client has no valid token left to unbind
+            # with, and the old account must not keep pushing to this phone.
+            rid=data.get('registration_id')
+            if isinstance(rid,str) and 1<=len(rid)<=256:
+                run('delete from push_devices where registration_id=? and user_id=?',
+                    rid,row['user_id'])
             return {}
         run('update refresh_tokens set grace_until=? where id=?',t+15,tid)
         return issue(one('select * from users where id=?',row['user_id']),family,tid)

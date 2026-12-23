@@ -346,14 +346,17 @@ export default function RelationshipProfileScreen() {
                   <View style={[styles.tagChip, { borderColor: tokens.l1Border }]}>
                     <Text style={[styles.tagText, { color: tokens.textAccent }]}>
                       {PREFERENCE_CATEGORY_LABELS[item.category]}
+                      {item.source === 'auto' ? ' · 麦麦自动记住' : ''}
                     </Text>
                   </View>
                   <View style={styles.prefActions}>
-                    <GhostButton
-                      compact
-                      label="编辑"
-                      onPress={() => openEditEditor(item)}
-                    />
+                    {item.source !== 'auto' ? (
+                      <GhostButton
+                        compact
+                        label="编辑"
+                        onPress={() => openEditEditor(item)}
+                      />
+                    ) : null}
                     <GhostButton
                       compact
                       label="删除"

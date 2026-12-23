@@ -16,6 +16,7 @@ interface PreferencePayload {
   category: PreferenceCategory;
   summary: string;
   expires_at: number;
+  source?: 'manual' | 'auto';
 }
 
 function mapPreference(raw: PreferencePayload): PersonalPreference {
@@ -23,6 +24,7 @@ function mapPreference(raw: PreferencePayload): PersonalPreference {
   return {
     id: raw.id,
     category: raw.category,
+    source: raw.source ?? 'auto', // unknown source: never present as manual/editable
     summary: raw.summary,
     // The table stores only expires_at (= created + 60d TTL, incl. rows the
     // backend auto-extracts), so createdAt is derived from the TTL.
