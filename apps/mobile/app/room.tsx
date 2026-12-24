@@ -62,6 +62,7 @@ export default function ImmersiveRoomScreen() {
   const [paused, setPaused] = useState(false);
   const [atmoSheetOpen, setAtmoSheetOpen] = useState(false);
   const [darkroomOpen, setDarkroomOpen] = useState(false);
+  const [darkroomIntent, setDarkroomIntent] = useState<'camera' | null>(null);
   const [printListOpen, setPrintListOpen] = useState(false);
   const [activeSlotIndex, setActiveSlotIndex] = useState<number | null>(null);
   const [highlightSlotIndex, setHighlightSlotIndex] = useState<number | null>(null);
@@ -145,11 +146,16 @@ export default function ImmersiveRoomScreen() {
     };
   }, []);
 
-  const handleOpenDarkroom = useCallback(() => {
-    const decision = requestAccess('room_darkroom_print', '/room');
-    if (decision.outcome !== 'allow') return;
-    setDarkroomOpen(true);
-  }, [requestAccess]);
+  const handleOpenDarkroom = useCallback(
+    (intent?: 'camera') => {
+      const decision = requestAccess('room_darkroom_print', '/room');
+      if (decision.outcome !== 'allow') return;
+      setStationId('photowall');
+      setDarkroomIntent(intent ?? null);
+      setDarkroomOpen(true);
+    },
+    [requestAccess],
+  );
 
   const openMamai = useCallback(() => {
     const decision = requestAccess('mamai_chat', '/mamai');
@@ -159,7 +165,12 @@ export default function ImmersiveRoomScreen() {
   }, [requestAccess, router]);
 
   const handleNodeAction = useCallback(
-    (action: RoomActionKind, slotIndex?: number, nextStationId?: RoomStationId) => {
+    (
+      action: RoomActionKind,
+      slotIndex?: number,
+      nextStationId?: RoomStationId,
+      darkroomIntent?: 'camera',
+    ) => {
       // First tap from another station glides closer; the warm lamp answers
       // immediately wherever you stand. Tapping again on arrival triggers.
       if (nextStationId && nextStationId !== stationId) {
@@ -176,7 +187,7 @@ export default function ImmersiveRoomScreen() {
           );
           break;
         case 'open_darkroom':
-          handleOpenDarkroom();
+          handleOpenDarkroom(darkroomIntent);
           break;
         case 'flip_polaroid': {
           if (!slotIndex) break;
@@ -425,13 +436,6 @@ export default function ImmersiveRoomScreen() {
             >
               <Text style={styles.actionPillText}>书桌暖灯共鸣</Text>
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={handleOpenDarkroom}
-              style={styles.actionPill}
-            >
-              <Text style={styles.actionPillText}>暗房冲印</Text>
-            </Pressable>
           </View>
         ) : null}
 
@@ -456,7 +460,7 @@ export default function ImmersiveRoomScreen() {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              onPress={handleOpenDarkroom}
+              onPress={() => handleOpenDarkroom()}
               style={styles.actionPill}
             >
               <Text style={styles.actionPillText}>暗房冲印</Text>
@@ -507,20 +511,24 @@ export default function ImmersiveRoomScreen() {
       <DarkroomPrintSheet
         visible={darkroomOpen}
         prints={snapshot.prints}
-        onClose={() => setDarkroomOpen(false)}
-        onSubmit={async (input) => {
-          const res = await addDarkroomPrint(input);
-          if (res.status === 'added') {
-            showToast('已冲印上墙', res.print.slotIndex);
-          } else if (res.status === 'replaced') {
-            showToast('已替换上墙，原回忆未删', res.print.slotIndex);
-          }
-          return res;
+        initialIntent={darkroomIntent}
+        onClose={() => {
+          setDarkroomOpen(false);
+          setDarkroomIntent(null);
         }}
+        onSubmit={async (input) => addDarkroomPrint(input)}
         onRemoveSlot={async (slotIndex) => {
           const removed = await removeWallPrint(slotIndex);
           return removed !== null;
         }}
+        onSaveNote={async (slotIndex, note) => {
+          const decision = requestAccess('room_darkroom_print', '/room');
+          if (decision.outcome !== 'allow') return false;
+          return updatePrintNote(slotIndex, note);
+        }}
+        onComplete={(slotIndex, replaced) =>
+          showToast(replaced ? '挂好了，原回忆未删' : '挂好了', slotIndex)
+        }
       />
 
       <Modal

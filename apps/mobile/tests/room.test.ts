@@ -141,7 +141,7 @@ describe('room bridgeProtocol', () => {
     expect(resolveRoomNodeAction(['TM_Hit_02'])?.action).toBe('warm_lamp');
     expect(resolveRoomNodeAction(['TM_Hit_03'])?.action).toBe('cycle_atmosphere');
     expect(resolveRoomNodeAction(['TM_Hit_04'])?.action).toBe('open_mamai');
-    expect(resolveRoomNodeAction(['TM_Hit_05'])?.action).toBe('open_darkroom');
+    expect(resolveRoomNodeAction(['TM_Hit_05'])?.action).toBe('focus_station'); // desk darkroom entry removed (#24)
     expect(resolveRoomNodeAction(['TM_Hit_06'])).toMatchObject({
       action: 'focus_station',
       stationId: 'desk',
@@ -177,7 +177,7 @@ describe('room bridgeProtocol', () => {
   test('maps every spec §1.1 node prefix and polaroid slot 01..30 to room actions', () => {
     expect(resolveRoomNodeAction(['Hero_GooseneckLamp_Shade'])?.action).toBe('warm_lamp');
     expect(resolveRoomNodeAction(['Lamp_GlowingBulbCore'])?.action).toBe('warm_lamp');
-    expect(resolveRoomNodeAction(['Hero_FilmCanister_Body'])?.action).toBe('open_darkroom');
+    expect(resolveRoomNodeAction(['Hero_FilmCanister_Body'])?.action).toBe('focus_station'); // desk darkroom entry removed (#24)
     expect(resolveRoomNodeAction(['PolaroidPhoto_05_Front', 'PolaroidPhoto_05'])).toMatchObject({
       action: 'flip_polaroid',
       slotIndex: 5,
@@ -467,7 +467,7 @@ describe('room presentation config', () => {
       stationId: 'bookshelf',
     });
     expect(resolveRoomNodeAction(['TM_Hit_05'])).toMatchObject({
-      action: 'open_darkroom',
+      action: 'focus_station',
       stationId: 'desk',
     });
     expect(resolveRoomNodeAction(['PolaroidPhoto_07'])).toMatchObject({

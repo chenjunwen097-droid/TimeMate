@@ -34,6 +34,7 @@ import Svg, {
   FeColorMatrix,
   Filter,
   Image as SvgImage,
+  Polyline,
   RadialGradient,
   Stop,
 } from 'react-native-svg';
@@ -47,6 +48,15 @@ import {
   type FlashlightLayer,
 } from '../room/darkroomFlashlight';
 import { FILM_NEGATIVE_MATRIX } from '../room/filmNegative';
+import {
+  circlePickIndex,
+  circleStripCenters,
+  darkroomPanelRatio,
+  darkroomStepAfterSource,
+  type CirclePoint,
+  type DarkroomFlowStep,
+  type DarkroomSourceKind,
+} from '../room/darkroomFlow';
 import {
   POLAROID_NOTE_MAX_CHARS,
   ROOM_PHOTO_WALL_LIMIT,
@@ -308,19 +318,28 @@ function MemoryChoiceThumb({
 export interface DarkroomPrintSheetProps {
   visible: boolean;
   prints: readonly RoomPrintDto[];
+  /** Tapping the countertop camera opens straight at 现拍一张. */
+  initialIntent?: 'camera' | null;
   onClose: () => void;
   onSubmit: (
     input: Omit<PlanPhotoWallAddInput, 'authorId' | 'id'>,
   ) => Promise<AddDarkroomPrintResult>;
   onRemoveSlot: (slotIndex: number) => Promise<boolean>;
+  /** Save the back-of-photo note after hanging; false = honest failure. */
+  onSaveNote: (slotIndex: number, note: string) => Promise<boolean>;
+  /** Photo is on the wall and the flow finished (toast 挂好了). */
+  onComplete: (slotIndex: number, replaced: boolean) => void;
 }
 
 export function DarkroomPrintSheet({
   visible,
   prints,
+  initialIntent,
   onClose,
   onSubmit,
   onRemoveSlot,
+  onSaveNote,
+  onComplete,
 }: DarkroomPrintSheetProps) {
   const tokens = useThemeTokens();
   const themeMode = useThemeMode();
@@ -346,6 +365,22 @@ export function DarkroomPrintSheet({
     developing,
   } = session;
 
+  // Flow skeleton (#24 T3): source -> circle (memories only) -> preview
+  // -> hang -> note. Ritual steps slot in before hang in T4.
+  const [step, setStep] = useState<DarkroomFlowStep>('source');
+  const [sourceKind, setSourceKind] = useState<DarkroomSourceKind>('upload');
+  const [hungSlot, setHungSlot] = useState<number | null>(null);
+  const [hungReplaced, setHungReplaced] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
+  const [circlePoints, setCirclePoints] = useState<CirclePoint[]>([]);
+  const [circleStripWidth, setCircleStripWidth] = useState(0);
+  const hangProgress = useSharedValue(0);
+  const flipProgress = useSharedValue(0);
+  const sheetHeight = useSharedValue(windowHeight * 0.58);
+  const wasVisibleRef = useRef(false);
+  const completedRef = useRef(false);
+  const hungReplacedRef = useRef(false);
+
   // Flashlight preview stage: aperture progress (0 = dark negative,
   // 1 = fully lit) plus the finger center inside the film frame.
   const aperture = useSharedValue(0);
@@ -368,7 +403,24 @@ export function DarkroomPrintSheet({
     setPreviewImageFailed(false);
   };
 
+  const finishFlow = useCallback(
+    (slotIndex: number) => {
+      if (!completedRef.current) {
+        completedRef.current = true;
+        onComplete(slotIndex, hungReplacedRef.current);
+      }
+      onClose();
+    },
+    [onComplete, onClose],
+  );
+
   const handleClose = () => {
+    // Closing after the photo is hung still counts as done: the wall
+    // already has it, only the note step is skipped.
+    if (hungSlot !== null) {
+      finishFlow(hungSlot);
+      return;
+    }
     dispatch({ type: 'close' });
     setFullWallChoice(null);
     resetPreview();
@@ -377,9 +429,27 @@ export function DarkroomPrintSheet({
   };
 
   useEffect(() => {
+    if (visible && !wasVisibleRef.current) {
+      completedRef.current = false;
+      setStep('source');
+      setHungSlot(null);
+      circlePointsRef.current = [];
+      setCirclePoints([]);
+      if (initialIntent === 'camera') {
+        setSourceKind('camera');
+        dispatch({ type: 'switchTab', sourceType: 'upload' });
+      } else {
+        setSourceKind('upload');
+      }
+    }
+    wasVisibleRef.current = visible;
     if (!visible) {
       dispatch({ type: 'close' });
       setFullWallChoice(null);
+      setStep('source');
+      setHungSlot(null);
+      circlePointsRef.current = [];
+      setCirclePoints([]);
       // Thumbnail failure is per-open, never permanent: a transient
       // network/expiry failure must not disable the row forever.
       setThumbFailed({});
@@ -389,8 +459,53 @@ export function DarkroomPrintSheet({
       setPreviewSkipped(false);
       setPreviewImageFailed(false);
       developOpacity.value = 0;
+      hangProgress.value = 0;
+      flipProgress.value = 0;
+      sheetHeight.value = windowHeight * 0.58;
     }
-  }, [visible, aperture, developOpacity]);
+  }, [visible, initialIntent, aperture, developOpacity, hangProgress, flipProgress, sheetHeight, windowHeight]);
+
+  // Panel height follows the step with a spring: half height, rising
+  // to 80% for circle/preview, dropping back for hang/note so the rope
+  // stays in frame. The Modal itself blocks 3D drags while open.
+  useEffect(() => {
+    if (!visible) return;
+    sheetHeight.value = withSpring(windowHeight * darkroomPanelRatio(step), {
+      damping: 26,
+      stiffness: 220,
+    });
+  }, [visible, step, windowHeight, sheetHeight]);
+  const sheetHeightStyle = useAnimatedStyle<ViewStyle>(() => ({
+    height: sheetHeight.value,
+  }));
+
+  // Hang step: photo flies up and settles with a spring, then the note
+  // step flips it over. Tapping 继续 skips the wait, never the landing.
+  useEffect(() => {
+    if (step !== 'hang' || !visible) return;
+    hangProgress.value = 0;
+    hangProgress.value = withSpring(1, { damping: 13, stiffness: 160 });
+    const timer = setTimeout(() => setStep('note'), 1600);
+    return () => clearTimeout(timer);
+  }, [step, visible, hangProgress]);
+  useEffect(() => {
+    if (step !== 'note') return;
+    flipProgress.value = 0;
+    flipProgress.value = withSpring(1, { damping: 18, stiffness: 180 });
+  }, [step, flipProgress]);
+  const hangCardStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: interpolate(hangProgress.value, [0, 0.25, 1], [0, 1, 1], Extrapolation.CLAMP),
+    transform: [
+      { translateY: interpolate(hangProgress.value, [0, 1], [90, 0], Extrapolation.CLAMP) },
+      { rotate: `${interpolate(hangProgress.value, [0, 1], [-5, 1.5], Extrapolation.CLAMP)}deg` },
+    ],
+  }));
+  const flipCardStyle = useAnimatedStyle<ViewStyle>(() => ({
+    transform: [
+      { perspective: 800 },
+      { rotateY: `${interpolate(flipProgress.value, [0, 1], [88, 0], Extrapolation.CLAMP)}deg` },
+    ],
+  }));
 
   // Hold, then drag to light the negative; release shrinks the
   // aperture out and the frame is a negative again. The pan only
@@ -450,6 +565,63 @@ export function DarkroomPrintSheet({
     () => darkroomMemoryChoices(memoryItems, prints),
     [memoryItems, prints],
   );
+  const memoryChoicesRef = useRef(memoryChoices);
+  memoryChoicesRef.current = memoryChoices;
+  const circleStripWidthRef = useRef(0);
+  circleStripWidthRef.current = circleStripWidth;
+  const resetPreviewRef = useRef(resetPreview);
+  resetPreviewRef.current = resetPreview;
+  const thumbFailedRef = useRef(thumbFailed);
+  thumbFailedRef.current = thumbFailed;
+
+  // Red-pen circle over the memory strip: draw a loop, release picks
+  // the circled memory and moves on. Tapping a thumb also picks it.
+  const circlePointsRef = useRef<CirclePoint[]>([]);
+  const handleCirclePoint = useCallback((x: number, y: number, done: boolean) => {
+    if (!done) {
+      circlePointsRef.current = [...circlePointsRef.current, { x, y }];
+      setCirclePoints(circlePointsRef.current);
+      return;
+    }
+    const loop = circlePointsRef.current;
+    circlePointsRef.current = [];
+    setCirclePoints([]);
+    const choices = memoryChoicesRef.current;
+    const picked = circlePickIndex(
+      loop,
+      circleStripCenters(circleStripWidthRef.current, choices.length),
+    );
+    const choice = picked !== null ? choices[picked] : undefined;
+    if (choice && !choice.alreadyOnWall && !thumbFailedRef.current[choice.sourceId]) {
+      dispatch({
+        type: 'selectMemory',
+        sourceId: choice.sourceId,
+        photoUrl: choice.photoUrl,
+        suggestedNote: choice.body,
+      });
+      resetPreviewRef.current();
+      setStep('preview');
+      return;
+    }
+    dispatch({
+      type: 'setError',
+      message: choice?.alreadyOnWall
+        ? '这张已经在照片墙上了，圈一张别的吧'
+        : '没圈中，再画一次，或者跳过圈选',
+    });
+  }, []);
+  const circleGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .minDistance(4)
+        .onStart((e) => runOnJS(handleCirclePoint)(e.x, e.y, false))
+        .onUpdate((e) => runOnJS(handleCirclePoint)(e.x, e.y, false))
+        .onFinalize((e, success) => {
+          if (success) runOnJS(handleCirclePoint)(e.x, e.y, true);
+        }),
+    [handleCirclePoint],
+  );
+
 
   if (!visible) return null;
 
@@ -472,9 +644,56 @@ export function DarkroomPrintSheet({
           height: asset.height || 1200,
         });
         resetPreview();
+        setStep(darkroomStepAfterSource('upload'));
       }
     } catch {
       dispatch({ type: 'setError', message: '暂时无法打开相册，请检查相册权限后重试' });
+    }
+  };
+
+  const handleTakePhoto = async () => {
+    dispatch({ type: 'setError', message: null });
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        dispatch({ type: 'setError', message: '需要相机权限才能现拍一张，可以在系统设置里打开' });
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.72,
+      });
+      if (!res.canceled && res.assets[0]) {
+        const asset = res.assets[0];
+        dispatch({
+          type: 'selectUpload',
+          photoUrl: asset.uri,
+          width: asset.width || 1600,
+          height: asset.height || 1200,
+        });
+        resetPreview();
+        setStep(darkroomStepAfterSource('camera'));
+      }
+    } catch {
+      dispatch({ type: 'setError', message: '相机暂时打不开，请稍后再试' });
+    }
+  };
+
+  const handleSaveNote = async () => {
+    if (hungSlot === null || savingNote) return;
+    const generation = sessionRef.current.commitGeneration;
+    setSavingNote(true);
+    try {
+      const ok = await onSaveNote(hungSlot, note);
+      // Closed/reopened while saving: never finish the new session.
+      if (sessionRef.current.commitGeneration !== generation) return;
+      if (ok) {
+        finishFlow(hungSlot);
+      } else {
+        dispatch({ type: 'setError', message: '手记没保存成功，照片已经挂好了，可以再试一次' });
+      }
+    } finally {
+      setSavingNote(false);
     }
   };
 
@@ -484,9 +703,9 @@ export function DarkroomPrintSheet({
       dispatch({
         type: 'setError',
         message:
-          sourceType === 'upload'
-            ? '请先从手机相册选择一张照片'
-            : '请先选择一条带照片的共同回忆',
+          sourceType === 'memory'
+            ? '请先选择一条带照片的共同回忆'
+            : '请先选一张照片',
       });
       return;
     }
@@ -507,7 +726,9 @@ export function DarkroomPrintSheet({
         photoUrl,
         width: rawDims.width,
         height: rawDims.height,
-        note,
+        // Note is written after hanging (note step); a memory's body
+        // is only a suggestion there, never submitted unseen.
+        note: '',
         replaceSlotIndex,
       });
       if (sessionRef.current.commitGeneration !== generation) return;
@@ -522,7 +743,11 @@ export function DarkroomPrintSheet({
         return;
       }
       setFullWallChoice(null);
-      handleClose();
+      setHungSlot(result.print.slotIndex);
+      setHungReplaced(result.status === 'replaced');
+      hungReplacedRef.current = result.status === 'replaced';
+      Vibration.vibrate(10);
+      setStep('hang');
     } catch (err) {
       if (sessionRef.current.commitGeneration !== generation) return;
       dispatch({
@@ -543,11 +768,13 @@ export function DarkroomPrintSheet({
         onPress={handleClose}
       >
         <Pressable style={styles.sheetWrap} onPress={() => {}}>
+          <AnimatedStageView style={sheetHeightStyle}>
           <GlassSurface
             level="L2"
             opaque
+            hasExplicitHeight
             borderRadius={24}
-            style={{ maxHeight: Math.round(windowHeight * 0.92) }}
+            style={styles.sheetSurface}
             contentStyle={styles.content}
           >
             <KeyboardAwareScrollView
@@ -625,21 +852,26 @@ export function DarkroomPrintSheet({
                   onPress={() => setFullWallChoice(null)}
                 />
               </View>
-            ) : (
+            ) : step === 'source' ? (
               <>
                 <View style={styles.tabRow}>
                   {(
                     [
+                      ['camera', '现拍一张'],
                       ['upload', '手机相册'],
                       ['memory', '共同回忆'],
                     ] as const
                   ).map(([key, label]) => {
-                    const active = sourceType === key;
+                    const active = sourceKind === key;
                     return (
                       <Pressable
                         key={key}
                         onPress={() => {
-                          dispatch({ type: 'switchTab', sourceType: key });
+                          setSourceKind(key);
+                          dispatch({
+                            type: 'switchTab',
+                            sourceType: key === 'memory' ? 'memory' : 'upload',
+                          });
                           resetPreview();
                           if (key === 'memory') {
                             // Signed URLs expire in ~120s; refresh before
@@ -674,7 +906,21 @@ export function DarkroomPrintSheet({
                   })}
                 </View>
 
-                {sourceType === 'upload' ? (
+                {sourceKind === 'camera' ? (
+                  <Pressable
+                    onPress={handleTakePhoto}
+                    style={[styles.pickerBox, { borderColor: tokens.l1Border }]}
+                  >
+                    <Text style={[styles.pickerTitle, { color: tokens.textPrimary }]}>
+                      现拍一张
+                    </Text>
+                    <Text style={[styles.pickerHint, { color: tokens.textSecondary }]}>
+                      拍完直接进暗房冲印，挂到你们共享的照片墙上
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {sourceKind === 'upload' ? (
                   <Pressable
                     onPress={handlePickPhoto}
                     style={[styles.pickerBox, { borderColor: tokens.l1Border }]}
@@ -688,7 +934,7 @@ export function DarkroomPrintSheet({
                   </Pressable>
                 ) : null}
 
-                {sourceType === 'memory' ? (
+                {sourceKind === 'memory' ? (
                   <ScrollView style={styles.sourceList} contentContainerStyle={styles.sourceInner}>
                     {memoryChoices.length === 0 ? (
                       <Text style={[styles.emptyText, { color: tokens.textSecondary }]}>
@@ -710,6 +956,9 @@ export function DarkroomPrintSheet({
                                 suggestedNote: choice.body,
                               });
                               resetPreview();
+                              circlePointsRef.current = [];
+      setCirclePoints([]);
+                              setStep(darkroomStepAfterSource('memory'));
                             }}
                             style={[
                               styles.choiceRow,
@@ -772,6 +1021,100 @@ export function DarkroomPrintSheet({
                   </ScrollView>
                 ) : null}
 
+                {errorHint ? (
+                  <Text style={[styles.errorHint, { color: tokens.textAccent }]}>{errorHint}</Text>
+                ) : null}
+                <View style={styles.actions}>
+                  <SecondaryButton flex label="取消" onPress={handleClose} />
+                </View>
+              </>
+            ) : step === 'circle' ? (
+              <>
+                <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>
+                  照片排成一排，圈出想冲的
+                </Text>
+                <GestureDetector gesture={circleGesture}>
+                  <View
+                    accessibilityLabel="红笔圈选，用手指画圈圈出一张回忆"
+                    style={styles.circleStrip}
+                    onLayout={(e) => setCircleStripWidth(e.nativeEvent.layout.width)}
+                  >
+                    {memoryChoices.map((choice) => (
+                      <Pressable
+                        key={choice.sourceId}
+                        disabled={choice.alreadyOnWall || Boolean(thumbFailed[choice.sourceId])}
+                        accessibilityRole="button"
+                        accessibilityLabel={`冲这张：${choice.body || '带照片的共同回忆'}`}
+                        onPress={() => {
+                          dispatch({
+                            type: 'selectMemory',
+                            sourceId: choice.sourceId,
+                            photoUrl: choice.photoUrl,
+                            suggestedNote: choice.body,
+                          });
+                          resetPreview();
+                          circlePointsRef.current = [];
+      setCirclePoints([]);
+                          setStep('preview');
+                        }}
+                        style={[
+                          styles.circleCell,
+                          {
+                            opacity:
+                              choice.alreadyOnWall || thumbFailed[choice.sourceId] ? 0.4 : 1,
+                          },
+                        ]}
+                      >
+                        <Image
+                          source={{ uri: choice.photoUrl }}
+                          style={styles.circleThumb}
+                          resizeMode="cover"
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.circleCaption, { color: tokens.textSecondary }]}
+                        >
+                          {choice.alreadyOnWall
+                            ? '已在墙上'
+                            : thumbFailed[choice.sourceId]
+                              ? '照片暂时读不到'
+                              : choice.body || '共同回忆'}
+                        </Text>
+                      </Pressable>
+                    ))}
+                    {circlePoints.length > 1 ? (
+                      <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+                        <Polyline
+                          points={circlePoints.map((pt) => `${pt.x},${pt.y}`).join(' ')}
+                          fill="none"
+                          stroke="#E5484D"
+                          strokeWidth={3}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </Svg>
+                    ) : null}
+                  </View>
+                </GestureDetector>
+                {errorHint ? (
+                  <Text style={[styles.errorHint, { color: tokens.textAccent }]}>{errorHint}</Text>
+                ) : null}
+                <View style={styles.actions}>
+                  <SecondaryButton flex label="换一张" onPress={() => setStep('source')} />
+                  <PrimaryButton
+                    flex
+                    label="跳过圈选"
+                    onPress={() => {
+                      circlePointsRef.current = [];
+      setCirclePoints([]);
+                      dispatch({ type: 'setError', message: null });
+                      setStep('preview');
+                    }}
+                  />
+                </View>
+              </>
+            ) : step === 'preview' ? (
+              <>
                 {photoUrl && previewSkipped ? (
                   <View style={styles.skippedRow}>
                     {previewImageFailed ? (
@@ -787,7 +1130,7 @@ export function DarkroomPrintSheet({
                       />
                     )}
                     <Text style={[styles.skippedText, { color: tokens.textSecondary }]}>
-                      已跳过预览，写好手记就可以冲印了
+                      已跳过预览，可以冲印了
                     </Text>
                     <Pressable
                       accessibilityRole="button"
@@ -901,23 +1244,6 @@ export function DarkroomPrintSheet({
                   </View>
                 ) : null}
 
-                <View style={styles.noteWrap}>
-                  <TextInput
-                    value={note}
-                    onChangeText={(text) => dispatch({ type: 'setNote', note: text })}
-                    maxLength={POLAROID_NOTE_MAX_CHARS}
-                    placeholder="拍立得背面手记（选填，最多 120 字）"
-                    placeholderTextColor={tokens.textSecondary}
-                    style={[
-                      styles.noteInput,
-                      { borderColor: tokens.l1Border, color: tokens.textPrimary },
-                    ]}
-                  />
-                  <Text style={[styles.charCount, { color: tokens.textSecondary }]}>
-                    {note.length}/{POLAROID_NOTE_MAX_CHARS}
-                  </Text>
-                </View>
-
                 {errorHint ? (
                   <Text style={[styles.errorHint, { color: tokens.textAccent }]}>{errorHint}</Text>
                 ) : null}
@@ -929,17 +1255,83 @@ export function DarkroomPrintSheet({
                 ) : null}
 
                 <View style={styles.actions}>
-                  <SecondaryButton flex label="取消" onPress={handleClose} />
+                  <SecondaryButton flex label="换一张" onPress={() => setStep('source')} />
                   <PrimaryButton
                     flex
-                    label={developing ? '显影中…' : '冲印上墙'}
+                    label={developing ? '显影中…' : '冲印并挂上墙'}
                     onPress={() => void handleCommit()}
+                  />
+                </View>
+              </>
+            ) : step === 'hang' ? (
+              <>
+                <View style={styles.hangStage}>
+                  <View style={styles.hangRope} />
+                  <AnimatedStageView style={[styles.hangCard, hangCardStyle]}>
+                    <View style={styles.hangClip} />
+                    {photoUrl ? (
+                      <Image
+                        source={{ uri: photoUrl }}
+                        style={styles.hangPhoto}
+                        resizeMode="cover"
+                      />
+                    ) : null}
+                    <View style={styles.hangCardFoot} />
+                  </AnimatedStageView>
+                </View>
+                <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>
+                  {hungSlot !== null
+                    ? `夹挂到第 ${hungSlot} 个位置 · 照片墙 ${prints.length}/${ROOM_PHOTO_WALL_LIMIT}`
+                    : '正在夹挂…'}
+                </Text>
+                <View style={styles.actions}>
+                  <PrimaryButton flex label="继续" onPress={() => setStep('note')} />
+                </View>
+              </>
+            ) : (
+              <>
+                <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>
+                  翻背面写手记
+                </Text>
+                <AnimatedStageView style={[styles.noteCard, flipCardStyle]}>
+                  <View style={styles.noteWrap}>
+                    <TextInput
+                      value={note}
+                      onChangeText={(text) => dispatch({ type: 'setNote', note: text })}
+                      maxLength={POLAROID_NOTE_MAX_CHARS}
+                      multiline
+                      placeholder="在照片背面写点什么（选填，最多 120 字）"
+                      placeholderTextColor={tokens.textSecondary}
+                      style={[
+                        styles.noteInput,
+                        { borderColor: tokens.l1Border, color: tokens.textPrimary },
+                      ]}
+                    />
+                    <Text style={[styles.charCount, { color: tokens.textSecondary }]}>
+                      {note.length}/{POLAROID_NOTE_MAX_CHARS}
+                    </Text>
+                  </View>
+                </AnimatedStageView>
+                {errorHint ? (
+                  <Text style={[styles.errorHint, { color: tokens.textAccent }]}>{errorHint}</Text>
+                ) : null}
+                <View style={styles.actions}>
+                  <SecondaryButton
+                    flex
+                    label="跳过"
+                    onPress={() => hungSlot !== null && finishFlow(hungSlot)}
+                  />
+                  <PrimaryButton
+                    flex
+                    label={savingNote ? '保存中…' : '保存手记'}
+                    onPress={() => void handleSaveNote()}
                   />
                 </View>
               </>
             )}
             </KeyboardAwareScrollView>
           </GlassSurface>
+          </AnimatedStageView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -950,11 +1342,14 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(10,6,3,0.62)',
+    backgroundColor: 'rgba(10,6,3,0.30)',
     paddingHorizontal: 12,
   },
   sheetWrap: {
     width: '100%',
+  },
+  sheetSurface: {
+    height: '100%',
   },
   content: {
     padding: 18,
@@ -1193,6 +1588,77 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     gap: 10,
+  },
+  stepHint: {
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  circleStrip: {
+    height: 132,
+    flexDirection: 'row',
+    gap: 10,
+    borderRadius: 14,
+    padding: 10,
+    backgroundColor: 'rgba(23, 16, 11, 0.55)',
+  },
+  circleCell: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 6,
+  },
+  circleThumb: {
+    width: '100%',
+    height: 84,
+    borderRadius: 8,
+  },
+  circleCaption: {
+    fontSize: 11,
+    maxWidth: '100%',
+  },
+  hangStage: {
+    alignItems: 'center',
+    paddingTop: 6,
+    minHeight: 230,
+  },
+  hangRope: {
+    width: '86%',
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(243, 211, 156, 0.55)',
+  },
+  hangCard: {
+    marginTop: -4,
+    width: 168,
+    borderRadius: 8,
+    backgroundColor: '#FFF9EE',
+    padding: 8,
+    alignItems: 'center',
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  hangClip: {
+    width: 22,
+    height: 12,
+    borderRadius: 3,
+    backgroundColor: '#C89B5A',
+    marginBottom: 6,
+  },
+  hangPhoto: {
+    width: '100%',
+    height: 150,
+    borderRadius: 4,
+  },
+  hangCardFoot: {
+    height: 22,
+  },
+  noteCard: {
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 249, 238, 0.06)',
+    padding: 12,
   },
   fullBox: {
     gap: 10,
