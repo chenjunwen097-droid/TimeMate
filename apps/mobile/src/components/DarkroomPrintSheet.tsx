@@ -12,7 +12,6 @@ import {
   type ViewStyle,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -22,20 +21,28 @@ import Animated, {
   useSharedValue,
   withSpring,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
-import { Flashlight, Sun } from 'lucide-react-native';
+import { Flashlight } from 'lucide-react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, FeColorMatrix, Filter, Image as SvgImage } from 'react-native-svg';
+import Svg, {
+  Circle,
+  Defs,
+  FeColorMatrix,
+  Filter,
+  Image as SvgImage,
+  RadialGradient,
+  Stop,
+} from 'react-native-svg';
 
 import {
-  DARKROOM_SNAP_LIFT_Y,
-  DARKROOM_TOGGLE_LIFT_Y,
-  clampDarkroomLiftY,
-  darkroomRevealForLift,
-  isHeldToWarmLight,
-  shouldSnapToWarmLight,
-} from '../room/darkroomReveal';
+  FLASHLIGHT_RADIUS,
+  clampFlashlightCenter,
+  flashlightHaloColors,
+  flashlightLayers,
+  type FlashlightLayer,
+} from '../room/darkroomFlashlight';
 import { FILM_NEGATIVE_MATRIX } from '../room/filmNegative';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -50,7 +57,7 @@ import {
 } from '../state/darkroomSession';
 import { useCommonMemories, useStatusCards } from '../providers';
 import type { AddDarkroomPrintResult } from '../providers/RoomProvider';
-import { useThemeTokens } from '../theme';
+import { useThemeMode, useThemeTokens } from '../theme';
 import { PrimaryButton, SecondaryButton } from './Buttons';
 import { GlassSurface } from './GlassSurface';
 
@@ -89,6 +96,134 @@ function FilmNegativePhoto({ uri }: { uri: string }) {
         filter="url(#filmNegative)"
       />
     </Svg>
+  );
+}
+
+const FLASHLIGHT_LAYERS = flashlightLayers();
+
+/**
+ * One circular clip of the positive photo. The circle follows the
+ * finger; the photo inside counter-translates so it stays registered
+ * with the negative underneath (exact at full aperture). Stacking the
+ * layers outermost-first feathers the edge with no hard circle line.
+ */
+function FlashlightLayerView({
+  layer,
+  uri,
+  frameWidth,
+  frameHeight,
+  centerX,
+  centerY,
+  aperture,
+}: {
+  layer: FlashlightLayer;
+  uri: string;
+  frameWidth: number;
+  frameHeight: number;
+  centerX: SharedValue<number>;
+  centerY: SharedValue<number>;
+  aperture: SharedValue<number>;
+}) {
+  const { radius, opacity } = layer;
+  const circleStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: aperture.value * opacity,
+    transform: [
+      { translateX: centerX.value },
+      { translateY: centerY.value },
+      { scale: interpolate(aperture.value, [0, 1], [0.55, 1]) },
+    ],
+  }));
+  const photoStyle = useAnimatedStyle<ViewStyle>(() => ({
+    transform: [
+      { translateX: frameWidth / 2 - centerX.value },
+      { translateY: frameHeight / 2 - centerY.value },
+    ],
+  }));
+  return (
+    <AnimatedStageView
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          left: -radius,
+          top: -radius,
+          width: radius * 2,
+          height: radius * 2,
+          borderRadius: radius,
+          overflow: 'hidden',
+        },
+        circleStyle,
+      ]}
+    >
+      <AnimatedStageView
+        style={[
+          {
+            position: 'absolute',
+            left: radius - frameWidth / 2,
+            top: radius - frameHeight / 2,
+            width: frameWidth,
+            height: frameHeight,
+          },
+          photoStyle,
+        ]}
+      >
+        <Image source={{ uri }} style={styles.frameImage} resizeMode="cover" />
+      </AnimatedStageView>
+    </AnimatedStageView>
+  );
+}
+
+/** Warm halo ring around the aperture, following the finger. */
+function FlashlightHalo({
+  colors,
+  centerX,
+  centerY,
+  aperture,
+}: {
+  colors: ReturnType<typeof flashlightHaloColors>;
+  centerX: SharedValue<number>;
+  centerY: SharedValue<number>;
+  aperture: SharedValue<number>;
+}) {
+  const haloStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: aperture.value,
+    transform: [
+      { translateX: centerX.value },
+      { translateY: centerY.value },
+      { scale: interpolate(aperture.value, [0, 1], [0.55, 1]) },
+    ],
+  }));
+  const size = FLASHLIGHT_RADIUS * 2;
+  return (
+    <AnimatedStageView
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          left: -FLASHLIGHT_RADIUS,
+          top: -FLASHLIGHT_RADIUS,
+          width: size,
+          height: size,
+        },
+        haloStyle,
+      ]}
+    >
+      <Svg width={size} height={size}>
+        <Defs>
+          <RadialGradient id="flashlightHalo" cx="50%" cy="50%" r="50%">
+            <Stop offset="0%" stopColor={colors[0].color} stopOpacity={colors[0].opacity} />
+            <Stop offset="55%" stopColor={colors[1].color} stopOpacity={colors[1].opacity} />
+            <Stop offset="100%" stopColor={colors[2].color} stopOpacity={colors[2].opacity} />
+          </RadialGradient>
+        </Defs>
+        <Circle
+          cx={FLASHLIGHT_RADIUS}
+          cy={FLASHLIGHT_RADIUS}
+          r={FLASHLIGHT_RADIUS}
+          fill="url(#flashlightHalo)"
+        />
+      </Svg>
+    </AnimatedStageView>
   );
 }
 
@@ -171,6 +306,7 @@ export function DarkroomPrintSheet({
   onRemoveSlot,
 }: DarkroomPrintSheetProps) {
   const tokens = useThemeTokens();
+  const themeMode = useThemeMode();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { items: memoryItems } = useCommonMemories();
@@ -191,28 +327,31 @@ export function DarkroomPrintSheet({
     errorHint,
     statusMessage,
     developing,
-    heldToLight,
   } = session;
 
-  // Negative lift-to-warm-light stage: one reveal progress drives the
-  // negative/positive crossfade, frame lift and lamp halo together.
-  const reveal = useSharedValue(0);
-  const liftY = useSharedValue(0);
+  // Flashlight preview stage: aperture progress (0 = dark negative,
+  // 1 = fully lit) plus the finger center inside the film frame.
+  const aperture = useSharedValue(0);
+  const centerX = useSharedValue(0);
+  const centerY = useSharedValue(0);
+  const frameWidthSv = useSharedValue(0);
+  const frameHeightSv = useSharedValue(0);
+  const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
+  const [lit, setLit] = useState(false);
+  const [previewSkipped, setPreviewSkipped] = useState(false);
   const developOpacity = useSharedValue(0);
 
-  const resetFrameLight = () => {
-    reveal.value = withTiming(0, { duration: 180 });
-    liftY.value = withSpring(0, { damping: 18, stiffness: 180 });
+  // New photo / new tab / close: light out, preview offered again.
+  const resetPreview = () => {
+    aperture.value = 0;
+    setLit(false);
+    setPreviewSkipped(false);
   };
 
-  // Closing is a true cancel: the whole draft resets and any in-flight
-  // commit generation is invalidated, so a late callback can neither
-  // submit nor close a freshly reopened sheet.
   const handleClose = () => {
     dispatch({ type: 'close' });
     setFullWallChoice(null);
-    reveal.value = 0;
-    liftY.value = 0;
+    resetPreview();
     developOpacity.value = 0;
     onClose();
   };
@@ -225,65 +364,58 @@ export function DarkroomPrintSheet({
       // network/expiry failure must not disable the row forever.
       setThumbFailed({});
       resignAttemptedRef.current.clear();
-      reveal.value = 0;
-      liftY.value = 0;
+      aperture.value = 0;
+      setLit(false);
+      setPreviewSkipped(false);
       developOpacity.value = 0;
     }
-  }, [visible, reveal, liftY, developOpacity]);
+  }, [visible, aperture, developOpacity]);
 
-  const liftGesture = useMemo(
+  // Press and drag to light the negative; release shrinks the
+  // aperture out and the frame is a negative again.
+  const flashlightGesture = useMemo(
     () =>
       Gesture.Pan()
+        .minDistance(0)
+        .onBegin((e) => {
+          const center = clampFlashlightCenter(
+            e.x,
+            e.y,
+            frameWidthSv.value,
+            frameHeightSv.value,
+          );
+          centerX.value = center.x;
+          centerY.value = center.y;
+          aperture.value = withSpring(1, { damping: 22, stiffness: 300 });
+          runOnJS(setLit)(true);
+        })
         .onUpdate((e) => {
-          const clampedUp = clampDarkroomLiftY(e.translationY);
-          liftY.value = clampedUp;
-          const progress = darkroomRevealForLift(clampedUp);
-          reveal.value = progress;
-          runOnJS(dispatch)({ type: 'setHeldToLight', held: isHeldToWarmLight(progress) });
+          const center = clampFlashlightCenter(
+            e.x,
+            e.y,
+            frameWidthSv.value,
+            frameHeightSv.value,
+          );
+          centerX.value = center.x;
+          centerY.value = center.y;
         })
         .onEnd(() => {
-          if (shouldSnapToWarmLight(reveal.value)) {
-            reveal.value = withTiming(1, { duration: 220 });
-            liftY.value = withSpring(DARKROOM_SNAP_LIFT_Y, { damping: 16, stiffness: 160 });
-            runOnJS(dispatch)({ type: 'setHeldToLight', held: true });
-          } else {
-            reveal.value = withTiming(0, { duration: 220 });
-            liftY.value = withSpring(0, { damping: 16, stiffness: 180 });
-            runOnJS(dispatch)({ type: 'setHeldToLight', held: false });
-          }
+          aperture.value = withTiming(0, {
+            duration: 240,
+            easing: Easing.out(Easing.cubic),
+          });
+          runOnJS(setLit)(false);
+        })
+        .onFinalize(() => {
+          aperture.value = withTiming(0, {
+            duration: 240,
+            easing: Easing.out(Easing.cubic),
+          });
+          runOnJS(setLit)(false);
         }),
-    [liftY, reveal],
+    [aperture, centerX, centerY, frameWidthSv, frameHeightSv],
   );
 
-  const toggleHoldToLight = () => {
-    const next = !heldToLight;
-    dispatch({ type: 'setHeldToLight', held: next });
-    reveal.value = withTiming(next ? 1 : 0, {
-      duration: 360,
-      easing: Easing.out(Easing.cubic),
-    });
-    liftY.value = withSpring(next ? DARKROOM_TOGGLE_LIFT_Y : 0, {
-      damping: 18,
-      stiffness: 170,
-    });
-  };
-
-  const liftedFrameStyle = useAnimatedStyle<ViewStyle>(() => ({
-    transform: [
-      { translateY: liftY.value },
-      { scale: interpolate(reveal.value, [0, 1], [0.96, 1.03]) },
-    ],
-  }));
-  const positiveLayerStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: reveal.value,
-  }));
-  const negativeLayerStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: interpolate(reveal.value, [0, 1], [1, 0]),
-  }));
-  const lightHaloStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: interpolate(reveal.value, [0, 1], [0.22, 0.88]),
-    transform: [{ scale: interpolate(reveal.value, [0, 1], [0.85, 1.18]) }],
-  }));
   // Safelight red only while developing; at rest the negative is clean.
   const safelightStyle = useAnimatedStyle<ViewStyle>(() => ({
     opacity: interpolate(developOpacity.value, [0, 0.5, 1], [0, 0.45, 0]),
@@ -317,7 +449,7 @@ export function DarkroomPrintSheet({
           width: asset.width || 1600,
           height: asset.height || 1200,
         });
-        resetFrameLight();
+        resetPreview();
       }
     } catch {
       dispatch({ type: 'setError', message: '暂时无法打开相册，请检查相册权限后重试' });
@@ -486,7 +618,7 @@ export function DarkroomPrintSheet({
                         key={key}
                         onPress={() => {
                           dispatch({ type: 'switchTab', sourceType: key });
-                          resetFrameLight();
+                          resetPreview();
                           if (key === 'memory') {
                             // Signed URLs expire in ~120s; refresh before
                             // the list renders with stale links. Clear
@@ -555,7 +687,7 @@ export function DarkroomPrintSheet({
                                 photoUrl: choice.photoUrl,
                                 suggestedNote: choice.body,
                               });
-                              resetFrameLight();
+                              resetPreview();
                             }}
                             style={[
                               styles.choiceRow,
@@ -618,41 +750,79 @@ export function DarkroomPrintSheet({
                   </ScrollView>
                 ) : null}
 
-                {photoUrl ? (
+                {photoUrl && previewSkipped ? (
+                  <View style={styles.skippedRow}>
+                    <Image
+                      source={{ uri: photoUrl }}
+                      style={styles.skippedThumb}
+                      resizeMode="cover"
+                    />
+                    <Text style={[styles.skippedText, { color: tokens.textSecondary }]}>
+                      已跳过预览，写好手记就可以冲印了
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="再看一次负片"
+                      onPress={() => setPreviewSkipped(false)}
+                      style={[styles.holdBtn, { borderColor: tokens.l1Border }]}
+                    >
+                      <Flashlight size={15} color={tokens.textAccent} />
+                      <Text style={[styles.holdBtnText, { color: tokens.textAccent }]}>
+                        再看一次负片
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {photoUrl && !previewSkipped ? (
                   <View style={styles.lightStage}>
-                    <AnimatedStageView style={[styles.warmLampBeam, lightHaloStyle]}>
-                      <LinearGradient
-                        colors={['rgba(244, 184, 106, 0.55)', 'rgba(244, 184, 106, 0)']}
-                        style={StyleSheet.absoluteFill}
-                      />
-                    </AnimatedStageView>
-
-                    <GestureDetector gesture={liftGesture}>
-                      <AnimatedStageView style={[styles.filmFrameCard, liftedFrameStyle]}>
-                        <View style={styles.sprocketRow}>
-                          {SPROCKETS.map((sp) => (
-                            <View key={`top-${sp}`} style={styles.sprocketHole} />
-                          ))}
-                        </View>
-                        <View style={styles.frameViewport}>
-                          {/* True negative: inverted photo, warm film mask
-                              folded into the color matrix. */}
-                          <AnimatedStageView
-                            style={[StyleSheet.absoluteFill, negativeLayerStyle]}
-                          >
+                    <View style={styles.filmFrameCard}>
+                      <View style={styles.sprocketRow}>
+                        {SPROCKETS.map((sp) => (
+                          <View key={`top-${sp}`} style={styles.sprocketHole} />
+                        ))}
+                      </View>
+                      <GestureDetector gesture={flashlightGesture}>
+                        <View
+                          accessibilityLabel="负片预览，按住拖动照亮看看"
+                          style={styles.frameViewport}
+                          onLayout={(e) => {
+                            const { width, height } = e.nativeEvent.layout;
+                            frameWidthSv.value = width;
+                            frameHeightSv.value = height;
+                            setFrameSize({ width, height });
+                          }}
+                        >
+                          {/* Negative: inverted photo, warm film mask
+                              folded into the color matrix. The room
+                              around it stays dark in both themes. */}
+                          <View style={StyleSheet.absoluteFill}>
                             <FilmNegativePhoto uri={photoUrl} />
-                          </AnimatedStageView>
+                          </View>
+                          <View pointerEvents="none" style={styles.frameDim} />
 
-                          {/* Positive layer revealed under the warm light */}
-                          <AnimatedStageView
-                            style={[StyleSheet.absoluteFill, positiveLayerStyle]}
-                          >
-                            <Image
-                              source={{ uri: photoUrl }}
-                              style={styles.frameImage}
-                              resizeMode="cover"
-                            />
-                          </AnimatedStageView>
+                          {/* Positive inside the flashlight aperture,
+                              feathered by stacked circular clips. */}
+                          {frameSize.width > 0
+                            ? FLASHLIGHT_LAYERS.map((layer) => (
+                                <FlashlightLayerView
+                                  key={layer.radius}
+                                  layer={layer}
+                                  uri={photoUrl}
+                                  frameWidth={frameSize.width}
+                                  frameHeight={frameSize.height}
+                                  centerX={centerX}
+                                  centerY={centerY}
+                                  aperture={aperture}
+                                />
+                              ))
+                            : null}
+                          <FlashlightHalo
+                            colors={flashlightHaloColors(themeMode)}
+                            centerX={centerX}
+                            centerY={centerY}
+                            aperture={aperture}
+                          />
 
                           {/* Darkroom red safelight, developing only */}
                           <AnimatedStageView
@@ -660,32 +830,33 @@ export function DarkroomPrintSheet({
                             style={[styles.safelightOverlay, safelightStyle]}
                           />
                         </View>
-                        <View style={styles.sprocketRow}>
-                          {SPROCKETS.map((sp) => (
-                            <View key={`bot-${sp}`} style={styles.sprocketHole} />
-                          ))}
-                        </View>
-                      </AnimatedStageView>
-                    </GestureDetector>
+                      </GestureDetector>
+                      <View style={styles.sprocketRow}>
+                        {SPROCKETS.map((sp) => (
+                          <View key={`bot-${sp}`} style={styles.sprocketHole} />
+                        ))}
+                      </View>
+                    </View>
 
                     <View style={styles.lampHintRow}>
-                      <Sun size={14} color={tokens.textAccent} />
+                      <Flashlight size={14} color={tokens.textAccent} />
                       <Text style={[styles.lampHintText, { color: tokens.textAccent }]}>
-                        {heldToLight
-                          ? '暖灯显影中 · 已还原正片色彩'
-                          : '向上拖起底片举向暖灯，查看负片转正片'}
+                        {lit ? '光圈里就是冲出来的样子 · 松手就会熄灭' : '按住拖动，照亮看看'}
                       </Text>
                     </View>
 
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={heldToLight ? '放回底片' : '举到暖灯下'}
-                      onPress={toggleHoldToLight}
+                      accessibilityLabel="跳过预览"
+                      onPress={() => {
+                        aperture.value = 0;
+                        setLit(false);
+                        setPreviewSkipped(true);
+                      }}
                       style={[styles.holdBtn, { borderColor: tokens.l1Border }]}
                     >
-                      <Flashlight size={15} color={tokens.textAccent} />
                       <Text style={[styles.holdBtnText, { color: tokens.textAccent }]}>
-                        {heldToLight ? '放回底片' : '举到暖灯下'}
+                        跳过预览
                       </Text>
                     </Pressable>
                   </View>
@@ -856,21 +1027,30 @@ const styles = StyleSheet.create({
   lightStage: {
     alignItems: 'center',
     gap: 8,
-    // Room for the lifted film frame inside the stage: the frame rises
-    // into this padding instead of covering the hint or the picker above.
-    paddingTop: 84,
     paddingBottom: 4,
     width: '100%',
-    borderRadius: 16,
-    overflow: 'hidden',
   },
-  warmLampBeam: {
+  frameDim: {
     position: 'absolute',
+    left: 0,
+    right: 0,
     top: 0,
-    width: 220,
-    height: 150,
-    borderRadius: 110,
-    overflow: 'hidden',
+    bottom: 0,
+    backgroundColor: 'rgba(12, 6, 2, 0.28)',
+  },
+  skippedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  skippedThumb: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+  },
+  skippedText: {
+    flex: 1,
+    fontSize: 12,
   },
   lampHintRow: {
     flexDirection: 'row',
@@ -882,7 +1062,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   filmFrameCard: {
-    width: '82%',
+    width: '100%',
     backgroundColor: '#17100B',
     borderRadius: 10,
     paddingVertical: 6,
@@ -901,7 +1081,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(244, 220, 190, 0.85)',
   },
   frameViewport: {
-    height: 168,
+    height: 280,
     borderRadius: 4,
     overflow: 'hidden',
     backgroundColor: '#241610',

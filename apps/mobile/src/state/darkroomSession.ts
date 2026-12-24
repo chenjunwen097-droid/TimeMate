@@ -11,8 +11,8 @@ import {
  * Reset rules (the table the red tests pin down):
  * - close: EVERYTHING resets; reopening starts from a blank draft and
  *   any in-flight commit generation is invalidated.
- * - switchTab: selection, photo, note, dims, held-to-light, errors reset.
- * - selectMemory/selectUpload: held-to-light and errors reset; note is
+ * - switchTab: selection, photo, note, dims, errors reset.
+ * - selectMemory/selectUpload: errors reset; note is
  *   replaced by the new source's suggestion (never carried across).
  */
 export interface DarkroomSession {
@@ -24,7 +24,6 @@ export interface DarkroomSession {
   errorHint: string | null;
   statusMessage: string | null;
   developing: boolean;
-  heldToLight: boolean;
   commitGeneration: number;
 }
 
@@ -38,7 +37,6 @@ export function createDarkroomSession(): DarkroomSession {
     errorHint: null,
     statusMessage: null,
     developing: false,
-    heldToLight: false,
     commitGeneration: 0,
   };
 }
@@ -58,7 +56,6 @@ export type DarkroomSessionEvent =
   | { type: 'setNote'; note: string }
   | { type: 'setError'; message: string | null }
   | { type: 'setStatus'; message: string | null }
-  | { type: 'setHeldToLight'; held: boolean }
   | { type: 'beginCommit' }
   | { type: 'endCommit'; generation: number };
 
@@ -88,7 +85,6 @@ export function reduceDarkroomSession(
         note: '',
         errorHint: null,
         statusMessage: null,
-        heldToLight: false,
       };
     case 'selectMemory':
       return {
@@ -103,7 +99,6 @@ export function reduceDarkroomSession(
         note: event.suggestedNote.slice(0, POLAROID_NOTE_MAX_CHARS),
         errorHint: null,
         statusMessage: null,
-        heldToLight: false,
       };
     case 'setNote':
       return { ...state, note: event.note.slice(0, POLAROID_NOTE_MAX_CHARS) };
@@ -111,8 +106,6 @@ export function reduceDarkroomSession(
       return { ...state, errorHint: event.message };
     case 'setStatus':
       return { ...state, statusMessage: event.message };
-    case 'setHeldToLight':
-      return { ...state, heldToLight: event.held };
     case 'beginCommit':
       return {
         ...state,
