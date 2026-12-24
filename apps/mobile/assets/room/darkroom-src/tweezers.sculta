@@ -1,0 +1,8 @@
+# Print tweezers, 0.130 m long, lying flat. Axes: Y length (tips at -Y), Z up.
+# Two tapered arms joined by a bridge at +Y end; grip ridges cut into both arms.
+
+def arm(sign) = extrude2d([(sign * 0.0012, -0.065), (sign * 0.0042, -0.065), (sign * 0.0075, 0.030), (sign * 0.0078, 0.062), (sign * 0.0020, 0.062), (sign * 0.0018, 0.030)], 0.0012, 0.0028)
+_ridges = [box(0.020, 0.0016, 0.0012, at=(0, 0.012 + 0.007 * i, 0.0028)) for i in range(4)]
+tweezers = union([arm(1), arm(-1), box(0.0156, 0.010, 0.0016, at=(0, 0.060, 0.0020))]) | cut(_ridges) | mat("tweezers_steel", color=(0.78, 0.80, 0.82), metallic=0.95, roughness=0.24)
+tip_left = box(0.0032, 0.014, 0.0014, at=(-0.0027, -0.068, 0.0016), rot=(6, 0, 0)) | mat("tweezers_tip", color=(0.88, 0.86, 0.80), metallic=0.1, roughness=0.6)
+tip_right = box(0.0032, 0.014, 0.0014, at=(0.0027, -0.068, 0.0016), rot=(6, 0, 0)) | mat("tweezers_tip", color=(0.88, 0.86, 0.80), metallic=0.1, roughness=0.6)

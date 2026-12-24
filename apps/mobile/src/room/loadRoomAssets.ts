@@ -3,6 +3,18 @@ import { File, FileMode } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { GLB_PULL_CHUNK_CHARS, computeBase64ByteLength, type GlbPullMeta } from './glbPullLoader';
 import { ROOM_GLB_ASSET_MODULE } from './roomAssets';
+import { DARKROOM_ASSETS } from './darkroomAssets';
+
+/** Bundled GLBs the pull reader may serve, routed by file basename. */
+const GLB_MODULES_BY_FILE_NAME: Record<string, number> = {
+  'immersive-room.glb': ROOM_GLB_ASSET_MODULE,
+  [DARKROOM_ASSETS.camera.fileName]: require('../../assets/room/darkroom-camera.glb') as number,
+  [DARKROOM_ASSETS.filmCanister.fileName]:
+    require('../../assets/room/darkroom-film-canister.glb') as number,
+  [DARKROOM_ASSETS.developingTray.fileName]:
+    require('../../assets/room/darkroom-developing-tray.glb') as number,
+  [DARKROOM_ASSETS.tweezers.fileName]: require('../../assets/room/darkroom-tweezers.glb') as number,
+};
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 // Multiple of 3, so per-slice base64 joins without mid-stream padding.
@@ -44,7 +56,10 @@ export interface RoomGlbPullReader {
  * never rebuilt under the user.
  */
 export function createRoomGlbPullReader(): RoomGlbPullReader {
+  // One in-flight asset at a time: the scene pulls sequentially, and the
+  // cache is dropped once the last chunk of an asset has been served.
   let cache: string | null = null;
+  let cacheFileName: string | null = null;
 
   const initNativeGlbRead = async (nativeUri: string): Promise<GlbPullMeta> => {
     const isAllowed =
@@ -55,8 +70,17 @@ export function createRoomGlbPullReader(): RoomGlbPullReader {
       throw new Error('Unsupported native GLB URI');
     }
 
-    if (!cache) {
-      const glbAsset = await Asset.fromModule(ROOM_GLB_ASSET_MODULE).downloadAsync();
+    // Metro may hash bundled asset file names, so an unrecognised basename
+    // keeps the historical behaviour (serve the room GLB). Callers that want
+    // a darkroom asset ask for it by its registered file name, e.g.
+    // asset:///www.bundle/darkroom-camera.glb — the host serves from the
+    // bundled module, never from that path.
+    const requested = nativeUri.split('/').pop() ?? '';
+    const fileName = requested in GLB_MODULES_BY_FILE_NAME ? requested : 'immersive-room.glb';
+    const assetModule = GLB_MODULES_BY_FILE_NAME[fileName];
+    if (!cache || cacheFileName !== fileName) {
+      cacheFileName = fileName;
+      const glbAsset = await Asset.fromModule(assetModule).downloadAsync();
       const glbUri = glbAsset.localUri ?? glbAsset.uri;
       if (Platform.OS === 'web' || !isFileUri(glbUri)) {
         const resp = await fetch(glbUri);
@@ -92,6 +116,7 @@ export function createRoomGlbPullReader(): RoomGlbPullReader {
     const chunk = src.slice(offset, offset + length);
     if (offset + length >= src.length) {
       cache = null;
+      cacheFileName = null;
     }
     return chunk;
   };
@@ -101,6 +126,7 @@ export function createRoomGlbPullReader(): RoomGlbPullReader {
     readNativeGlbChunk,
     dispose: () => {
       cache = null;
+      cacheFileName = null;
     },
   };
 }
