@@ -1,0 +1,9 @@
+# Developing tray 0.300 x 0.235 m with separate liquid surface + anti-slip mat.
+# Axes: X long side, Y short side, Z up. Mat base sits at z=0.
+# Liquid part stays separate so runtime can drive emissive/opacity (issue #23).
+
+anti_slip_mat = box(0.340, 0.275, 0.0025, z0=0) | bevel(vertical, 0.010, segs=3) | mat("tray_mat_rubber", color=(0.13, 0.13, 0.14), metallic=0.0, roughness=0.95)
+tray_body = box(0.300, 0.235, 0.036, z0=0.0025) | bevel(vertical, 0.014, segs=3) | shell(0.0035, open_top=true) | mat("tray_plastic", color=(0.16, 0.17, 0.18), metallic=0.0, roughness=0.55)
+tray_rim = box(0.308, 0.243, 0.004, z0=0.0365) | bevel(vertical, 0.014, segs=3) | cut(box(0.292, 0.227, 0.010, z0=0.034)) | mat("tray_plastic", color=(0.16, 0.17, 0.18), metallic=0.0, roughness=0.55)
+tray_ribs = union([box(0.270, 0.006, 0.002, at=(0, -0.080 + 0.040 * i, 0.007)) for i in range(5)]) | mat("tray_plastic", color=(0.16, 0.17, 0.18), metallic=0.0, roughness=0.55)
+tray_liquid = box(0.288, 0.223, 0.0016, z0=0.024) | bevel(vertical, 0.010, segs=2) | mat("tray_liquid", color=(0.32, 0.20, 0.11), metallic=0.0, roughness=0.08, alpha=0.82, emissive=(0.35, 0.16, 0.04), emissive_strength=0.25)
