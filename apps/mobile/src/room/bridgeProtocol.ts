@@ -260,7 +260,7 @@ const PREFIX_ACTIONS: ReadonlyArray<{
     prefixes: ['Darkroom_', 'LIB04_', 'Deco_TwineGarlands'],
     action: 'open_darkroom',
     stationId: 'photowall',
-    label: '暗房台 · 胶片冲印',
+    label: '暗房台 · 暗房冲印',
   },
   {
     prefixes: ['Hero_AI01_SleepingCat', 'LIB01_', 'LIB03_'],

@@ -10,6 +10,10 @@ import {
 } from 'react';
 import { getConfiguredAuthClient } from '../auth/authClient';
 import type { RoomAtmosphere } from '../contracts/api';
+import {
+  darkroomPrintFailureMessage,
+  type DarkroomPrintStage,
+} from '../room/darkroomPrintErrors';
 import { ROOM_ATMOSPHERE_ORDER } from '../room/roomConfig';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -18,7 +22,7 @@ import {
   createDemoRoomPrints,
   createInitialRoomSnapshot,
   getFreshSignedUrl,
-  imageExtensionForMime,
+  imageExtensionForUpload,
   normalizeDarkroomSourceId,
   planPhotoWallAdd,
   printFingerprint,
@@ -534,19 +538,24 @@ export function RoomProvider({ children }: RoomProviderProps) {
         return { status: 'failed', message };
       };
 
+      // Track the failing stage so the message names the real cause
+      // (with a short stage/status code) instead of blaming the network.
+      let stage: DarkroomPrintStage = 'write_wall';
       try {
         let photoObjectKey: string | undefined;
         const sourceId = normalizeDarkroomSourceId(input.sourceId);
         const fromSource = Boolean(sourceId && input.sourceType !== 'upload');
         if (!fromSource) {
+          stage = 'read';
           const blob = await (await fetch(input.photoUrl as string)).blob();
-          const ext = imageExtensionForMime(blob.type);
+          const ext = imageExtensionForUpload(blob.type, input.photoUrl);
           if (!ext) {
-            return rollback('这张照片的格式暂时冲印不了，换一张 JPG/PNG 照片试试');
+            return rollback('这张照片的格式暂时冲印不了，换一张 JPG/PNG 照片试试（读图）');
           }
           if (blob.size > MAX_PRINT_IMAGE_BYTES) {
-            return rollback('这张照片太大了（超过 10MB），换一张小一点的试试');
+            return rollback('这张照片太大了（超过 10MB），换一张小一点的试试（读图）');
           }
+          stage = 'presign';
           const presigned = await authClient.apiClient.request<{
             object_key?: string;
             url?: string;
@@ -556,14 +565,16 @@ export function RoomProvider({ children }: RoomProviderProps) {
             body: { kind: 'image', filename: `print.${ext}`, size: blob.size },
           });
           if (!presigned?.object_key || !presigned?.url) {
-            return rollback('冲印失败：上传通道没有准备好，请稍后重试');
+            return rollback(darkroomPrintFailureMessage('presign'));
           }
+          stage = 'upload';
           const put = await fetch(presigned.url, { method: 'PUT', body: blob });
           if (!put.ok) {
-            return rollback('冲印失败：照片没传上去，请检查网络后重试');
+            return rollback(darkroomPrintFailureMessage('upload', put.status));
           }
           photoObjectKey = presigned.object_key;
         }
+        stage = 'write_wall';
         await authClient.apiClient.request({
           method: 'POST',
           path: '/api/v1/room/prints',
@@ -578,14 +589,16 @@ export function RoomProvider({ children }: RoomProviderProps) {
         });
       } catch (err) {
         const status = errorStatus(err);
-        if (status === 409) {
+        // 409/404 copy describes the wall write; earlier stages must
+        // not claim the wall changed or a memory vanished.
+        if (stage === 'write_wall' && status === 409) {
           void refreshRoom(true);
           return rollback('照片墙刚刚有变化，这张没挂上，刷新后再试一次');
         }
-        if (status === 404) {
+        if (stage === 'write_wall' && status === 404) {
           return rollback('这条回忆的照片已经不在了，换一条试试');
         }
-        return rollback('冲印失败，请检查网络后重试');
+        return rollback(darkroomPrintFailureMessage(stage, status));
       }
 
       pendingPrintsRef.current.delete(slotIndex);

@@ -40,6 +40,8 @@ export interface StatusCardContextValue {
   ) => Promise<StatusCardPublishOutcome<StatusCardDto>>;
   removeMyCard: () => Promise<StatusCardRemoveOutcome>;
   refreshStatusCards: () => Promise<void>;
+  /** Re-sign one card's photo URL (signed URLs expire in ~120s). */
+  refreshCardPhotoUrl: (cardId: string) => Promise<string | null>;
 }
 
 interface MappedStatusCard {
@@ -115,8 +117,8 @@ export function StatusCardProvider({ children }: StatusCardProviderProps) {
   const prevSessionKeyRef = useRef<string | null>(null);
 
   const resolveCardPhotoUrl = useCallback(
-    async (cardId: string, isOwn: boolean) => {
-      if (!liveEnabled || !authClient) return;
+    async (cardId: string, isOwn?: boolean): Promise<string | null> => {
+      if (!liveEnabled || !authClient) return null;
       try {
         const res = await authClient.apiClient.request<{ url?: string }>({
           method: 'POST',
@@ -124,17 +126,26 @@ export function StatusCardProvider({ children }: StatusCardProviderProps) {
           body: { status_card_id: cardId },
         });
         const signedUrl = typeof res?.url === 'string' && res.url.trim() ? res.url.trim() : null;
-        if (!signedUrl) return;
+        if (!signedUrl) return null;
         photoUrlCacheRef.current.set(cardId, signedUrl);
         const patch = (prev: StatusCardDto | null) =>
           prev && prev.id === cardId ? { ...prev, photoUrl: signedUrl } : prev;
-        if (isOwn) setMyCard(patch);
-        else setPartnerCard(patch);
+        // Card ids are unique across the couple; patch both slots when
+        // the caller does not know the owner (darkroom thumbnail re-sign).
+        if (isOwn === undefined || isOwn) setMyCard(patch);
+        if (isOwn === undefined || !isOwn) setPartnerCard(patch);
+        return signedUrl;
       } catch {
         // Keep cached/local photo if presign fails transiently.
+        return null;
       }
     },
     [liveEnabled, authClient],
+  );
+
+  const refreshCardPhotoUrl = useCallback(
+    (cardId: string) => resolveCardPhotoUrl(cardId),
+    [resolveCardPhotoUrl],
   );
 
   const applyMappedCard = useCallback(
@@ -350,8 +361,17 @@ export function StatusCardProvider({ children }: StatusCardProviderProps) {
       publishCard,
       removeMyCard,
       refreshStatusCards,
+      refreshCardPhotoUrl,
     }),
-    [myCard, partnerCard, draft, publishCard, removeMyCard, refreshStatusCards],
+    [
+      myCard,
+      partnerCard,
+      draft,
+      publishCard,
+      removeMyCard,
+      refreshStatusCards,
+      refreshCardPhotoUrl,
+    ],
   );
 
   return <StatusCardContext.Provider value={value}>{children}</StatusCardContext.Provider>;

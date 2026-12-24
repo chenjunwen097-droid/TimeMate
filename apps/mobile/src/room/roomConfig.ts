@@ -59,7 +59,7 @@ export const ROOM_STATIONS: Record<RoomStationId, RoomStationSpec> = {
   desk: {
     id: 'desk',
     label: '窗前书桌',
-    hint: '轻触暖灯传递共鸣 · 轻触胶片暗盒显影冲印',
+    hint: '轻触暖灯传递共鸣 · 轻触胶片暗盒打开暗房冲印',
     position: [-0.92, 1.4, -0.48],
     lookAt: [-0.08, 1.18, -1.72],
     fov: ROOM_CAMERA_FOV_DEG,
@@ -81,7 +81,7 @@ export const ROOM_STATIONS: Record<RoomStationId, RoomStationSpec> = {
   photowall: {
     id: 'photowall',
     label: '晾片照片墙',
-    hint: '轻触挂墙拍立得翻转看背面手记 · 轻触暗房台打开胶片冲印',
+    hint: '轻触挂墙拍立得翻转看背面手记 · 轻触暗房台打开暗房冲印',
     position: [-0.28, 1.44, 0.72],
     lookAt: [-2.12, 1.22, -0.22],
     fov: ROOM_CAMERA_FOV_DEG,

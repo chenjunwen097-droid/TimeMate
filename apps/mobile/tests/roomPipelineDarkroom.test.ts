@@ -171,8 +171,8 @@ describe('room scene bridge contract (#127)', () => {
 
   test('host keeps HUD shortcuts and station dock', () => {
     const host = readApp('app/room.tsx');
-    expect(host).toContain('accessibilityLabel="胶片暗盒"');
-    expect(host).toContain('accessibilityLabel="去聊天"');
+    expect(host).toContain('accessibilityLabel="和 TA 聊天"');
+    expect(host).toContain('accessibilityLabel="和麦麦聊天"');
     expect(host).toContain('ROOM_STATION_ORDER');
   });
 
