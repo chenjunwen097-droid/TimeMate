@@ -134,6 +134,15 @@ export interface DarkroomMemoryChoice {
   body: string;
   photoUrl: string;
   alreadyOnWall: boolean;
+  /** e.g. "TA的状态卡 · 12月24日" for the thumbnail row. */
+  subtitle: string;
+}
+
+function darkroomChoiceSubtitle(title?: string, createdAt?: string): string {
+  const owner = title?.replace(/片$/, '') || '共同回忆';
+  const parsed = createdAt ? new Date(createdAt) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return owner;
+  return `${owner} · ${parsed.getMonth() + 1}月${parsed.getDate()}日`;
 }
 
 /**
@@ -146,6 +155,8 @@ export function darkroomMemoryChoices(
     sourceId: string;
     body: string;
     photoUrl: string | null;
+    title?: string;
+    createdAt?: string;
   }[],
   prints: readonly RoomPrintDto[],
 ): DarkroomMemoryChoice[] {
@@ -164,6 +175,7 @@ export function darkroomMemoryChoices(
       body: item.body,
       photoUrl: item.photoUrl,
       alreadyOnWall: onWall.has(sourceId),
+      subtitle: darkroomChoiceSubtitle(item.title, item.createdAt),
     });
   }
   return choices;

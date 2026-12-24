@@ -113,6 +113,30 @@ export function imageExtensionForMime(mime: string | null | undefined): string |
   return MIME_EXTENSIONS[mime.trim().toLowerCase()] ?? null;
 }
 
+const URI_EXTENSIONS: Record<string, string> = {
+  jpg: 'jpg',
+  jpeg: 'jpg',
+  png: 'png',
+  webp: 'webp',
+};
+
+/**
+ * Extension for an album upload read from a file uri. Blob.type is
+ * often empty for local files on Android, so fall back to the uri
+ * extension; still never guesses (HEIC/extensionless stays null and
+ * the caller shows the honest format message).
+ */
+export function imageExtensionForUpload(
+  mime: string | null | undefined,
+  uri: string | null | undefined,
+): string | null {
+  const fromMime = imageExtensionForMime(mime);
+  if (fromMime) return fromMime;
+  if (!uri) return null;
+  const ext = uri.split('?')[0].split('.').pop()?.trim().toLowerCase();
+  return ext ? (URI_EXTENSIONS[ext] ?? null) : null;
+}
+
 export type DarkroomCommitValidation =
   | { ok: true }
   | { ok: false; message: string };

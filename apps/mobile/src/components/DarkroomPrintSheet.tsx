@@ -48,7 +48,7 @@ import {
   darkroomMemoryChoices,
   reduceDarkroomSession,
 } from '../state/darkroomSession';
-import { useCommonMemories } from '../providers';
+import { useCommonMemories, useStatusCards } from '../providers';
 import type { AddDarkroomPrintResult } from '../providers/RoomProvider';
 import { useThemeTokens } from '../theme';
 import { PrimaryButton, SecondaryButton } from './Buttons';
@@ -92,6 +92,67 @@ function FilmNegativePhoto({ uri }: { uri: string }) {
   );
 }
 
+/**
+ * Common-memory thumbnail with three states. Signed photo URLs expire
+ * in ~120s, so the first load error re-signs once through the status
+ * card channel; a second failure (or a failed re-sign) shows the
+ * broken state and disables the row instead of a silent blank.
+ */
+function MemoryChoiceThumb({
+  uri,
+  placeholderColor,
+  brokenTextColor,
+  onErrorOnce,
+  onFailed,
+  onLoaded,
+}: {
+  uri: string;
+  placeholderColor: string;
+  brokenTextColor: string;
+  onErrorOnce: () => Promise<boolean>;
+  onFailed: () => void;
+  onLoaded: () => void;
+}) {
+  const [state, setState] = useState<'loading' | 'ok' | 'failed'>('loading');
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  return (
+    <View style={[styles.choiceThumb, { backgroundColor: placeholderColor }]}>
+      {state !== 'failed' ? (
+        <Image
+          source={{ uri }}
+          style={styles.choiceThumbImage}
+          resizeMode="cover"
+          onLoad={() => {
+            setState('ok');
+            onLoaded();
+          }}
+          onError={() => {
+            void onErrorOnce().then((resigned) => {
+              // A stale error from an unmounted thumb (uri already
+              // replaced by a refresh) must not poison the new image.
+              if (!mountedRef.current) return;
+              if (!resigned) {
+                setState('failed');
+                onFailed();
+              }
+              // Re-signed: parent re-renders with a fresh uri (key change
+              // remounts this thumb back to the loading state).
+            });
+          }}
+        />
+      ) : (
+        <Text style={[styles.choiceThumbBroken, { color: brokenTextColor }]}>照片暂时读不到</Text>
+      )}
+    </View>
+  );
+}
+
 export interface DarkroomPrintSheetProps {
   visible: boolean;
   prints: readonly RoomPrintDto[];
@@ -113,6 +174,9 @@ export function DarkroomPrintSheet({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { items: memoryItems } = useCommonMemories();
+  const { refreshCardPhotoUrl } = useStatusCards();
+  const [thumbFailed, setThumbFailed] = useState<Record<string, boolean>>({});
+  const resignAttemptedRef = useRef<Set<string>>(new Set());
 
   const [session, dispatch] = useReducer(reduceDarkroomSession, undefined, createDarkroomSession);
   const [fullWallChoice, setFullWallChoice] = useState<RoomPrintDto[] | null>(null);
@@ -157,6 +221,10 @@ export function DarkroomPrintSheet({
     if (!visible) {
       dispatch({ type: 'close' });
       setFullWallChoice(null);
+      // Thumbnail failure is per-open, never permanent: a transient
+      // network/expiry failure must not disable the row forever.
+      setThumbFailed({});
+      resignAttemptedRef.current.clear();
       reveal.value = 0;
       liftY.value = 0;
       developOpacity.value = 0;
@@ -221,8 +289,9 @@ export function DarkroomPrintSheet({
     opacity: interpolate(developOpacity.value, [0, 0.5, 1], [0, 0.45, 0]),
   }));
 
-  // History status cards arrive through common memories; only entries
-  // with a photo can be printed, and duplicates are marked.
+  // Common memories currently carry the two live status cards (history
+  // cards are a separate ticket); only entries with a photo can be
+  // printed, and duplicates are marked.
   const memoryChoices = useMemo(
     () => darkroomMemoryChoices(memoryItems, prints),
     [memoryItems, prints],
@@ -233,17 +302,18 @@ export function DarkroomPrintSheet({
   const handlePickPhoto = async () => {
     dispatch({ type: 'setError', message: null });
     try {
+      // File uri only, like status cards/chat/avatar: a base64 data URL
+      // round-trip through fetch().blob() is the prime suspect for the
+      // device print failure and keeps a huge string in memory.
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         quality: 0.72,
-        base64: true,
       });
       if (!res.canceled && res.assets[0]) {
         const asset = res.assets[0];
-        const mime = asset.mimeType || 'image/jpeg';
         dispatch({
           type: 'selectUpload',
-          photoUrl: asset.base64 ? `data:${mime};base64,${asset.base64}` : asset.uri,
+          photoUrl: asset.uri,
           width: asset.width || 1600,
           height: asset.height || 1200,
         });
@@ -417,6 +487,17 @@ export function DarkroomPrintSheet({
                         onPress={() => {
                           dispatch({ type: 'switchTab', sourceType: key });
                           resetFrameLight();
+                          if (key === 'memory') {
+                            // Signed URLs expire in ~120s; refresh before
+                            // the list renders with stale links. Clear
+                            // prior thumbnail failures so recovery is
+                            // possible on every entry to this tab.
+                            setThumbFailed({});
+                            resignAttemptedRef.current.clear();
+                            for (const choice of memoryChoices) {
+                              void refreshCardPhotoUrl(choice.sourceId);
+                            }
+                          }
                         }}
                         style={[
                           styles.tabChip,
@@ -462,10 +543,11 @@ export function DarkroomPrintSheet({
                     ) : (
                       memoryChoices.map((choice) => {
                         const active = selectedSourceId === choice.sourceId;
+                        const unreadable = Boolean(thumbFailed[choice.sourceId]);
                         return (
                           <Pressable
                             key={choice.sourceId}
-                            disabled={choice.alreadyOnWall}
+                            disabled={choice.alreadyOnWall || unreadable}
                             onPress={() => {
                               dispatch({
                                 type: 'selectMemory',
@@ -480,17 +562,55 @@ export function DarkroomPrintSheet({
                               {
                                 borderColor: active ? tokens.textAccent : tokens.l1Border,
                                 backgroundColor: active ? tokens.tabBarActiveBg : 'transparent',
-                                opacity: choice.alreadyOnWall ? 0.45 : 1,
+                                opacity: choice.alreadyOnWall || unreadable ? 0.45 : 1,
                               },
                             ]}
                           >
-                            <Text
-                              numberOfLines={1}
-                              style={[styles.choiceText, { color: tokens.textPrimary }]}
-                            >
-                              {choice.body || '带照片的共同回忆'}
-                              {choice.alreadyOnWall ? ' · 已在照片墙上' : ''}
-                            </Text>
+                            <MemoryChoiceThumb
+                              key={choice.photoUrl}
+                              uri={choice.photoUrl}
+                              placeholderColor={tokens.tabBarActiveBg}
+                              brokenTextColor={tokens.textSecondary}
+                              onErrorOnce={async () => {
+                                if (resignAttemptedRef.current.has(choice.sourceId)) {
+                                  return false;
+                                }
+                                resignAttemptedRef.current.add(choice.sourceId);
+                                const signedUrl = await refreshCardPhotoUrl(choice.sourceId);
+                                // Only a changed url remounts the thumb;
+                                // same-url "success" would leave it blank.
+                                return Boolean(signedUrl && signedUrl !== choice.photoUrl);
+                              }}
+                              onLoaded={() =>
+                                setThumbFailed((prev) => {
+                                  if (!prev[choice.sourceId]) return prev;
+                                  const next = { ...prev };
+                                  delete next[choice.sourceId];
+                                  return next;
+                                })
+                              }
+                              onFailed={() =>
+                                setThumbFailed((prev) => ({
+                                  ...prev,
+                                  [choice.sourceId]: true,
+                                }))
+                              }
+                            />
+                            <View style={styles.choiceMeta}>
+                              <Text
+                                numberOfLines={1}
+                                style={[styles.choiceText, { color: tokens.textPrimary }]}
+                              >
+                                {choice.body || '带照片的共同回忆'}
+                                {choice.alreadyOnWall ? ' · 已在照片墙上' : ''}
+                              </Text>
+                              <Text
+                                numberOfLines={1}
+                                style={[styles.choiceSubtitle, { color: tokens.textSecondary }]}
+                              >
+                                {unreadable ? '照片暂时读不到' : choice.subtitle}
+                              </Text>
+                            </View>
                           </Pressable>
                         );
                       })
@@ -687,7 +807,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   sourceList: {
-    maxHeight: 148,
+    maxHeight: 176,
   },
   sourceInner: {
     gap: 8,
@@ -697,9 +817,36 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  choiceThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: 10,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  choiceThumbImage: {
+    width: '100%',
+    height: '100%',
+  },
+  choiceThumbBroken: {
+    fontSize: 10,
+    textAlign: 'center',
+    paddingHorizontal: 4,
+  },
+  choiceMeta: {
+    flex: 1,
+    gap: 2,
   },
   choiceText: {
     fontSize: 13,
+  },
+  choiceSubtitle: {
+    fontSize: 11,
   },
   emptyText: {
     fontSize: 12,
