@@ -1,40 +1,74 @@
 /**
- * Darkroom flow skeleton (issue #24, T3): step order, panel heights and
- * the red-pen circle pick. Pure TypeScript so the sheet, tests and any
- * future host share one source of truth.
+ * Darkroom flow (issue #24 T3 skeleton + #25 T4 ritual): step order,
+ * panel heights and the red-pen circle pick. Pure TypeScript so the
+ * sheet, tests and any future host share one source of truth.
  *
- * Steps: pick a source -> (common memories only) circle one -> flashlight
- * preview -> hang on the rope -> flip the back and write a note.
- * Ritual steps (canister / brightness / safelight / exposure / develop)
- * slot in before "hang" in T4 (#25); the single-photo upload chain is
- * unchanged.
+ * Ritual: pick a source -> (common memories only) circle one ->
+ * flashlight preview -> film into the canister -> choose brightness
+ * -> safelight exposure -> tray develop -> one rinse step -> hang on
+ * the rope -> flip the back and write a note.
+ * Quick print is its own short line: pick one -> develop a moment ->
+ * hang -> note. Only the ritual steps are omitted; the single-photo
+ * upload chain is unchanged in both modes.
  */
 
-export type DarkroomFlowStep = 'source' | 'circle' | 'preview' | 'hang' | 'note';
+import type { DarkroomMode } from './darkroomRitual';
+
+export type DarkroomFlowStep =
+  | 'source'
+  | 'circle'
+  | 'preview'
+  | 'canister'
+  | 'brightness'
+  | 'exposure'
+  | 'develop'
+  | 'rinse'
+  | 'hang'
+  | 'note';
 
 /** Where the photo comes from; camera shots upload like album picks. */
 export type DarkroomSourceKind = 'camera' | 'upload' | 'memory';
 
-const STEP_ORDER: readonly DarkroomFlowStep[] = [
+const RITUAL_STEP_ORDER: readonly DarkroomFlowStep[] = [
   'source',
   'circle',
   'preview',
+  'canister',
+  'brightness',
+  'exposure',
+  'develop',
+  'rinse',
   'hang',
   'note',
 ];
 
-export function nextDarkroomStep(step: DarkroomFlowStep): DarkroomFlowStep | null {
-  const index = STEP_ORDER.indexOf(step);
-  if (index < 0 || index >= STEP_ORDER.length - 1) return null;
-  return STEP_ORDER[index + 1];
+const QUICK_STEP_ORDER: readonly DarkroomFlowStep[] = ['source', 'develop', 'hang', 'note'];
+
+export function darkroomStepOrder(mode: DarkroomMode): readonly DarkroomFlowStep[] {
+  return mode === 'quick' ? QUICK_STEP_ORDER : RITUAL_STEP_ORDER;
+}
+
+export function nextDarkroomStep(
+  step: DarkroomFlowStep,
+  mode: DarkroomMode = 'ritual',
+): DarkroomFlowStep | null {
+  const order = darkroomStepOrder(mode);
+  const index = order.indexOf(step);
+  if (index < 0 || index >= order.length - 1) return null;
+  return order[index + 1];
 }
 
 /**
  * Only common memories get the circle step: an album pick or a fresh
  * shot is already the photo the user wants, circling it again would be
- * busywork (Williams, 2026-12-24).
+ * busywork (Williams, 2026-12-24). Quick print skips circle/preview
+ * too and goes straight to the develop moment.
  */
-export function darkroomStepAfterSource(kind: DarkroomSourceKind): DarkroomFlowStep {
+export function darkroomStepAfterSource(
+  kind: DarkroomSourceKind,
+  mode: DarkroomMode = 'ritual',
+): DarkroomFlowStep {
+  if (mode === 'quick') return 'develop';
   return kind === 'memory' ? 'circle' : 'preview';
 }
 
@@ -50,6 +84,11 @@ export function darkroomPanelRatio(step: DarkroomFlowStep): number {
     case 'preview':
       return 0.8;
     case 'source':
+    case 'canister':
+    case 'brightness':
+    case 'exposure':
+    case 'develop':
+    case 'rinse':
     case 'hang':
     case 'note':
       return 0.58;

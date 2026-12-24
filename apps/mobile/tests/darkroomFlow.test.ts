@@ -29,8 +29,19 @@ describe('darkroom flow skeleton (#24 T3)', () => {
     expect(darkroomStepAfterSource('camera')).toBe('preview');
   });
 
-  test('step order: source -> circle -> preview -> hang -> note, skips keep order', () => {
-    const order: DarkroomFlowStep[] = ['source', 'circle', 'preview', 'hang', 'note'];
+  test('step order: ritual steps slot in before hang, skips keep order', () => {
+    const order: DarkroomFlowStep[] = [
+      'source',
+      'circle',
+      'preview',
+      'canister',
+      'brightness',
+      'exposure',
+      'develop',
+      'rinse',
+      'hang',
+      'note',
+    ];
     for (let i = 0; i < order.length - 1; i += 1) {
       expect(nextDarkroomStep(order[i])).toBe(order[i + 1]);
     }
@@ -133,6 +144,9 @@ describe('darkroom flow skeleton (#24 T3)', () => {
       '试条',
       '影调',
       '停显',
+      '稳定',
+      '定影',
+      '水洗',
       '已冲印上墙',
     ];
     for (const rel of [
