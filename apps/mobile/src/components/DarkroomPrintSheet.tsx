@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import {
   Image,
   Modal,
@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  Vibration,
   View,
   useWindowDimensions,
   type ViewStyle,
@@ -15,6 +16,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  Extrapolation,
   interpolate,
   runOnJS,
   useAnimatedStyle,
@@ -39,6 +41,7 @@ import Svg, {
 import {
   FLASHLIGHT_RADIUS,
   clampFlashlightCenter,
+  filmNegativeBox,
   flashlightHaloColors,
   flashlightLayers,
   type FlashlightLayer,
@@ -78,9 +81,20 @@ const SPROCKETS = [0, 1, 2, 3, 4, 5, 6];
  * photo and applies the warm C-41 channel scaling. No upload, no server
  * round-trip, works for album and memory photos alike.
  */
-function FilmNegativePhoto({ uri }: { uri: string }) {
+function FilmNegativePhoto({
+  uri,
+  frameWidth,
+  frameHeight,
+}: {
+  uri: string;
+  frameWidth: number;
+  frameHeight: number;
+}) {
+  // Box aspect follows the measured frame so the negative crop is
+  // the same cover crop as the positive layers (see filmNegativeBox).
+  const box = filmNegativeBox(frameWidth, frameHeight);
   return (
-    <Svg width="100%" height="100%" viewBox="0 0 100 75" preserveAspectRatio="xMidYMid slice">
+    <Svg width="100%" height="100%" viewBox={box.viewBox} preserveAspectRatio="xMidYMid slice">
       <Defs>
         <Filter id="filmNegative" x="0" y="0" width="100%" height="100%">
           <FeColorMatrix type="matrix" values={FILM_NEGATIVE_MATRIX} />
@@ -90,8 +104,8 @@ function FilmNegativePhoto({ uri }: { uri: string }) {
         href={{ uri }}
         x={0}
         y={0}
-        width={100}
-        height={75}
+        width={box.width}
+        height={box.height}
         preserveAspectRatio="xMidYMid slice"
         filter="url(#filmNegative)"
       />
@@ -115,9 +129,11 @@ function FlashlightLayerView({
   centerX,
   centerY,
   aperture,
+  onError,
 }: {
   layer: FlashlightLayer;
   uri: string;
+  onError?: () => void;
   frameWidth: number;
   frameHeight: number;
   centerX: SharedValue<number>;
@@ -126,11 +142,12 @@ function FlashlightLayerView({
 }) {
   const { radius, opacity } = layer;
   const circleStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: aperture.value * opacity,
+    // Clamp: the opening spring can overshoot past 1.
+    opacity: Math.max(0, Math.min(1, aperture.value)) * opacity,
     transform: [
       { translateX: centerX.value },
       { translateY: centerY.value },
-      { scale: interpolate(aperture.value, [0, 1], [0.55, 1]) },
+      { scale: interpolate(aperture.value, [0, 1], [0.55, 1], Extrapolation.CLAMP) },
     ],
   }));
   const photoStyle = useAnimatedStyle<ViewStyle>(() => ({
@@ -167,7 +184,7 @@ function FlashlightLayerView({
           photoStyle,
         ]}
       >
-        <Image source={{ uri }} style={styles.frameImage} resizeMode="cover" />
+        <Image source={{ uri }} style={styles.frameImage} resizeMode="cover" onError={onError} />
       </AnimatedStageView>
     </AnimatedStageView>
   );
@@ -186,11 +203,11 @@ function FlashlightHalo({
   aperture: SharedValue<number>;
 }) {
   const haloStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: aperture.value,
+    opacity: Math.max(0, Math.min(1, aperture.value)),
     transform: [
       { translateX: centerX.value },
       { translateY: centerY.value },
-      { scale: interpolate(aperture.value, [0, 1], [0.55, 1]) },
+      { scale: interpolate(aperture.value, [0, 1], [0.55, 1], Extrapolation.CLAMP) },
     ],
   }));
   const size = FLASHLIGHT_RADIUS * 2;
@@ -339,6 +356,8 @@ export function DarkroomPrintSheet({
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
   const [lit, setLit] = useState(false);
   const [previewSkipped, setPreviewSkipped] = useState(false);
+  const [previewImageFailed, setPreviewImageFailed] = useState(false);
+  const haloColors = useMemo(() => flashlightHaloColors(themeMode), [themeMode]);
   const developOpacity = useSharedValue(0);
 
   // New photo / new tab / close: light out, preview offered again.
@@ -346,6 +365,7 @@ export function DarkroomPrintSheet({
     aperture.value = 0;
     setLit(false);
     setPreviewSkipped(false);
+    setPreviewImageFailed(false);
   };
 
   const handleClose = () => {
@@ -367,17 +387,26 @@ export function DarkroomPrintSheet({
       aperture.value = 0;
       setLit(false);
       setPreviewSkipped(false);
+      setPreviewImageFailed(false);
       developOpacity.value = 0;
     }
   }, [visible, aperture, developOpacity]);
 
-  // Press and drag to light the negative; release shrinks the
-  // aperture out and the frame is a negative again.
+  // Hold, then drag to light the negative; release shrinks the
+  // aperture out and the frame is a negative again. The pan only
+  // activates after a 180ms hold, so a quick drag scrolls the sheet
+  // instead of lighting the frame. Lighting gives one light haptic
+  // tick (the preview is silent by design).
+  const handleFlashlightLit = useCallback(() => {
+    Vibration.vibrate(10);
+    setLit(true);
+  }, []);
+  const handleFlashlightOut = useCallback(() => setLit(false), []);
   const flashlightGesture = useMemo(
     () =>
       Gesture.Pan()
-        .minDistance(0)
-        .onBegin((e) => {
+        .activateAfterLongPress(180)
+        .onStart((e) => {
           const center = clampFlashlightCenter(
             e.x,
             e.y,
@@ -387,7 +416,7 @@ export function DarkroomPrintSheet({
           centerX.value = center.x;
           centerY.value = center.y;
           aperture.value = withSpring(1, { damping: 22, stiffness: 300 });
-          runOnJS(setLit)(true);
+          runOnJS(handleFlashlightLit)();
         })
         .onUpdate((e) => {
           const center = clampFlashlightCenter(
@@ -399,21 +428,14 @@ export function DarkroomPrintSheet({
           centerX.value = center.x;
           centerY.value = center.y;
         })
-        .onEnd(() => {
-          aperture.value = withTiming(0, {
-            duration: 240,
-            easing: Easing.out(Easing.cubic),
-          });
-          runOnJS(setLit)(false);
-        })
         .onFinalize(() => {
           aperture.value = withTiming(0, {
             duration: 240,
             easing: Easing.out(Easing.cubic),
           });
-          runOnJS(setLit)(false);
+          runOnJS(handleFlashlightOut)();
         }),
-    [aperture, centerX, centerY, frameWidthSv, frameHeightSv],
+    [aperture, centerX, centerY, frameWidthSv, frameHeightSv, handleFlashlightLit, handleFlashlightOut],
   );
 
   // Safelight red only while developing; at rest the negative is clean.
@@ -752,11 +774,18 @@ export function DarkroomPrintSheet({
 
                 {photoUrl && previewSkipped ? (
                   <View style={styles.skippedRow}>
-                    <Image
-                      source={{ uri: photoUrl }}
-                      style={styles.skippedThumb}
-                      resizeMode="cover"
-                    />
+                    {previewImageFailed ? (
+                      <View style={[styles.skippedThumb, styles.skippedThumbFailed]}>
+                        <Text style={styles.previewFailedText}>照片暂时读不到</Text>
+                      </View>
+                    ) : (
+                      <Image
+                        source={{ uri: photoUrl }}
+                        style={styles.skippedThumb}
+                        resizeMode="cover"
+                        onError={() => setPreviewImageFailed(true)}
+                      />
+                    )}
                     <Text style={[styles.skippedText, { color: tokens.textSecondary }]}>
                       已跳过预览，写好手记就可以冲印了
                     </Text>
@@ -797,18 +826,23 @@ export function DarkroomPrintSheet({
                               folded into the color matrix. The room
                               around it stays dark in both themes. */}
                           <View style={StyleSheet.absoluteFill}>
-                            <FilmNegativePhoto uri={photoUrl} />
+                            <FilmNegativePhoto uri={photoUrl} frameWidth={frameSize.width} frameHeight={frameSize.height} />
                           </View>
                           <View pointerEvents="none" style={styles.frameDim} />
 
                           {/* Positive inside the flashlight aperture,
                               feathered by stacked circular clips. */}
                           {frameSize.width > 0
-                            ? FLASHLIGHT_LAYERS.map((layer) => (
+                            ? FLASHLIGHT_LAYERS.map((layer, index) => (
                                 <FlashlightLayerView
                                   key={layer.radius}
                                   layer={layer}
                                   uri={photoUrl}
+                                  onError={
+                                    index === FLASHLIGHT_LAYERS.length - 1
+                                      ? () => setPreviewImageFailed(true)
+                                      : undefined
+                                  }
                                   frameWidth={frameSize.width}
                                   frameHeight={frameSize.height}
                                   centerX={centerX}
@@ -818,7 +852,7 @@ export function DarkroomPrintSheet({
                               ))
                             : null}
                           <FlashlightHalo
-                            colors={flashlightHaloColors(themeMode)}
+                            colors={haloColors}
                             centerX={centerX}
                             centerY={centerY}
                             aperture={aperture}
@@ -829,6 +863,11 @@ export function DarkroomPrintSheet({
                             pointerEvents="none"
                             style={[styles.safelightOverlay, safelightStyle]}
                           />
+                          {previewImageFailed ? (
+                            <View pointerEvents="none" style={styles.previewFailedOverlay}>
+                              <Text style={styles.previewFailedText}>照片暂时读不到</Text>
+                            </View>
+                          ) : null}
                         </View>
                       </GestureDetector>
                       <View style={styles.sprocketRow}>
@@ -1089,6 +1128,28 @@ const styles = StyleSheet.create({
   frameImage: {
     width: '100%',
     height: '100%',
+  },
+  previewFailedOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(23, 16, 11, 0.72)',
+  },
+  previewFailedText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: 'rgba(244, 220, 190, 0.9)',
+    textAlign: 'center',
+    paddingHorizontal: 4,
+  },
+  skippedThumbFailed: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#241610',
   },
   safelightOverlay: {
     position: 'absolute',

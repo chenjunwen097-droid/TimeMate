@@ -6,6 +6,7 @@ import {
   FLASHLIGHT_FEATHER_RATIO,
   FLASHLIGHT_RADIUS,
   clampFlashlightCenter,
+  filmNegativeBox,
   flashlightAlphaAt,
   flashlightHaloColors,
   flashlightLayers,
@@ -47,24 +48,84 @@ describe('flashlight aperture geometry', () => {
 
   test('clip layers stack from feather edge to an opaque core', () => {
     const layers = flashlightLayers();
-    expect(layers.length).toBeGreaterThanOrEqual(4);
+    expect(layers.length).toBeGreaterThanOrEqual(12);
+    expect(layers.length).toBeLessThanOrEqual(16);
     const radii = layers.map((l) => l.radius);
-    // Outermost first, strictly shrinking toward the core.
+    // Outermost first, strictly shrinking toward the core. The
+    // outermost layer sits inside the feather edge: a layer exactly
+    // on it would have opacity 0 and render nothing.
     for (let i = 1; i < radii.length; i += 1) {
       expect(radii[i]).toBeLessThan(radii[i - 1]);
     }
-    expect(radii[0]).toBeCloseTo(FLASHLIGHT_RADIUS * FLASHLIGHT_FEATHER_RATIO);
+    expect(radii[0]).toBeLessThan(FLASHLIGHT_RADIUS * FLASHLIGHT_FEATHER_RATIO);
     expect(radii[radii.length - 1]).toBeCloseTo(
       FLASHLIGHT_RADIUS * FLASHLIGHT_CORE_RATIO,
     );
-    // Stacked alpha at each radius tracks the smooth falloff curve.
+    // Stacked alpha at each radius tracks the smooth falloff curve,
+    // with no visible ring: crossing any layer boundary (including
+    // from the bare negative outside) steps alpha by less than 0.1.
     let remaining = 1;
+    let prevStacked = 0;
     for (const layer of layers) {
+      expect(layer.opacity).toBeGreaterThan(0);
       remaining *= 1 - layer.opacity;
       const stacked = 1 - remaining;
       expect(Math.abs(stacked - flashlightAlphaAt(layer.radius))).toBeLessThan(0.16);
+      expect(stacked - prevStacked).toBeLessThan(0.1);
+      prevStacked = stacked;
     }
+    expect(prevStacked).toBeCloseTo(1);
     expect(layers[layers.length - 1].opacity).toBe(1);
+  });
+
+  test('negative crop matches positive cover crop for any photo shape', () => {
+    // Centered cover/slice crop of an image into a box, as fractions
+    // of the image: the visible source rect.
+    const coverRect = (iw: number, ih: number, bw: number, bh: number) => {
+      const scale = Math.max(bw / iw, bh / ih);
+      const w = bw / scale / iw;
+      const h = bh / scale / ih;
+      return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+    };
+    const frames: Array<[number, number]> = [
+      [320, 280],
+      [360, 280],
+      [280, 280],
+    ];
+    const photos: Array<[number, number]> = [
+      [900, 1600], // portrait
+      [1200, 1200], // square
+      [1600, 900], // landscape
+    ];
+    for (const [fw, fh] of frames) {
+      const box = filmNegativeBox(fw, fh);
+      // The negative box carries the frame's own aspect, so the SVG
+      // slice into the frame crops nothing further.
+      expect(box.width / box.height).toBeCloseTo(fw / fh, 6);
+      expect(box.viewBox).toBe(`0 0 ${box.width} ${box.height}`);
+      for (const [iw, ih] of photos) {
+        // Negative: image slice-cropped into the box, then the box
+        // slice-cropped into the frame (identity at equal aspect).
+        const neg = coverRect(iw, ih, box.width, box.height);
+        const slice = coverRect(box.width, box.height, fw, fh);
+        const negVisible = {
+          x: neg.x + slice.x * neg.w,
+          y: neg.y + slice.y * neg.h,
+          w: slice.w * neg.w,
+          h: slice.h * neg.h,
+        };
+        // Positive: image cover-cropped straight into the frame.
+        const pos = coverRect(iw, ih, fw, fh);
+        expect(negVisible.x).toBeCloseTo(pos.x, 6);
+        expect(negVisible.y).toBeCloseTo(pos.y, 6);
+        expect(negVisible.w).toBeCloseTo(pos.w, 6);
+        expect(negVisible.h).toBeCloseTo(pos.h, 6);
+      }
+    }
+    // Before first layout the box is still a sane positive size.
+    const fallback = filmNegativeBox(0, 0);
+    expect(fallback.width).toBeGreaterThan(0);
+    expect(fallback.height).toBeGreaterThan(0);
   });
 
   test('aperture center clamps inside the frame', () => {
@@ -113,5 +174,32 @@ describe('darkroom sheet wires the flashlight preview step', () => {
     const src = sheet();
     expect(src).toContain('FILM_NEGATIVE_MATRIX');
     expect(src).toContain('flashlightLayers');
+    // Negative box follows the measured frame aspect, not a fixed
+    // 4:3 viewBox that double-crops against the positive cover.
+    expect(src).toContain('filmNegativeBox');
+    expect(src).not.toContain('0 0 100 75');
+  });
+
+  test('long-press activates the light so sheet scrolling wins a quick drag', () => {
+    const src = sheet();
+    expect(src).toContain('activateAfterLongPress(180)');
+    expect(src).not.toContain('.minDistance(0)');
+    // Lighting happens on activation (after the hold), extinguishing
+    // once on finalize; no duplicate onEnd extinguish.
+    expect(src).toContain('.onStart(');
+    expect(src).toContain('.onFinalize(');
+    expect(src).not.toContain('.onEnd(');
+  });
+
+  test('lighting gives one light haptic tick and aperture scale is clamped', () => {
+    const src = sheet();
+    expect(src).toContain('Vibration.vibrate');
+    expect(src).toContain('Extrapolation.CLAMP');
+  });
+
+  test('preview image failure is shown, not a silent blank frame', () => {
+    const src = sheet();
+    expect(src).toContain('previewImageFailed');
+    expect(src).toContain('照片暂时读不到');
   });
 });
