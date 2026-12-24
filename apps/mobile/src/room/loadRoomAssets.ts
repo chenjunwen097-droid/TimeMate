@@ -76,6 +76,9 @@ export function createRoomGlbPullReader(): RoomGlbPullReader {
     // asset:///www.bundle/darkroom-camera.glb — the host serves from the
     // bundled module, never from that path.
     const requested = nativeUri.split('/').pop() ?? '';
+    if (requested.startsWith('darkroom-') && !(requested in GLB_MODULES_BY_FILE_NAME)) {
+      throw new Error(`Unknown darkroom GLB: ${requested}`);
+    }
     const fileName = requested in GLB_MODULES_BY_FILE_NAME ? requested : 'immersive-room.glb';
     const assetModule = GLB_MODULES_BY_FILE_NAME[fileName];
     if (!cache || cacheFileName !== fileName) {

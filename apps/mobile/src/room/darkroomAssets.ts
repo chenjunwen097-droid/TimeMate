@@ -14,7 +14,7 @@
  * runtime (reversible, GLB nodes kept).
  */
 export interface DarkroomAssetPlacement {
-  /** File basename the pull reader routes on (bundled modules live in loadRoomAssets). */
+  /** File basename the pull reader routes on (bundled modules in loadRoomAssets + scene). */
   fileName: string;
   /** Node-name prefix inside the GLB. */
   nodePrefix: string;
@@ -56,16 +56,18 @@ export const DARKROOM_ASSETS = {
  * 0.34x0.275, tweezers 0.14x0.016) rotated into room axes. Used by tests
  * to prove no overlap with photo boxes, nightlight or each other.
  */
+export type DarkroomAssetKey = keyof typeof DARKROOM_ASSETS;
+
 export const DARKROOM_ASSET_FOOTPRINTS = {
   camera: { minX: -2.002, maxX: -1.938, minZ: -0.213, maxZ: -0.067 },
   filmCanister: { minX: -1.863, maxX: -1.797, minZ: -0.051, maxZ: 0.011 },
   developingTray: { minX: -2.158, maxX: -1.882, minZ: -0.65, maxZ: -0.31 },
   tweezers: { minX: -1.876, maxX: -1.774, minZ: -0.299, maxZ: -0.181 },
-} as const;
+} as const satisfies Record<DarkroomAssetKey, { minX: number; maxX: number; minZ: number; maxZ: number }>;
 
 /** Coarse room-GLB props the fine assets replace (hidden, never deleted). */
 export const OLD_CAMERA_NODE_NAME = 'LIB04_VintageCamera';
-export const OLD_DESK_CANISTER_NODE_NAMES = ['Hero_FilmCanister', 'Hero_AI05_FilmCanister'] as const;
+export const OLD_DESK_CANISTER_NODE_NAMES = ['Hero_AI05_FilmCanister'] as const;
 
 /** Liquid surface node: runtime drives emissive/opacity during developing. */
 export const DARKROOM_TRAY_LIQUID_NODE = 'Darkroom_Tray_Liquid';

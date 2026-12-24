@@ -29,26 +29,32 @@ describe('darkroom fine-asset integration (issue #31)', () => {
         hideAmberBottles: true,
         fineTrayLoaded: false,
         fineCameraLoaded: false,
+        fineCanisterLoaded: false,
       }),
     ).toEqual({
       amberBottlesVisible: false,
+      trayMatVisible: true,
       trayPlaceholderVisible: true,
       fineTrayVisible: false,
       oldCameraVisible: true,
       fineCameraVisible: false,
+      deskCanisterVisible: true,
     });
     expect(
       resolveAssetIntegrationLayout({
         hideAmberBottles: true,
         fineTrayLoaded: true,
         fineCameraLoaded: true,
+        fineCanisterLoaded: true,
       }),
     ).toEqual({
       amberBottlesVisible: false,
+      trayMatVisible: true,
       trayPlaceholderVisible: false,
       fineTrayVisible: true,
       oldCameraVisible: false,
       fineCameraVisible: true,
+      deskCanisterVisible: false,
     });
     // Restoring bottles: tray (fine or placeholder) retires, no overlap;
     // camera swap is independent of the bottle zone.
@@ -57,6 +63,7 @@ describe('darkroom fine-asset integration (issue #31)', () => {
         hideAmberBottles: false,
         fineTrayLoaded: true,
         fineCameraLoaded: true,
+        fineCanisterLoaded: true,
       }),
     ).toMatchObject({
       amberBottlesVisible: true,
@@ -64,6 +71,7 @@ describe('darkroom fine-asset integration (issue #31)', () => {
       fineTrayVisible: false,
       oldCameraVisible: false,
       fineCameraVisible: true,
+      deskCanisterVisible: false,
     });
   });
 
@@ -138,9 +146,25 @@ describe('darkroom fine-asset integration (issue #31)', () => {
     expect(scene).toContain('OLD_CAMERA_NODE_NAME');
     expect(scene).toContain('OLD_DESK_CANISTER_NODE_NAMES');
     expect(OLD_CAMERA_NODE_NAME).toBe('LIB04_VintageCamera');
-    expect(OLD_DESK_CANISTER_NODE_NAMES).toContain('Hero_FilmCanister');
+    expect(OLD_DESK_CANISTER_NODE_NAMES).toEqual(['Hero_AI05_FilmCanister']);
     // Hidden nodes must not swallow taps.
     expect(scene).toContain('if (hidden) continue;');
+  });
+
+  test('old-prop node names really exist in the room GLB; footprints centre on placements', () => {
+    const buf = readFileSync(join(__dirname, '..', 'assets', 'room', 'immersive-room.glb'));
+    const jsonLen = buf.readUInt32LE(12);
+    const glb = JSON.parse(buf.toString('utf8', 20, 20 + jsonLen)) as {
+      nodes?: { name?: string }[];
+    };
+    const names = new Set((glb.nodes ?? []).map((n) => n.name));
+    expect(names.has(OLD_CAMERA_NODE_NAME)).toBe(true);
+    for (const name of OLD_DESK_CANISTER_NODE_NAMES) expect(names.has(name)).toBe(true);
+    for (const [key, fp] of Object.entries(DARKROOM_ASSET_FOOTPRINTS)) {
+      const [x, , z] = DARKROOM_ASSETS[key as keyof typeof DARKROOM_ASSETS].position;
+      expect((fp.minX + fp.maxX) / 2).toBeCloseTo(x, 2);
+      expect((fp.minZ + fp.maxZ) / 2).toBeCloseTo(z, 2);
+    }
   });
 });
 

@@ -120,10 +120,12 @@ export function resolveCountertopLayout(hideAmberBottles: boolean): CountertopLa
 
 export interface AssetIntegrationLayout {
   amberBottlesVisible: boolean;
+  trayMatVisible: boolean;
   trayPlaceholderVisible: boolean;
   fineTrayVisible: boolean;
   oldCameraVisible: boolean;
   fineCameraVisible: boolean;
+  deskCanisterVisible: boolean;
 }
 
 /**
@@ -137,13 +139,16 @@ export function resolveAssetIntegrationLayout(input: {
   hideAmberBottles: boolean;
   fineTrayLoaded: boolean;
   fineCameraLoaded: boolean;
+  fineCanisterLoaded: boolean;
 }): AssetIntegrationLayout {
   return {
     amberBottlesVisible: !input.hideAmberBottles,
+    trayMatVisible: input.hideAmberBottles,
     trayPlaceholderVisible: input.hideAmberBottles && !input.fineTrayLoaded,
     fineTrayVisible: input.hideAmberBottles && input.fineTrayLoaded,
     oldCameraVisible: !input.fineCameraLoaded,
     fineCameraVisible: input.fineCameraLoaded,
+    deskCanisterVisible: !input.fineCanisterLoaded,
   };
 }
 
