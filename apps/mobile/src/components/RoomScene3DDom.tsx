@@ -29,11 +29,23 @@ import {
   NIGHTLIGHT_NODE_NAME,
   SAFETY_LIGHT,
   SIDEBOARD_TOP,
-  applyCountertopVisibility,
-  resolveCountertopLayout,
+  resolveAssetIntegrationLayout,
   safetyLightBreathIntensity,
 } from '../room/darkroomCountertop';
-import { loadRoomGlbBuffer, type GlbPullMeta } from '../room/glbPullLoader';
+import {
+  DARKROOM_ASSETS,
+  DARKROOM_TRAY_LIQUID_NODE,
+  OLD_CAMERA_NODE_NAME,
+  OLD_DESK_CANISTER_NODE_NAMES,
+  type DarkroomAssetKey,
+} from '../room/darkroomAssets';
+import {
+  TRAY_LIQUID_MODES,
+  rippleAmplitude,
+  rippleSpeed,
+  type TrayLiquidMode,
+} from '../room/darkroomLiquid';
+import { darkroomAssetGlbUrl, loadRoomGlbBuffer, type GlbPullMeta } from '../room/glbPullLoader';
 import {
   ROOM_ATMOSPHERES,
   ROOM_STATIONS,
@@ -78,6 +90,10 @@ export interface RoomScene3DDomProps {
    * Off outside the darkroom flow; the flow (T4) turns it on and off.
    */
   safetyLightOn?: boolean;
+  /** Tray liquid: amber developer vs clear rinse water (ritual step). */
+  trayLiquidMode?: TrayLiquidMode;
+  /** Tray liquid surface agitation 0..1; idle shimmer when omitted. */
+  trayLiquidAgitation?: number;
   onReady: () => void;
   onError: (message: string) => void;
 }
@@ -506,9 +522,21 @@ function paintSky(ctx: CanvasRenderingContext2D, mood: RoomAtmosphere, elapsed: 
 /* Scene component                                                     */
 /* ------------------------------------------------------------------ */
 
-function resolveGlbUrl(): string {
+const BUNDLED_GLB_REQUIRES: Record<string, () => unknown> = {
+  'immersive-room.glb': () => require('../../assets/room/immersive-room.glb'),
+  [DARKROOM_ASSETS.camera.fileName]: () => require('../../assets/room/darkroom-camera.glb'),
+  [DARKROOM_ASSETS.filmCanister.fileName]: () =>
+    require('../../assets/room/darkroom-film-canister.glb'),
+  [DARKROOM_ASSETS.developingTray.fileName]: () =>
+    require('../../assets/room/darkroom-developing-tray.glb'),
+  [DARKROOM_ASSETS.tweezers.fileName]: () => require('../../assets/room/darkroom-tweezers.glb'),
+};
+
+function resolveGlbUrl(fileName = 'immersive-room.glb'): string {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const asset = require('../../assets/room/immersive-room.glb');
+  const load = BUNDLED_GLB_REQUIRES[fileName];
+  if (!load) throw new Error(`Unknown bundled GLB: ${fileName}`);
+  const asset = load();
   if (typeof asset === 'string') return asset;
   if (asset && typeof asset === 'object' && 'uri' in asset && typeof asset.uri === 'string') {
     return asset.uri;
@@ -532,6 +560,8 @@ export default function RoomScene3DDom({
   highlightSlotIndex,
   hideAmberBottles = DARKROOM_COUNTERTOP_DEFAULTS.hideAmberBottles,
   safetyLightOn = DARKROOM_COUNTERTOP_DEFAULTS.safetyLightOn,
+  trayLiquidMode = 'developer',
+  trayLiquidAgitation = 0.18,
   onReady,
   onError,
 }: RoomScene3DDomProps) {
@@ -543,6 +573,8 @@ export default function RoomScene3DDom({
     partnerInRoom: Boolean(partnerInRoom),
     hideAmberBottles,
     safetyLightOn,
+    trayLiquidMode,
+    trayLiquidAgitation,
     prints,
     onNodeAction,
     onPrintPhotoError,
@@ -558,6 +590,8 @@ export default function RoomScene3DDom({
     partnerInRoom: Boolean(partnerInRoom),
     hideAmberBottles,
     safetyLightOn,
+    trayLiquidMode,
+    trayLiquidAgitation,
     prints,
     onNodeAction,
     onPrintPhotoError,
@@ -782,8 +816,118 @@ export default function RoomScene3DDom({
     let treeArcBaseRotY = 0;
     /* Darkroom countertop runtime state (T5). */
     let amberBottlesNode: THREE.Object3D | null = null;
+    let oldCameraNode: THREE.Object3D | null = null;
+    const deskCanisterNodes: THREE.Object3D[] = [];
     let trayPlaceholderGroup: THREE.Group | null = null;
+    let trayMatMesh: THREE.Object3D | null = null;
+    const trayPlaceholderMeshes: THREE.Object3D[] = [];
+    const fineAssetGroups = new Map<DarkroomAssetKey, THREE.Group>();
+    let fineTrayLoaded = false;
+    let fineCameraLoaded = false;
+    let fineCanisterLoaded = false;
     let safetyLightState = stateRef.current.safetyLightOn;
+    /* Tray liquid: translucent animated surface (PR #32 feedback — was an
+       opaque brown slab). One shared material for placeholder + fine tray;
+       vertex ripple + moving normal perturbation + meniscus edge. */
+    const liquidUniforms = {
+      uLiquidTime: { value: 0 },
+      uLiquidAmp: { value: rippleAmplitude(stateRef.current.trayLiquidAgitation) },
+      uLiquidSpeed: { value: rippleSpeed(stateRef.current.trayLiquidAgitation) },
+      uLiquidAgitation: { value: stateRef.current.trayLiquidAgitation },
+    };
+    let liquidAgitationCurrent = stateRef.current.trayLiquidAgitation;
+    const liquidLook = TRAY_LIQUID_MODES[stateRef.current.trayLiquidMode];
+    const liquidMaterial = new THREE.MeshPhysicalMaterial({
+      name: 'tray_liquid_runtime',
+      color: new THREE.Color(liquidLook.colorHex),
+      roughness: liquidLook.roughness,
+      metalness: 0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.6,
+      emissive: new THREE.Color(liquidLook.emissiveHex),
+      emissiveIntensity: liquidLook.emissiveIntensity,
+      transparent: true,
+      opacity: liquidLook.opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    liquidMaterial.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, liquidUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uLiquidTime;
+           uniform float uLiquidAmp;
+           uniform float uLiquidSpeed;
+           varying vec2 vLiquidPos;
+           varying vec2 vLiquidUv;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vLiquidPos = position.xz;
+           vLiquidUv = uv;
+           float liquidWave =
+             sin(position.x * 92.0 + uLiquidTime * uLiquidSpeed * 2.1) *
+             cos(position.z * 76.0 - uLiquidTime * uLiquidSpeed * 1.7) +
+             0.6 * sin((position.x + position.z) * 130.0 - uLiquidTime * uLiquidSpeed * 2.8);
+           transformed.y += liquidWave * uLiquidAmp;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uLiquidTime;
+           uniform float uLiquidAgitation;
+           varying vec2 vLiquidPos;
+           varying vec2 vLiquidUv;`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           // Meniscus: brighter, denser rim where liquid meets the tray wall.
+           vec2 liquidEdgeDist = min(vLiquidUv, 1.0 - vLiquidUv);
+           float liquidEdge = 1.0 - smoothstep(0.0, 0.055, min(liquidEdgeDist.x, liquidEdgeDist.y));
+           diffuseColor.a = mix(diffuseColor.a, min(1.0, diffuseColor.a + 0.3), liquidEdge);
+           diffuseColor.rgb += liquidEdge * vec3(0.10, 0.06, 0.02);`,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
+           // Flowing micro-normals: travelling wave gradient, stronger when rocked.
+           float liquidPhase = uLiquidTime * (1.4 + uLiquidAgitation * 3.2);
+           vec2 liquidGrad = vec2(
+             cos(vLiquidPos.x * 92.0 + liquidPhase * 2.1) * 0.7 +
+               cos((vLiquidPos.x + vLiquidPos.y) * 130.0 - liquidPhase * 2.8) * 0.4,
+             -sin(vLiquidPos.y * 76.0 - liquidPhase * 1.7) * 0.7 +
+               cos((vLiquidPos.x + vLiquidPos.y) * 130.0 - liquidPhase * 2.8) * 0.4
+           );
+           normal = normalize(normal + vec3(liquidGrad.x, 0.0, liquidGrad.y) *
+             (0.10 + uLiquidAgitation * 0.22));`,
+        );
+    };
+    liquidMaterial.defines = { USE_UV: '' };
+    liquidMaterial.customProgramCacheKey = () => 'tray-liquid';
+    disposables.push(liquidMaterial);
+    /** Swap a slab liquid mesh for a subdivided surface the ripple can bend. */
+    const makeLiquidSurface = (mesh: THREE.Mesh) => {
+      mesh.geometry.computeBoundingBox();
+      const bb = mesh.geometry.boundingBox;
+      if (!bb) return;
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      bb.getSize(size);
+      bb.getCenter(center);
+      const surface = new THREE.PlaneGeometry(size.x, size.z, 44, 34);
+      surface.rotateX(-Math.PI / 2);
+      surface.translate(center.x, bb.max.y, center.z);
+      mesh.geometry.dispose();
+      mesh.geometry = surface;
+      mesh.material = liquidMaterial;
+      mesh.renderOrder = 2;
+    };
     const nightlightMats: Array<{
       mat: THREE.MeshStandardMaterial;
       emissiveHex: string;
@@ -836,10 +980,23 @@ export default function RoomScene3DDom({
 
     /* ---------------- Darkroom countertop (T5) ---------------- */
     const syncCountertop = (hide: boolean) => {
-      if (amberBottlesNode) applyCountertopVisibility([amberBottlesNode], hide);
-      if (trayPlaceholderGroup) {
-        trayPlaceholderGroup.visible = resolveCountertopLayout(hide).trayPlaceholderVisible;
-      }
+      const layout = resolveAssetIntegrationLayout({
+        hideAmberBottles: hide,
+        fineTrayLoaded,
+        fineCameraLoaded,
+        fineCanisterLoaded,
+      });
+      if (amberBottlesNode) amberBottlesNode.visible = layout.amberBottlesVisible;
+      // Mat stays under the fine tray; only the geometry tray retires.
+      if (trayMatMesh) trayMatMesh.visible = layout.trayMatVisible;
+      for (const mesh of trayPlaceholderMeshes) mesh.visible = layout.trayPlaceholderVisible;
+      const fineTray = fineAssetGroups.get('developingTray');
+      if (fineTray) fineTray.visible = layout.fineTrayVisible;
+      const fineCamera = fineAssetGroups.get('camera');
+      if (fineCamera) fineCamera.visible = layout.fineCameraVisible;
+      if (oldCameraNode) oldCameraNode.visible = layout.oldCameraVisible;
+      // Desk canister retires once its fine countertop replacement loads.
+      for (const node of deskCanisterNodes) node.visible = layout.deskCanisterVisible;
     };
 
     const syncSafetyLight = (on: boolean) => {
@@ -882,14 +1039,7 @@ export default function RoomScene3DDom({
         roughness: 0.55,
         metalness: 0.05,
       });
-      const liquidMaterial = new THREE.MeshStandardMaterial({
-        color: '#7A2E12',
-        roughness: 0.18,
-        metalness: 0,
-        emissive: new THREE.Color('#3A1406'),
-        emissiveIntensity: 0.35,
-      });
-      disposables.push(matMaterial, trayMaterial, liquidMaterial);
+      disposables.push(matMaterial, trayMaterial);
       const addBox = (
         name: string,
         sizeX: number,
@@ -907,6 +1057,8 @@ export default function RoomScene3DDom({
         group.add(mesh);
         clickableMeshes.push(mesh);
         disposables.push(geo);
+        if (name === spec.matNodeName) trayMatMesh = mesh;
+        else trayPlaceholderMeshes.push(mesh);
       };
       addBox(
         spec.matNodeName,
@@ -961,6 +1113,9 @@ export default function RoomScene3DDom({
         spec.centerZ,
         liquidMaterial,
       );
+      const placeholderLiquid = group.children[group.children.length - 1] as THREE.Mesh;
+      makeLiquidSurface(placeholderLiquid);
+      disposables.push(placeholderLiquid.geometry);
       return group;
     };
 
@@ -1092,6 +1247,84 @@ export default function RoomScene3DDom({
             mat.emissiveIntensity = 0;
           }
           mat.needsUpdate = true;
+        }
+      }
+    };
+
+    /* ------------- Darkroom fine assets (#31 integration) ------------- */
+    const loadDarkroomFineAssets = async () => {
+      // Sequential: the host pull reader serves one asset at a time.
+      // A failed asset keeps its placeholder / coarse prop, never a gap.
+      const disposeGroup = (group: THREE.Group) => {
+        group.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry?.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) disposeMaterialMaps(mat);
+          }
+        });
+      };
+      for (const key of Object.keys(DARKROOM_ASSETS) as DarkroomAssetKey[]) {
+        const asset = DARKROOM_ASSETS[key];
+        if (disposed) return;
+        let group: THREE.Group | null = null;
+        try {
+          const buffer = await loadRoomGlbBuffer({
+            resolvedUrl: darkroomAssetGlbUrl(
+              asset.fileName,
+              resolveGlbUrl(asset.fileName),
+              window.location.href,
+            ),
+            pageHref: window.location.href,
+            initNativeGlbRead: (uri) => {
+              if (disposed) return Promise.reject(new Error('Scene disposed'));
+              if (!stateRef.current.onInitGlbRead) {
+                return Promise.reject(new Error('Native GLB reader unavailable'));
+              }
+              return stateRef.current.onInitGlbRead(uri);
+            },
+            readNativeGlbChunk: (offset, length) => {
+              if (disposed) return Promise.reject(new Error('Scene disposed'));
+              if (!stateRef.current.onReadGlbChunk) {
+                return Promise.reject(new Error('Native GLB chunk reader unavailable'));
+              }
+              return stateRef.current.onReadGlbChunk(offset, length);
+            },
+          });
+          if (disposed) return;
+          const gltf = await new GLTFLoader().parseAsync(buffer, '');
+          group = gltf.scene;
+          if (disposed) {
+            disposeGroup(group);
+            return;
+          }
+          group.position.set(asset.position[0], asset.position[1], asset.position[2]);
+          group.rotation.y = asset.rotationY;
+          const seenFineMats = new Set<THREE.Material>();
+          const fineClickables: THREE.Object3D[] = [];
+          group.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
+            fineClickables.push(obj);
+            if (obj.name === DARKROOM_TRAY_LIQUID_NODE) {
+              makeLiquidSurface(obj);
+              return;
+            }
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            const upgraded = mats.map((m) => upgradeMaterial(m, seenFineMats));
+            obj.material = Array.isArray(obj.material) ? upgraded : upgraded[0];
+          });
+          fineAssetGroups.set(key, group);
+          scene.add(group);
+          clickableMeshes.push(...fineClickables);
+          if (key === 'developingTray') fineTrayLoaded = true;
+          if (key === 'camera') fineCameraLoaded = true;
+          if (key === 'filmCanister') fineCanisterLoaded = true;
+          syncCountertop(stateRef.current.hideAmberBottles);
+        } catch (err) {
+          // Keep placeholder/coarse prop; room stays usable, but leave a
+          // diagnostic trace so a missing fine asset is not mistaken for design.
+          if (group && !fineAssetGroups.has(key)) disposeGroup(group);
+          if (!disposed) console.warn('[darkroom] fine asset failed', key, asset.fileName, err);
         }
       }
     };
@@ -1233,6 +1466,12 @@ export default function RoomScene3DDom({
               if (obj.name === AMBER_BOTTLES_NODE_NAME) {
                 amberBottlesNode = obj;
               }
+              if (obj.name === OLD_CAMERA_NODE_NAME) {
+                oldCameraNode = obj;
+              }
+              if ((OLD_DESK_CANISTER_NODE_NAMES as readonly string[]).includes(obj.name)) {
+                deskCanisterNodes.push(obj);
+              }
               if (obj.name === 'Hero_AI01_SleepingCat') {
                 catNode = obj;
                 catBaseScaleY = obj.scale.y;
@@ -1318,6 +1557,7 @@ export default function RoomScene3DDom({
             trayPlaceholderGroup = buildTrayPlaceholder();
             scene.add(trayPlaceholderGroup);
             scene.add(roomRoot);
+            void loadDarkroomFineAssets();
             syncCountertop(stateRef.current.hideAmberBottles);
             syncSafetyLight(stateRef.current.safetyLightOn);
             syncPrints(stateRef.current.prints);
@@ -1546,6 +1786,24 @@ export default function RoomScene3DDom({
           preset.lampPointIntensity * (1 + resonanceBoost * 0.65 + coPresence * 0.5);
       }
 
+      // Tray liquid flow: time always advances (idle shimmer), agitation
+      // eases toward the ritual step target, colour/opacity cross-fade
+      // between developer amber and rinse-clear.
+      liquidAgitationCurrent +=
+        (stateRef.current.trayLiquidAgitation - liquidAgitationCurrent) *
+        Math.min(1, dt * 2.5);
+      liquidUniforms.uLiquidTime.value = elapsed;
+      liquidUniforms.uLiquidAgitation.value = liquidAgitationCurrent;
+      liquidUniforms.uLiquidAmp.value = rippleAmplitude(liquidAgitationCurrent);
+      liquidUniforms.uLiquidSpeed.value = rippleSpeed(liquidAgitationCurrent);
+      const liquidTarget = TRAY_LIQUID_MODES[stateRef.current.trayLiquidMode];
+      const liquidBlend = Math.min(1, dt * 2.5);
+      liquidMaterial.color.lerp(new THREE.Color(liquidTarget.colorHex), liquidBlend);
+      liquidMaterial.emissive.lerp(new THREE.Color(liquidTarget.emissiveHex), liquidBlend);
+      liquidMaterial.opacity += (liquidTarget.opacity - liquidMaterial.opacity) * liquidBlend;
+      liquidMaterial.emissiveIntensity +=
+        (liquidTarget.emissiveIntensity - liquidMaterial.emissiveIntensity) * liquidBlend;
+
       if (safetyLightState) {
         const breath = safetyLightBreathIntensity(elapsed);
         for (const entry of nightlightMats) entry.mat.emissiveIntensity = breath;
@@ -1644,6 +1902,17 @@ export default function RoomScene3DDom({
         scene.remove(roomRoot);
       }
       if (trayPlaceholderGroup) scene.remove(trayPlaceholderGroup);
+      for (const group of fineAssetGroups.values()) {
+        group.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry?.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) disposeMaterialMaps(mat);
+          }
+        });
+        scene.remove(group);
+      }
+      fineAssetGroups.clear();
       for (const d of disposables) d.dispose();
       for (const sp of steamPuffs) (sp.material as THREE.Material).dispose();
       lampHaloMat.dispose();

@@ -1,5 +1,10 @@
 import * as SecureStore from 'expo-secure-store';
 import type { DarkroomFlowStep } from './darkroomFlow';
+import {
+  liquidAgitationForStep,
+  liquidModeForStep,
+  type TrayLiquidMode,
+} from './darkroomLiquid';
 import type { RoomAtmosphere } from '../contracts/api';
 
 /**
@@ -124,12 +129,18 @@ export interface RitualLightState {
   warmLight: boolean;
   /** Curtain pulled for the ritual; restored on hang/exit. */
   curtainClosed: boolean;
+  /** Tray liquid: amber developer, clear rinse water on the rinse step. */
+  liquidMode: TrayLiquidMode;
+  /** Tray liquid surface agitation 0..1 (idle shimmer .. rocking). */
+  liquidAgitation: number;
 }
 
 export const RITUAL_LIGHT_OFF: RitualLightState = {
   safetyLightOn: false,
   warmLight: false,
   curtainClosed: false,
+  liquidMode: 'developer',
+  liquidAgitation: liquidAgitationForStep('source'),
 };
 
 const SAFELIGHT_STEPS: readonly DarkroomFlowStep[] = ['exposure', 'develop', 'rinse'];
@@ -158,6 +169,8 @@ export function ritualLightForStep(
     safetyLightOn: inSafelight && safetyLightEnabled,
     warmLight: inSafelight && !safetyLightEnabled,
     curtainClosed: CURTAIN_STEPS.includes(step),
+    liquidMode: liquidModeForStep(step),
+    liquidAgitation: liquidAgitationForStep(step),
   };
 }
 

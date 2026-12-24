@@ -171,12 +171,16 @@ describe('darkroom ritual steps (#25 T4)', () => {
         safetyLightOn: true,
         warmLight: false,
         curtainClosed: true,
+        liquidMode: step === 'rinse' ? 'rinse' : 'developer',
+        liquidAgitation: step === 'develop' ? 1 : step === 'rinse' ? 0.85 : 0.18,
       });
       // Switch off: warm light instead, curtain still closed, lamp witness off.
       expect(ritualLightForStep(step, 'ritual', false)).toEqual({
         safetyLightOn: false,
         warmLight: true,
         curtainClosed: true,
+        liquidMode: step === 'rinse' ? 'rinse' : 'developer',
+        liquidAgitation: step === 'develop' ? 1 : step === 'rinse' ? 0.85 : 0.18,
       });
     }
     expect(ritualLightForStep('source', 'ritual', true).curtainClosed).toBe(false);
@@ -184,11 +188,15 @@ describe('darkroom ritual steps (#25 T4)', () => {
       safetyLightOn: false,
       warmLight: false,
       curtainClosed: false,
+      liquidMode: 'developer',
+      liquidAgitation: 0.18,
     });
     expect(ritualLightForStep('develop', 'quick', true)).toEqual({
       safetyLightOn: false,
       warmLight: false,
       curtainClosed: false,
+      liquidMode: 'developer',
+      liquidAgitation: 0.18,
     });
   });
 
