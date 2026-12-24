@@ -22,6 +22,17 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { RoomAtmosphere } from '../contracts/api';
 import { resolveRoomNodeAction, type RoomActionKind } from '../room/bridgeProtocol';
+import {
+  AMBER_BOTTLES_NODE_NAME,
+  DARKROOM_COUNTERTOP_DEFAULTS,
+  DEVELOPING_TRAY_PLACEHOLDER,
+  NIGHTLIGHT_NODE_NAME,
+  SAFETY_LIGHT,
+  SIDEBOARD_TOP,
+  applyCountertopVisibility,
+  resolveCountertopLayout,
+  safetyLightBreathIntensity,
+} from '../room/darkroomCountertop';
 import { loadRoomGlbBuffer, type GlbPullMeta } from '../room/glbPullLoader';
 import {
   ROOM_ATMOSPHERES,
@@ -56,6 +67,17 @@ export interface RoomScene3DDomProps {
   onPrintPhotoError?: (slotIndex: number) => void;
   /** Slot to glow briefly (just printed), without flipping it. */
   highlightSlotIndex?: number | null;
+  /**
+   * Hide the amber reagent bottles and show the developing-tray
+   * placeholder on the photowall countertop (T5). Reversible: pass false
+   * to restore the bottles and retire the placeholder.
+   */
+  hideAmberBottles?: boolean;
+  /**
+   * Safelight witness: mini nightlight turns warm amber-red and breathes.
+   * Off outside the darkroom flow; the flow (T4) turns it on and off.
+   */
+  safetyLightOn?: boolean;
   onReady: () => void;
   onError: (message: string) => void;
 }
@@ -508,6 +530,8 @@ export default function RoomScene3DDom({
   onNodeAction,
   onPrintPhotoError,
   highlightSlotIndex,
+  hideAmberBottles = DARKROOM_COUNTERTOP_DEFAULTS.hideAmberBottles,
+  safetyLightOn = DARKROOM_COUNTERTOP_DEFAULTS.safetyLightOn,
   onReady,
   onError,
 }: RoomScene3DDomProps) {
@@ -517,6 +541,8 @@ export default function RoomScene3DDom({
     stationId,
     paused,
     partnerInRoom: Boolean(partnerInRoom),
+    hideAmberBottles,
+    safetyLightOn,
     prints,
     onNodeAction,
     onPrintPhotoError,
@@ -530,6 +556,8 @@ export default function RoomScene3DDom({
     stationId,
     paused,
     partnerInRoom: Boolean(partnerInRoom),
+    hideAmberBottles,
+    safetyLightOn,
     prints,
     onNodeAction,
     onPrintPhotoError,
@@ -547,6 +575,8 @@ export default function RoomScene3DDom({
     syncPrints: (nextPrints: RoomPrintDto[]) => void;
     syncActiveSlot: (slotIndex: number | null) => void;
     syncHighlightSlot: (slotIndex: number | null) => void;
+    syncCountertop: (hide: boolean) => void;
+    syncSafetyLight: (on: boolean) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -664,7 +694,14 @@ export default function RoomScene3DDom({
     addPractical('#FFA64A', 1.08, 0.12, 3.0, [-0.48, 0.72, 0.72]); // candle
     addPractical('#FFAE54', 1.65, 0.22, 3.8, [1.52, 1.48, 0.72]); // bedside sconce
     addPractical('#FFB45E', 1.22, 0.26, 3.2, [1.18, 1.42, -1.05]); // bookshelf
-    addPractical('#FFA248', 1.02, 0.16, 3.0, [-1.62, 1.48, -0.22]); // darkroom nightlight
+    const darkroomPracticalBase = { night: 1.02, day: 0.16 };
+    const darkroomPractical = addPractical(
+      '#FFA248',
+      darkroomPracticalBase.night,
+      darkroomPracticalBase.day,
+      3.0,
+      [-1.62, 1.48, -0.22],
+    ); // darkroom nightlight
 
     const haloTex = createHaloTexture();
     const lampHaloMat = new THREE.SpriteMaterial({
@@ -743,6 +780,16 @@ export default function RoomScene3DDom({
     let bakedSkyTex: THREE.Texture | null = null;
     let treeArc: THREE.Object3D | null = null;
     let treeArcBaseRotY = 0;
+    /* Darkroom countertop runtime state (T5). */
+    let amberBottlesNode: THREE.Object3D | null = null;
+    let trayPlaceholderGroup: THREE.Group | null = null;
+    let safetyLightState = stateRef.current.safetyLightOn;
+    const nightlightMats: Array<{
+      mat: THREE.MeshStandardMaterial;
+      emissiveHex: string;
+      emissiveIntensity: number;
+      emissiveMap: THREE.Texture | null;
+    }> = [];
 
     const applyAtmosphere = (id: RoomAtmosphere) => {
       const p = ROOM_ATMOSPHERES[id];
@@ -785,6 +832,136 @@ export default function RoomScene3DDom({
         nightSkyMat.emissiveIntensity = p.skyEmissiveIntensity;
         nightSkyMat.needsUpdate = true;
       }
+    };
+
+    /* ---------------- Darkroom countertop (T5) ---------------- */
+    const syncCountertop = (hide: boolean) => {
+      if (amberBottlesNode) applyCountertopVisibility([amberBottlesNode], hide);
+      if (trayPlaceholderGroup) {
+        trayPlaceholderGroup.visible = resolveCountertopLayout(hide).trayPlaceholderVisible;
+      }
+    };
+
+    const syncSafetyLight = (on: boolean) => {
+      safetyLightState = on;
+      if (on) {
+        for (const entry of nightlightMats) {
+          entry.mat.emissive = new THREE.Color(SAFETY_LIGHT.emissiveHex);
+          entry.mat.emissiveMap = null;
+          entry.mat.needsUpdate = true;
+        }
+        darkroomPractical.color.set(SAFETY_LIGHT.lightHex);
+        // Breathing intensity is driven per-frame in renderFrame.
+      } else {
+        for (const entry of nightlightMats) {
+          entry.mat.emissive = new THREE.Color(entry.emissiveHex);
+          entry.mat.emissiveIntensity = entry.emissiveIntensity;
+          entry.mat.emissiveMap = entry.emissiveMap;
+          entry.mat.needsUpdate = true;
+        }
+        darkroomPractical.color.set('#FFA248');
+        darkroomPractical.intensity =
+          stateRef.current.atmosphere === 'sunny_afternoon'
+            ? darkroomPracticalBase.day
+            : darkroomPracticalBase.night;
+      }
+    };
+
+    /** Simple-geometry developing tray + anti-slip mat placeholder. */
+    const buildTrayPlaceholder = (): THREE.Group => {
+      const spec = DEVELOPING_TRAY_PLACEHOLDER;
+      const group = new THREE.Group();
+      group.name = spec.trayNodeName;
+      const matMaterial = new THREE.MeshStandardMaterial({
+        color: '#2A2320',
+        roughness: 0.95,
+        metalness: 0,
+      });
+      const trayMaterial = new THREE.MeshStandardMaterial({
+        color: '#46524F',
+        roughness: 0.55,
+        metalness: 0.05,
+      });
+      const liquidMaterial = new THREE.MeshStandardMaterial({
+        color: '#7A2E12',
+        roughness: 0.18,
+        metalness: 0,
+        emissive: new THREE.Color('#3A1406'),
+        emissiveIntensity: 0.35,
+      });
+      disposables.push(matMaterial, trayMaterial, liquidMaterial);
+      const addBox = (
+        name: string,
+        sizeX: number,
+        sizeY: number,
+        sizeZ: number,
+        x: number,
+        y: number,
+        z: number,
+        material: THREE.Material,
+      ) => {
+        const geo = new THREE.BoxGeometry(sizeX, sizeY, sizeZ);
+        const mesh = new THREE.Mesh(geo, material);
+        mesh.name = name;
+        mesh.position.set(x, y, z);
+        group.add(mesh);
+        clickableMeshes.push(mesh);
+        disposables.push(geo);
+      };
+      addBox(
+        spec.matNodeName,
+        spec.matDepthX,
+        spec.matThickness,
+        spec.matLengthZ,
+        spec.matCenterX,
+        SIDEBOARD_TOP.surfaceY + spec.matThickness / 2,
+        spec.matCenterZ,
+        matMaterial,
+      );
+      addBox(
+        spec.trayNodeName,
+        spec.depthX,
+        spec.baseThickness,
+        spec.lengthZ,
+        spec.centerX,
+        spec.baseY + spec.baseThickness / 2,
+        spec.centerZ,
+        trayMaterial,
+      );
+      const wallCenterY = spec.baseY + spec.baseThickness + spec.wallHeight / 2;
+      for (const side of [-1, 1]) {
+        addBox(
+          spec.trayNodeName,
+          spec.wallThickness,
+          spec.wallHeight,
+          spec.lengthZ,
+          spec.centerX + side * (spec.depthX / 2 - spec.wallThickness / 2),
+          wallCenterY,
+          spec.centerZ,
+          trayMaterial,
+        );
+        addBox(
+          spec.trayNodeName,
+          spec.depthX,
+          spec.wallHeight,
+          spec.wallThickness,
+          spec.centerX,
+          wallCenterY,
+          spec.centerZ + side * (spec.lengthZ / 2 - spec.wallThickness / 2),
+          trayMaterial,
+        );
+      }
+      addBox(
+        spec.liquidNodeName,
+        spec.depthX - spec.wallThickness * 2 - 0.01,
+        0.004,
+        spec.lengthZ - spec.wallThickness * 2 - 0.01,
+        spec.centerX,
+        spec.baseY + spec.baseThickness + spec.wallHeight * 0.45,
+        spec.centerZ,
+        liquidMaterial,
+      );
+      return group;
     };
 
     /* ---------------- Camera station state machine ---------------- */
@@ -1053,6 +1230,9 @@ export default function RoomScene3DDom({
             const seenMats = new Set<THREE.Material>();
 
             roomRoot.traverse((obj) => {
+              if (obj.name === AMBER_BOTTLES_NODE_NAME) {
+                amberBottlesNode = obj;
+              }
               if (obj.name === 'Hero_AI01_SleepingCat') {
                 catNode = obj;
                 catBaseScaleY = obj.scale.y;
@@ -1076,6 +1256,25 @@ export default function RoomScene3DDom({
               const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
               const upgraded = mats.map((m) => upgradeMaterial(m, seenMats));
               obj.material = Array.isArray(obj.material) ? upgraded : upgraded[0];
+              if (obj.name === NIGHTLIGHT_NODE_NAME) {
+                // Clone so the safelight can recolour emissive and restore
+                // the original exactly, without touching any shared material.
+                const cloned = upgraded.map((m) => {
+                  const std = m as THREE.MeshStandardMaterial;
+                  const copy = std.clone();
+                  const lmIndex = lightmappedMats.indexOf(std);
+                  if (lmIndex >= 0) lightmappedMats[lmIndex] = copy;
+                  nightlightMats.push({
+                    mat: copy,
+                    emissiveHex: `#${copy.emissive.getHexString()}`,
+                    emissiveIntensity: copy.emissiveIntensity,
+                    emissiveMap: copy.emissiveMap,
+                  });
+                  disposables.push(m);
+                  return copy;
+                });
+                obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
+              }
 
               const pm = /^PolaroidPhoto_(\d{2})$/.exec(obj.name);
               if (pm) {
@@ -1116,7 +1315,11 @@ export default function RoomScene3DDom({
               }
             });
 
+            trayPlaceholderGroup = buildTrayPlaceholder();
+            scene.add(trayPlaceholderGroup);
             scene.add(roomRoot);
+            syncCountertop(stateRef.current.hideAmberBottles);
+            syncSafetyLight(stateRef.current.safetyLightOn);
             syncPrints(stateRef.current.prints);
             applyAtmosphere(stateRef.current.atmosphere);
             renderFrame(0, 0);
@@ -1212,11 +1415,14 @@ export default function RoomScene3DDom({
 
       for (const hit of hits) {
         const chain: string[] = [];
+        let hidden = false;
         let cur: THREE.Object3D | null = hit.object;
         while (cur) {
+          if (!cur.visible) hidden = true;
           if (cur.name) chain.push(cur.name);
           cur = cur.parent;
         }
+        if (hidden) continue;
         const act = resolveRoomNodeAction(chain);
         if (!act) continue;
         if (act.action === 'warm_lamp') resonanceBoost = 1;
@@ -1340,6 +1546,17 @@ export default function RoomScene3DDom({
           preset.lampPointIntensity * (1 + resonanceBoost * 0.65 + coPresence * 0.5);
       }
 
+      if (safetyLightState) {
+        const breath = safetyLightBreathIntensity(elapsed);
+        for (const entry of nightlightMats) entry.mat.emissiveIntensity = breath;
+        const base =
+          stateRef.current.atmosphere === 'sunny_afternoon'
+            ? darkroomPracticalBase.day
+            : darkroomPracticalBase.night;
+        darkroomPractical.intensity =
+          base * (0.45 + 0.55 * (breath / SAFETY_LIGHT.maxIntensity));
+      }
+
       const mood = stateRef.current.atmosphere;
       if (mood === 'rainy_night' || mood === 'sunny_afternoon' || mood === 'sunset_blush') {
         skyTimer += dt;
@@ -1400,6 +1617,8 @@ export default function RoomScene3DDom({
       syncPrints,
       syncActiveSlot,
       syncHighlightSlot,
+      syncCountertop,
+      syncSafetyLight,
     };
 
     return () => {
@@ -1424,6 +1643,7 @@ export default function RoomScene3DDom({
         });
         scene.remove(roomRoot);
       }
+      if (trayPlaceholderGroup) scene.remove(trayPlaceholderGroup);
       for (const d of disposables) d.dispose();
       for (const sp of steamPuffs) (sp.material as THREE.Material).dispose();
       lampHaloMat.dispose();
@@ -1465,6 +1685,14 @@ export default function RoomScene3DDom({
   useEffect(() => {
     runtimeRef.current?.syncHighlightSlot(highlightSlotIndex ?? null);
   }, [highlightSlotIndex]);
+
+  useEffect(() => {
+    runtimeRef.current?.syncCountertop(hideAmberBottles);
+  }, [hideAmberBottles]);
+
+  useEffect(() => {
+    runtimeRef.current?.syncSafetyLight(safetyLightOn);
+  }, [safetyLightOn]);
 
   return (
     <div
