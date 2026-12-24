@@ -62,7 +62,7 @@ export interface RoomScene3DDomProps {
   partnerInRoom?: boolean;
   prints: RoomPrintDto[];
   activeSlotIndex: number | null;
-  onNodeAction: (action: RoomActionKind, slotIndex?: number, stationId?: RoomStationId) => void;
+  onNodeAction: (action: RoomActionKind, slotIndex?: number, stationId?: RoomStationId, darkroomIntent?: 'camera') => void;
   /** A print texture failed to load (e.g. expired signed URL). */
   onPrintPhotoError?: (slotIndex: number) => void;
   /** Slot to glow briefly (just printed), without flipping it. */
@@ -1431,7 +1431,7 @@ export default function RoomScene3DDom({
           const entry = polaroidEntries.get(act.slotIndex);
           if (entry && dto) flipEntry(entry, !entry.flipped, dto.note);
         }
-        stateRef.current.onNodeAction(act.action, act.slotIndex, act.stationId);
+        stateRef.current.onNodeAction(act.action, act.slotIndex, act.stationId, act.darkroomIntent);
         break;
       }
     };

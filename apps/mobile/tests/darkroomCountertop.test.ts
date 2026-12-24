@@ -109,13 +109,13 @@ describe('darkroom countertop runtime layout (T5)', () => {
         stationId: 'photowall',
       });
     }
-    // Desk diary and film canister are untouched by T5 (entry removal is T3).
+    // Desk diary stays; film canister darkroom entry removed in T3 (#24).
     expect(resolveRoomNodeAction(['Diary_Cover'])).toMatchObject({
       action: 'focus_station',
       stationId: 'desk',
     });
     expect(resolveRoomNodeAction(['Hero_FilmCanister_Mesh', 'Hero_AI05_FilmCanister'])).toMatchObject(
-      { action: 'open_darkroom', stationId: 'desk' },
+      { action: 'focus_station', stationId: 'desk' },
     );
   });
 
