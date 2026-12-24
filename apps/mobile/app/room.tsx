@@ -300,6 +300,8 @@ export default function ImmersiveRoomScreen() {
           onPrintPhotoError={refreshPrintPhotoUrl}
           highlightSlotIndex={highlightSlotIndex}
           safetyLightOn={ritualLight.safetyLightOn}
+          trayLiquidMode={ritualLight.liquidMode}
+          trayLiquidAgitation={ritualLight.liquidAgitation}
           onReady={() => setSceneReady(true)}
           onError={handleSceneError}
         />

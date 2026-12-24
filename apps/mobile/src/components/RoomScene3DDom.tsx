@@ -34,10 +34,17 @@ import {
 } from '../room/darkroomCountertop';
 import {
   DARKROOM_ASSETS,
+  DARKROOM_TRAY_LIQUID_NODE,
   OLD_CAMERA_NODE_NAME,
   OLD_DESK_CANISTER_NODE_NAMES,
   type DarkroomAssetKey,
 } from '../room/darkroomAssets';
+import {
+  TRAY_LIQUID_MODES,
+  rippleAmplitude,
+  rippleSpeed,
+  type TrayLiquidMode,
+} from '../room/darkroomLiquid';
 import { darkroomAssetGlbUrl, loadRoomGlbBuffer, type GlbPullMeta } from '../room/glbPullLoader';
 import {
   ROOM_ATMOSPHERES,
@@ -83,6 +90,10 @@ export interface RoomScene3DDomProps {
    * Off outside the darkroom flow; the flow (T4) turns it on and off.
    */
   safetyLightOn?: boolean;
+  /** Tray liquid: amber developer vs clear rinse water (ritual step). */
+  trayLiquidMode?: TrayLiquidMode;
+  /** Tray liquid surface agitation 0..1; idle shimmer when omitted. */
+  trayLiquidAgitation?: number;
   onReady: () => void;
   onError: (message: string) => void;
 }
@@ -549,6 +560,8 @@ export default function RoomScene3DDom({
   highlightSlotIndex,
   hideAmberBottles = DARKROOM_COUNTERTOP_DEFAULTS.hideAmberBottles,
   safetyLightOn = DARKROOM_COUNTERTOP_DEFAULTS.safetyLightOn,
+  trayLiquidMode = 'developer',
+  trayLiquidAgitation = 0.18,
   onReady,
   onError,
 }: RoomScene3DDomProps) {
@@ -560,6 +573,8 @@ export default function RoomScene3DDom({
     partnerInRoom: Boolean(partnerInRoom),
     hideAmberBottles,
     safetyLightOn,
+    trayLiquidMode,
+    trayLiquidAgitation,
     prints,
     onNodeAction,
     onPrintPhotoError,
@@ -575,6 +590,8 @@ export default function RoomScene3DDom({
     partnerInRoom: Boolean(partnerInRoom),
     hideAmberBottles,
     safetyLightOn,
+    trayLiquidMode,
+    trayLiquidAgitation,
     prints,
     onNodeAction,
     onPrintPhotoError,
@@ -809,6 +826,108 @@ export default function RoomScene3DDom({
     let fineCameraLoaded = false;
     let fineCanisterLoaded = false;
     let safetyLightState = stateRef.current.safetyLightOn;
+    /* Tray liquid: translucent animated surface (PR #32 feedback — was an
+       opaque brown slab). One shared material for placeholder + fine tray;
+       vertex ripple + moving normal perturbation + meniscus edge. */
+    const liquidUniforms = {
+      uLiquidTime: { value: 0 },
+      uLiquidAmp: { value: rippleAmplitude(stateRef.current.trayLiquidAgitation) },
+      uLiquidSpeed: { value: rippleSpeed(stateRef.current.trayLiquidAgitation) },
+      uLiquidAgitation: { value: stateRef.current.trayLiquidAgitation },
+    };
+    let liquidAgitationCurrent = stateRef.current.trayLiquidAgitation;
+    const liquidLook = TRAY_LIQUID_MODES[stateRef.current.trayLiquidMode];
+    const liquidMaterial = new THREE.MeshPhysicalMaterial({
+      name: 'tray_liquid_runtime',
+      color: new THREE.Color(liquidLook.colorHex),
+      roughness: liquidLook.roughness,
+      metalness: 0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.6,
+      emissive: new THREE.Color(liquidLook.emissiveHex),
+      emissiveIntensity: liquidLook.emissiveIntensity,
+      transparent: true,
+      opacity: liquidLook.opacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    liquidMaterial.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, liquidUniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uLiquidTime;
+           uniform float uLiquidAmp;
+           uniform float uLiquidSpeed;
+           varying vec2 vLiquidPos;
+           varying vec2 vLiquidUv;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           vLiquidPos = position.xz;
+           vLiquidUv = uv;
+           float liquidWave =
+             sin(position.x * 92.0 + uLiquidTime * uLiquidSpeed * 2.1) *
+             cos(position.z * 76.0 - uLiquidTime * uLiquidSpeed * 1.7) +
+             0.6 * sin((position.x + position.z) * 130.0 - uLiquidTime * uLiquidSpeed * 2.8);
+           transformed.y += liquidWave * uLiquidAmp;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uLiquidTime;
+           uniform float uLiquidAgitation;
+           varying vec2 vLiquidPos;
+           varying vec2 vLiquidUv;`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           // Meniscus: brighter, denser rim where liquid meets the tray wall.
+           vec2 liquidEdgeDist = min(vLiquidUv, 1.0 - vLiquidUv);
+           float liquidEdge = 1.0 - smoothstep(0.0, 0.055, min(liquidEdgeDist.x, liquidEdgeDist.y));
+           diffuseColor.a = mix(diffuseColor.a, min(1.0, diffuseColor.a + 0.3), liquidEdge);
+           diffuseColor.rgb += liquidEdge * vec3(0.10, 0.06, 0.02);`,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
+           // Flowing micro-normals: travelling wave gradient, stronger when rocked.
+           float liquidPhase = uLiquidTime * (1.4 + uLiquidAgitation * 3.2);
+           vec2 liquidGrad = vec2(
+             cos(vLiquidPos.x * 92.0 + liquidPhase * 2.1) * 0.7 +
+               cos((vLiquidPos.x + vLiquidPos.y) * 130.0 - liquidPhase * 2.8) * 0.4,
+             -sin(vLiquidPos.y * 76.0 - liquidPhase * 1.7) * 0.7 +
+               cos((vLiquidPos.x + vLiquidPos.y) * 130.0 - liquidPhase * 2.8) * 0.4
+           );
+           normal = normalize(normal + vec3(liquidGrad.x, 0.0, liquidGrad.y) *
+             (0.10 + uLiquidAgitation * 0.22));`,
+        );
+    };
+    liquidMaterial.defines = { USE_UV: '' };
+    liquidMaterial.customProgramCacheKey = () => 'tray-liquid';
+    disposables.push(liquidMaterial);
+    /** Swap a slab liquid mesh for a subdivided surface the ripple can bend. */
+    const makeLiquidSurface = (mesh: THREE.Mesh) => {
+      mesh.geometry.computeBoundingBox();
+      const bb = mesh.geometry.boundingBox;
+      if (!bb) return;
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      bb.getSize(size);
+      bb.getCenter(center);
+      const surface = new THREE.PlaneGeometry(size.x, size.z, 44, 34);
+      surface.rotateX(-Math.PI / 2);
+      surface.translate(center.x, bb.max.y, center.z);
+      mesh.geometry.dispose();
+      mesh.geometry = surface;
+      mesh.material = liquidMaterial;
+      mesh.renderOrder = 2;
+    };
     const nightlightMats: Array<{
       mat: THREE.MeshStandardMaterial;
       emissiveHex: string;
@@ -920,14 +1039,7 @@ export default function RoomScene3DDom({
         roughness: 0.55,
         metalness: 0.05,
       });
-      const liquidMaterial = new THREE.MeshStandardMaterial({
-        color: '#7A2E12',
-        roughness: 0.18,
-        metalness: 0,
-        emissive: new THREE.Color('#3A1406'),
-        emissiveIntensity: 0.35,
-      });
-      disposables.push(matMaterial, trayMaterial, liquidMaterial);
+      disposables.push(matMaterial, trayMaterial);
       const addBox = (
         name: string,
         sizeX: number,
@@ -1001,6 +1113,9 @@ export default function RoomScene3DDom({
         spec.centerZ,
         liquidMaterial,
       );
+      const placeholderLiquid = group.children[group.children.length - 1] as THREE.Mesh;
+      makeLiquidSurface(placeholderLiquid);
+      disposables.push(placeholderLiquid.geometry);
       return group;
     };
 
@@ -1190,6 +1305,10 @@ export default function RoomScene3DDom({
           group.traverse((obj) => {
             if (!(obj instanceof THREE.Mesh)) return;
             fineClickables.push(obj);
+            if (obj.name === DARKROOM_TRAY_LIQUID_NODE) {
+              makeLiquidSurface(obj);
+              return;
+            }
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
             const upgraded = mats.map((m) => upgradeMaterial(m, seenFineMats));
             obj.material = Array.isArray(obj.material) ? upgraded : upgraded[0];
@@ -1666,6 +1785,24 @@ export default function RoomScene3DDom({
         lampPointLight.intensity =
           preset.lampPointIntensity * (1 + resonanceBoost * 0.65 + coPresence * 0.5);
       }
+
+      // Tray liquid flow: time always advances (idle shimmer), agitation
+      // eases toward the ritual step target, colour/opacity cross-fade
+      // between developer amber and rinse-clear.
+      liquidAgitationCurrent +=
+        (stateRef.current.trayLiquidAgitation - liquidAgitationCurrent) *
+        Math.min(1, dt * 2.5);
+      liquidUniforms.uLiquidTime.value = elapsed;
+      liquidUniforms.uLiquidAgitation.value = liquidAgitationCurrent;
+      liquidUniforms.uLiquidAmp.value = rippleAmplitude(liquidAgitationCurrent);
+      liquidUniforms.uLiquidSpeed.value = rippleSpeed(liquidAgitationCurrent);
+      const liquidTarget = TRAY_LIQUID_MODES[stateRef.current.trayLiquidMode];
+      const liquidBlend = Math.min(1, dt * 2.5);
+      liquidMaterial.color.lerp(new THREE.Color(liquidTarget.colorHex), liquidBlend);
+      liquidMaterial.emissive.lerp(new THREE.Color(liquidTarget.emissiveHex), liquidBlend);
+      liquidMaterial.opacity += (liquidTarget.opacity - liquidMaterial.opacity) * liquidBlend;
+      liquidMaterial.emissiveIntensity +=
+        (liquidTarget.emissiveIntensity - liquidMaterial.emissiveIntensity) * liquidBlend;
 
       if (safetyLightState) {
         const breath = safetyLightBreathIntensity(elapsed);
