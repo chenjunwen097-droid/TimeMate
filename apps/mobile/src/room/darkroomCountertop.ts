@@ -16,10 +16,10 @@
  * the flow), its emissive turns warm amber-red and breathes; turning it
  * off restores the original material exactly.
  *
- * Desk film canister (`Hero_FilmCanister`): assessed for T5 and retained
- * as-is. Removing its darkroom entry behaviour is T3 and the rebuilt
- * canister asset is T5b; hiding the desk object now would leave a gap on
- * the desk and pre-empt both. The desk diary is likewise untouched.
+ * Desk film canister (`Hero_FilmCanister`): entry behaviour removed in
+ * T3; since the fine-asset integration (#31) the coarse desk prop hides
+ * once the rebuilt countertop canister loads (reversible). The desk
+ * diary is untouched.
  *
  * Pure TypeScript (zero DOM / React Native / Three.js imports), same rule
  * as `bridgeProtocol.ts`, so the layout arithmetic is unit-testable.
@@ -115,6 +115,35 @@ export function resolveCountertopLayout(hideAmberBottles: boolean): CountertopLa
   return {
     amberBottlesVisible: !hideAmberBottles,
     trayPlaceholderVisible: hideAmberBottles,
+  };
+}
+
+export interface AssetIntegrationLayout {
+  amberBottlesVisible: boolean;
+  trayPlaceholderVisible: boolean;
+  fineTrayVisible: boolean;
+  oldCameraVisible: boolean;
+  fineCameraVisible: boolean;
+}
+
+/**
+ * Fine-asset swap (#31): the detailed tray replaces the geometry
+ * placeholder only once it has actually loaded (a failed load keeps the
+ * placeholder, never an empty counter). Restoring the bottles retires
+ * both trays so nothing overlaps them. The camera swap is independent of
+ * the bottle zone and likewise waits for the fine camera to load.
+ */
+export function resolveAssetIntegrationLayout(input: {
+  hideAmberBottles: boolean;
+  fineTrayLoaded: boolean;
+  fineCameraLoaded: boolean;
+}): AssetIntegrationLayout {
+  return {
+    amberBottlesVisible: !input.hideAmberBottles,
+    trayPlaceholderVisible: input.hideAmberBottles && !input.fineTrayLoaded,
+    fineTrayVisible: input.hideAmberBottles && input.fineTrayLoaded,
+    oldCameraVisible: !input.fineCameraLoaded,
+    fineCameraVisible: input.fineCameraLoaded,
   };
 }
 

@@ -30,10 +30,15 @@ import {
   SAFETY_LIGHT,
   SIDEBOARD_TOP,
   applyCountertopVisibility,
-  resolveCountertopLayout,
+  resolveAssetIntegrationLayout,
   safetyLightBreathIntensity,
 } from '../room/darkroomCountertop';
-import { loadRoomGlbBuffer, type GlbPullMeta } from '../room/glbPullLoader';
+import {
+  DARKROOM_ASSETS,
+  OLD_CAMERA_NODE_NAME,
+  OLD_DESK_CANISTER_NODE_NAMES,
+} from '../room/darkroomAssets';
+import { darkroomAssetGlbUrl, loadRoomGlbBuffer, type GlbPullMeta } from '../room/glbPullLoader';
 import {
   ROOM_ATMOSPHERES,
   ROOM_STATIONS,
@@ -506,9 +511,21 @@ function paintSky(ctx: CanvasRenderingContext2D, mood: RoomAtmosphere, elapsed: 
 /* Scene component                                                     */
 /* ------------------------------------------------------------------ */
 
-function resolveGlbUrl(): string {
+const BUNDLED_GLB_REQUIRES: Record<string, () => unknown> = {
+  'immersive-room.glb': () => require('../../assets/room/immersive-room.glb'),
+  [DARKROOM_ASSETS.camera.fileName]: () => require('../../assets/room/darkroom-camera.glb'),
+  [DARKROOM_ASSETS.filmCanister.fileName]: () =>
+    require('../../assets/room/darkroom-film-canister.glb'),
+  [DARKROOM_ASSETS.developingTray.fileName]: () =>
+    require('../../assets/room/darkroom-developing-tray.glb'),
+  [DARKROOM_ASSETS.tweezers.fileName]: () => require('../../assets/room/darkroom-tweezers.glb'),
+};
+
+function resolveGlbUrl(fileName = 'immersive-room.glb'): string {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const asset = require('../../assets/room/immersive-room.glb');
+  const load = BUNDLED_GLB_REQUIRES[fileName];
+  if (!load) throw new Error(`Unknown bundled GLB: ${fileName}`);
+  const asset = load();
   if (typeof asset === 'string') return asset;
   if (asset && typeof asset === 'object' && 'uri' in asset && typeof asset.uri === 'string') {
     return asset.uri;
@@ -782,7 +799,15 @@ export default function RoomScene3DDom({
     let treeArcBaseRotY = 0;
     /* Darkroom countertop runtime state (T5). */
     let amberBottlesNode: THREE.Object3D | null = null;
+    let oldCameraNode: THREE.Object3D | null = null;
+    const deskCanisterNodes: THREE.Object3D[] = [];
     let trayPlaceholderGroup: THREE.Group | null = null;
+    let trayMatMesh: THREE.Object3D | null = null;
+    const trayPlaceholderMeshes: THREE.Object3D[] = [];
+    const fineAssetGroups = new Map<string, THREE.Group>();
+    let fineTrayLoaded = false;
+    let fineCameraLoaded = false;
+    let fineCanisterLoaded = false;
     let safetyLightState = stateRef.current.safetyLightOn;
     const nightlightMats: Array<{
       mat: THREE.MeshStandardMaterial;
@@ -836,10 +861,22 @@ export default function RoomScene3DDom({
 
     /* ---------------- Darkroom countertop (T5) ---------------- */
     const syncCountertop = (hide: boolean) => {
+      const layout = resolveAssetIntegrationLayout({
+        hideAmberBottles: hide,
+        fineTrayLoaded,
+        fineCameraLoaded,
+      });
       if (amberBottlesNode) applyCountertopVisibility([amberBottlesNode], hide);
-      if (trayPlaceholderGroup) {
-        trayPlaceholderGroup.visible = resolveCountertopLayout(hide).trayPlaceholderVisible;
-      }
+      // Mat stays under the fine tray; only the geometry tray retires.
+      if (trayMatMesh) trayMatMesh.visible = hide;
+      for (const mesh of trayPlaceholderMeshes) mesh.visible = layout.trayPlaceholderVisible;
+      const fineTray = fineAssetGroups.get('developingTray');
+      if (fineTray) fineTray.visible = layout.fineTrayVisible;
+      const fineCamera = fineAssetGroups.get('camera');
+      if (fineCamera) fineCamera.visible = layout.fineCameraVisible;
+      if (oldCameraNode) oldCameraNode.visible = layout.oldCameraVisible;
+      // Desk canister retires once its fine countertop replacement loads.
+      for (const node of deskCanisterNodes) node.visible = !fineCanisterLoaded;
     };
 
     const syncSafetyLight = (on: boolean) => {
@@ -907,6 +944,8 @@ export default function RoomScene3DDom({
         group.add(mesh);
         clickableMeshes.push(mesh);
         disposables.push(geo);
+        if (name === spec.matNodeName) trayMatMesh = mesh;
+        else trayPlaceholderMeshes.push(mesh);
       };
       addBox(
         spec.matNodeName,
@@ -1096,6 +1135,59 @@ export default function RoomScene3DDom({
       }
     };
 
+    /* ------------- Darkroom fine assets (#31 integration) ------------- */
+    const loadDarkroomFineAssets = async () => {
+      // Sequential: the host pull reader serves one asset at a time.
+      // A failed asset keeps its placeholder / coarse prop, never a gap.
+      for (const [key, asset] of Object.entries(DARKROOM_ASSETS)) {
+        if (disposed) return;
+        try {
+          const buffer = await loadRoomGlbBuffer({
+            resolvedUrl: darkroomAssetGlbUrl(
+              asset.fileName,
+              resolveGlbUrl(asset.fileName),
+              window.location.href,
+            ),
+            pageHref: window.location.href,
+            initNativeGlbRead: (uri) => {
+              if (!stateRef.current.onInitGlbRead) {
+                return Promise.reject(new Error('Native GLB reader unavailable'));
+              }
+              return stateRef.current.onInitGlbRead(uri);
+            },
+            readNativeGlbChunk: (offset, length) => {
+              if (!stateRef.current.onReadGlbChunk) {
+                return Promise.reject(new Error('Native GLB chunk reader unavailable'));
+              }
+              return stateRef.current.onReadGlbChunk(offset, length);
+            },
+          });
+          if (disposed) return;
+          const gltf = await new GLTFLoader().parseAsync(buffer, '');
+          if (disposed) return;
+          const group = gltf.scene;
+          group.position.set(asset.position[0], asset.position[1], asset.position[2]);
+          group.rotation.y = asset.rotationY;
+          const seenFineMats = new Set<THREE.Material>();
+          group.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
+            clickableMeshes.push(obj);
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            const upgraded = mats.map((m) => upgradeMaterial(m, seenFineMats));
+            obj.material = Array.isArray(obj.material) ? upgraded : upgraded[0];
+          });
+          fineAssetGroups.set(key, group);
+          scene.add(group);
+          if (key === 'developingTray') fineTrayLoaded = true;
+          if (key === 'camera') fineCameraLoaded = true;
+          if (key === 'filmCanister') fineCanisterLoaded = true;
+          syncCountertop(stateRef.current.hideAmberBottles);
+        } catch {
+          // Keep placeholder/coarse prop; room stays usable.
+        }
+      }
+    };
+
     /* ---------------- Model load + material pass ---------------- */
     const upgradeMaterial = (rawMat: THREE.Material, seen: Set<THREE.Material>): THREE.Material => {
       const std = rawMat as THREE.MeshStandardMaterial;
@@ -1233,6 +1325,12 @@ export default function RoomScene3DDom({
               if (obj.name === AMBER_BOTTLES_NODE_NAME) {
                 amberBottlesNode = obj;
               }
+              if (obj.name === OLD_CAMERA_NODE_NAME) {
+                oldCameraNode = obj;
+              }
+              if ((OLD_DESK_CANISTER_NODE_NAMES as readonly string[]).includes(obj.name)) {
+                deskCanisterNodes.push(obj);
+              }
               if (obj.name === 'Hero_AI01_SleepingCat') {
                 catNode = obj;
                 catBaseScaleY = obj.scale.y;
@@ -1318,6 +1416,7 @@ export default function RoomScene3DDom({
             trayPlaceholderGroup = buildTrayPlaceholder();
             scene.add(trayPlaceholderGroup);
             scene.add(roomRoot);
+            void loadDarkroomFineAssets();
             syncCountertop(stateRef.current.hideAmberBottles);
             syncSafetyLight(stateRef.current.safetyLightOn);
             syncPrints(stateRef.current.prints);
@@ -1644,6 +1743,17 @@ export default function RoomScene3DDom({
         scene.remove(roomRoot);
       }
       if (trayPlaceholderGroup) scene.remove(trayPlaceholderGroup);
+      for (const group of fineAssetGroups.values()) {
+        group.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry?.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) disposeMaterialMaps(mat);
+          }
+        });
+        scene.remove(group);
+      }
+      fineAssetGroups.clear();
       for (const d of disposables) d.dispose();
       for (const sp of steamPuffs) (sp.material as THREE.Material).dispose();
       lampHaloMat.dispose();
