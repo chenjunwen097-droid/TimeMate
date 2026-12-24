@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   AppState,
   Image,
   Modal,
@@ -33,6 +34,11 @@ import {
   type RoomStationId,
 } from '../src/room/roomConfig';
 import { ROOM_PHOTO_WALL_LIMIT, createRoomLifecycleController } from '../src/state/room';
+import {
+  RITUAL_DURATIONS_MS,
+  RITUAL_LIGHT_OFF,
+  type RitualLightState,
+} from '../src/room/darkroomRitual';
 
 const MAMAI_AVATAR = require('../assets/images/mamai-avatar.png');
 
@@ -62,6 +68,17 @@ export default function ImmersiveRoomScreen() {
   const [paused, setPaused] = useState(false);
   const [atmoSheetOpen, setAtmoSheetOpen] = useState(false);
   const [darkroomOpen, setDarkroomOpen] = useState(false);
+  // Ritual light (#25): safelight drives the countertop nightlight,
+  // curtain dims the room in daytime; both restore when the flow ends.
+  const [ritualLight, setRitualLight] = useState<RitualLightState>(RITUAL_LIGHT_OFF);
+  const curtainOpacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(curtainOpacity, {
+      toValue: ritualLight.curtainClosed ? 1 : 0,
+      duration: RITUAL_DURATIONS_MS.curtain,
+      useNativeDriver: true,
+    }).start();
+  }, [ritualLight.curtainClosed, curtainOpacity]);
   const [darkroomIntent, setDarkroomIntent] = useState<'camera' | null>(null);
   const [printListOpen, setPrintListOpen] = useState(false);
   const [activeSlotIndex, setActiveSlotIndex] = useState<number | null>(null);
@@ -282,10 +299,18 @@ export default function ImmersiveRoomScreen() {
           onNodeAction={handleNodeAction}
           onPrintPhotoError={refreshPrintPhotoUrl}
           highlightSlotIndex={highlightSlotIndex}
+          safetyLightOn={ritualLight.safetyLightOn}
           onReady={() => setSceneReady(true)}
           onError={handleSceneError}
         />
       </View>
+
+      {/* Daytime curtain: pulled while the ritual runs, opened again
+          when the photo hangs or the sheet closes. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.curtainVeil, { opacity: curtainOpacity }]}
+      />
 
       {!sceneReady && !sceneError ? (
         <View pointerEvents="none" style={styles.loadingOverlay}>
@@ -512,6 +537,8 @@ export default function ImmersiveRoomScreen() {
         visible={darkroomOpen}
         prints={snapshot.prints}
         initialIntent={darkroomIntent}
+        atmosphere={snapshot.atmosphere}
+        onRitualLightChange={setRitualLight}
         onClose={() => {
           setDarkroomOpen(false);
           setDarkroomIntent(null);
@@ -617,6 +644,14 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#0C0907',
+  },
+  curtainVeil: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(16, 8, 5, 0.62)',
   },
   // Explicit 100% sizing: absoluteFill Image renders at intrinsic
   // asset size on Web instead of filling the screen.

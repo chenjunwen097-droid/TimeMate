@@ -56,7 +56,7 @@ export type DarkroomSessionEvent =
   | { type: 'setNote'; note: string }
   | { type: 'setError'; message: string | null }
   | { type: 'setStatus'; message: string | null }
-  | { type: 'beginCommit' }
+  | { type: 'beginCommit'; message?: string }
   | { type: 'endCommit'; generation: number };
 
 export function reduceDarkroomSession(
@@ -111,7 +111,8 @@ export function reduceDarkroomSession(
         ...state,
         developing: true,
         errorHint: null,
-        statusMessage: '暗房安全灯显影中…',
+        // Caller passes copy matching mode/safelight; default stays neutral.
+        statusMessage: event.message ?? '正在冲印上墙…',
         commitGeneration: state.commitGeneration + 1,
       };
     case 'endCommit':
