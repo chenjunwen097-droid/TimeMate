@@ -17,13 +17,14 @@ export interface DarkroomPrefs {
   mode: DarkroomMode;
   /** Safelight switch: on by default, remembered when turned off. */
   safetyLightOn: boolean;
-  brightness: BrightnessChoice;
+  // Brightness is deliberately NOT persisted: every ritual starts at
+  // 正好 and the choice is made fresh for that photo (spec), so a
+  // stale 亮一点 can never silently alter the next print.
 }
 
 export const DEFAULT_DARKROOM_PREFS: DarkroomPrefs = {
   mode: 'ritual',
   safetyLightOn: true,
-  brightness: 'normal',
 };
 
 export const DARKROOM_PREFS_KEY = 'timemate.darkroom.prefs';
@@ -170,12 +171,7 @@ export function parseDarkroomPrefs(raw: string | null): DarkroomPrefs {
         typeof parsed.safetyLightOn === 'boolean'
           ? parsed.safetyLightOn
           : DEFAULT_DARKROOM_PREFS.safetyLightOn,
-      brightness:
-        parsed.brightness === 'brighter' ||
-        parsed.brightness === 'normal' ||
-        parsed.brightness === 'darker'
-          ? parsed.brightness
-          : 'normal',
+      // A legacy stored brightness is ignored on purpose (see above).
     };
   } catch {
     return { ...DEFAULT_DARKROOM_PREFS };
@@ -183,7 +179,42 @@ export function parseDarkroomPrefs(raw: string | null): DarkroomPrefs {
 }
 
 export function serializeDarkroomPrefs(prefs: DarkroomPrefs): string {
-  return JSON.stringify(prefs);
+  return JSON.stringify({ mode: prefs.mode, safetyLightOn: prefs.safetyLightOn });
+}
+
+/**
+ * Prefs load race: SecureStore may resolve after the user has already
+ * started the flow in the default mode. Applying it then would flip
+ * mode/safelight mid-ritual (and could strand step advancement), so a
+ * started flow defers the loaded prefs to the next open; a choice the
+ * user already made this session wins outright.
+ */
+export function resolveLoadedDarkroomPrefs(
+  loaded: DarkroomPrefs,
+  flowStarted: boolean,
+  touched: boolean,
+): { apply: DarkroomPrefs | null; defer: DarkroomPrefs | null } {
+  if (touched) return { apply: null, defer: null };
+  if (flowStarted) return { apply: null, defer: loaded };
+  return { apply: loaded, defer: null };
+}
+
+/** Commit status copy must match the actual light/mode, never claim
+ *  the safelight when it is off or in quick print. */
+export function commitStatusMessage(mode: DarkroomMode, safetyLightOn: boolean): string {
+  if (mode === 'quick') return '正在挂上墙…';
+  return safetyLightOn ? '安全灯下正在冲印…' : '暖光下正在冲印…';
+}
+
+/**
+ * Safelight switch hint. The light only covers the countertop from
+ * exposure on; during canister/brightness the hint says so in future
+ * tense instead of claiming the countertop is already covered.
+ */
+export function safelightHint(step: DarkroomFlowStep, safetyLightOn: boolean): string {
+  const covering = SAFELIGHT_STEPS.includes(step);
+  if (safetyLightOn) return covering ? '暖红光罩着台面' : '曝光时暖红光会罩着台面';
+  return covering ? '普通暖光罩着台面' : '曝光时用普通暖光';
 }
 
 /** Minimal store surface so tests can inject a fake; defaults to SecureStore. */
@@ -218,4 +249,31 @@ export async function saveDarkroomPrefs(
   } catch {
     return false;
   }
+}
+
+/**
+ * Serialized prefs saver: rapid toggles queue in order so a slow first
+ * write can never land after (and overwrite) a newer choice. Each save
+ * reports whether it succeeded and whether it is still the latest, so
+ * the sheet can honestly revert + warn only for the newest failure.
+ */
+export function createSerializedDarkroomPrefsSaver(
+  store: DarkroomPrefsStore = secureStore,
+): {
+  save: (prefs: DarkroomPrefs) => Promise<{ ok: boolean; latest: boolean }>;
+} {
+  let chain: Promise<void> = Promise.resolve();
+  let sequence = 0;
+  return {
+    save(prefs: DarkroomPrefs) {
+      sequence += 1;
+      const mine = sequence;
+      const run = chain.then(() => saveDarkroomPrefs(prefs, store));
+      chain = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run.then((ok) => ({ ok, latest: mine === sequence }));
+    },
+  };
 }

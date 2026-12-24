@@ -54,8 +54,15 @@ export function nextDarkroomStep(
 ): DarkroomFlowStep | null {
   const order = darkroomStepOrder(mode);
   const index = order.indexOf(step);
-  if (index < 0 || index >= order.length - 1) return null;
-  return order[index + 1];
+  if (index >= 0) {
+    return index >= order.length - 1 ? null : order[index + 1];
+  }
+  // Step not in this mode's order (mode flipped mid-flow): fall back to
+  // the ritual order so the flow still advances instead of stranding
+  // the user on a step whose timer already fired.
+  const ritualIndex = RITUAL_STEP_ORDER.indexOf(step);
+  if (ritualIndex < 0 || ritualIndex >= RITUAL_STEP_ORDER.length - 1) return null;
+  return RITUAL_STEP_ORDER[ritualIndex + 1];
 }
 
 /**

@@ -153,6 +153,6 @@ describe('room scene bridge contract (#127)', () => {
     expect(sheet).toContain('GestureDetector');
     expect(sheet).toContain('按住拖动，照亮看看');
     expect(sheet).toContain('跳过预览');
-    expect(readApp('src/state/darkroomSession.ts')).toContain('暗房安全灯显影中');
+    expect(readApp('src/state/darkroomSession.ts')).toContain('正在冲印上墙');
   });
 });

@@ -34,6 +34,13 @@ window.__bake = function (dataUrl) {
       canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
       var ctx = canvas.getContext('2d');
       ctx.filter = 'brightness(${factor})';
+      // Feature-detect: engines without canvas filter ignore the
+      // assignment and would bake an unchanged copy while claiming
+      // success. Fail honestly instead; 正好 still prints.
+      if (!ctx.filter || ctx.filter === 'none') {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ ok: false, message: 'canvas filter unsupported' }));
+        return;
+      }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       window.ReactNativeWebView.postMessage(JSON.stringify({ ok: true, dataUrl: canvas.toDataURL('image/jpeg', 0.88) }));
     } catch (e) {
