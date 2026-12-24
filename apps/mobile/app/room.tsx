@@ -526,7 +526,9 @@ export default function ImmersiveRoomScreen() {
           if (decision.outcome !== 'allow') return false;
           return updatePrintNote(slotIndex, note);
         }}
-        onComplete={(slotIndex) => showToast('挂好了', slotIndex)}
+        onComplete={(slotIndex, replaced) =>
+          showToast(replaced ? '挂好了，原回忆未删' : '挂好了', slotIndex)
+        }
       />
 
       <Modal

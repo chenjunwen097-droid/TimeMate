@@ -113,6 +113,16 @@ describe('darkroom flow skeleton (#24 T3)', () => {
     expect(deskBlock).toContain('书桌暖灯共鸣');
   });
 
+  test('no hooks after the closed-sheet early return (open must not crash)', () => {
+    const sheet = readMobile('src/components/DarkroomPrintSheet.tsx');
+    const earlyReturn = sheet.indexOf('if (!visible) return null;');
+    expect(earlyReturn).toBeGreaterThan(0);
+    const after = sheet.slice(earlyReturn);
+    for (const hook of ['useState(', 'useEffect(', 'useRef(', 'useCallback(', 'useMemo(', 'useReducer(', 'useSharedValue(', 'useAnimatedStyle(']) {
+      expect(after).not.toContain(hook);
+    }
+  });
+
   test('copy guard: no jargon or retired names in darkroom surfaces', () => {
     const banned = [
       '显影冲印胶片',

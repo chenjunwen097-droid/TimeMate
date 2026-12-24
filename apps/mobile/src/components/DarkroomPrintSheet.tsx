@@ -328,7 +328,7 @@ export interface DarkroomPrintSheetProps {
   /** Save the back-of-photo note after hanging; false = honest failure. */
   onSaveNote: (slotIndex: number, note: string) => Promise<boolean>;
   /** Photo is on the wall and the flow finished (toast 挂好了). */
-  onComplete: (slotIndex: number) => void;
+  onComplete: (slotIndex: number, replaced: boolean) => void;
 }
 
 export function DarkroomPrintSheet({
@@ -370,14 +370,16 @@ export function DarkroomPrintSheet({
   const [step, setStep] = useState<DarkroomFlowStep>('source');
   const [sourceKind, setSourceKind] = useState<DarkroomSourceKind>('upload');
   const [hungSlot, setHungSlot] = useState<number | null>(null);
+  const [hungReplaced, setHungReplaced] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [circlePoints, setCirclePoints] = useState<CirclePoint[]>([]);
   const [circleStripWidth, setCircleStripWidth] = useState(0);
   const hangProgress = useSharedValue(0);
   const flipProgress = useSharedValue(0);
-  const sheetHeight = useSharedValue(0);
+  const sheetHeight = useSharedValue(windowHeight * 0.58);
   const wasVisibleRef = useRef(false);
   const completedRef = useRef(false);
+  const hungReplacedRef = useRef(false);
 
   // Flashlight preview stage: aperture progress (0 = dark negative,
   // 1 = fully lit) plus the finger center inside the film frame.
@@ -405,7 +407,7 @@ export function DarkroomPrintSheet({
     (slotIndex: number) => {
       if (!completedRef.current) {
         completedRef.current = true;
-        onComplete(slotIndex);
+        onComplete(slotIndex, hungReplacedRef.current);
       }
       onClose();
     },
@@ -459,8 +461,9 @@ export function DarkroomPrintSheet({
       developOpacity.value = 0;
       hangProgress.value = 0;
       flipProgress.value = 0;
+      sheetHeight.value = windowHeight * 0.58;
     }
-  }, [visible, initialIntent, aperture, developOpacity, hangProgress, flipProgress]);
+  }, [visible, initialIntent, aperture, developOpacity, hangProgress, flipProgress, sheetHeight, windowHeight]);
 
   // Panel height follows the step with a spring: half height, rising
   // to 80% for circle/preview, dropping back for hang/note so the rope
@@ -473,18 +476,18 @@ export function DarkroomPrintSheet({
     });
   }, [visible, step, windowHeight, sheetHeight]);
   const sheetHeightStyle = useAnimatedStyle<ViewStyle>(() => ({
-    height: sheetHeight.value > 0 ? sheetHeight.value : windowHeight * 0.58,
+    height: sheetHeight.value,
   }));
 
   // Hang step: photo flies up and settles with a spring, then the note
   // step flips it over. Tapping 继续 skips the wait, never the landing.
   useEffect(() => {
-    if (step !== 'hang') return;
+    if (step !== 'hang' || !visible) return;
     hangProgress.value = 0;
     hangProgress.value = withSpring(1, { damping: 13, stiffness: 160 });
     const timer = setTimeout(() => setStep('note'), 1600);
     return () => clearTimeout(timer);
-  }, [step, hangProgress]);
+  }, [step, visible, hangProgress]);
   useEffect(() => {
     if (step !== 'note') return;
     flipProgress.value = 0;
@@ -568,6 +571,57 @@ export function DarkroomPrintSheet({
   circleStripWidthRef.current = circleStripWidth;
   const resetPreviewRef = useRef(resetPreview);
   resetPreviewRef.current = resetPreview;
+  const thumbFailedRef = useRef(thumbFailed);
+  thumbFailedRef.current = thumbFailed;
+
+  // Red-pen circle over the memory strip: draw a loop, release picks
+  // the circled memory and moves on. Tapping a thumb also picks it.
+  const circlePointsRef = useRef<CirclePoint[]>([]);
+  const handleCirclePoint = useCallback((x: number, y: number, done: boolean) => {
+    if (!done) {
+      circlePointsRef.current = [...circlePointsRef.current, { x, y }];
+      setCirclePoints(circlePointsRef.current);
+      return;
+    }
+    const loop = circlePointsRef.current;
+    circlePointsRef.current = [];
+    setCirclePoints([]);
+    const choices = memoryChoicesRef.current;
+    const picked = circlePickIndex(
+      loop,
+      circleStripCenters(circleStripWidthRef.current, choices.length),
+    );
+    const choice = picked !== null ? choices[picked] : undefined;
+    if (choice && !choice.alreadyOnWall && !thumbFailedRef.current[choice.sourceId]) {
+      dispatch({
+        type: 'selectMemory',
+        sourceId: choice.sourceId,
+        photoUrl: choice.photoUrl,
+        suggestedNote: choice.body,
+      });
+      resetPreviewRef.current();
+      setStep('preview');
+      return;
+    }
+    dispatch({
+      type: 'setError',
+      message: choice?.alreadyOnWall
+        ? '这张已经在照片墙上了，圈一张别的吧'
+        : '没圈中，再画一次，或者跳过圈选',
+    });
+  }, []);
+  const circleGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .minDistance(4)
+        .onStart((e) => runOnJS(handleCirclePoint)(e.x, e.y, false))
+        .onUpdate((e) => runOnJS(handleCirclePoint)(e.x, e.y, false))
+        .onFinalize((e, success) => {
+          if (success) runOnJS(handleCirclePoint)(e.x, e.y, true);
+        }),
+    [handleCirclePoint],
+  );
+
 
   if (!visible) return null;
 
@@ -625,52 +679,14 @@ export function DarkroomPrintSheet({
     }
   };
 
-  // Red-pen circle over the memory strip: draw a loop, release picks
-  // the circled memory and moves on. Tapping a thumb also picks it.
-  const circlePointsRef = useRef<CirclePoint[]>([]);
-  const handleCirclePoint = useCallback((x: number, y: number, done: boolean) => {
-    if (!done) {
-      circlePointsRef.current = [...circlePointsRef.current, { x, y }];
-      setCirclePoints(circlePointsRef.current);
-      return;
-    }
-    const loop = circlePointsRef.current;
-    circlePointsRef.current = [];
-    setCirclePoints([]);
-    const choices = memoryChoicesRef.current;
-    const picked = circlePickIndex(
-      loop,
-      circleStripCenters(circleStripWidthRef.current, choices.length),
-    );
-    const choice = picked !== null ? choices[picked] : undefined;
-    if (choice && !choice.alreadyOnWall) {
-      dispatch({
-        type: 'selectMemory',
-        sourceId: choice.sourceId,
-        photoUrl: choice.photoUrl,
-        suggestedNote: choice.body,
-      });
-      resetPreviewRef.current();
-      setStep('preview');
-      return;
-    }
-    dispatch({ type: 'setError', message: '没圈中，再画一次，或者跳过圈选' });
-  }, []);
-  const circleGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .minDistance(4)
-        .onStart((e) => runOnJS(handleCirclePoint)(e.x, e.y, false))
-        .onUpdate((e) => runOnJS(handleCirclePoint)(e.x, e.y, false))
-        .onFinalize((e) => runOnJS(handleCirclePoint)(e.x, e.y, true)),
-    [handleCirclePoint],
-  );
-
   const handleSaveNote = async () => {
     if (hungSlot === null || savingNote) return;
+    const generation = sessionRef.current.commitGeneration;
     setSavingNote(true);
     try {
       const ok = await onSaveNote(hungSlot, note);
+      // Closed/reopened while saving: never finish the new session.
+      if (sessionRef.current.commitGeneration !== generation) return;
       if (ok) {
         finishFlow(hungSlot);
       } else {
@@ -710,7 +726,9 @@ export function DarkroomPrintSheet({
         photoUrl,
         width: rawDims.width,
         height: rawDims.height,
-        note,
+        // Note is written after hanging (note step); a memory's body
+        // is only a suggestion there, never submitted unseen.
+        note: '',
         replaceSlotIndex,
       });
       if (sessionRef.current.commitGeneration !== generation) return;
@@ -726,6 +744,8 @@ export function DarkroomPrintSheet({
       }
       setFullWallChoice(null);
       setHungSlot(result.print.slotIndex);
+      setHungReplaced(result.status === 'replaced');
+      hungReplacedRef.current = result.status === 'replaced';
       Vibration.vibrate(10);
       setStep('hang');
     } catch (err) {
@@ -752,6 +772,7 @@ export function DarkroomPrintSheet({
           <GlassSurface
             level="L2"
             opaque
+            hasExplicitHeight
             borderRadius={24}
             style={styles.sheetSurface}
             contentStyle={styles.content}
@@ -1021,7 +1042,7 @@ export function DarkroomPrintSheet({
                     {memoryChoices.map((choice) => (
                       <Pressable
                         key={choice.sourceId}
-                        disabled={choice.alreadyOnWall}
+                        disabled={choice.alreadyOnWall || Boolean(thumbFailed[choice.sourceId])}
                         accessibilityRole="button"
                         accessibilityLabel={`冲这张：${choice.body || '带照片的共同回忆'}`}
                         onPress={() => {
@@ -1038,7 +1059,10 @@ export function DarkroomPrintSheet({
                         }}
                         style={[
                           styles.circleCell,
-                          { opacity: choice.alreadyOnWall ? 0.4 : 1 },
+                          {
+                            opacity:
+                              choice.alreadyOnWall || thumbFailed[choice.sourceId] ? 0.4 : 1,
+                          },
                         ]}
                       >
                         <Image
@@ -1050,7 +1074,11 @@ export function DarkroomPrintSheet({
                           numberOfLines={1}
                           style={[styles.circleCaption, { color: tokens.textSecondary }]}
                         >
-                          {choice.alreadyOnWall ? '已在墙上' : choice.body || '共同回忆'}
+                          {choice.alreadyOnWall
+                            ? '已在墙上'
+                            : thumbFailed[choice.sourceId]
+                              ? '照片暂时读不到'
+                              : choice.body || '共同回忆'}
                         </Text>
                       </Pressable>
                     ))}

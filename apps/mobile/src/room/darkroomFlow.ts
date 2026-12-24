@@ -100,7 +100,7 @@ export function circlePickIndex(
 
 /**
  * Thumb centers inside the circle strip, matching its layout
- * (padding 10, gap 10, equal flex cells, strip height 132).
+ * (padding 10, gap 10, equal flex cells, thumb height 84).
  */
 export function circleStripCenters(stripWidth: number, count: number): CirclePoint[] {
   if (stripWidth <= 0 || count <= 0) return [];
@@ -109,6 +109,6 @@ export function circleStripCenters(stripWidth: number, count: number): CirclePoi
   const cellWidth = (stripWidth - padding * 2 - gap * (count - 1)) / count;
   return Array.from({ length: count }, (_, index) => ({
     x: padding + cellWidth * (index + 0.5) + gap * index,
-    y: 66,
+    y: 52,
   }));
 }
