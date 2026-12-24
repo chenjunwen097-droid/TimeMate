@@ -17,7 +17,6 @@ describe('darkroom session reset table (wave 4)', () => {
       height: 600,
     });
     s = reduceDarkroomSession(s, { type: 'setNote', note: 'hello' });
-    s = reduceDarkroomSession(s, { type: 'setHeldToLight', held: true });
     s = reduceDarkroomSession(s, { type: 'close' });
     expect({ ...s, commitGeneration: 0 }).toEqual(createDarkroomSession());
   });
@@ -35,10 +34,9 @@ describe('darkroom session reset table (wave 4)', () => {
     expect(s.selectedSourceId).toBeNull();
     expect(s.photoUrl).toBeNull();
     expect(s.note).toBe('');
-    expect(s.heldToLight).toBe(false);
   });
 
-  test('selecting another memory resets held-to-light and replaces note', () => {
+  test('selecting another memory replaces note', () => {
     let s = createDarkroomSession();
     s = reduceDarkroomSession(s, {
       type: 'selectMemory',
@@ -46,14 +44,12 @@ describe('darkroom session reset table (wave 4)', () => {
       photoUrl: 'https://x/1.jpg',
       suggestedNote: 'one',
     });
-    s = reduceDarkroomSession(s, { type: 'setHeldToLight', held: true });
     s = reduceDarkroomSession(s, {
       type: 'selectMemory',
       sourceId: 'card-2',
       photoUrl: 'https://x/2.jpg',
       suggestedNote: 'two',
     });
-    expect(s.heldToLight).toBe(false);
     expect(s.note).toBe('two');
     expect(s.selectedSourceId).toBe('card-2');
   });

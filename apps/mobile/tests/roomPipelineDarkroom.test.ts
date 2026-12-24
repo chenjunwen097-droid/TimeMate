@@ -7,15 +7,9 @@ import {
   loadRoomGlbBuffer,
   toNativeReadableGlbUri,
 } from '../src/room/glbPullLoader';
-import {
-  clampDarkroomLiftY,
-  darkroomRevealForLift,
-  isHeldToWarmLight,
-  shouldSnapToWarmLight,
-} from '../src/room/darkroomReveal';
 
 /**
- * Room presentation pipeline + darkroom lift-to-light interaction (#127).
+ * Room presentation pipeline + darkroom flashlight preview (#127, #21).
  * The scene must pull the model through async chunk callbacks instead of
  * receiving megabytes of base64 as a prop: every host re-render would
  * re-serialize the payload across the bridge and rebuild the renderer,
@@ -130,28 +124,6 @@ describe('glb pull loader chunk decoding', () => {
   });
 });
 
-describe('darkroom lift-to-warm-light gesture math', () => {
-  test('lift is clamped to upward-only travel', () => {
-    expect(clampDarkroomLiftY(40)).toBe(0);
-    expect(clampDarkroomLiftY(-40)).toBe(-40);
-    expect(clampDarkroomLiftY(-400)).toBe(-110);
-  });
-
-  test('reveal progress reaches full positive before the lift limit', () => {
-    expect(darkroomRevealForLift(0)).toBe(0);
-    expect(darkroomRevealForLift(-44)).toBeCloseTo(0.5);
-    expect(darkroomRevealForLift(-88)).toBe(1);
-    expect(darkroomRevealForLift(-110)).toBe(1);
-  });
-
-  test('held-to-light and snap thresholds', () => {
-    expect(isHeldToWarmLight(0.65)).toBe(false);
-    expect(isHeldToWarmLight(0.66)).toBe(true);
-    expect(shouldSnapToWarmLight(0.55)).toBe(false);
-    expect(shouldSnapToWarmLight(0.56)).toBe(true);
-  });
-});
-
 describe('room scene bridge contract (#127)', () => {
   test('scene pulls the model via callbacks, never via a data prop', () => {
     const scene = readApp('src/components/RoomScene3DDom.tsx');
@@ -176,12 +148,11 @@ describe('room scene bridge contract (#127)', () => {
     expect(host).toContain('ROOM_STATION_ORDER');
   });
 
-  test('darkroom sheet has the negative lift-to-light stage', () => {
+  test('darkroom sheet has the flashlight negative preview stage', () => {
     const sheet = readApp('src/components/DarkroomPrintSheet.tsx');
     expect(sheet).toContain('GestureDetector');
-    expect(sheet).toContain('向上拖起底片举向暖灯');
-    expect(sheet).toContain('举到暖灯下');
-    expect(sheet).toContain('放回底片');
+    expect(sheet).toContain('按住拖动，照亮看看');
+    expect(sheet).toContain('跳过预览');
     expect(readApp('src/state/darkroomSession.ts')).toContain('暗房安全灯显影中');
   });
 });
