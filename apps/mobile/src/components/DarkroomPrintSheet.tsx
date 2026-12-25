@@ -80,7 +80,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, focusCamera, stageEnterTransform, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, HANG_PIVOT_ORIGIN, hangShadow, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, focusCamera, stageEnterTransform, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, HANG_PIVOT_ORIGIN, hangShadow, hangSway, noteFlipFaces, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -791,13 +791,16 @@ export function DarkroomPrintSheet({
     const shadow = hangShadow(hangProgress.value);
     return { opacity: shadow.opacity, transform: [{ translateX: shadow.translateX }, { scaleX: shadow.scaleX }] };
   });
-  const flipCardStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: 1 - noteFlipShadow(flipProgress.value).opacity * 0.35,
-    transform: [
-      { perspective: 800 },
-      { rotateY: `${interpolate(flipProgress.value, [0, 1], [88, 0], Extrapolation.CLAMP)}deg` },
-    ],
+  const flipFrontStyle = useAnimatedStyle<ViewStyle>(() => ({
+    transform: [{ perspective: 900 }, { rotateY: `${noteFlipFaces(flipProgress.value).frontDeg}deg` }],
   }));
+  const flipBackStyle = useAnimatedStyle<ViewStyle>(() => ({
+    transform: [{ perspective: 900 }, { rotateY: `${noteFlipFaces(flipProgress.value).backDeg}deg` }],
+  }));
+  const flipShadowStyle = useAnimatedStyle<ViewStyle>(() => {
+    const shadow = noteFlipShadow(flipProgress.value);
+    return { opacity: shadow.opacity, transform: [{ scaleX: shadow.scaleX }] };
+  });
 
   // Develop step engine: the reveal advances on its own timer; skip
   // accelerates it to its end instead of cutting it. Either way the
@@ -1801,7 +1804,13 @@ export function DarkroomPrintSheet({
                 <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>
                   翻背面写手记
                 </Text>
-                <AnimatedStageView style={[styles.noteCard, flipCardStyle]}>
+                <View style={styles.flipStage}>
+                  <AnimatedStageView pointerEvents="none" style={[styles.flipShadow, flipShadowStyle]} />
+                  <AnimatedStageView pointerEvents="none" style={[styles.flipFront, flipFrontStyle]}>
+                    {photoUrl ? <Image source={{ uri: photoUrl }} style={styles.flipFrontPhoto} resizeMode="cover" /> : null}
+                    <View style={styles.hangCardFoot} />
+                  </AnimatedStageView>
+                  <AnimatedStageView style={[styles.noteCard, styles.flipBack, flipBackStyle]}>
                   <View style={styles.noteWrap}>
                     <TextInput
                       value={note}
@@ -1819,7 +1828,8 @@ export function DarkroomPrintSheet({
                       {note.length}/{POLAROID_NOTE_MAX_CHARS}
                     </Text>
                   </View>
-                </AnimatedStageView>
+                  </AnimatedStageView>
+                </View>
                 {errorHint ? (
                   <Text style={[styles.errorHint, { color: tokens.textAccent }]}>{errorHint}</Text>
                 ) : null}
@@ -2184,6 +2194,18 @@ const styles = StyleSheet.create({
   hangCardFoot: {
     height: 22,
   },
+  flipStage: { position: 'relative' },
+  flipShadow: {
+    position: 'absolute', left: '18%', right: '18%', bottom: -8, height: 16,
+    borderRadius: 99, backgroundColor: 'rgba(0,0,0,1)',
+  },
+  flipFront: {
+    position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 2,
+    borderRadius: 12, backgroundColor: '#FFF9EE', padding: 10,
+    backfaceVisibility: 'hidden', alignItems: 'center',
+  },
+  flipFrontPhoto: { width: '100%', flex: 1, borderRadius: 6 },
+  flipBack: { backfaceVisibility: 'hidden' },
   noteCard: {
     borderRadius: 12,
     backgroundColor: 'rgba(255, 249, 238, 0.06)',

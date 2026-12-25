@@ -86,6 +86,14 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.warmthColor(1)).toContain('196');
   });
 
+  it('round 19: flip faces stay 180 apart', () => {
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      const f = cinematic.noteFlipFaces(t);
+      expect(f.backDeg - f.frontDeg).toBeCloseTo(180);
+    }
+    expect(cinematic.noteFlipFaces(1).backDeg).toBe(360);
+  });
+
   it('round 18: hang pivot at clip, shadow counter-moves', () => {
     expect(cinematic.HANG_PIVOT_ORIGIN).toBe('50% 0%');
     expect(cinematic.hangShadow(1).opacity).toBeGreaterThan(cinematic.hangShadow(0).opacity);

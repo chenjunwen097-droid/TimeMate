@@ -158,7 +158,7 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 18;
+export const CINEMATIC_ROUNDS = 19;
 
 /** Round 11: old stage exits under a light wash before the next enters. */
 export const CROSSFADE_EXIT_MS = 190;
@@ -218,4 +218,10 @@ export function hangShadow(progress: number): { opacity: number; scaleX: number;
     scaleX: 0.82 + 0.18 * smoothstep(progress),
     translateX: -sway.rotate * 2.2,
   };
+}
+
+/** Round 19: two-face flip; front 0->180, back 180->360, one progress. */
+export function noteFlipFaces(progress: number): { frontDeg: number; backDeg: number } {
+  const t = smoothstep(progress);
+  return { frontDeg: 180 * t, backDeg: 180 + 180 * t };
 }
