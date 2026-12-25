@@ -76,6 +76,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
+import { cinematicStageForStep, developGrainOpacity, developVignetteOpacity, safelightDecayOpacity } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -618,7 +619,6 @@ export function DarkroomPrintSheet({
   }, [ritualLight.safetyLightOn, ritualLight.warmLight, curtainClosed]);
   useEffect(() => {
     if (ritualLight.safetyLightOn || ritualLight.warmLight) {
-      safelightGlow.value = 0;
       safelightGlow.value = withRepeat(
         withSequence(
           withTiming(1, { duration: 1600, easing: Easing.inOut(Easing.quad) }),
@@ -632,7 +632,7 @@ export function DarkroomPrintSheet({
     }
   }, [ritualLight.safetyLightOn, ritualLight.warmLight, safelightGlow]);
   const safelightGlowStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: interpolate(safelightGlow.value, [0, 1], [0.1, 0.2]),
+    opacity: safelightDecayOpacity(1 - safelightGlow.value),
   }));
 
   // Panel height follows the step with a spring: half height, rising
@@ -647,6 +647,35 @@ export function DarkroomPrintSheet({
   }, [visible, step, windowHeight, sheetHeight]);
   const sheetHeightStyle = useAnimatedStyle<ViewStyle>(() => ({
     height: sheetHeight.value,
+  }));
+
+  // Cinematic relay: each step enters as a camera move toward its
+  // physical focus (countertop/filmstrip/tray/wall), never a card swap.
+  const stageEnter = useSharedValue(1);
+  useEffect(() => {
+    if (!visible) return;
+    stageEnter.value = 0;
+    stageEnter.value = withTiming(1, {
+      duration: cinematicStageForStep(step).enterMs,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [visible, step, stageEnter]);
+  const stageEnterStyle = useAnimatedStyle<ViewStyle>(() => {
+    const t = stageEnter.value;
+    const eased = t * t * (3 - 2 * t);
+    return {
+      opacity: 0.08 + 0.92 * eased,
+      transform: [
+        { translateY: (step === 'hang' ? 26 : 18) * (1 - eased) },
+        { scale: 0.965 + 0.035 * eased },
+      ],
+    };
+  });
+  const grainStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: developGrainOpacity(developReveal.value),
+  }));
+  const vignetteStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: developVignetteOpacity(developReveal.value),
   }));
 
   // Hang step: photo flies up and settles with a spring, then the note
@@ -1082,6 +1111,7 @@ export function DarkroomPrintSheet({
               </Text>
             ) : null}
 
+            <AnimatedStageView style={stageEnterStyle}>
             {fullWallChoice ? (
               <View style={styles.fullBox}>
                 <Text style={[styles.fullTitle, { color: tokens.textAccent }]}>
@@ -1583,6 +1613,8 @@ export function DarkroomPrintSheet({
                           </AnimatedStageView>
                         ) : null}
                         <View pointerEvents="none" style={styles.trayLiquid} />
+                        <AnimatedStageView pointerEvents="none" style={[styles.developGrain, grainStyle]} />
+                        <AnimatedStageView pointerEvents="none" style={[styles.developVignette, vignetteStyle]} />
                       </View>
                     </View>
                   </View>
@@ -1688,6 +1720,7 @@ export function DarkroomPrintSheet({
                 </View>
               </>
             )}
+            </AnimatedStageView>
             </KeyboardAwareScrollView>
             {/* Safelight (warm amber-red) or plain warm light, panel
                 only; the countertop nightlight mirrors it in the room. */}
@@ -2152,6 +2185,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(23, 16, 11, 0.45)',
     paddingVertical: 14,
   },
+  developGrain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(60,32,18,0.55)' },
+  developVignette: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderWidth: 18, borderColor: 'rgba(20,8,4,0.8)' },
   trayLiquid: {
     position: 'absolute',
     left: 0,

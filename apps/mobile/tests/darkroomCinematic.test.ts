@@ -1,0 +1,48 @@
+import { describe, expect, it } from '@jest/globals';
+import {
+  CINEMATIC_STAGE,
+  cinematicStageForStep,
+  developGrainOpacity,
+  developVignetteOpacity,
+  safelightDecayOpacity,
+  stageEnterTransform,
+} from '../src/room/darkroomCinematic';
+
+describe('darkroom cinematic round 1', () => {
+  it('every core step has a physical stage focus, never a bare card swap', () => {
+    for (const step of ['source', 'circle', 'preview', 'develop', 'hang', 'note'] as const) {
+      const stage = cinematicStageForStep(step);
+      expect(stage.focus).toBeTruthy();
+      expect(stage.enterMs).toBeGreaterThanOrEqual(380);
+      expect(stage.enterMs).toBeLessThanOrEqual(900);
+    }
+    expect(CINEMATIC_STAGE.develop.focus).toBe('tray');
+    expect(CINEMATIC_STAGE.hang.focus).toBe('wall');
+  });
+
+  it('stage enter is a continuous relay: starts dim/low/small, ends exact', () => {
+    const start = stageEnterTransform(0, 'develop');
+    const end = stageEnterTransform(1, 'develop');
+    expect(start.opacity).toBeLessThan(0.2);
+    expect(start.translateY).toBeGreaterThan(10);
+    expect(start.scale).toBeLessThan(1);
+    expect(end).toEqual({ opacity: 1, translateY: 0, scale: 1 });
+    const mid = stageEnterTransform(0.5, 'develop');
+    expect(mid.opacity).toBeGreaterThan(start.opacity);
+    expect(mid.opacity).toBeLessThan(end.opacity);
+  });
+
+  it('safelight decays continuously instead of jumping', () => {
+    const values = [0, 0.25, 0.5, 0.75, 1].map(safelightDecayOpacity);
+    for (let i = 1; i < values.length; i += 1) {
+      expect(Math.abs(values[i] - values[i - 1])).toBeLessThan(0.16);
+    }
+    expect(values[0]).toBeGreaterThan(values[4]);
+  });
+
+  it('develop grain and vignette fade out as the image surfaces', () => {
+    expect(developGrainOpacity(0)).toBeGreaterThan(developGrainOpacity(1));
+    expect(developGrainOpacity(1)).toBeGreaterThan(0);
+    expect(developVignetteOpacity(0)).toBeGreaterThan(developVignetteOpacity(1));
+  });
+});

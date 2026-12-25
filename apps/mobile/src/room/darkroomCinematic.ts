@@ -1,0 +1,75 @@
+/**
+ * Darkroom cinematic relay (round 1+): the print flow should read as
+ * one continuous take inside the room — countertop tray, safelight,
+ * rope wall — not as cards swapping inside a sheet.
+ *
+ * Techniques extracted (REA-style, logic only, no copied composition):
+ * - Douyin electronic-negative ritual: object-led relay (envelope ->
+ *   film strip -> viewer -> tray reveal -> tongs hang -> flip back);
+ *   each step hands the same physical photo to the next object, light
+ *   is the transition, reveal is gradual, hang settles with weight.
+ * - GitHub immersive-room projects (R3F camera rigs): one normalized
+ *   progress drives camera/light/material together; exponential damp
+ *   instead of snap; push-in = importance, pull-back = resolution.
+ *
+ * Pure functions so sheet, room layer and tests share one timeline.
+ */
+import type { DarkroomFlowStep } from './darkroomFlow';
+
+export type CinematicFocus = 'countertop' | 'filmstrip' | 'negative' | 'tray' | 'wall' | 'paperback';
+
+export interface CinematicStage {
+  focus: CinematicFocus;
+  /** Stage enter duration; long enough to read as a camera move. */
+  enterMs: number;
+  /** Backdrop dim over the room while this stage plays (0..1). */
+  roomDim: number;
+  /** Safelight warmth 0..1 (1 = full amber-red). */
+  safelightWarmth: number;
+}
+
+export const CINEMATIC_STAGE: Record<string, CinematicStage> = {
+  source: { focus: 'countertop', enterMs: 520, roomDim: 0.18, safelightWarmth: 0.25 },
+  circle: { focus: 'filmstrip', enterMs: 560, roomDim: 0.22, safelightWarmth: 0.3 },
+  preview: { focus: 'negative', enterMs: 620, roomDim: 0.34, safelightWarmth: 0.45 },
+  develop: { focus: 'tray', enterMs: 760, roomDim: 0.48, safelightWarmth: 1 },
+  hang: { focus: 'wall', enterMs: 820, roomDim: 0.3, safelightWarmth: 0.55 },
+  note: { focus: 'paperback', enterMs: 560, roomDim: 0.24, safelightWarmth: 0.35 },
+};
+
+export function cinematicStageForStep(step: DarkroomFlowStep): CinematicStage {
+  return CINEMATIC_STAGE[step] ?? CINEMATIC_STAGE.source;
+}
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+/** Smoothstep: slow-fast-slow, the filmic default. */
+export const smoothstep = (v: number) => {
+  const t = clamp01(v);
+  return t * t * (3 - 2 * t);
+};
+
+/** Stage enter relay: rises from the countertop, dim to lit, settles exact. */
+export function stageEnterTransform(progress: number, step: DarkroomFlowStep) {
+  const t = smoothstep(progress);
+  const rise = step === 'hang' ? 26 : 18;
+  return {
+    opacity: 0.08 + 0.92 * t,
+    translateY: rise * (1 - t),
+    scale: 0.965 + 0.035 * t,
+  };
+}
+
+/** Safelight breathing decay: continuous, no reset jump (round 1 fix). */
+export function safelightDecayOpacity(phase: number): number {
+  const t = clamp01(phase);
+  return 0.2 - 0.1 * smoothstep(t);
+}
+
+/** Grain is strongest while the image is still surfacing. */
+export function developGrainOpacity(reveal: number): number {
+  return 0.34 - 0.26 * smoothstep(reveal);
+}
+
+export function developVignetteOpacity(reveal: number): number {
+  return 0.42 - 0.3 * smoothstep(reveal);
+}
