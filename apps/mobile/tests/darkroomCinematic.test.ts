@@ -52,4 +52,9 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.dampValue(0,1)).toBeGreaterThan(0);
     expect(cinematic.dampValue(0,1)).toBeLessThan(0.2);
   });
+
+  it('round 3: dust motes in safelight', () => {
+    expect(cinematic.dustMotes().length === 18).toBe(true);
+    expect(cinematic.dustOpacity(0.5,1)).toBeGreaterThan(cinematic.dustOpacity(0.5,0));
+  });
 });

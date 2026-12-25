@@ -81,3 +81,14 @@ export function roomDimForStep(step: DarkroomFlowStep): number {
 export function dampValue(current: number, target: number, lambda = 4, dt = 1 / 60): number {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
+
+/** Round 3: deterministic dust motes drifting in the safelight beam. */
+export function dustMotes(count = 18): { x: number; y: number; r: number; phase: number }[] {
+  return Array.from({ length: count }, (_, i) => ({
+    x: ((i * 37) % 100) / 100, y: ((i * 53) % 100) / 100,
+    r: 1 + ((i * 7) % 3), phase: (i % 8) / 8,
+  }));
+}
+export function dustOpacity(phase: number, warmth: number): number {
+  return warmth * (0.12 + 0.2 * Math.abs(Math.sin(phase * Math.PI)));
+}
