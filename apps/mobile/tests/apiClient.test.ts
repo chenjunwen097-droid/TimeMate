@@ -7,6 +7,33 @@ import {
   type HttpTransport,
 } from '../src/transport/apiClient';
 
+test('a late response cannot retry a write under the next signed-in session', async () => {
+  const tokenStorage = createMemoryTokenStorage({ accessToken: 'fixture-a', refreshToken: 'refresh-a' });
+  let sessionGeneration = 1;
+  let completeFirst!: (value: { status: number; data: unknown }) => void;
+  let enteredTransport!: () => void;
+  const entered = new Promise<void>((resolve) => { enteredTransport = resolve; });
+  const firstReply = new Promise<{ status: number; data: unknown }>((resolve) => { completeFirst = resolve; });
+  const transport = jest.fn<HttpTransport>().mockImplementationOnce(() => {
+    enteredTransport();
+    return firstReply;
+  }).mockResolvedValue({ status: 200, data: {} });
+  const client = createApiClient({
+    baseUrl: 'https://api.example.com',
+    tokenStorage,
+    transport,
+    refreshTokens: async () => ({ accessToken: 'unused', refreshToken: 'unused' }),
+    getSessionGeneration: () => sessionGeneration,
+  });
+  const pending = client.request({ method: 'POST', path: '/api/v1/messages', body: { content: 'fixture' } });
+  await entered;
+  sessionGeneration += 1;
+  await tokenStorage.setTokens({ accessToken: 'fixture-b', refreshToken: 'refresh-b' });
+  completeFirst({ status: 401, data: {} });
+  await expect(pending).rejects.toThrow();
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
 test('mutating requests with idempotent=true attach Idempotency-Key and Bearer token', async () => {
   const storage = createMemoryTokenStorage({
     accessToken: 'acc-1',

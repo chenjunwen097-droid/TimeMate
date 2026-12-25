@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { getConfiguredAuthClient } from '../auth/authClient';
+import { captureSession } from '../auth/sessionGeneration';
 import type { EmotionKey } from '../assets/placeholderSpec';
 import {
   canCancelScheduledCapsule,
@@ -140,6 +141,7 @@ export function CapsuleProvider({ children }: CapsuleProviderProps) {
 
   const sendDraft = useCallback(
     async (input?: CapsuleDraft): Promise<CapsuleRecord | null> => {
+      const isCurrent = captureSession();
       const targetDraft = input ?? draft;
       if (!targetDraft || tier === 'guest') {
         return null;
@@ -150,6 +152,7 @@ export function CapsuleProvider({ children }: CapsuleProviderProps) {
           let audioObjectKey: string | null = null;
           if (targetDraft.audioUrl) {
             const blob = await (await fetch(targetDraft.audioUrl)).blob();
+            if (!isCurrent()) return null;
             const presigned = await authClient.apiClient.request<{
               object_key?: string;
               url?: string;
@@ -168,7 +171,7 @@ export function CapsuleProvider({ children }: CapsuleProviderProps) {
             });
             if (!presigned?.object_key || !presigned?.url) return null;
             const put = await fetch(presigned.url, { method: 'PUT', body: blob });
-            if (!put.ok) return null;
+            if (!put.ok || !isCurrent()) return null;
             audioObjectKey = presigned.object_key;
           }
           const idempotencyKey = `cap-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -183,7 +186,7 @@ export function CapsuleProvider({ children }: CapsuleProviderProps) {
             idempotencyKey,
             body: buildCapsuleMessageBody(targetDraft, audioObjectKey),
           });
-          if (!created?.id) return null;
+          if (!created?.id || !isCurrent()) return null;
           const record: CapsuleRecord = {
             ...createCapsuleFromDraft(targetDraft, {
               senderId: user?.id ?? 'local-user',

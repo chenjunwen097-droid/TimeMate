@@ -8,6 +8,7 @@ import {
 } from '../transport/apiClient';
 import { snakeToCamelKeys, unixSecondsToIso } from '../transport/contract';
 import { createSecureTokenStorage } from '../transport/secureTokenStorage';
+import { advanceSessionGeneration, captureSession, getSessionGeneration } from './sessionGeneration';
 
 /**
  * Real auth/pairing client against apps/api actual routes (API.md):
@@ -95,6 +96,7 @@ export interface AuthClientConfig {
   tokenStorage: TokenStorage;
   transport?: HttpTransport;
   onAuthExpired?: () => void;
+  getSessionGeneration?: () => number;
   /**
    * On refresh 409, how long to wait before re-checking token storage for
    * tokens rotated by the concurrent winner. Default 300ms; tests use 0.
@@ -259,6 +261,7 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
     transport,
     refreshTokens: refresh,
     onAuthExpired: config.onAuthExpired,
+    getSessionGeneration: config.getSessionGeneration,
   });
 
   const postAuthed = async (path: string, body: Record<string, unknown>): Promise<unknown> =>
@@ -327,6 +330,7 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       });
     },
     persistSession: async (session) => {
+      if (config.getSessionGeneration) advanceSessionGeneration();
       await config.tokenStorage.setTokens(session.tokens);
     },
     me: async () => toMeResult(await apiClient.request({ method: 'GET', path: '/api/v1/me' })),
@@ -372,11 +376,14 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       }
     },
     uploadAvatar: async (uri) => {
+      const isCurrent = captureSession();
       const blob = await (await fetch(uri)).blob();
+      if (!isCurrent()) throw new Error('Authentication session changed');
       const ext = (uri.split('?')[0].split('.').pop() ?? 'jpg').toLowerCase();
       const filename = `avatar.${['jpg', 'jpeg', 'png', 'webp'].includes(ext) ? ext : 'jpg'}`;
       const { objectKey, url } = await client.requestAvatarUpload(filename, blob.size);
       const put = await fetch(url, { method: 'PUT', body: blob });
+      if (!isCurrent()) throw new Error('Authentication session changed');
       if (!put.ok) {
         throw new ApiError(put.status, 'Avatar upload failed');
       }
@@ -445,6 +452,7 @@ export function getConfiguredAuthClient(): AuthClient | null {
         baseUrl,
         tokenStorage: createSecureTokenStorage(),
         onAuthExpired: emitAuthExpired,
+        getSessionGeneration,
       })
     : null;
   return configuredClient;
