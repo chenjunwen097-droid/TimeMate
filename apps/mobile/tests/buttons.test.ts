@@ -37,9 +37,10 @@ test('secondary button is a glass face with warm border and glass top highlight 
       mode === 'light' ? 'rgba(255,252,248,0.92)' : tokens.surfaceL1Bg,
     );
     expect(c.faceStyle.borderColor).toBe(tokens.l1Border);
-    expect(c.faceStyle.borderTopColor).toBe(
-      mode === 'light' ? tokens.l1Border : tokens.cardRimHighlight,
-    );
+    // Dark cardRimHighlight is fully transparent; using it as the top
+    // border erases that edge (真机: 更换状态按钮上边框消失). Top edge
+    // must stay the visible warm border in both modes.
+    expect(c.faceStyle.borderTopColor).toBe(tokens.l1Border);
     expect(c.faceStyle.borderWidth).toBe(1);
     expect(c.labelColor).toBe(tokens.textPrimary);
     expect(c.iconColor).toBe(tokens.textAccent);

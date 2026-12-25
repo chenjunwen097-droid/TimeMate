@@ -888,13 +888,20 @@ export default function HomeScreen() {
                   style={styles.modalDismissIcon}
                 />
                 <View style={styles.modalHeader}>
-                  <Image
-                    source={EMOTION_ASSETS[selectedCard.card.emotion]}
-                    style={styles.modalEmotionIcon}
+                  <StatusAvatar
+                    avatarUrl={
+                      selectedCard.isOwn ? user?.avatarUrl : couple?.partnerAvatarUrl
+                    }
+                    name={
+                      selectedCard.isOwn
+                        ? user?.nickname?.trim() || '我'
+                        : couple?.partnerNickname?.trim() || 'TA'
+                    }
+                    size={42}
+                    mode={mode}
                   />
                   <View style={styles.modalHeaderText}>
                     <Text style={[styles.modalTitle, { color: tokens.textPrimary }]}>
-                      {selectedCard.isOwn ? '我的状态卡' : 'TA 的状态卡'} ·{' '}
                       {EMOTION_LABELS[selectedCard.card.emotion]}
                     </Text>
                     <Text style={[styles.statusRemaining, { color: tokens.textSecondary }]}>
@@ -926,6 +933,7 @@ export default function HomeScreen() {
                       icon={CircleX}
                       flex
                       height={48}
+                      opaqueFace
                       style={styles.modalActionBtn}
                       onPress={() => setConfirmingRemove(true)}
                     />
@@ -935,6 +943,7 @@ export default function HomeScreen() {
                       icon={PenLine}
                       flex
                       height={48}
+                      opaqueFace
                       style={styles.modalActionBtn}
                       onPress={() => {
                         closeSelectedCard();
@@ -948,6 +957,7 @@ export default function HomeScreen() {
                     label="关闭"
                     flex
                     height={48}
+                    opaqueFace
                     style={styles.modalActionBtn}
                     onPress={closeSelectedCard}
                   />

@@ -25,6 +25,8 @@ export interface AppButtonProps {
   /** Face height override (e.g. AUDIT-15 detail actions are 48dp). */
   height?: number;
   flex?: boolean;
+  /** Solid face when floating over content (no text ghosting through). */
+  opaqueFace?: boolean;
   mode?: ThemeMode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -41,6 +43,7 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
     compact = false,
     height,
     flex = false,
+    opaqueFace = false,
     mode: modeOverride,
     style,
     testID,
@@ -59,7 +62,13 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
       style={[flex && styles.flex, style]}
     >
       {({ pressed }) => {
-        const contract = getButtonStyleContract(variant, mode, { pressed, disabled, compact, height });
+        const contract = getButtonStyleContract(variant, mode, {
+          pressed,
+          disabled,
+          compact,
+          height,
+          opaqueFace,
+        });
         return (
           <View style={contract.outerStyle}>
             <View style={contract.faceStyle}>
@@ -233,7 +242,8 @@ export function IconButton({
           borderRadius: size / 2,
           backgroundColor: tokens.surfaceL1Bg,
           borderColor: tokens.l1Border,
-          borderTopColor: tokens.cardRimHighlight,
+          // Not cardRimHighlight: transparent in dark mode, top edge vanishes.
+          borderTopColor: tokens.l1Border,
         },
         disabled && styles.disabled,
         pressed && !disabled && styles.ghostPressed,
