@@ -146,7 +146,7 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 14;
+export const CINEMATIC_ROUNDS = 15;
 
 /** Round 11: old stage exits under a light wash before the next enters. */
 export const CROSSFADE_EXIT_MS = 190;
@@ -172,3 +172,17 @@ export function crossfadeExitMs(reducedMotion = false): number {
 export function filmstripDelayMs(index: number, reducedMotion = false): number {
   return reducedMotion ? 0 : filmstripStaggerMs(index);
 }
+
+/** Round 15: deterministic fine grain (hash scatter, no Math.random). */
+export function grainDots(count = 110): { x: number; y: number; r: number; a: number }[] {
+  return Array.from({ length: count }, (_, i) => {
+    const h1 = Math.abs(Math.sin(i * 127.1) * 43758.5453) % 1;
+    const h2 = Math.abs(Math.sin(i * 311.7) * 12543.123) % 1;
+    return { x: h1 * 100, y: h2 * 100, r: 0.35 + (i % 3) * 0.22, a: 0.25 + (i % 5) * 0.13 };
+  });
+}
+export const VIGNETTE_STOPS = [
+  { offset: '55%', opacity: 0 },
+  { offset: '82%', opacity: 0.38 },
+  { offset: '100%', opacity: 0.82 },
+] as const;

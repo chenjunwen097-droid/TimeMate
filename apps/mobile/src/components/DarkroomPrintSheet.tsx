@@ -42,6 +42,7 @@ import Svg, {
   Image as SvgImage,
   Polyline,
   RadialGradient,
+  Rect,
   Stop,
 } from 'react-native-svg';
 
@@ -79,7 +80,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -732,6 +733,9 @@ export function DarkroomPrintSheet({
   }));
   const vignetteStyle = useAnimatedStyle<ViewStyle>(() => ({
     opacity: developVignetteOpacity(developReveal.value),
+  }));
+  const warmOverlayStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: developExposure(developReveal.value).warmOverlay,
   }));
 
   // Hang step: photo flies up and settles with a spring, then the note
@@ -1676,8 +1680,26 @@ export function DarkroomPrintSheet({
                           </AnimatedStageView>
                         ) : null}
                         <View pointerEvents="none" style={styles.trayLiquid} />
-                        <AnimatedStageView pointerEvents="none" style={[styles.developGrain, grainStyle]} />
-                        <AnimatedStageView pointerEvents="none" style={[styles.developVignette, vignetteStyle]} />
+                        <AnimatedStageView pointerEvents="none" style={[styles.developWarm, warmOverlayStyle]} />
+                        <AnimatedStageView pointerEvents="none" style={[styles.developGrain, grainStyle]}>
+                          <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                            {grainDots().map((d, i) => (
+                              <Circle key={i} cx={d.x} cy={d.y} r={d.r} fill={i % 2 ? '#FFF3DF' : '#1C0E06'} opacity={d.a} />
+                            ))}
+                          </Svg>
+                        </AnimatedStageView>
+                        <AnimatedStageView pointerEvents="none" style={[styles.developVignette, vignetteStyle]}>
+                          <Svg width="100%" height="100%">
+                            <Defs>
+                              <RadialGradient id="darkroomVignette" cx="50%" cy="46%" r="72%">
+                                {VIGNETTE_STOPS.map((stop) => (
+                                  <Stop key={stop.offset} offset={stop.offset} stopColor="#140804" stopOpacity={stop.opacity} />
+                                ))}
+                              </RadialGradient>
+                            </Defs>
+                            <Rect x="0" y="0" width="100%" height="100%" fill="url(#darkroomVignette)" />
+                          </Svg>
+                        </AnimatedStageView>
                         {dustMotes(14).map((mote, i) => (
                           <View key={i} pointerEvents="none" style={[styles.dustMote, { left: `${mote.x * 92}%`, top: `${mote.y * 88}%`, width: mote.r * 2, height: mote.r * 2, opacity: dustOpacity(mote.phase + ritualProgress, safelightWarmthForStep(step)) }]} />
                         ))}
@@ -2255,8 +2277,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   dustMote: { position: 'absolute', borderRadius: 99, backgroundColor: 'rgba(255,214,170,0.9)' },
-  developGrain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(60,32,18,0.55)' },
-  developVignette: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderWidth: 18, borderColor: 'rgba(20,8,4,0.8)' },
+  developGrain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  developWarm: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(196, 90, 40, 1)' },
+  developVignette: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   trayLiquid: {
     position: 'absolute',
     left: 0,

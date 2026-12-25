@@ -86,6 +86,14 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.warmthColor(1)).toContain('196');
   });
 
+  it('round 15: grain is deterministic fine scatter, vignette soft-edged', () => {
+    const a = cinematic.grainDots(40); const b = cinematic.grainDots(40);
+    expect(a).toEqual(b);
+    expect(a.every((d) => d.r < 1 && d.x >= 0 && d.x <= 100)).toBe(true);
+    expect(cinematic.VIGNETTE_STOPS[0].opacity).toBe(0);
+    expect(cinematic.VIGNETTE_STOPS[2].opacity).toBeGreaterThan(0.7);
+  });
+
   it('round 14: reduced motion shortens but never hard-cuts', () => {
     expect(cinematic.crossfadeExitMs(true)).toBeGreaterThan(0);
     expect(cinematic.crossfadeExitMs(true)).toBeLessThan(cinematic.crossfadeExitMs(false));
