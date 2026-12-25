@@ -13,8 +13,6 @@ import {
   type ViewStyle,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { File, FileMode, Paths } from 'expo-file-system';
-import { WebView } from 'react-native-webview';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -58,18 +56,14 @@ import {
   circleStripCenters,
   darkroomPanelRatio,
   darkroomStepAfterSource,
-  nextDarkroomStep,
   type CirclePoint,
   type DarkroomFlowStep,
   type DarkroomSourceKind,
 } from '../room/darkroomFlow';
 import {
-  BRIGHTNESS_CHOICES,
   DEFAULT_DARKROOM_PREFS,
   RITUAL_DURATIONS_MS,
   RITUAL_LIGHT_OFF,
-  brightnessFactor,
-  brightnessNeedsBake,
   commitStatusMessage,
   createSerializedDarkroomPrefsSaver,
   curtainNeededForAtmosphere,
@@ -79,17 +73,9 @@ import {
   ritualLightForStep,
   safelightHint,
   skipAccelerationMs,
-  type BrightnessChoice,
-  type DarkroomMode,
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import {
-  brightnessBakeHtml,
-  dataUrlBase64,
-  decodeBase64ToBytes,
-  parseBrightnessBakeMessage,
-} from '../room/darkroomBrightness';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -119,9 +105,6 @@ const AnimatedStageView = (Animated as unknown as {
 }>;
 
 const SPROCKETS = [0, 1, 2, 3, 4, 5, 6];
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const BakeWebView = WebView as unknown as ComponentType<any>;
 
 /**
  * True film negative rendered on-device: one feColorMatrix inverts the
@@ -412,19 +395,14 @@ export function DarkroomPrintSheet({
     developing,
   } = session;
 
-  // Flow (#24 T3 skeleton + #25 T4 ritual): ritual runs source ->
-  // circle (memories only) -> preview -> canister -> brightness ->
-  // exposure -> develop -> rinse -> hang -> note; quick print is
-  // source -> develop -> hang -> note.
+  // Core print only (2026-12-25 rollback): source -> circle
+  // (memories only) -> preview -> develop under the safelight/warm
+  // light -> hang -> note. No canister/brightness/exposure/rinse.
   const [step, setStep] = useState<DarkroomFlowStep>('source');
   const stepRef = useRef(step);
   stepRef.current = step;
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
-  // Brightness is per-ritual: every open / new photo starts at 正好.
-  const [brightnessChoice, setBrightnessChoice] = useState<BrightnessChoice>('normal');
-  const brightnessChoiceRef = useRef(brightnessChoice);
-  brightnessChoiceRef.current = brightnessChoice;
   const [prefsSaveError, setPrefsSaveError] = useState<string | null>(null);
   const [sourceKind, setSourceKind] = useState<DarkroomSourceKind>('upload');
   const [prefs, setPrefs] = useState<DarkroomPrefs>(DEFAULT_DARKROOM_PREFS);
@@ -433,32 +411,17 @@ export function DarkroomPrintSheet({
   const mode = prefs.mode;
   const [ritualProgress, setRitualProgress] = useState(0);
   const ritualProgressRef = useRef(0);
-  const [rinseStarted, setRinseStarted] = useState(false);
   const [commitFailed, setCommitFailed] = useState(false);
   const ritualTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const canisterHoldRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const ritualIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const ritualGenerationRef = useRef(0);
-  const canisterWobble = useSharedValue(0);
-  const filmStripOut = useSharedValue(0);
-  const exposureBeam = useSharedValue(0);
   const developReveal = useSharedValue(0);
-  const rinseSheen = useSharedValue(0);
   const safelightGlow = useSharedValue(0);
-  const brightnessFade = useSharedValue(1);
-  const bakeWebViewRef = useRef<WebView | null>(null);
-  const bakePendingRef = useRef<{
-    resolve: (dataUrl: string | null) => void;
-    timer: ReturnType<typeof setTimeout>;
-  } | null>(null);
-  const [bakeChoice, setBakeChoice] = useState<BrightnessChoice | null>(null);
-  const bakedCopyRef = useRef<{ key: string; uri: string } | null>(null);
-  const bakeDataUrlRef = useRef<string | null>(null);
-  const bakeGenerationRef = useRef(0);
 
-  // Remembered choices: mode + safelight switch (brightness is not
-  // persisted). SecureStore may resolve after the flow has started;
-  // applying it then would flip mode/light mid-ritual, so a started
+  // Remembered choices: safelight switch (stored mode is legacy and
+  // no longer changes the flow). SecureStore may resolve after the
+  // flow has started; applying it then would flip the light
+  // mid-develop, so a started
   // flow defers it to the next open (pendingLoadedPrefsRef).
   const prefsTouchedRef = useRef(false);
   const pendingLoadedPrefsRef = useRef<DarkroomPrefs | null>(null);
@@ -546,57 +509,22 @@ export function DarkroomPrintSheet({
     ritualGenerationRef.current += 1;
     if (ritualTimerRef.current) clearTimeout(ritualTimerRef.current);
     if (ritualIntervalRef.current) clearInterval(ritualIntervalRef.current);
-    // The canister hold interval too: leaving the step (换一张/close/
-    // finish) must never let a lingering hold drag the flow back.
-    if (canisterHoldRef.current) clearInterval(canisterHoldRef.current);
     ritualTimerRef.current = null;
     ritualIntervalRef.current = null;
-    canisterHoldRef.current = null;
   }, []);
   const resetRitual = useCallback(() => {
     clearRitualTimers();
     ritualProgressRef.current = 0;
     setRitualProgress(0);
-    setRinseStarted(false);
     setCommitFailed(false);
-    canisterWobble.value = 0;
-    filmStripOut.value = 0;
-    exposureBeam.value = 0;
     developReveal.value = 0;
-    rinseSheen.value = 0;
-  }, [clearRitualTimers, canisterWobble, filmStripOut, exposureBeam, developReveal, rinseSheen]);
-
-  // Cancel any in-flight brightness bake and drop its cache copy.
-  // Closing mid-bake must leave nothing pending: reopening the same
-  // photo/brightness bakes fresh instead of waiting out a dead timer.
-  const cancelBake = useCallback(() => {
-    bakeGenerationRef.current += 1;
-    const pending = bakePendingRef.current;
-    if (pending) {
-      clearTimeout(pending.timer);
-      bakePendingRef.current = null;
-      pending.resolve(null);
-    }
-    bakeDataUrlRef.current = null;
-    setBakeChoice(null);
-    const baked = bakedCopyRef.current;
-    bakedCopyRef.current = null;
-    if (baked) {
-      try {
-        new File(baked.uri).delete();
-      } catch {
-        // Cache file already gone; nothing honest to report.
-      }
-    }
-  }, []);
+  }, [clearRitualTimers, developReveal]);
 
   // Back to source selection: stop every ritual timer/hold and
   // invalidate pending advances so nothing pulls the flow forward.
   const goToSource = useCallback(() => {
     clearRitualTimers();
     setCommitFailed(false);
-    setRinseStarted(false);
-    setBrightnessChoice('normal');
     dispatch({ type: 'setError', message: null });
     dispatch({ type: 'setStatus', message: null });
     setStep('source');
@@ -607,12 +535,11 @@ export function DarkroomPrintSheet({
       if (!completedRef.current) {
         completedRef.current = true;
         clearRitualTimers();
-        cancelBake();
         onComplete(slotIndex, hungReplacedRef.current);
       }
       onClose();
     },
-    [onComplete, onClose, cancelBake, clearRitualTimers],
+    [onComplete, onClose, clearRitualTimers],
   );
 
   const handleClose = () => {
@@ -623,7 +550,6 @@ export function DarkroomPrintSheet({
       return;
     }
     clearRitualTimers();
-    cancelBake();
     dispatch({ type: 'close' });
     setFullWallChoice(null);
     resetPreview();
@@ -635,9 +561,7 @@ export function DarkroomPrintSheet({
     if (visible && !wasVisibleRef.current) {
       completedRef.current = false;
       resetRitual();
-      cancelBake();
-      setBrightnessChoice('normal');
-      setPrefsSaveError(null);
+        setPrefsSaveError(null);
       if (pendingLoadedPrefsRef.current && !prefsTouchedRef.current) {
         prefsRef.current = pendingLoadedPrefsRef.current;
         setPrefs(pendingLoadedPrefsRef.current);
@@ -657,9 +581,7 @@ export function DarkroomPrintSheet({
     wasVisibleRef.current = visible;
     if (!visible) {
       resetRitual();
-      cancelBake();
-      setBrightnessChoice('normal');
-      dispatch({ type: 'close' });
+        dispatch({ type: 'close' });
       setFullWallChoice(null);
       setStep('source');
       setHungSlot(null);
@@ -678,9 +600,9 @@ export function DarkroomPrintSheet({
       flipProgress.value = 0;
       sheetHeight.value = windowHeight * 0.58;
     }
-  }, [visible, initialIntent, aperture, developOpacity, hangProgress, flipProgress, sheetHeight, windowHeight, resetRitual, cancelBake]);
+  }, [visible, initialIntent, aperture, developOpacity, hangProgress, flipProgress, sheetHeight, windowHeight, resetRitual]);
 
-  // Ritual light: safelight (or warm light when switched off) covers
+  // Develop light: safelight (or warm light when switched off) covers
   // the panel here and the countertop nightlight in the room; daytime
   // atmospheres also pull the curtain. Hang/close restores the room.
   const ritualLight = visible
@@ -755,15 +677,11 @@ export function DarkroomPrintSheet({
     ],
   }));
 
-  // Ritual step engine. Timed steps (exposure, develop) advance on
-  // their own; skip accelerates the running animation to its end
-  // instead of cutting it. The commit itself always goes through the
-  // existing upload chain (commitRef, assigned below).
+  // Develop step engine: the reveal advances on its own timer; skip
+  // accelerates it to its end instead of cutting it. Either way the
+  // commit goes through the real upload chain (commitRef below),
+  // whose stages are time-bounded in the provider.
   const commitRef = useRef<(() => Promise<void>) | null>(null);
-  const advanceStep = useCallback(() => {
-    clearRitualTimers();
-    setStep((current) => nextDarkroomStep(current, prefsRef.current.mode) ?? current);
-  }, [clearRitualTimers]);
   const setProgress = useCallback((value: number) => {
     const clamped = Math.min(1, Math.max(0, value));
     ritualProgressRef.current = clamped;
@@ -771,53 +689,15 @@ export function DarkroomPrintSheet({
     return clamped;
   }, []);
 
-  useEffect(() => {
-    if (step === 'canister') {
-      setProgress(0);
-      filmStripOut.value = 0;
-      canisterWobble.value = 0;
-    }
-    if (step === 'brightness') {
-      brightnessFade.value = 1;
-    }
-    if (step === 'rinse') {
-      setRinseStarted(false);
-      rinseSheen.value = 0;
-    }
-  }, [step, setProgress, filmStripOut, canisterWobble, rinseSheen, brightnessFade]);
-
-  // Exposure: one beam of light for about a second, then develop.
-  useEffect(() => {
-    if (step !== 'exposure' || !visible) return;
-    setProgress(0);
-    exposureBeam.value = 0;
-    exposureBeam.value = withSequence(
-      withTiming(1, { duration: 350, easing: Easing.out(Easing.cubic) }),
-      withTiming(0.25, { duration: RITUAL_DURATIONS_MS.exposure - 350 }),
-    );
-    const generation = ritualGenerationRef.current;
-    ritualTimerRef.current = setTimeout(() => {
-      if (ritualGenerationRef.current !== generation) return;
-      Vibration.vibrate(10);
-      advanceStep();
-    }, RITUAL_DURATIONS_MS.exposure);
-    return () => {
-      if (ritualTimerRef.current) clearTimeout(ritualTimerRef.current);
-    };
-  }, [step, visible, exposureBeam, setProgress, advanceStep]);
-
-  // Develop: the image surfaces over <=6s (a moment in quick mode);
-  // dragging the tray speeds it up. Ritual goes to rinse, quick
-  // commits straight to the wall.
+  // Develop: the image surfaces over <=6s under the safelight/warm
+  // light; dragging the tray speeds it up, then it commits straight
+  // to the wall.
   useEffect(() => {
     if (step !== 'develop' || !visible) return;
     setProgress(0);
     developReveal.value = 0;
     setCommitFailed(false);
-    const duration =
-      prefsRef.current.mode === 'quick'
-        ? RITUAL_DURATIONS_MS.quickDevelop
-        : RITUAL_DURATIONS_MS.develop;
+    const duration = RITUAL_DURATIONS_MS.develop;
     const generation = ritualGenerationRef.current;
     let halfwayTicked = false;
     ritualIntervalRef.current = setInterval(() => {
@@ -832,56 +712,13 @@ export function DarkroomPrintSheet({
         if (ritualIntervalRef.current) clearInterval(ritualIntervalRef.current);
         ritualIntervalRef.current = null;
         Vibration.vibrate(10);
-        if (prefsRef.current.mode === 'quick') {
-          void commitRef.current?.();
-        } else {
-          advanceStep();
-        }
+        void commitRef.current?.();
       }
     }, 50);
     return () => {
       if (ritualIntervalRef.current) clearInterval(ritualIntervalRef.current);
     };
-  }, [step, visible, developReveal, setProgress, advanceStep]);
-
-  // Canister: hold or gently shake for about three seconds; the film
-  // strip then springs out and the flow moves on. Progress is kept
-  // when the finger lifts, never reset as punishment.
-  const finishCanister = useCallback(() => {
-    clearRitualTimers();
-    Vibration.vibrate(10);
-    filmStripOut.value = withSpring(1, { damping: 13, stiffness: 160 });
-    const generation = ritualGenerationRef.current;
-    ritualTimerRef.current = setTimeout(() => {
-      if (ritualGenerationRef.current !== generation) return;
-      advanceStep();
-    }, 650);
-  }, [clearRitualTimers, filmStripOut, advanceStep]);
-  const addCanisterProgress = useCallback(
-    (delta: number) => {
-      // Step guard: a hold/gesture outliving the canister step
-      // (换一张, close, finish) must not advance the new step.
-      if (stepRef.current !== 'canister' || !visibleRef.current) return;
-      if (ritualProgressRef.current >= 1) return;
-      const next = setProgress(ritualProgressRef.current + delta);
-      canisterWobble.value = withSpring(next, { damping: 9, stiffness: 200 });
-      if (next >= 1) finishCanister();
-    },
-    [setProgress, canisterWobble, finishCanister],
-  );
-  const startCanisterHold = useCallback(() => {
-    if (canisterHoldRef.current || stepRef.current !== 'canister') return;
-    const generation = ritualGenerationRef.current;
-    canisterHoldRef.current = setInterval(() => {
-      if (ritualGenerationRef.current !== generation) return;
-      addCanisterProgress(50 / RITUAL_DURATIONS_MS.canister);
-    }, 50);
-  }, [addCanisterProgress]);
-  const stopCanisterHold = useCallback(() => {
-    if (canisterHoldRef.current) clearInterval(canisterHoldRef.current);
-    canisterHoldRef.current = null;
-  }, []);
-  useEffect(() => stopCanisterHold, [stopCanisterHold]);
+  }, [step, visible, developReveal, setProgress]);
 
   const trayGesture = useMemo(
     () =>
@@ -897,92 +734,26 @@ export function DarkroomPrintSheet({
         }),
     [setProgress, developReveal],
   );
-  const canisterGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .minDistance(2)
-        .onUpdate((e) => {
-          const travel = (Math.abs(e.velocityX) + Math.abs(e.velocityY)) / 60;
-          runOnJS((px: number) => addCanisterProgress(px / 900))(travel);
-        }),
-    [addCanisterProgress],
-  );
-
-  // Skip: accelerate the current animation to its end (200ms), then
-  // move on. Nothing is cut mid-flight and no upload is faked.
+  // Skip: accelerate the develop reveal to its end (200ms), then
+  // commit. Nothing is cut mid-flight and no upload is faked; while
+  // a commit is in flight the button is disabled (see render), so
+  // skip can never be a dead button again.
   const skipCurrentStep = useCallback(() => {
-    const remaining =
-      step === 'canister'
-        ? (1 - ritualProgressRef.current) * RITUAL_DURATIONS_MS.canister
-        : step === 'exposure'
-          ? RITUAL_DURATIONS_MS.exposure
-          : step === 'develop'
-            ? (1 - ritualProgressRef.current) *
-              (prefsRef.current.mode === 'quick'
-                ? RITUAL_DURATIONS_MS.quickDevelop
-                : RITUAL_DURATIONS_MS.develop)
-            : 0;
+    if (step !== 'develop' || sessionRef.current.developing) return;
+    const remaining = (1 - ritualProgressRef.current) * RITUAL_DURATIONS_MS.develop;
     const accelerateMs = skipAccelerationMs(remaining);
     clearRitualTimers();
-    stopCanisterHold();
     setProgress(1);
     developReveal.value = withTiming(1, { duration: Math.max(accelerateMs, 1) });
-    filmStripOut.value = withSpring(1, { damping: 13, stiffness: 160 });
     const generation = ritualGenerationRef.current;
     ritualTimerRef.current = setTimeout(() => {
       if (ritualGenerationRef.current !== generation) return;
-      if (step === 'develop' && prefsRef.current.mode === 'quick') {
-        void commitRef.current?.();
-        return;
-      }
-      advanceStep();
+      void commitRef.current?.();
     }, accelerateMs + 30);
-  }, [step, clearRitualTimers, stopCanisterHold, setProgress, developReveal, filmStripOut, advanceStep]);
+  }, [step, clearRitualTimers, setProgress, developReveal]);
 
-  // Brightness skip: keep the spec default 正好 for this photo only
-  // (nothing persisted) and accelerate the step's transition to its
-  // end instead of hard-cutting to exposure.
-  const skipBrightness = useCallback(() => {
-    setBrightnessChoice('normal');
-    brightnessChoiceRef.current = 'normal';
-    clearRitualTimers();
-    const accelerateMs = skipAccelerationMs(RITUAL_DURATIONS_MS.brightness);
-    brightnessFade.value = withTiming(0.25, { duration: Math.max(accelerateMs, 1) });
-    const generation = ritualGenerationRef.current;
-    ritualTimerRef.current = setTimeout(() => {
-      if (ritualGenerationRef.current !== generation) return;
-      brightnessFade.value = 1;
-      if (stepRef.current === 'brightness') setStep('exposure');
-    }, accelerateMs + 30);
-  }, [clearRitualTimers, brightnessFade]);
-  const brightnessFadeStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: brightnessFade.value,
-  }));
-
-  const canisterStyle = useAnimatedStyle<ViewStyle>(() => ({
-    transform: [
-      {
-        rotate: `${interpolate(canisterWobble.value, [0, 0.5, 1], [0, -3, 2], Extrapolation.CLAMP)}deg`,
-      },
-    ],
-  }));
-  const filmStripStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: interpolate(filmStripOut.value, [0, 0.3, 1], [0, 1, 1], Extrapolation.CLAMP),
-    transform: [
-      { translateY: interpolate(filmStripOut.value, [0, 1], [26, 0], Extrapolation.CLAMP) },
-    ],
-  }));
-  const exposureBeamStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: exposureBeam.value * 0.85,
-  }));
   const developRevealStyle = useAnimatedStyle<ViewStyle>(() => ({
     opacity: interpolate(developReveal.value, [0, 1], [0.06, 1], Extrapolation.CLAMP),
-  }));
-  const rinseSheenStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: interpolate(rinseSheen.value, [0, 0.5, 1], [0, 0.5, 0], Extrapolation.CLAMP),
-    transform: [
-      { translateX: interpolate(rinseSheen.value, [0, 1], [-160, 160], Extrapolation.CLAMP) },
-    ],
   }));
 
   // Hold, then drag to light the negative; release shrinks the
@@ -1175,83 +946,6 @@ export function DarkroomPrintSheet({
     }
   };
 
-  // Bake the brightness choice into a copy before uploading. Normal
-  // prints the untouched original through the existing chain; off-
-  // normal uploads the baked copy (sourceId kept for the duplicate
-  // guard and provenance). Failure is honest: draft stays, no submit.
-  const bakeBrightnessCopy = async (): Promise<string | null> => {
-    const choice = brightnessChoiceRef.current;
-    const bakeGeneration = bakeGenerationRef.current;
-    // Quick print has no brightness step, so it never applies a stale one.
-    if (!photoUrl || prefsRef.current.mode === 'quick' || !brightnessNeedsBake(choice)) {
-      return photoUrl;
-    }
-    const key = `${photoUrl}|${choice}`;
-    if (bakedCopyRef.current?.key === key) return bakedCopyRef.current.uri;
-    dispatch({ type: 'setStatus', message: '正在按你选的明暗冲印…' });
-    try {
-      // Bounded fetch: a hung signed-URL download must fail honestly,
-      // not spin forever. (HEIC and other canvas-undecodable formats
-      // fail at the bake step below, also honestly.)
-      const controller = new AbortController();
-      const fetchTimer = setTimeout(() => controller.abort(), 15000);
-      let blob: Blob;
-      try {
-        blob = await (await fetch(photoUrl, { signal: controller.signal })).blob();
-      } finally {
-        clearTimeout(fetchTimer);
-      }
-      if (bakeGenerationRef.current !== bakeGeneration) return null;
-      if (blob.size > 8 * 1024 * 1024) {
-        dispatch({
-          type: 'setError',
-          message: '这张照片太大了，明暗调整不了；选「正好」可以直接冲印',
-        });
-        return null;
-      }
-      const dataUrl = await new Promise<string | null>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () =>
-          resolve(typeof reader.result === 'string' ? reader.result : null);
-        reader.onerror = () => resolve(null);
-        reader.readAsDataURL(blob);
-      });
-      if (!dataUrl) throw new Error('read failed');
-      if (bakeGenerationRef.current !== bakeGeneration) return null;
-      const bakedDataUrl = await new Promise<string | null>((resolve) => {
-        const timer = setTimeout(() => {
-          bakePendingRef.current = null;
-          bakeDataUrlRef.current = null;
-          setBakeChoice(null);
-          resolve(null);
-        }, 15000);
-        bakePendingRef.current = { resolve, timer };
-        bakeDataUrlRef.current = dataUrl;
-        setBakeChoice(choice);
-      });
-      // Cancelled (closed) while baking: stay silent, submit nothing.
-      if (bakeGenerationRef.current !== bakeGeneration) return null;
-      const base64 = bakedDataUrl ? dataUrlBase64(bakedDataUrl) : null;
-      if (!base64) throw new Error('bake failed');
-      const file = new File(Paths.cache, `darkroom-${choice}-${Date.now()}.jpg`);
-      const handle = file.open(FileMode.Truncate);
-      try {
-        await handle.writeBytes(decodeBase64ToBytes(base64));
-      } finally {
-        handle.close();
-      }
-      bakedCopyRef.current = { key, uri: file.uri };
-      return file.uri;
-    } catch {
-      if (bakeGenerationRef.current !== bakeGeneration) return null;
-      dispatch({
-        type: 'setError',
-        message: '明暗没调整成功，照片还在；可以再试一次，或选「正好」直接冲印',
-      });
-      return null;
-    }
-  };
-
   const handleCommit = async (replaceSlotIndex?: number) => {
     if (sessionRef.current.developing) return;
     if (!photoUrl) {
@@ -1271,21 +965,12 @@ export function DarkroomPrintSheet({
     });
     const generation = sessionRef.current.commitGeneration + 1;
     try {
-      const printUrl = await bakeBrightnessCopy();
-      // Cancelled (or reopened) while baking: never submit.
-      if (sessionRef.current.commitGeneration !== generation) return;
-      if (!printUrl) {
-        setCommitFailed(true);
-        dispatch({ type: 'setStatus', message: null });
-        return;
-      }
-      const baked = printUrl !== photoUrl;
+      // Provider stages are time-bounded; a hang becomes a visible
+      // failure with the draft kept, never an endless 正在冲印.
       const result = await onSubmit({
-        // A baked copy uploads as a fresh photo; the original source
-        // id rides along so the same memory cannot hang twice.
-        sourceType: baked ? 'upload' : sourceType,
+        sourceType,
         sourceId: selectedSourceId,
-        photoUrl: printUrl,
+        photoUrl,
         width: rawDims.width,
         height: rawDims.height,
         // Note is written after hanging (note step); a memory's body
@@ -1302,8 +987,8 @@ export function DarkroomPrintSheet({
       }
       if (result.status === 'full_requires_choice') {
         // Leaving the full-wall choice (取下/返回) must land on a real
-        // retry button whose label matches the re-commit action, in
-        // quick mode too — not a leftover 跳过.
+        // retry button whose label matches the re-commit action —
+        // not a leftover 跳过.
         setCommitFailed(true);
         setFullWallChoice(result.existingPrints);
         dispatch({ type: 'setStatus', message: null });
@@ -1328,34 +1013,6 @@ export function DarkroomPrintSheet({
     }
   };
   commitRef.current = () => handleCommit();
-
-  // Rinse: one tap runs the water pass, then the real upload. Skip
-  // during the pass accelerates it to the same upload, never past it.
-  const startRinse = () => {
-    if (rinseStarted || developing) return;
-    setRinseStarted(true);
-    dispatch({ type: 'setError', message: null });
-    rinseSheen.value = 0;
-    rinseSheen.value = withTiming(1, {
-      duration: RITUAL_DURATIONS_MS.rinse,
-      easing: Easing.inOut(Easing.quad),
-    });
-    const generation = ritualGenerationRef.current;
-    ritualTimerRef.current = setTimeout(() => {
-      if (ritualGenerationRef.current !== generation) return;
-      void handleCommit();
-    }, RITUAL_DURATIONS_MS.rinse);
-  };
-  const skipRinse = () => {
-    if (developing) return;
-    clearRitualTimers();
-    rinseSheen.value = withTiming(1, { duration: skipAccelerationMs(RITUAL_DURATIONS_MS.rinse) });
-    const generation = ritualGenerationRef.current;
-    ritualTimerRef.current = setTimeout(() => {
-      if (ritualGenerationRef.current !== generation) return;
-      void handleCommit();
-    }, skipAccelerationMs(RITUAL_DURATIONS_MS.rinse) + 30);
-  };
 
   return (
     <Modal transparent animationType="slide" visible onRequestClose={handleClose}>
@@ -1387,12 +1044,7 @@ export function DarkroomPrintSheet({
               </View>
             </View>
 
-            {mode === 'ritual' &&
-            (step === 'canister' ||
-              step === 'brightness' ||
-              step === 'exposure' ||
-              step === 'develop' ||
-              step === 'rinse') ? (
+            {step === 'develop' ? (
               <View style={styles.safelightRow}>
                 <Text style={[styles.safelightLabel, { color: tokens.textSecondary }]}>
                   安全灯
@@ -1493,45 +1145,8 @@ export function DarkroomPrintSheet({
               </View>
             ) : step === 'source' ? (
               <>
-                <View style={styles.tabRow}>
-                  {(
-                    [
-                      ['ritual', '慢慢冲印'],
-                      ['quick', '快速冲印'],
-                    ] as const
-                  ).map(([key, label]) => {
-                    const active = mode === key;
-                    return (
-                      <Pressable
-                        key={key}
-                        accessibilityRole="button"
-                        accessibilityLabel={label}
-                        accessibilityState={{ selected: active }}
-                        onPress={() => updatePrefs({ mode: key })}
-                        style={[
-                          styles.tabChip,
-                          {
-                            borderColor: active ? tokens.textAccent : tokens.l1Border,
-                            backgroundColor: active ? tokens.tabBarActiveBg : 'transparent',
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.tabChipText,
-                            { color: active ? tokens.textAccent : tokens.textSecondary },
-                          ]}
-                        >
-                          {label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
                 <Text style={[styles.modeHint, { color: tokens.textSecondary }]}>
-                  {mode === 'quick'
-                    ? '选一张，显影一瞬就挂上墙'
-                    : '入罐、选明暗、安全灯，一步步慢慢来'}
+                  选一张，安全灯下显影，就挂上墙
                 </Text>
                 <View style={styles.tabRow}>
                   {(
@@ -1937,143 +1552,18 @@ export function DarkroomPrintSheet({
                   <SecondaryButton flex label="换一张" onPress={goToSource} />
                   <PrimaryButton
                     flex
-                    label="把胶片放进显影罐"
+                    label="开始冲印"
                     onPress={() => {
                       dispatch({ type: 'setError', message: null });
-                      setStep('canister');
+                      setStep('develop');
                     }}
                   />
-                </View>
-              </>
-            ) : step === 'canister' ? (
-              <>
-                <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>
-                  把胶片放进显影罐
-                </Text>
-                <GestureDetector gesture={canisterGesture}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="长按或轻摇显影罐"
-                    onPressIn={startCanisterHold}
-                    onPressOut={stopCanisterHold}
-                    style={styles.ritualStage}
-                  >
-                    <AnimatedStageView style={[styles.canisterBody, canisterStyle]}>
-                      <View style={styles.canisterLid} />
-                      <View style={styles.canisterBand} />
-                    </AnimatedStageView>
-                    <AnimatedStageView style={[styles.filmStrip, filmStripStyle]}>
-                      {photoUrl ? (
-                        <Image source={{ uri: photoUrl }} style={styles.filmStripPhoto} resizeMode="cover" />
-                      ) : null}
-                    </AnimatedStageView>
-                  </Pressable>
-                </GestureDetector>
-                <Text style={[styles.lampHintText, { color: tokens.textAccent }]}>
-                  {ritualProgress > 0 ? '显影中…' : '长按罐子，或者轻轻摇一摇'}
-                </Text>
-                <View style={styles.progressTrack}>
-                  <View
-                    style={[
-                      styles.progressFill,
-                      { width: `${Math.round(ritualProgress * 100)}%` },
-                    ]}
-                  />
-                </View>
-                <View style={styles.actions}>
-                  <SecondaryButton flex label="换一张" onPress={goToSource} />
-                  <PrimaryButton flex label="跳过" onPress={skipCurrentStep} />
-                </View>
-              </>
-            ) : step === 'brightness' ? (
-              <>
-                <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>选明暗</Text>
-                <AnimatedStageView style={[styles.brightnessRow, brightnessFadeStyle]}>
-                  {BRIGHTNESS_CHOICES.map((choice) => {
-                    const active = brightnessChoice === choice.id;
-                    const factor = brightnessFactor(choice.id);
-                    return (
-                      <Pressable
-                        key={choice.id}
-                        accessibilityRole="button"
-                        accessibilityLabel={choice.label}
-                        accessibilityState={{ selected: active }}
-                        onPress={() => setBrightnessChoice(choice.id)}
-                        style={[
-                          styles.brightnessCard,
-                          {
-                            borderColor: active ? tokens.textAccent : tokens.l1Border,
-                            transform: [{ scale: active ? 1.04 : 1 }],
-                          },
-                        ]}
-                      >
-                        {photoUrl ? (
-                          <Image source={{ uri: photoUrl }} style={styles.brightnessPhoto} resizeMode="cover" />
-                        ) : null}
-                        {factor !== 1 ? (
-                          <View
-                            pointerEvents="none"
-                            style={[
-                              styles.brightnessOverlay,
-                              {
-                                backgroundColor:
-                                  factor > 1
-                                    ? `rgba(255, 246, 230, ${(factor - 1).toFixed(2)})`
-                                    : `rgba(10, 6, 3, ${(1 - factor).toFixed(2)})`,
-                              },
-                            ]}
-                          />
-                        ) : null}
-                        <Text
-                          style={[
-                            styles.brightnessLabel,
-                            { color: active ? tokens.textAccent : tokens.textSecondary },
-                          ]}
-                        >
-                          {choice.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </AnimatedStageView>
-                <Text style={[styles.modeHint, { color: tokens.textSecondary }]}>
-                  挂上墙的照片就是这个明暗
-                </Text>
-                <View style={styles.actions}>
-                  <SecondaryButton flex label="跳过" onPress={skipBrightness} />
-                  <PrimaryButton flex label="就这样" onPress={() => setStep('exposure')} />
-                </View>
-              </>
-            ) : step === 'exposure' ? (
-              <>
-                <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>
-                  {prefs.safetyLightOn ? '安全灯下，影像印到相纸上' : '暖光下，影像印到相纸上'}
-                </Text>
-                <View style={styles.ritualStage}>
-                  <AnimatedStageView
-                    pointerEvents="none"
-                    style={[styles.exposureBeam, exposureBeamStyle]}
-                  />
-                  <View style={styles.paperCard}>
-                    <View style={styles.paperCardInner}>
-                      {photoUrl ? (
-                        <Image
-                          source={{ uri: photoUrl }}
-                          style={[styles.paperPhoto, { opacity: 0.35 }]}
-                          resizeMode="cover"
-                        />
-                      ) : null}
-                    </View>
-                  </View>
-                </View>
-                <View style={styles.actions}>
-                  <PrimaryButton flex label="跳过" onPress={skipCurrentStep} />
                 </View>
               </>
             ) : step === 'develop' ? (
               <>
                 <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>
-                  {mode === 'quick' ? '显影一瞬' : '相纸在显影盘里慢慢显出来'}
+                  相纸在显影盘里慢慢显出来
                 </Text>
                 <GestureDetector gesture={trayGesture}>
                   <View
@@ -2123,65 +1613,11 @@ export function DarkroomPrintSheet({
                       />
                     </>
                   ) : (
-                    <PrimaryButton flex label="跳过" onPress={skipCurrentStep} />
-                  )}
-                </View>
-              </>
-            ) : step === 'rinse' ? (
-              <>
-                <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>
-                  过一遍药水，再冲洗干净
-                </Text>
-                <View style={styles.ritualStage}>
-                  <View style={styles.paperCard}>
-                    <View style={styles.paperCardInner}>
-                      {photoUrl ? (
-                        <Image source={{ uri: photoUrl }} style={styles.paperPhoto} resizeMode="cover" />
-                      ) : null}
-                      <AnimatedStageView
-                        pointerEvents="none"
-                        style={[styles.rinseSheen, rinseSheenStyle]}
-                      />
-                    </View>
-                  </View>
-                  <View style={styles.rinseTrays}>
-                    <View style={styles.rinseTray} />
-                    <View style={styles.rinseTray} />
-                  </View>
-                </View>
-                {statusMessage ? (
-                  <Text style={[styles.errorHint, { color: tokens.textAccent }]}>
-                    {statusMessage}
-                  </Text>
-                ) : null}
-                {errorHint ? (
-                  <Text style={[styles.errorHint, { color: tokens.textAccent }]}>{errorHint}</Text>
-                ) : null}
-                <View style={styles.actions}>
-                  {commitFailed ? (
-                    <>
-                      <SecondaryButton
-                        flex
-                        label="回去选明暗"
-                        onPress={() => {
-                          setCommitFailed(false);
-                          dispatch({ type: 'setError', message: null });
-                          setStep('brightness');
-                        }}
-                      />
-                      <PrimaryButton
-                        flex
-                        label={developing ? '正在挂上墙…' : '再试一次'}
-                        onPress={() => void handleCommit()}
-                      />
-                    </>
-                  ) : rinseStarted ? (
-                    <PrimaryButton flex label="跳过" onPress={skipRinse} />
-                  ) : (
                     <PrimaryButton
                       flex
-                      label="过一遍药水，再冲洗干净"
-                      onPress={startRinse}
+                      label={developing ? '正在冲印上墙…' : '跳过'}
+                      disabled={developing}
+                      onPress={skipCurrentStep}
                     />
                   )}
                 </View>
@@ -2267,39 +1703,6 @@ export function DarkroomPrintSheet({
                   },
                   safelightGlowStyle,
                 ]}
-              />
-            ) : null}
-            {bakeChoice ? (
-              <BakeWebView
-                ref={bakeWebViewRef}
-                source={{ html: brightnessBakeHtml(bakeChoice) }}
-                style={styles.bakeWebView}
-                onLoadEnd={() => {
-                  if (bakeDataUrlRef.current) {
-                    bakeWebViewRef.current?.injectJavaScript(
-                      `window.__bake(${JSON.stringify(bakeDataUrlRef.current)}); true;`,
-                    );
-                  }
-                }}
-                onError={() => {
-                  const pending = bakePendingRef.current;
-                  if (!pending) return;
-                  bakePendingRef.current = null;
-                  bakeDataUrlRef.current = null;
-                  clearTimeout(pending.timer);
-                  setBakeChoice(null);
-                  pending.resolve(null);
-                }}
-                onMessage={(event: { nativeEvent: { data: string } }) => {
-                  const pending = bakePendingRef.current;
-                  if (!pending) return;
-                  bakePendingRef.current = null;
-                  bakeDataUrlRef.current = null;
-                  clearTimeout(pending.timer);
-                  setBakeChoice(null);
-                  const result = parseBrightnessBakeMessage(event.nativeEvent.data);
-                  pending.resolve(result.ok ? result.dataUrl : null);
-                }}
               />
             ) : null}
           </GlassSurface>
@@ -2714,102 +2117,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     borderRadius: 24,
   },
-  bakeWebView: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    opacity: 0,
-  },
-  ritualStage: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 190,
-    gap: 10,
-  },
-  canisterBody: {
-    width: 104,
-    height: 124,
-    borderRadius: 14,
-    backgroundColor: '#2A1D12',
-    borderWidth: 1,
-    borderColor: 'rgba(243, 211, 156, 0.45)',
-    alignItems: 'center',
-    paddingTop: 10,
-    gap: 14,
-  },
-  canisterLid: {
-    width: 72,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: '#C89B5A',
-  },
-  canisterBand: {
-    width: '100%',
-    height: 26,
-    backgroundColor: 'rgba(243, 211, 156, 0.28)',
-  },
-  filmStrip: {
-    width: 150,
-    height: 54,
-    borderRadius: 6,
-    overflow: 'hidden',
-    backgroundColor: '#17100B',
-    padding: 5,
-  },
-  filmStripPhoto: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 3,
-  },
-  progressTrack: {
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: 'rgba(243, 211, 156, 0.25)',
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 3,
-    backgroundColor: '#E8A15C',
-  },
-  brightnessRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  brightnessCard: {
-    flex: 1,
-    borderWidth: 1.5,
-    borderRadius: 12,
-    overflow: 'hidden',
-    alignItems: 'center',
-    paddingBottom: 8,
-    gap: 6,
-  },
-  brightnessPhoto: {
-    width: '100%',
-    height: 104,
-  },
-  brightnessOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    height: 104,
-  },
-  brightnessLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  exposureBeam: {
-    position: 'absolute',
-    top: 0,
-    width: 150,
-    height: 150,
-    backgroundColor: 'rgba(255, 240, 205, 0.55)',
-    borderBottomLeftRadius: 75,
-    borderBottomRightRadius: 75,
-    transform: [{ scaleX: 1.35 }],
-  },
   // Outer carries the shadow only; the inner clips (AGENTS redline #1:
   // never overflow:'hidden' on the shadow View, it eats the shadow).
   paperCard: {
@@ -2852,24 +2159,5 @@ const styles = StyleSheet.create({
     bottom: 0,
     height: 34,
     backgroundColor: 'rgba(196, 120, 60, 0.28)',
-  },
-  rinseSheen: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 70,
-    backgroundColor: 'rgba(190, 225, 255, 0.65)',
-  },
-  rinseTrays: {
-    flexDirection: 'row',
-    gap: 14,
-  },
-  rinseTray: {
-    width: 96,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: 'rgba(150, 190, 215, 0.4)',
-    borderWidth: 1,
-    borderColor: 'rgba(190, 225, 255, 0.55)',
   },
 });

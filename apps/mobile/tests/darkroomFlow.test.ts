@@ -29,16 +29,12 @@ describe('darkroom flow skeleton (#24 T3)', () => {
     expect(darkroomStepAfterSource('camera')).toBe('preview');
   });
 
-  test('step order: ritual steps slot in before hang, skips keep order', () => {
+  test('step order: core print steps only, skips keep order', () => {
     const order: DarkroomFlowStep[] = [
       'source',
       'circle',
       'preview',
-      'canister',
-      'brightness',
-      'exposure',
       'develop',
-      'rinse',
       'hang',
       'note',
     ];

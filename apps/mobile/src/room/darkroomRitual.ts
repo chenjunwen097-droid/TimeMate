@@ -143,27 +143,21 @@ export const RITUAL_LIGHT_OFF: RitualLightState = {
   liquidAgitation: liquidAgitationForStep('source'),
 };
 
-const SAFELIGHT_STEPS: readonly DarkroomFlowStep[] = ['exposure', 'develop', 'rinse'];
-const CURTAIN_STEPS: readonly DarkroomFlowStep[] = [
-  'canister',
-  'brightness',
-  'exposure',
-  'develop',
-  'rinse',
-];
+const SAFELIGHT_STEPS: readonly DarkroomFlowStep[] = ['develop'];
+const CURTAIN_STEPS: readonly DarkroomFlowStep[] = ['develop'];
 
 /**
- * Light choreography per step. The curtain closes when the ritual
- * starts and opens again at hang (photo on the rope, room restored);
- * the safelight only covers exposure through rinse. Quick print
- * skips the whole light show.
+ * Light choreography per step. Core print only: the curtain closes
+ * and the safelight (or warm light when switched off) covers the
+ * develop step, then hang restores the room. Both stored modes get
+ * the same light — the warm/safelight look is the kept part of the
+ * old ritual (Williams, 2026-12-25).
  */
 export function ritualLightForStep(
   step: DarkroomFlowStep,
-  mode: DarkroomMode,
+  _mode: DarkroomMode,
   safetyLightEnabled: boolean,
 ): RitualLightState {
-  if (mode !== 'ritual') return RITUAL_LIGHT_OFF;
   const inSafelight = SAFELIGHT_STEPS.includes(step);
   return {
     safetyLightOn: inSafelight && safetyLightEnabled,
@@ -212,22 +206,21 @@ export function resolveLoadedDarkroomPrefs(
   return { apply: loaded, defer: null };
 }
 
-/** Commit status copy must match the actual light/mode, never claim
- *  the safelight when it is off or in quick print. */
-export function commitStatusMessage(mode: DarkroomMode, safetyLightOn: boolean): string {
-  if (mode === 'quick') return '正在挂上墙…';
+/** Commit status copy must match the actual light, never claim the
+ *  safelight when it is off. Mode no longer changes the copy. */
+export function commitStatusMessage(_mode: DarkroomMode, safetyLightOn: boolean): string {
   return safetyLightOn ? '安全灯下正在冲印…' : '暖光下正在冲印…';
 }
 
 /**
- * Safelight switch hint. The light only covers the countertop from
- * exposure on; during canister/brightness the hint says so in future
- * tense instead of claiming the countertop is already covered.
+ * Safelight switch hint. The light covers the countertop on the
+ * develop step; elsewhere the hint says so in future tense instead
+ * of claiming the countertop is already covered.
  */
 export function safelightHint(step: DarkroomFlowStep, safetyLightOn: boolean): string {
   const covering = SAFELIGHT_STEPS.includes(step);
-  if (safetyLightOn) return covering ? '暖红光罩着台面' : '曝光时暖红光会罩着台面';
-  return covering ? '普通暖光罩着台面' : '曝光时用普通暖光';
+  if (safetyLightOn) return covering ? '暖红光罩着台面' : '显影时暖红光会罩着台面';
+  return covering ? '普通暖光罩着台面' : '显影时用普通暖光';
 }
 
 /** Minimal store surface so tests can inject a fake; defaults to SecureStore. */

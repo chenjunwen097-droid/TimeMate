@@ -64,11 +64,12 @@ describe('tray liquid look (PR #32 feedback: opaque brown slab, no flow)', () =>
     const dev = ritualLightForStep('develop', 'ritual', true);
     expect(dev.liquidMode).toBe('developer');
     expect(dev.liquidAgitation).toBe(1);
-    const rinse = ritualLightForStep('rinse', 'ritual', false);
-    expect(rinse.liquidMode).toBe('rinse');
-    expect(rinse.liquidAgitation).toBeGreaterThan(0.5);
+    // Core print only: develop carries the liquid in both stored modes.
     const quick = ritualLightForStep('develop', 'quick', true);
-    expect(quick.liquidAgitation).toBeLessThan(0.4);
+    expect(quick.liquidMode).toBe('developer');
+    expect(quick.liquidAgitation).toBe(1);
+    const hang = ritualLightForStep('hang', 'ritual', true);
+    expect(hang.liquidAgitation).toBeLessThan(0.4);
   });
 
   test('scene animates the liquid (shader time uniform, not a static texture)', () => {
