@@ -86,6 +86,12 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.warmthColor(1)).toContain('196');
   });
 
+  it('round 12: dim and warmth share slow transitions', () => {
+    expect(cinematic.DIM_TRANSITION_MS).toBeGreaterThan(500);
+    expect(cinematic.WARMTH_TRANSITION_MS).toBeGreaterThan(cinematic.DIM_TRANSITION_MS);
+    expect(cinematic.previewDimTarget(true)).toBeGreaterThan(cinematic.previewDimTarget(false));
+  });
+
   it('round 11: crossfade exit and light wash are continuous', () => {
     expect(cinematic.crossfadeExitTransform(0).opacity).toBe(1);
     expect(cinematic.crossfadeExitTransform(1).opacity).toBeLessThan(0.1);

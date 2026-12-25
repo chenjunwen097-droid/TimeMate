@@ -18,6 +18,7 @@ import Animated, {
   Easing,
   Extrapolation,
   interpolate,
+  interpolateColor,
   runOnJS,
   cancelAnimation,
   useAnimatedStyle,
@@ -76,7 +77,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { CROSSFADE_EXIT_MS, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, previewAmbientDim, roomDimForStep, safelightDecayOpacity, warmthColor, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -659,8 +660,25 @@ export function DarkroomPrintSheet({
       safelightGlow.value = withTiming(0, { duration: 400 });
     }
   }, [ritualLight.safetyLightOn, ritualLight.warmLight, safelightGlow]);
-  const safelightGlowStyle = useAnimatedStyle<ViewStyle>(() => ({
+  // Round 12: dim / warmth / preview ambient are shared values driven
+  // withTiming, so step changes glide instead of snapping (research:
+  // Reanimated interpolateColor on one progress value).
+  const roomDimSv = useSharedValue(roomDimForStep('source'));
+  const warmthSv = useSharedValue(0);
+  const previewDimSv = useSharedValue(0);
+  useEffect(() => {
+    roomDimSv.value = withTiming(roomDimForStep(step), { duration: DIM_TRANSITION_MS, easing: Easing.inOut(Easing.quad) });
+  }, [step, roomDimSv]);
+  useEffect(() => {
+    warmthSv.value = withTiming(ritualLight.safetyLightOn ? safelightWarmthForStep(step) : 0, { duration: WARMTH_TRANSITION_MS, easing: Easing.inOut(Easing.quad) });
+  }, [step, ritualLight.safetyLightOn, warmthSv]);
+  useEffect(() => {
+    previewDimSv.value = withTiming(step === 'preview' ? previewDimTarget(lit) : 0, { duration: 460, easing: Easing.out(Easing.cubic) });
+  }, [step, lit, previewDimSv]);
+  const roomDimStyle = useAnimatedStyle<ViewStyle>(() => ({ opacity: roomDimSv.value + previewDimSv.value }));
+  const panelLightStyle = useAnimatedStyle<ViewStyle>(() => ({
     opacity: safelightDecayOpacity(1 - safelightGlow.value),
+    backgroundColor: interpolateColor(warmthSv.value, [0, 1], [WARM_LIGHT_COLOR, SAFELIGHT_COLOR]),
   }));
 
   // Panel height follows the step with a spring: half height, rising
@@ -1082,8 +1100,9 @@ export function DarkroomPrintSheet({
 
   return (
     <Modal transparent animationType="slide" visible onRequestClose={handleClose}>
+      <AnimatedStageView pointerEvents="none" style={[styles.roomDimOverlay, roomDimStyle]} />
       <Pressable
-        style={[styles.backdrop, { paddingBottom: Math.max(insets.bottom, 12) + 4, backgroundColor: `rgba(10,6,3,${roomDimForStep(step) + (step === 'preview' && lit ? previewAmbientDim(1) - 0.34 : 0)})` }]}
+        style={[styles.backdrop, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}
         onPress={handleClose}
       >
         <Pressable style={styles.sheetWrap} onPress={() => {}}>
@@ -1768,13 +1787,7 @@ export function DarkroomPrintSheet({
             {ritualLight.safetyLightOn || ritualLight.warmLight ? (
               <AnimatedStageView
                 pointerEvents="none"
-                style={[
-                  styles.panelLightOverlay,
-                  {
-                    backgroundColor: warmthColor(ritualLight.safetyLightOn ? safelightWarmthForStep(step) : 0),
-                  },
-                  safelightGlowStyle,
-                ]}
+                style={[styles.panelLightOverlay, panelLightStyle]}
               />
             ) : null}
           </GlassSurface>
@@ -1786,6 +1799,10 @@ export function DarkroomPrintSheet({
 }
 
 const styles = StyleSheet.create({
+  roomDimOverlay: {
+    position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
+    backgroundColor: 'rgba(10, 6, 3, 1)',
+  },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',

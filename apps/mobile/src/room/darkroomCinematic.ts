@@ -146,7 +146,7 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 11;
+export const CINEMATIC_ROUNDS = 12;
 
 /** Round 11: old stage exits under a light wash before the next enters. */
 export const CROSSFADE_EXIT_MS = 190;
@@ -157,3 +157,10 @@ export function crossfadeExitTransform(progress: number) {
 export function transitionWashOpacity(progress: number): number {
   return 0.2 * Math.sin(clamp01(progress) * Math.PI);
 }
+
+/** Round 12: one shared-value timeline for dim + warmth (no step snaps). */
+export const DIM_TRANSITION_MS = 680;
+export const WARMTH_TRANSITION_MS = 760;
+export const WARM_LIGHT_COLOR = 'rgba(255, 190, 110, 1)';
+export const SAFELIGHT_COLOR = 'rgba(196, 74, 42, 1)';
+export function previewDimTarget(lit: boolean): number { return lit ? 0.3 : 0; }
