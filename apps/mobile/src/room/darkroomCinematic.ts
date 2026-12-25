@@ -114,3 +114,13 @@ export function hangSway(progress: number): { rotate: number; translateY: number
 export function previewAmbientDim(aperture: number): number {
   return 0.34 + 0.3 * smoothstep(aperture);
 }
+
+/** Round 7: filmstrip frames cascade in like a pulled strip. */
+export function filmstripStaggerMs(index: number): number {
+  return Math.min(index, 8) * 55;
+}
+export function filmstripEnter(progress: number, index: number): { opacity: number; translateX: number } {
+  const local = clamp01(progress * 1.6 - index * 0.09);
+  const t = smoothstep(local);
+  return { opacity: t, translateX: 26 * (1 - t) };
+}

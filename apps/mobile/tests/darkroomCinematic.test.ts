@@ -71,4 +71,9 @@ describe('darkroom cinematic round 1', () => {
   it('round 6: flashlight ambient dim', () => {
     expect(cinematic.previewAmbientDim(1) > cinematic.previewAmbientDim(0)).toBe(true);
   });
+
+  it('round 7: filmstrip stagger', () => {
+    expect(cinematic.filmstripStaggerMs(3) === 165).toBe(true);
+    expect(cinematic.filmstripEnter(1,0).opacity).toBe(1);
+  });
 });
