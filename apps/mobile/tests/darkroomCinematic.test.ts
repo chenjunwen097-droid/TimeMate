@@ -67,4 +67,8 @@ describe('darkroom cinematic round 1', () => {
     expect(Math.abs(cinematic.hangSway(1).rotate - 1.5) < 0.2).toBe(true);
     expect(cinematic.hangSway(0).translateY).toBe(120);
   });
+
+  it('round 6: flashlight ambient dim', () => {
+    expect(cinematic.previewAmbientDim(1) > cinematic.previewAmbientDim(0)).toBe(true);
+  });
 });

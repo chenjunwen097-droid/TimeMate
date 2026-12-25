@@ -109,3 +109,8 @@ export function hangSway(progress: number): { rotate: number; translateY: number
     scale: 0.92 + 0.08 * smoothstep(t),
   };
 }
+
+/** Round 6: lighting the negative dims the room around the beam. */
+export function previewAmbientDim(aperture: number): number {
+  return 0.34 + 0.3 * smoothstep(aperture);
+}
