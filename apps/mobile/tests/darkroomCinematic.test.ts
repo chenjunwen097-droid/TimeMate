@@ -57,4 +57,9 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.dustMotes().length === 18).toBe(true);
     expect(cinematic.dustOpacity(0.5,1)).toBeGreaterThan(cinematic.dustOpacity(0.5,0));
   });
+
+  it('round 4: exposure curve for develop', () => {
+    expect(cinematic.developExposure(0).blur > cinematic.developExposure(1).blur).toBe(true);
+    expect(cinematic.developExposure(1).warmOverlay).toBe(0);
+  });
 });

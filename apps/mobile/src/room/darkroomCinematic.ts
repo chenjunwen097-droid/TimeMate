@@ -92,3 +92,9 @@ export function dustMotes(count = 18): { x: number; y: number; r: number; phase:
 export function dustOpacity(phase: number, warmth: number): number {
   return warmth * (0.12 + 0.2 * Math.abs(Math.sin(phase * Math.PI)));
 }
+
+/** Round 4: exposure surfaces highlights first, shadows last. */
+export function developExposure(reveal: number): { warmOverlay: number; blur: number; contrast: number } {
+  const t = smoothstep(reveal);
+  return { warmOverlay: 0.38 * (1 - t), blur: Math.round(14 * (1 - t) * (1 - t)), contrast: 0.72 + 0.28 * t };
+}
