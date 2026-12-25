@@ -82,6 +82,11 @@ function nextLocalId(prefix: string): string {
  * keyboard-controller); this page adds no KeyboardAvoidingView/padding.
  */
 export default function ConversationScreen() {
+  const { user, couple } = useAuth();
+  return <ConversationSession key={JSON.stringify([user?.id, couple?.id])} />;
+}
+
+function ConversationSession() {
   const tokens = useThemeTokens();
   const router = useRouter();
   // A MaMai draft card tapped on the /mamai page arrives here as the

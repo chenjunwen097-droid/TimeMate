@@ -10,6 +10,7 @@ import {
   relationshipToCoupleInfo,
 } from '../src/auth/authClient';
 import { isValidInviteCode } from '../src/auth/authValidation';
+import { captureSession } from '../src/auth/sessionGeneration';
 import {
   BackButton,
   DangerButton,
@@ -23,6 +24,11 @@ import { canBindNewPartner, getCooldownRemainingDays } from '../src/state/pairin
 import { useThemeTokens } from '../src/theme';
 
 export default function PairingScreen() {
+  const { user } = useAuth();
+  return <PairingSession key={user?.id ?? 'guest'} />;
+}
+
+function PairingSession() {
   const tokens = useThemeTokens();
   const router = useRouter();
   const { user, tier, couple, setCouple, refreshRelationship } = useAuth();
@@ -64,9 +70,10 @@ export default function PairingScreen() {
   // regenerating would invalidate the code already sent to the partner.
   const restoreInvite = useCallback(async () => {
     if (!inviteStorageKey || couple) return;
+    const isCurrent = captureSession();
     try {
       const raw = await SecureStore.getItemAsync(inviteStorageKey);
-      if (!raw) return;
+      if (!raw || !isCurrent()) return;
       const saved = JSON.parse(raw) as { code?: string; expiresAt?: string | null };
       if (!saved.code || (saved.expiresAt && Date.parse(saved.expiresAt) <= Date.now())) {
         clearInvite();
@@ -75,6 +82,7 @@ export default function PairingScreen() {
       const client = getConfiguredAuthClient();
       if (client) {
         const active = await client.getActiveInvite().catch(() => null);
+        if (!isCurrent()) return;
         if (active && !active.active) {
           clearInvite();
           return;
@@ -132,8 +140,9 @@ export default function PairingScreen() {
   }
 
   const runPairingAction = async (
-    action: (client: NonNullable<ReturnType<typeof getConfiguredAuthClient>>) => Promise<void>,
+    action: (client: NonNullable<ReturnType<typeof getConfiguredAuthClient>>, isCurrent: () => boolean) => Promise<void>,
   ) => {
+    const isCurrent = captureSession();
     const client = getConfiguredAuthClient();
     if (!client) {
       setError(BACKEND_NOT_CONFIGURED_MESSAGE);
@@ -143,17 +152,18 @@ export default function PairingScreen() {
     setNotice(null);
     setBusy(true);
     try {
-      await action(client);
+      await action(client, isCurrent);
     } catch (err) {
-      setError(authErrorMessage(err));
+      if (isCurrent()) setError(authErrorMessage(err));
     } finally {
       setBusy(false);
     }
   };
 
   const handleGenerateInvite = () =>
-    runPairingAction(async (client) => {
+    runPairingAction(async (client, isCurrent) => {
       const { code, expiresAt } = await client.createInvite();
+      if (!isCurrent()) return;
       setMyInviteCode(code);
       setMyInviteExpiresAt(expiresAt);
       await persistInvite(code, expiresAt);
@@ -168,8 +178,9 @@ export default function PairingScreen() {
       setError('请输入有效的 6 位数字邀请码');
       return;
     }
-    void runPairingAction(async (client) => {
+    void runPairingAction(async (client, isCurrent) => {
       const relationship = await client.joinCouple(partnerCode.trim(), confirmReleaseCoupleId);
+      if (!isCurrent()) return;
       setCouple(relationshipToCoupleInfo(relationship, null));
       setPartnerCode('');
       clearInvite();
@@ -189,8 +200,9 @@ export default function PairingScreen() {
 
   const handleInitiateUnbind = () => {
     if (!couple || !user) return;
-    void runPairingAction(async (client) => {
+    void runPairingAction(async (client, isCurrent) => {
       const relationship = await client.unlinkCouple();
+      if (!isCurrent()) return;
       setCouple(relationshipToCoupleInfo(relationship, couple));
       setConfirmUnbindOpen(false);
     });
@@ -198,8 +210,9 @@ export default function PairingScreen() {
 
   const handleRestoreRelation = () => {
     if (!couple) return;
-    void runPairingAction(async (client) => {
+    void runPairingAction(async (client, isCurrent) => {
       const relationship = await client.restoreCouple();
+      if (!isCurrent()) return;
       setCouple(relationshipToCoupleInfo(relationship, couple));
       if (relationship.unlinkedAt) {
         setError('已记录你的撤回同意，等待对方也同意后恢复关系');

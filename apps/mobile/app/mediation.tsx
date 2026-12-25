@@ -56,6 +56,11 @@ function reduceOnlyState(
  *   until explicit confirm, and a failed rewrite sends nothing.
  */
 export default function MediationScreen() {
+  const { user, couple } = useAuth();
+  return <MediationSession key={JSON.stringify([user?.id, couple?.id])} />;
+}
+
+function MediationSession() {
   const tokens = useThemeTokens();
   const router = useRouter();
   const params = useLocalSearchParams<{ mode?: string; draft?: string; evalId?: string }>();

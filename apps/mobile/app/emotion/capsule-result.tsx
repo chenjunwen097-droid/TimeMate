@@ -17,6 +17,11 @@ import { formatCapsuleScheduleLabel } from '../../src/state/capsule';
 import { useThemeTokens } from '../../src/theme';
 
 export default function CapsuleResultScreen() {
+  const { user, couple } = useAuth();
+  return <CapsuleResultSession key={JSON.stringify([user?.id, couple?.id])} />;
+}
+
+function CapsuleResultSession() {
   const tokens = useThemeTokens();
   const router = useRouter();
   const { tier, requestAccess } = useAuth();

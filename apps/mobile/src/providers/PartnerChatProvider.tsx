@@ -114,8 +114,11 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
   const [hasMoreOlder, setHasMoreOlder] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const loadingOlderRef = useRef(false);
-  const identityRef = useRef('');
-  identityRef.current = `${viewerId}:${coupleId}`;
+  // A new scope on each switch also rejects old results after A → B → A.
+  const sessionScope = useMemo(() => ({}), [viewerId, coupleId, liveEnabled]);
+  const identityRef = useRef(sessionScope);
+  identityRef.current = sessionScope;
+  const [messagesScope, setMessagesScope] = useState(sessionScope);
   const exhaustedOlderRef = useRef(false);
   const [loadOlderError, setLoadOlderError] = useState<string | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
@@ -183,6 +186,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
 
   // Reset timeline on user / couple identity change and hydrate isolated cache when live.
   useEffect(() => {
+    setMessagesScope(sessionScope);
     if (!liveEnabled) {
       setMessages(createDemoPartnerMessages(Date.now(), viewerId, partnerId));
       setLastSyncError(null);
@@ -203,7 +207,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     return () => {
       cancelled = true;
     };
-  }, [liveEnabled, viewerId, partnerId, coupleId, refreshMessages]);
+  }, [liveEnabled, viewerId, partnerId, coupleId, refreshMessages, sessionScope]);
 
   // Subscribe to live WS events (`message.new`, `message.updated`, `message.read`, `resync`).
   useEffect(() => {
@@ -276,7 +280,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       replyToId?: string | null;
       idempotencyKey?: string;
     }): Promise<SendMessageOutcome | null> => {
-      if (!liveEnabled || !chatClient) {
+      if (!liveEnabled || !chatClient || sessionScope !== identityRef.current) {
         return null;
       }
       const outcome = await chatClient.sendMessage({
@@ -285,8 +289,10 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
         replyToId: input.replyToId,
         idempotencyKey: input.idempotencyKey,
       });
+      if (sessionScope !== identityRef.current) return null;
       if (outcome.kind === 'message') {
         setMessages((prev) => {
+          if (sessionScope !== identityRef.current) return prev;
           const next = mergeMessagesById(prev, [outcome.message]);
           void cacheRef.current.save(viewerId, coupleId, next);
           return next;
@@ -294,7 +300,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       }
       return outcome;
     },
-    [liveEnabled, chatClient, viewerId, coupleId],
+    [liveEnabled, chatClient, viewerId, coupleId, sessionScope],
   );
 
   const markMessageRead = useCallback(
@@ -317,6 +323,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       mediationSessionId: string;
       idempotencyKey?: string;
     }): Promise<'sent' | 'demo' | 'support' | 'failed'> => {
+      if (sessionScope !== identityRef.current) return 'failed';
       const msg = createConfirmedMediationMessage({
         id: nextChatMsgId('local-med'),
         coupleId,
@@ -336,8 +343,10 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
           confirmed: true,
           idempotencyKey: input.idempotencyKey,
         });
+        if (sessionScope !== identityRef.current) return 'failed';
         if (outcome.kind === 'message') {
           setMessages((prev) => {
+            if (sessionScope !== identityRef.current) return prev;
             const withoutOptimistic = prev.filter((m) => m.id !== msg.id);
             const next = mergeMessagesById(withoutOptimistic, [outcome.message]);
             void cacheRef.current.save(viewerId, coupleId, next);
@@ -349,6 +358,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
         setMessages((prev) => prev.filter((m) => m.id !== msg.id));
         return 'support';
       } catch {
+        if (sessionScope !== identityRef.current) return 'failed';
         // Honest failure: remove the optimistic bubble so the stream never
         // shows a message the partner did not receive. The caller keeps
         // the private choice panel for retry (same idempotency key).
@@ -356,10 +366,11 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
         return 'failed';
       }
     },
-    [coupleId, viewerId, liveEnabled, chatClient],
+    [coupleId, viewerId, liveEnabled, chatClient, sessionScope],
   );
 
   const sendBilateralInviteMessage = useCallback(async (): Promise<boolean> => {
+    if (sessionScope !== identityRef.current) return false;
     const msg: ChatMessage = {
       id: nextChatMsgId('local-invite'),
       coupleId,
@@ -388,14 +399,15 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
         idempotencyKey: `bilat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
         body: {},
       });
-      return true;
+      return sessionScope === identityRef.current;
     } catch {
+      if (sessionScope !== identityRef.current) return false;
       // Honest failure: the invite never reached the partner, so the
       // "已发出邀请" bubble must not stay up.
       setMessages((prev) => prev.filter((m) => m.id !== msg.id));
       return false;
     }
-  }, [coupleId, viewerId, liveEnabled, authClient]);
+  }, [coupleId, viewerId, liveEnabled, authClient, sessionScope]);
 
   const sendMediaMessage = useCallback(
     async (input: {
@@ -406,7 +418,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       fileSizeBytes?: number | null;
       replyToId?: string | null;
     }): Promise<boolean> => {
-      if (!liveEnabled || !authClient) {
+      if (!liveEnabled || !authClient || sessionScope !== identityRef.current) {
         return false;
       }
       const extFromName = (input.filename ?? input.uri.split('?')[0])
@@ -426,6 +438,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       const filename = input.filename?.trim() || `${input.kind}.${safeExt}`;
       try {
         const blob = await (await fetch(input.uri)).blob();
+        if (sessionScope !== identityRef.current) return false;
         const presigned = await authClient.apiClient.request<{
           object_key?: string;
           url?: string;
@@ -441,9 +454,9 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
               : {}),
           },
         });
-        if (!presigned?.object_key || !presigned?.url) return false;
+        if (sessionScope !== identityRef.current || !presigned?.object_key || !presigned?.url) return false;
         const put = await fetch(presigned.url, { method: 'PUT', body: blob });
-        if (!put.ok) return false;
+        if (!put.ok || sessionScope !== identityRef.current) return false;
         const created = await authClient.apiClient.request<Record<string, unknown>>({
           method: 'POST',
           path: '/api/v1/messages',
@@ -455,7 +468,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
             ...(input.replyToId ? { reply_to_id: input.replyToId } : {}),
           },
         });
-        if (!created || created.type === 'support') return false;
+        if (sessionScope !== identityRef.current || !created || created.type === 'support') return false;
         const mapped = mapApiMessageToChatMessage(created);
         if (mapped) {
           appendMessage({
@@ -471,7 +484,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
         return false;
       }
     },
-    [liveEnabled, authClient, appendMessage],
+    [liveEnabled, authClient, appendMessage, sessionScope],
   );
 
   const editMessageLive = useCallback(
@@ -544,7 +557,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
 
   const value = useMemo<PartnerChatContextValue>(
     () => ({
-      messages,
+      messages: messagesScope === sessionScope ? messages : [],
       viewerId,
       partnerId,
       partnerName,
@@ -570,6 +583,8 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     }),
     [
       messages,
+      messagesScope,
+      sessionScope,
       viewerId,
       partnerId,
       partnerName,

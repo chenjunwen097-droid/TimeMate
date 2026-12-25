@@ -26,6 +26,7 @@ import {
 import { ApiError } from '../transport/apiClient';
 import { applyPartnerAvatarUrl, isAvatarUrlStale } from '../auth/avatarResolution';
 import { restoreSession } from '../auth/sessionRestore';
+import { advanceSessionGeneration, captureSession } from '../auth/sessionGeneration';
 import type { AuthTokens, CoupleInfo, UserProfile } from '../contracts/api';
 import { createGuestSandboxStore, type GuestSandboxStore } from '../state/guestSandbox';
 import { createSecureTokenStorage } from '../transport/secureTokenStorage';
@@ -91,6 +92,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     () =>
       registerAuthExpiredHandler(() => {
         authGenerationRef.current += 1;
+        advanceSessionGeneration();
         guestSandbox.reset();
         setUser(null);
         setCouple(null);
@@ -280,9 +282,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const signIn = useCallback(
     async (nextUser: UserProfile, tokens: AuthTokens, nextCouple: CoupleInfo | null = null) => {
       authGenerationRef.current += 1;
+      advanceSessionGeneration();
+      const isCurrent = captureSession();
       // Guest sandbox data is strictly ephemeral and never migrates on login.
       guestSandbox.reset();
       await tokenStorageRef.current.setTokens(tokens);
+      if (!isCurrent()) return;
       setUser(nextUser);
       setCouple(nextCouple);
       setGatePrompt(null);
@@ -294,23 +299,28 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const signOut = useCallback(async () => {
     authGenerationRef.current += 1;
+    advanceSessionGeneration();
+    const isCurrent = captureSession();
     guestSandbox.reset();
     // Best-effort server-side refresh-family revocation; local sign-out
     // proceeds even when the backend is unreachable.
     const client = getConfiguredAuthClient();
+    const tokens = await tokenStorageRef.current.getTokens().catch(() => null);
+    if (!isCurrent()) return;
     let registrationId: string | null = null;
     if (client) {
       // Detach push registration while the access token is still valid,
       // and carry the id into logout so the server detaches it too even
       // if the unbind request above never landed.
       registrationId = await getJPushRegistrationId().catch(() => null);
-      await removePushRegistration(client.apiClient).catch(() => {});
+      if (isCurrent()) await removePushRegistration(client.apiClient).catch(() => {});
     }
-    const tokens = await tokenStorageRef.current.getTokens().catch(() => null);
     if (client && tokens?.refreshToken) {
       await client.logout(tokens.refreshToken, registrationId).catch(() => {});
     }
+    if (!isCurrent()) return;
     await tokenStorageRef.current.clearTokens().catch(() => {});
+    if (!isCurrent()) return;
     setUser(null);
     setCouple(null);
     setGatePrompt(null);

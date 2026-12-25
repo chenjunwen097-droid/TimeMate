@@ -10,6 +10,7 @@ import {
 } from '../../src/auth/authClient';
 import { getProfileAvatarLetter, isValidNickname } from '../../src/auth/authValidation';
 import { evaluateRouteAccess } from '../../src/auth/permissions';
+import { captureSession } from '../../src/auth/sessionGeneration';
 import {
   BackButton,
   GlassSurface,
@@ -30,6 +31,11 @@ const GENDER_OPTIONS: { value: Gender; label: string }[] = [
 ];
 
 export default function ProfileEditScreen() {
+  const { user } = useAuth();
+  return <ProfileEditSession key={user?.id ?? 'guest'} />;
+}
+
+function ProfileEditSession() {
   const tokens = useThemeTokens();
   const router = useRouter();
   const { user, tier, requestAccess, updateProfile } = useAuth();
@@ -46,11 +52,12 @@ export default function ProfileEditScreen() {
     if (!user?.avatarKey || avatarUrl) return;
     const client = getConfiguredAuthClient();
     if (!client) return;
+    const isCurrent = captureSession();
     let cancelled = false;
     client
       .fetchAvatarUrl()
       .then((url) => {
-        if (!cancelled && url) {
+        if (!cancelled && isCurrent() && url) {
           setAvatarUrl(url);
           updateProfile({ avatarUrl: url });
         }
@@ -63,6 +70,7 @@ export default function ProfileEditScreen() {
   }, [user?.avatarKey]);
 
   const handlePickAvatar = async () => {
+    const isCurrent = captureSession();
     const client = getConfiguredAuthClient();
     if (!client) {
       setError(BACKEND_NOT_CONFIGURED_MESSAGE);
@@ -77,22 +85,25 @@ export default function ProfileEditScreen() {
         allowsEditing: true,
         aspect: [1, 1],
       });
-      if (result.canceled || !result.assets[0]?.uri) return;
+      if (!isCurrent() || result.canceled || !result.assets[0]?.uri) return;
       const uri = result.assets[0].uri;
       setUploading(true);
       const updated = await client.uploadAvatar(uri);
+      if (!isCurrent()) return;
       const url = (await client.fetchAvatarUrl().catch(() => null)) ?? uri;
+      if (!isCurrent()) return;
       setAvatarUrl(url);
       updateProfile({ avatarUrl: url, avatarKey: updated.user.avatarKey ?? null });
       setNotice('头像已上传。');
     } catch (err) {
-      setError(authErrorMessage(err));
+      if (isCurrent()) setError(authErrorMessage(err));
     } finally {
       setUploading(false);
     }
   };
 
   const handleRemoveAvatar = async () => {
+    const isCurrent = captureSession();
     const client = getConfiguredAuthClient();
     if (!client) {
       setError(BACKEND_NOT_CONFIGURED_MESSAGE);
@@ -102,11 +113,12 @@ export default function ProfileEditScreen() {
     setUploading(true);
     try {
       await client.updateProfile({ avatarKey: null });
+      if (!isCurrent()) return;
       setAvatarUrl(null);
       updateProfile({ avatarUrl: null, avatarKey: null });
       setNotice('已恢复默认头像。');
     } catch (err) {
-      setError(authErrorMessage(err));
+      if (isCurrent()) setError(authErrorMessage(err));
     } finally {
       setUploading(false);
     }
@@ -131,6 +143,7 @@ export default function ProfileEditScreen() {
   }
 
   const handleSave = async () => {
+    const isCurrent = captureSession();
     const trimmed = nickname.trim();
     if (!isValidNickname(trimmed)) {
       setError('昵称需为 1–24 个字符');
@@ -145,10 +158,11 @@ export default function ProfileEditScreen() {
     setSaving(true);
     try {
       const updated = await client.updateProfile({ nickname: trimmed, gender });
+      if (!isCurrent()) return;
       updateProfile({ nickname: updated.user.nickname, gender: updated.user.gender ?? null });
       router.back();
     } catch (err) {
-      setError(authErrorMessage(err));
+      if (isCurrent()) setError(authErrorMessage(err));
     } finally {
       setSaving(false);
     }

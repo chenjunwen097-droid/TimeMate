@@ -67,6 +67,7 @@ export interface ApiClientConfig {
   transport?: HttpTransport;
   refreshTokens: (refreshToken: string) => Promise<AuthTokens>;
   onAuthExpired?: () => void;
+  getSessionGeneration?: () => number;
 }
 
 let keyCounter = 0;
@@ -94,15 +95,22 @@ const defaultFetchTransport: HttpTransport = async (
 export function createApiClient(config: ApiClientConfig): ApiClient {
   const transport = config.transport ?? defaultFetchTransport;
   const normalizedBaseUrl = config.baseUrl.replace(/\/+$/, '');
-  let inflightRefresh: Promise<AuthTokens> | null = null;
+  const getGeneration = config.getSessionGeneration ?? (() => 0);
+  let inflightRefresh: { generation: number; promise: Promise<AuthTokens> } | null = null;
 
-  const runSingleFlightRefresh = async (failedAccessToken?: string): Promise<AuthTokens> => {
-    if (inflightRefresh) {
-      return inflightRefresh;
+  const requireCurrentSession = (generation: number) => {
+    if (generation !== getGeneration()) throw new Error('Authentication session changed');
+  };
+
+  const runSingleFlightRefresh = async (generation: number, failedAccessToken?: string): Promise<AuthTokens> => {
+    requireCurrentSession(generation);
+    if (inflightRefresh?.generation === generation) {
+      return inflightRefresh.promise;
     }
 
-    inflightRefresh = (async () => {
+    const promise = (async () => {
       const current = await config.tokenStorage.getTokens();
+      requireCurrentSession(generation);
       if (
         failedAccessToken &&
         current?.accessToken &&
@@ -112,13 +120,16 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
       }
       if (!current?.refreshToken) {
         await config.tokenStorage.clearTokens();
+        requireCurrentSession(generation);
         config.onAuthExpired?.();
         throw new ApiError(401, 'Missing refresh token');
       }
 
       try {
         const nextTokens = await config.refreshTokens(current.refreshToken);
+        requireCurrentSession(generation);
         await config.tokenStorage.setTokens(nextTokens);
+        requireCurrentSession(generation);
         return nextTokens;
       } catch (err) {
         // Only a definitive credential rejection (401) clears tokens and
@@ -126,22 +137,26 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
         // tokens; network failures and 5xx say nothing about credential
         // validity — clearing there would log the user out for going
         // through a tunnel (BUG-014).
-        if (err instanceof ApiError && err.status === 401) {
+        if (generation === getGeneration() && err instanceof ApiError && err.status === 401) {
           await config.tokenStorage.clearTokens();
+          requireCurrentSession(generation);
           config.onAuthExpired?.();
         }
         throw err;
-      } finally {
-        inflightRefresh = null;
       }
     })();
-
-    return inflightRefresh;
+    inflightRefresh = { generation, promise };
+    try {
+      return await promise;
+    } finally {
+      if (inflightRefresh?.promise === promise) inflightRefresh = null;
+    }
   };
 
   const execute = async <T>(
     options: ApiRequestOptions,
     isRetry: boolean,
+    generation: number,
     resolvedIdempotencyKey?: string,
   ): Promise<T> => {
     const normalizedPath = options.path.startsWith('/') ? options.path : `/${options.path}`;
@@ -158,6 +173,7 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
     let usedAccessToken: string | undefined;
     if (!options.skipAuth) {
       const tokens = await config.tokenStorage.getTokens();
+      requireCurrentSession(generation);
       if (tokens?.accessToken) {
         usedAccessToken = tokens.accessToken;
         headers['Authorization'] = `Bearer ${tokens.accessToken}`;
@@ -171,9 +187,10 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
       body: options.body,
     });
 
+    if (!options.skipAuth) requireCurrentSession(generation);
     if (res.status === 401 && !options.skipAuth && !isRetry) {
-      await runSingleFlightRefresh(usedAccessToken);
-      return execute<T>(options, true, headers['Idempotency-Key']);
+      await runSingleFlightRefresh(generation, usedAccessToken);
+      return execute<T>(options, true, generation, headers['Idempotency-Key']);
     }
 
     if (res.status < 200 || res.status >= 300) {
@@ -190,10 +207,10 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
   };
 
   return {
-    request: <T = unknown>(options: ApiRequestOptions) => execute<T>(options, false),
+    request: <T = unknown>(options: ApiRequestOptions) => execute<T>(options, false, getGeneration()),
     refreshAccessToken: async (failedAccessToken?: string) => {
       try {
-        const tokens = await runSingleFlightRefresh(failedAccessToken);
+        const tokens = await runSingleFlightRefresh(getGeneration(), failedAccessToken);
         return tokens.accessToken ?? null;
       } catch {
         return null;
