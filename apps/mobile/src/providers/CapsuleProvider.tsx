@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -20,6 +21,7 @@ import {
 } from '../state/capsule';
 import { buildCapsuleMessageBody } from '../state/capsuleSend';
 import { unixSecondsToIso } from '../transport/contract';
+import { ApiError } from '../transport/apiClient';
 import { useAuth } from './AuthProvider';
 
 function mapServerCapsuleRow(
@@ -71,7 +73,8 @@ export interface CapsuleContextValue {
   sendDraft: (input?: CapsuleDraft) => Promise<CapsuleRecord | null>;
   unsealCapsule: (capsuleId: string) => void;
   archiveCapsule: (capsuleId: string) => void;
-  cancelScheduledCapsule: (capsuleId: string) => boolean;
+  cancelScheduledCapsule: (capsuleId: string) => Promise<'cancelled' | 'delivered' | 'failed' | 'unknown' | 'ignored'>;
+  cancellingCapsuleIds: ReadonlySet<string>;
 }
 
 const CapsuleContext = createContext<CapsuleContextValue | null>(null);
@@ -86,6 +89,17 @@ export function CapsuleProvider({ children }: CapsuleProviderProps) {
     tier === 'guest' ? [createWelcomeDemoCapsule()] : [],
   );
   const [draft, setDraft] = useState<CapsuleDraft | null>(null);
+  const cancellationScopeKey = JSON.stringify([user?.id, couple?.id, tier]);
+  const cancellationScope = useRef({ key: cancellationScopeKey, pending: new Set<string>() });
+  if (cancellationScope.current.key !== cancellationScopeKey) {
+    cancellationScope.current = { key: cancellationScopeKey, pending: new Set<string>() };
+  }
+  const [cancellationState, setCancellationState] = useState({
+    scope: cancellationScope.current,
+    ids: new Set<string>(),
+  });
+  const cancellingCapsuleIds = cancellationState.scope === cancellationScope.current
+    ? cancellationState.ids : cancellationScope.current.pending;
 
   // Welcome demo capsule is strictly guest-only (`#69`); paired accounts hydrate from backend.
   useEffect(() => {
@@ -299,25 +313,63 @@ export function CapsuleProvider({ children }: CapsuleProviderProps) {
   );
 
   const cancelScheduledCapsule = useCallback(
-    (capsuleId: string): boolean => {
+    async (capsuleId: string): ReturnType<CapsuleContextValue['cancelScheduledCapsule']> => {
       const target = capsules.find((c) => c.id === capsuleId);
-      if (!target || !canCancelScheduledCapsule(target)) {
-        return false;
+      if (!target || !canCancelScheduledCapsule(target, 0)) {
+        return 'failed';
       }
-      setCapsules((prev) => prev.filter((c) => c.id !== capsuleId));
+      if (target.isLocalSimulated) {
+        if (!canCancelScheduledCapsule(target)) return 'delivered';
+        setCapsules((prev) => prev.filter((c) => c.id !== capsuleId));
+        return 'cancelled';
+      }
       const authClient = getConfiguredAuthClient();
-      if (tier === 'paired' && authClient && !target.isLocalSimulated) {
-        void authClient.apiClient
-          .request({
+      if (tier !== 'paired' || !authClient) return 'failed';
+      const scope = cancellationScope.current;
+      if (scope.pending.has(capsuleId)) return 'ignored';
+      scope.pending.add(capsuleId);
+      setCancellationState({ scope, ids: new Set(scope.pending) });
+      const confirm = () => {
+        if (scope !== cancellationScope.current) return 'ignored' as const;
+        setCapsules((prev) => prev.filter((c) => c.id !== capsuleId));
+        return 'cancelled' as const;
+      };
+      const readStatus = () => authClient.apiClient.request<{ status: string }>({
+        method: 'GET',
+        path: `/api/v1/capsules/${encodeURIComponent(capsuleId)}/cancel-status`,
+      });
+      try {
+        if (canCancelScheduledCapsule(target)) {
+          await authClient.apiClient.request({
             method: 'POST',
             path: `/api/v1/messages/${encodeURIComponent(capsuleId)}/recall`,
             body: {},
-          })
-          .catch(() => {
-            // Non-fatal optimistic removal; next refresh reconciles server state.
           });
+          return confirm();
+        }
+        const result = await readStatus();
+        if (scope !== cancellationScope.current) return 'ignored';
+        if (result.status === 'cancelled') return confirm();
+        return result.status === 'delivered' ? 'delivered' : 'unknown';
+      } catch (error) {
+        if (scope !== cancellationScope.current) return 'ignored';
+        try {
+          const result = await readStatus();
+          if (scope !== cancellationScope.current) return 'ignored';
+          if (result.status === 'cancelled') return confirm();
+          if (result.status === 'delivered') return 'delivered';
+        } catch {
+          if (scope !== cancellationScope.current) return 'ignored';
+        }
+        if (error instanceof ApiError && error.status === 409) return 'delivered';
+        return error instanceof ApiError && error.status >= 400 && error.status < 500 &&
+          error.status !== 404 && error.status !== 408 ? 'failed' : 'unknown';
+      } finally {
+        scope.pending.delete(capsuleId);
+        if (scope === cancellationScope.current) {
+          setCancellationState({ scope, ids: new Set(scope.pending) });
+        }
       }
-      return true;
     },
     [capsules, tier],
   );
@@ -331,8 +383,9 @@ export function CapsuleProvider({ children }: CapsuleProviderProps) {
       unsealCapsule,
       archiveCapsule,
       cancelScheduledCapsule,
+      cancellingCapsuleIds,
     }),
-    [capsules, draft, sendDraft, unsealCapsule, archiveCapsule, cancelScheduledCapsule],
+    [capsules, draft, sendDraft, unsealCapsule, archiveCapsule, cancelScheduledCapsule, cancellingCapsuleIds],
   );
 
   return <CapsuleContext.Provider value={value}>{children}</CapsuleContext.Provider>;

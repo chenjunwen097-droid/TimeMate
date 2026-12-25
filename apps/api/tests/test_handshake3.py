@@ -96,8 +96,12 @@ class Handshake3(unittest.TestCase):
         for age in (600,86400):
             data={'message_type':'capsule','content':'CANCEL','scheduled_deliver_at':now()+3600}
             m=self.post('messages',self.a,data)
+            status_path='capsules/'+m['id']+'/cancel-status'
+            self.assertEqual(self.get(status_path,self.a),{'status':'pending'})
             run('update messages set created_at=? where id=?',now()-age,m['id']); db.commit()
             self.post('messages/'+m['id']+'/recall',self.a)
+            self.assertEqual(self.get(status_path,self.a),{'status':'cancelled'})
+            self.assertEqual(self.client.get(base+status_path,headers={'Authorization':'Bearer '+self.b}).status_code,404)
             row=one('select recalled_at,delivered_at from messages where id=?',m['id'])
             self.assertIsNotNone(row['recalled_at'])
             self.assertIsNone(row['delivered_at'])

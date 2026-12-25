@@ -171,7 +171,8 @@ def dispatch(req,path,d,pending,callbacks):
     if d is None:
         check(
             path in ('messages','capsules/pending','room','common-memories','status-cards','review','reviews','bilateral/invitations','doll/device','doll/conflict-alerts','doll/light')
-            or (path.startswith('reviews/') and path.count('/')==1),
+            or (path.startswith('reviews/') and path.count('/')==1)
+            or (path.startswith('capsules/') and path.endswith('/cancel-status') and path.count('/')==2),
             405,
         )
     else:
