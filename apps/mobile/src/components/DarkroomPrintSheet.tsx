@@ -80,7 +80,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, focusCamera, stageEnterTransform, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, HANG_PIVOT_ORIGIN, hangShadow, hangSway, noteFlipFaces, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, focusCamera, stageEnterTransform, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, HANG_PIVOT_ORIGIN, hangShadow, hangSway, noteFlipFaces, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep, sharedPhotoRelay } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -746,6 +746,10 @@ export function DarkroomPrintSheet({
   const transitionWashStyle = useAnimatedStyle<ViewStyle>(() => ({
     opacity: transitionWashOpacity(transitionWash.value),
   }));
+  const sharedPhotoStyle = useAnimatedStyle<ViewStyle>(() => {
+    const relay = sharedPhotoRelay(transitionWash.value);
+    return { opacity: relay.opacity, transform: [{ translateY: relay.translateY }, { scale: relay.scale }] };
+  });
   useEffect(() => {
     if (!visible || step !== 'develop' || reducedMotion) return;
     dustClock.value = 0;
@@ -1850,6 +1854,11 @@ export function DarkroomPrintSheet({
             </AnimatedStageView>
             </KeyboardAwareScrollView>
             <AnimatedStageView pointerEvents="none" style={[styles.transitionWash, transitionWashStyle]} />
+            {photoUrl ? (
+              <AnimatedStageView pointerEvents="none" style={[styles.sharedPhoto, sharedPhotoStyle]}>
+                <Image source={{ uri: photoUrl }} style={styles.sharedPhotoImage} resizeMode="cover" />
+              </AnimatedStageView>
+            ) : null}
             {/* Safelight (warm amber-red) or plain warm light, panel
                 only; the countertop nightlight mirrors it in the room. */}
             {ritualLight.safetyLightOn || ritualLight.warmLight ? (
@@ -2289,6 +2298,12 @@ const styles = StyleSheet.create({
     position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
     borderRadius: 24, backgroundColor: 'rgba(255, 176, 102, 1)',
   },
+  sharedPhoto: {
+    position: 'absolute', alignSelf: 'center', top: '38%', width: 92, height: 92,
+    borderRadius: 10, backgroundColor: '#FFF9EE', padding: 5,
+    shadowColor: '#000000', shadowOpacity: 0.4, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 8,
+  },
+  sharedPhotoImage: { width: '100%', height: '100%', borderRadius: 6 },
   panelLightOverlay: {
     position: 'absolute',
     left: 0,

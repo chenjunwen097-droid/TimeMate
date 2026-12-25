@@ -158,7 +158,7 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 19;
+export const CINEMATIC_ROUNDS = 20;
 
 /** Round 11: old stage exits under a light wash before the next enters. */
 export const CROSSFADE_EXIT_MS = 190;
@@ -224,4 +224,11 @@ export function hangShadow(progress: number): { opacity: number; scaleX: number;
 export function noteFlipFaces(progress: number): { frontDeg: number; backDeg: number } {
   const t = smoothstep(progress);
   return { frontDeg: 180 * t, backDeg: 180 + 180 * t };
+}
+
+/** Round 20: the same photo rides the light wash between stages. */
+export function sharedPhotoRelay(progress: number): { opacity: number; scale: number; translateY: number } {
+  const t = clamp01(progress);
+  const bell = Math.sin(t * Math.PI);
+  return { opacity: bell, scale: 0.82 + 0.3 * bell, translateY: -26 * bell };
 }

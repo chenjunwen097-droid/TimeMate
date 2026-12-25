@@ -86,6 +86,13 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.warmthColor(1)).toContain('196');
   });
 
+  it('round 20: shared photo relay peaks mid-transition', () => {
+    expect(cinematic.sharedPhotoRelay(0).opacity).toBeCloseTo(0);
+    expect(cinematic.sharedPhotoRelay(0.5).opacity).toBeCloseTo(1);
+    expect(cinematic.sharedPhotoRelay(0.5).scale).toBeGreaterThan(cinematic.sharedPhotoRelay(0).scale);
+    expect(cinematic.CINEMATIC_ROUNDS).toBe(20);
+  });
+
   it('round 19: flip faces stay 180 apart', () => {
     for (const t of [0, 0.25, 0.5, 0.75, 1]) {
       const f = cinematic.noteFlipFaces(t);
