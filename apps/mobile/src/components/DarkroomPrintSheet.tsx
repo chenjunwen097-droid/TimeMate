@@ -80,7 +80,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, focusCamera, stageEnterTransform, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, focusCamera, stageEnterTransform, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, HANG_PIVOT_ORIGIN, hangShadow, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -786,6 +786,10 @@ export function DarkroomPrintSheet({
         { scale: sway.scale },
       ],
     };
+  });
+  const hangShadowStyle = useAnimatedStyle<ViewStyle>(() => {
+    const shadow = hangShadow(hangProgress.value);
+    return { opacity: shadow.opacity, transform: [{ translateX: shadow.translateX }, { scaleX: shadow.scaleX }] };
   });
   const flipCardStyle = useAnimatedStyle<ViewStyle>(() => ({
     opacity: 1 - noteFlipShadow(flipProgress.value).opacity * 0.35,
@@ -1770,7 +1774,8 @@ export function DarkroomPrintSheet({
               <>
                 <View style={styles.hangStage}>
                   <View style={styles.hangRope} />
-                  <AnimatedStageView style={[styles.hangCard, hangCardStyle]}>
+                  <AnimatedStageView pointerEvents="none" style={[styles.hangShadow, hangShadowStyle]} />
+                  <AnimatedStageView style={[styles.hangCard, { transformOrigin: HANG_PIVOT_ORIGIN } as ViewStyle, hangCardStyle]}>
                     <View style={styles.hangClip} />
                     {photoUrl ? (
                       <Image
@@ -2159,9 +2164,14 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     elevation: 6,
   },
+  hangShadow: {
+    position: 'absolute', top: 196, width: 150, height: 18, borderRadius: 99,
+    backgroundColor: 'rgba(0,0,0,1)',
+  },
   hangClip: {
-    width: 22,
-    height: 12,
+    width: 26,
+    height: 13,
+    shadowColor: '#000000', shadowOpacity: 0.35, shadowRadius: 3, shadowOffset: { width: 0, height: 2 }, elevation: 3,
     borderRadius: 3,
     backgroundColor: '#C89B5A',
     marginBottom: 6,

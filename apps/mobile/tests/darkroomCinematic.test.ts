@@ -86,6 +86,12 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.warmthColor(1)).toContain('196');
   });
 
+  it('round 18: hang pivot at clip, shadow counter-moves', () => {
+    expect(cinematic.HANG_PIVOT_ORIGIN).toBe('50% 0%');
+    expect(cinematic.hangShadow(1).opacity).toBeGreaterThan(cinematic.hangShadow(0).opacity);
+    expect(cinematic.hangShadow(0).translateX).toBeGreaterThan(0);
+  });
+
   it('round 17: focus drives camera direction and origin', () => {
     expect(cinematic.focusCamera('hang').y).toBeLessThan(0);
     expect(cinematic.focusCamera('develop').y).toBeGreaterThan(0);

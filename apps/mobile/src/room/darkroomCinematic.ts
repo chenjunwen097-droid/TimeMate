@@ -158,7 +158,7 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 17;
+export const CINEMATIC_ROUNDS = 18;
 
 /** Round 11: old stage exits under a light wash before the next enters. */
 export const CROSSFADE_EXIT_MS = 190;
@@ -206,5 +206,16 @@ export function dustDrift(phase: number, clock: number): { dx: number; dy: numbe
     dx: 7 * Math.sin(t * Math.PI * 2),
     dy: -11 * t + 5.5,
     opacity: Math.sin(t * Math.PI),
+  };
+}
+
+/** Round 18: hang swings from the clip pivot; shadow tracks the sway. */
+export const HANG_PIVOT_ORIGIN = '50% 0%';
+export function hangShadow(progress: number): { opacity: number; scaleX: number; translateX: number } {
+  const sway = hangSway(progress);
+  return {
+    opacity: 0.16 + 0.14 * smoothstep(progress),
+    scaleX: 0.82 + 0.18 * smoothstep(progress),
+    translateX: -sway.rotate * 2.2,
   };
 }
