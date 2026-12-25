@@ -9,6 +9,12 @@ export interface ButtonStyleOptions {
   compact?: boolean;
   /** Face height override (e.g. AUDIT-15 detail actions are 48dp). */
   height?: number;
+  /**
+   * Solid face for buttons floating over content (status-card modal
+   * actions): the default glass face lets underlying text ghost through,
+   * violating the opaque-overlay redline.
+   */
+  opaqueFace?: boolean;
 }
 
 export interface ButtonStyleContract {
@@ -126,11 +132,19 @@ export function getButtonStyleContract(
     outerStyle,
     faceStyle: {
       ...faceStyle,
-      backgroundColor: mode === 'light' ? 'rgba(255,252,248,0.92)' : tokens.surfaceL1Bg,
+      backgroundColor: options.opaqueFace
+        ? mode === 'light'
+          ? '#FFFCF8'
+          : '#261C13'
+        : mode === 'light'
+          ? 'rgba(255,252,248,0.92)'
+          : tokens.surfaceL1Bg,
       borderWidth: 1,
       borderColor: tokens.l1Border,
-      // Light mode cardRimHighlight (white 0.12) vanishes on cream bg; use visible warm border.
-      borderTopColor: mode === 'light' ? tokens.l1Border : tokens.cardRimHighlight,
+      // cardRimHighlight is transparent in dark mode and near-invisible
+      // white in light; as borderTopColor it erases the top edge. Keep
+      // the visible warm border on all four sides.
+      borderTopColor: tokens.l1Border,
     },
     labelColor: tokens.textPrimary,
     iconColor: tokens.textAccent,
