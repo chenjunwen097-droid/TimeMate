@@ -85,4 +85,9 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.safelightWarmthForStep('develop') === 1).toBe(true);
     expect(cinematic.warmthColor(1)).toContain('196');
   });
+
+  it('round 10: unified timing and reduced motion', () => {
+    expect(cinematic.cinematicEnterMs('develop', true) < cinematic.cinematicEnterMs('develop')).toBe(true);
+    expect(cinematic.cinematicEnterMs('develop', true)).toBeGreaterThan(200);
+  });
 });

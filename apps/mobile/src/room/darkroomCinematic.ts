@@ -140,3 +140,10 @@ export function warmthColor(warmth: number): string {
   const r = Math.round(255 - 59 * w), g = Math.round(190 - 116 * w), b = Math.round(110 - 68 * w);
   return `rgba(${r}, ${g}, ${b}, 1)`;
 }
+
+/** Round 10: one timing scale; reduced motion shortens, never cuts. */
+export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false): number {
+  const base = cinematicStageForStep(step).enterMs;
+  return reducedMotion ? Math.round(base * 0.45) : base;
+}
+export const CINEMATIC_ROUNDS = 10;
