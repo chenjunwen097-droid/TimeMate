@@ -37,6 +37,7 @@ export default function EmotionCapsuleScreen() {
     unsealCapsule,
     archiveCapsule,
     cancelScheduledCapsule,
+    cancellingCapsuleIds,
   } = useCapsules();
 
   const [activeTab, setActiveTab] = useState<'received' | 'sent'>('received');
@@ -70,6 +71,7 @@ export default function EmotionCapsuleScreen() {
     const isReceived = raw.direction === 'received';
     const masked = maskCapsuleForViewer(raw, isReceived ? 'recipient' : 'sender');
     const canCancel = canCancelScheduledCapsule(raw);
+    const canCheckCancellation = !raw.isLocalSimulated && canCancelScheduledCapsule(raw, 0);
     const isScheduledPending = !isReceived && raw.deliveredAt === null && raw.scheduledDeliverAt;
 
     return (
@@ -124,20 +126,30 @@ export default function EmotionCapsuleScreen() {
             <Text style={[styles.timeText, { color: tokens.textSecondary }]}>
               {formatCapsuleTimestamp(raw.createdAt)}
             </Text>
-            {canCancel ? (
+            {canCancel || canCheckCancellation ? (
               <DangerButton
                 compact
-                label="取消撤回"
+                label={cancellingCapsuleIds.has(raw.id)
+                  ? '正在确认…'
+                  : canCancel ? '取消撤回' : '核对投递状态'}
+                disabled={cancellingCapsuleIds.has(raw.id)}
                 onPress={(event) => {
                   event.stopPropagation();
-                  const ok = cancelScheduledCapsule(raw.id);
-                  if (ok) {
-                    setNotice(
-                      raw.isLocalSimulated
+                  setNotice(null);
+                  void cancelScheduledCapsule(raw.id).then((result) => {
+                    if (result === 'ignored') return;
+                    if (result === 'cancelled') {
+                      setNotice(raw.isLocalSimulated
                         ? '本机演示：已取消这枚定时胶囊，不会同步给对方'
-                        : '已取消这枚定时胶囊，对方不会看到',
-                    );
-                  }
+                        : '已取消这枚定时胶囊，对方不会看到');
+                    } else if (result === 'delivered') {
+                      setNotice('投递已经完成，无法取消这枚胶囊。');
+                    } else if (result === 'unknown') {
+                      setNotice('暂时无法确认是否取消。请稍后再点一次核对。');
+                    } else {
+                      setNotice('取消未成功，请稍后再试。');
+                    }
+                  });
                 }}
               />
             ) : !masked.isSealed && raw.capsuleArchivedAt === null ? (

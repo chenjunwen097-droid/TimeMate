@@ -66,6 +66,14 @@ def shared(path,u,c,d,key,emit,params):
             '''select * from messages where couple_id=? and sender_id=?
                and message_type='capsule' and delivered_at is null
                and recalled_at is null order by scheduled_deliver_at,id''',c,u)]
+    if d is None and path.startswith('capsules/') and path.endswith('/cancel-status'):
+        capsule_id=path.split('/')[1]
+        capsule=check(one("""select delivered_at,recalled_at from messages
+            where id=? and couple_id=? and sender_id=? and message_type='capsule'""",
+            capsule_id,c,u),404)
+        if capsule['delivered_at'] is not None: return dict(status='delivered')
+        if capsule['recalled_at'] is not None: return dict(status='cancelled')
+        return dict(status='pending')
     if path=='messages':
         check(key and len(key)<=128)
         old=one('select * from messages where couple_id=? and sender_id=? and idempotency_key=?',c,u,key)

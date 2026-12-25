@@ -21,6 +21,8 @@
 
 ## 消息与媒体
 
+- GET capsules/{id}/cancel-status 返回 `{"status":"pending"|"cancelled"|"delivered"}`。仅当前关系内的发送者可查，用于撤回回执丢失后的对账。响应只含状态。
+
 - GET messages 或 common-memories 返回数组。limit 为 1–100，默认 100。下一页传 before 为上一页末项 id，按 delivered_at 和 id 倒序，直到返回空数组。每项有 id、couple_id、sender_id、message_type、created_at、delivered_at、scheduled_deliver_at、recalled_at、read_by（用户 ID 数组）、favorite 和 archived（本人的布尔值）。未撤回且已解封的消息还含 content、metadata_json（JSON 字符串）、reply_to_id、edited_at、capsule_opened_at 等。旧字段 favorite_at 和 capsule_archived_at 不再用于个人标记。
 - POST messages 必须带 Idempotency-Key。传 content、可选 message_type、reply_to_id、scheduled_deliver_at（定时投递，Unix 整秒，≤3 天，胶囊用）。图片和音频使用下述 object_key。调解需 source 为 mediation 且 confirmed 为 true。安全命中返回 type 为 support，仅本人收到支持卡。
 - 胶囊（message_type=capsule）另可传 emotion（12 心情枚举：joy/excited/missing/calm/expecting/cozy/tired/sad/heartbroken/anxious/angry/confused）、audio_object_key（kind=capsule 上传的 m4a）、audio_duration_sec（1–60）、transcript。纯语音胶囊 content 可为空（须有 audio_object_key）；正文与原声皆无返回 400。未拆封时收件人只见 capsule_emotion 与 has_voice，正文/转写/原声键剥离；发送方在 GET messages 与 GET capsules/pending（本人未投递定时胶囊全文列表）可见全文。拆封后 capsule_emotion、capsule_audio_object_key、capsule_audio_duration_sec、capsule_transcript 可读。
