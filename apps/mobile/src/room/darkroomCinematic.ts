@@ -73,3 +73,11 @@ export function developGrainOpacity(reveal: number): number {
 export function developVignetteOpacity(reveal: number): number {
   return 0.42 - 0.3 * smoothstep(reveal);
 }
+
+/** Round 2: room dims toward the stage focus, never snaps. */
+export function roomDimForStep(step: DarkroomFlowStep): number {
+  return cinematicStageForStep(step).roomDim;
+}
+export function dampValue(current: number, target: number, lambda = 4, dt = 1 / 60): number {
+  return current + (target - current) * (1 - Math.exp(-lambda * dt));
+}

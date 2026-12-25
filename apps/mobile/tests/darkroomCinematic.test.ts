@@ -7,6 +7,7 @@ import {
   safelightDecayOpacity,
   stageEnterTransform,
 } from '../src/room/darkroomCinematic';
+import * as cinematic from '../src/room/darkroomCinematic';
 
 describe('darkroom cinematic round 1', () => {
   it('every core step has a physical stage focus, never a bare card swap', () => {
@@ -44,5 +45,11 @@ describe('darkroom cinematic round 1', () => {
     expect(developGrainOpacity(0)).toBeGreaterThan(developGrainOpacity(1));
     expect(developGrainOpacity(1)).toBeGreaterThan(0);
     expect(developVignetteOpacity(0)).toBeGreaterThan(developVignetteOpacity(1));
+  });
+
+  it('round 2: room dim follows stage focus', () => {
+    expect(cinematic.roomDimForStep('develop') > cinematic.roomDimForStep('source')).toBe(true);
+    expect(cinematic.dampValue(0,1)).toBeGreaterThan(0);
+    expect(cinematic.dampValue(0,1)).toBeLessThan(0.2);
   });
 });
