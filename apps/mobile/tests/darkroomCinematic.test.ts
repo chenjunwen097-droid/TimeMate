@@ -80,4 +80,9 @@ describe('darkroom cinematic round 1', () => {
   it('round 8: note flip shadow', () => {
     expect(cinematic.noteFlipShadow(0.5).opacity > cinematic.noteFlipShadow(0).opacity).toBe(true);
   });
+
+  it('round 9: safelight warmth decay to warm light', () => {
+    expect(cinematic.safelightWarmthForStep('develop') === 1).toBe(true);
+    expect(cinematic.warmthColor(1)).toContain('196');
+  });
 });

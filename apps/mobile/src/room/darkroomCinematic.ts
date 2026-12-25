@@ -130,3 +130,13 @@ export function noteFlipShadow(progress: number): { opacity: number; scaleX: num
   const t = clamp01(progress);
   return { opacity: 0.32 * Math.sin(t * Math.PI), scaleX: 0.82 + 0.18 * Math.abs(Math.cos(t * Math.PI)) };
 }
+
+/** Round 9: safelight warmth decays toward warm light after develop. */
+export function safelightWarmthForStep(step: DarkroomFlowStep): number {
+  return cinematicStageForStep(step).safelightWarmth;
+}
+export function warmthColor(warmth: number): string {
+  const w = clamp01(warmth);
+  const r = Math.round(255 - 59 * w), g = Math.round(190 - 116 * w), b = Math.round(110 - 68 * w);
+  return `rgba(${r}, ${g}, ${b}, 1)`;
+}
