@@ -62,4 +62,9 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.developExposure(0).blur > cinematic.developExposure(1).blur).toBe(true);
     expect(cinematic.developExposure(1).warmOverlay).toBe(0);
   });
+
+  it('round 5: hang sway with weight', () => {
+    expect(Math.abs(cinematic.hangSway(1).rotate - 1.5) < 0.2).toBe(true);
+    expect(cinematic.hangSway(0).translateY).toBe(120);
+  });
 });

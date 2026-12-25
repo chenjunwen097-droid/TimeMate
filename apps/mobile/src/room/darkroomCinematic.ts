@@ -98,3 +98,14 @@ export function developExposure(reveal: number): { warmOverlay: number; blur: nu
   const t = smoothstep(reveal);
   return { warmOverlay: 0.38 * (1 - t), blur: Math.round(14 * (1 - t) * (1 - t)), contrast: 0.72 + 0.28 * t };
 }
+
+/** Round 5: hung photo sways with damped weight, settles to rest. */
+export function hangSway(progress: number): { rotate: number; translateY: number; scale: number } {
+  const t = clamp01(progress);
+  const decay = Math.exp(-3.2 * t);
+  return {
+    rotate: -5 + 6.5 * smoothstep(t) + 2.4 * decay * Math.sin(t * Math.PI * 3),
+    translateY: 120 * (1 - smoothstep(t)),
+    scale: 0.92 + 0.08 * smoothstep(t),
+  };
+}
