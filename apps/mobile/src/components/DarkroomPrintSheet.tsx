@@ -76,7 +76,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { cinematicEnterMs, cinematicStageForStep, developExposure, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, previewAmbientDim, roomDimForStep, safelightDecayOpacity, warmthColor, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { CROSSFADE_EXIT_MS, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, previewAmbientDim, roomDimForStep, safelightDecayOpacity, warmthColor, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -399,7 +399,35 @@ export function DarkroomPrintSheet({
   // Core print only (2026-12-25 rollback): source -> circle
   // (memories only) -> preview -> develop under the safelight/warm
   // light -> hang -> note. No canister/brightness/exposure/rinse.
-  const [step, setStep] = useState<DarkroomFlowStep>('source');
+  const [step, setStepRaw] = useState<DarkroomFlowStep>('source');
+  const stageExit = useSharedValue(0);
+  const transitionWash = useSharedValue(0);
+  const stepTransitionRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stepTransitionGenRef = useRef(0);
+  // Round 11: never swap cards instantly. The old stage sinks under a
+  // warm light wash, then the next physical stage enters (below).
+  const setStep = useCallback((next: DarkroomFlowStep, immediate = false) => {
+    if (immediate || next === stepRef.current) {
+      stepTransitionGenRef.current += 1;
+      if (stepTransitionRef.current) clearTimeout(stepTransitionRef.current);
+      stageExit.value = 0;
+      transitionWash.value = 0;
+      setStepRaw(next);
+      return;
+    }
+    const gen = ++stepTransitionGenRef.current;
+    if (stepTransitionRef.current) clearTimeout(stepTransitionRef.current);
+    stageExit.value = withTiming(1, { duration: CROSSFADE_EXIT_MS, easing: Easing.inOut(Easing.quad) });
+    transitionWash.value = withSequence(
+      withTiming(1, { duration: CROSSFADE_EXIT_MS, easing: Easing.out(Easing.quad) }),
+      withTiming(0, { duration: 420, easing: Easing.out(Easing.cubic) }),
+    );
+    stepTransitionRef.current = setTimeout(() => {
+      if (stepTransitionGenRef.current !== gen) return;
+      stageExit.value = 0;
+      setStepRaw(next);
+    }, CROSSFADE_EXIT_MS);
+  }, [stageExit, transitionWash]);
   const stepRef = useRef(step);
   stepRef.current = step;
   const visibleRef = useRef(visible);
@@ -568,7 +596,7 @@ export function DarkroomPrintSheet({
         setPrefs(pendingLoadedPrefsRef.current);
       }
       pendingLoadedPrefsRef.current = null;
-      setStep('source');
+      setStep('source', true);
       setHungSlot(null);
       circlePointsRef.current = [];
       setCirclePoints([]);
@@ -584,7 +612,7 @@ export function DarkroomPrintSheet({
       resetRitual();
         dispatch({ type: 'close' });
       setFullWallChoice(null);
-      setStep('source');
+      setStep('source', true);
       setHungSlot(null);
       circlePointsRef.current = [];
       setCirclePoints([]);
@@ -663,14 +691,18 @@ export function DarkroomPrintSheet({
   const stageEnterStyle = useAnimatedStyle<ViewStyle>(() => {
     const t = stageEnter.value;
     const eased = t * t * (3 - 2 * t);
+    const exit = crossfadeExitTransform(stageExit.value);
     return {
-      opacity: 0.08 + 0.92 * eased,
+      opacity: (0.08 + 0.92 * eased) * exit.opacity,
       transform: [
-        { translateY: (step === 'hang' ? 26 : 18) * (1 - eased) },
-        { scale: 0.965 + 0.035 * eased },
+        { translateY: (step === 'hang' ? 26 : 18) * (1 - eased) + exit.translateY },
+        { scale: (0.965 + 0.035 * eased) * exit.scale },
       ],
     };
   });
+  const transitionWashStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: transitionWashOpacity(transitionWash.value),
+  }));
   const grainStyle = useAnimatedStyle<ViewStyle>(() => ({
     opacity: developGrainOpacity(developReveal.value),
   }));
@@ -1730,6 +1762,7 @@ export function DarkroomPrintSheet({
             )}
             </AnimatedStageView>
             </KeyboardAwareScrollView>
+            <AnimatedStageView pointerEvents="none" style={[styles.transitionWash, transitionWashStyle]} />
             {/* Safelight (warm amber-red) or plain warm light, panel
                 only; the countertop nightlight mirrors it in the room. */}
             {ritualLight.safetyLightOn || ritualLight.warmLight ? (
@@ -2147,6 +2180,10 @@ const styles = StyleSheet.create({
   },
   safelightHint: {
     fontSize: 11,
+  },
+  transitionWash: {
+    position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
+    borderRadius: 24, backgroundColor: 'rgba(255, 176, 102, 1)',
   },
   panelLightOverlay: {
     position: 'absolute',

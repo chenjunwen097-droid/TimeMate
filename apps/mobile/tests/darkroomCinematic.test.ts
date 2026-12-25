@@ -86,6 +86,14 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.warmthColor(1)).toContain('196');
   });
 
+  it('round 11: crossfade exit and light wash are continuous', () => {
+    expect(cinematic.crossfadeExitTransform(0).opacity).toBe(1);
+    expect(cinematic.crossfadeExitTransform(1).opacity).toBeLessThan(0.1);
+    expect(cinematic.transitionWashOpacity(0)).toBe(0);
+    expect(cinematic.transitionWashOpacity(0.5)).toBeGreaterThan(0.15);
+    expect(cinematic.transitionWashOpacity(1)).toBeCloseTo(0);
+  });
+
   it('round 10: unified timing and reduced motion', () => {
     expect(cinematic.cinematicEnterMs('develop', true) < cinematic.cinematicEnterMs('develop')).toBe(true);
     expect(cinematic.cinematicEnterMs('develop', true)).toBeGreaterThan(200);

@@ -146,4 +146,14 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 10;
+export const CINEMATIC_ROUNDS = 11;
+
+/** Round 11: old stage exits under a light wash before the next enters. */
+export const CROSSFADE_EXIT_MS = 190;
+export function crossfadeExitTransform(progress: number) {
+  const t = smoothstep(progress);
+  return { opacity: 1 - 0.92 * t, translateY: 10 * t, scale: 1 - 0.02 * t };
+}
+export function transitionWashOpacity(progress: number): number {
+  return 0.2 * Math.sin(clamp01(progress) * Math.PI);
+}
