@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@jest/globals';
 import {
   createAuthClient,
@@ -116,4 +118,22 @@ test('avatar url is stale after refresh threshold (presigned TTL 120s)', () => {
   expect(isAvatarUrlStale(resolvedAt, resolvedAt + AVATAR_URL_REFRESH_AFTER_MS - 1)).toBe(false);
   expect(isAvatarUrlStale(resolvedAt, resolvedAt + AVATAR_URL_REFRESH_AFTER_MS)).toBe(true);
   expect(isAvatarUrlStale(null, resolvedAt)).toBe(true);
+});
+
+test('messages tab renders partner avatar image, letter only as fallback', () => {
+  // Regression: PR #9 resolved partnerAvatarUrl into couple state, but the
+  // messages tab partner badge hardcoded the nickname initial and never
+  // read partnerAvatarUrl, so both phones kept showing the first letter.
+  const src = readFileSync(join(__dirname, '..', 'app/(tabs)/messages.tsx'), 'utf8');
+  expect(src).toContain('couple.partnerAvatarUrl');
+  expect(src).toMatch(/partnerAvatarUrl \? \(/);
+  expect(src).toContain('partnerLetter');
+});
+
+test('same-class audit: home, conversation, room and profile render avatar images', () => {
+  const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
+  expect(read('app/(tabs)/index.tsx')).toContain('partnerAvatarUrl');
+  expect(read('app/conversation.tsx')).toContain('couple.partnerAvatarUrl');
+  expect(read('app/room.tsx')).toContain('partnerAvatarUrl');
+  expect(read('app/(tabs)/profile.tsx')).toContain('user.avatarUrl');
 });

@@ -92,9 +92,16 @@ export default function MessagesScreen() {
             >
               <GlassSurface level="L1" contentStyle={styles.convCard}>
                 <View style={[styles.partnerBadge, { backgroundColor: tokens.tabBarActiveBg }]}>
-                  <Text style={[styles.partnerLetter, { color: tokens.textAccent }]}>
-                    {(couple.partnerNickname.trim()[0] ?? 'T').toUpperCase()}
-                  </Text>
+                  {couple.partnerAvatarUrl ? (
+                    <Image
+                      source={{ uri: couple.partnerAvatarUrl }}
+                      style={styles.partnerAvatarImage}
+                    />
+                  ) : (
+                    <Text style={[styles.partnerLetter, { color: tokens.textAccent }]}>
+                      {(couple.partnerNickname.trim()[0] ?? 'T').toUpperCase()}
+                    </Text>
+                  )}
                 </View>
                 <View style={styles.convBody}>
                   <View style={styles.convTop}>
@@ -270,7 +277,9 @@ const styles = StyleSheet.create({
     borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
+  partnerAvatarImage: { width: 46, height: 46, borderRadius: 23 },
   partnerLetter: { fontSize: 18, fontWeight: '700' },
   convBody: { flex: 1, gap: 4 },
   convTop: {
