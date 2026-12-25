@@ -124,3 +124,9 @@ export function filmstripEnter(progress: number, index: number): { opacity: numb
   const t = smoothstep(local);
   return { opacity: t, translateX: 26 * (1 - t) };
 }
+
+/** Round 8: flipping the paper back casts a moving soft shadow. */
+export function noteFlipShadow(progress: number): { opacity: number; scaleX: number } {
+  const t = clamp01(progress);
+  return { opacity: 0.32 * Math.sin(t * Math.PI), scaleX: 0.82 + 0.18 * Math.abs(Math.cos(t * Math.PI)) };
+}

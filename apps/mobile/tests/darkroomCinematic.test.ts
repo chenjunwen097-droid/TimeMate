@@ -76,4 +76,8 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.filmstripStaggerMs(3) === 165).toBe(true);
     expect(cinematic.filmstripEnter(1,0).opacity).toBe(1);
   });
+
+  it('round 8: note flip shadow', () => {
+    expect(cinematic.noteFlipShadow(0.5).opacity > cinematic.noteFlipShadow(0).opacity).toBe(true);
+  });
 });
