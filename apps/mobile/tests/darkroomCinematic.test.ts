@@ -27,7 +27,7 @@ describe('darkroom cinematic round 1', () => {
     expect(start.opacity).toBeLessThan(0.2);
     expect(start.translateY).toBeGreaterThan(10);
     expect(start.scale).toBeLessThan(1);
-    expect(end).toEqual({ opacity: 1, translateY: 0, scale: 1 });
+    expect(end).toEqual({ opacity: 1, translateX: 0, translateY: 0, scale: 1 });
     const mid = stageEnterTransform(0.5, 'develop');
     expect(mid.opacity).toBeGreaterThan(start.opacity);
     expect(mid.opacity).toBeLessThan(end.opacity);
@@ -84,6 +84,13 @@ describe('darkroom cinematic round 1', () => {
   it('round 9: safelight warmth decay to warm light', () => {
     expect(cinematic.safelightWarmthForStep('develop') === 1).toBe(true);
     expect(cinematic.warmthColor(1)).toContain('196');
+  });
+
+  it('round 17: focus drives camera direction and origin', () => {
+    expect(cinematic.focusCamera('hang').y).toBeLessThan(0);
+    expect(cinematic.focusCamera('develop').y).toBeGreaterThan(0);
+    expect(cinematic.focusCamera('circle').x).toBeGreaterThan(0);
+    expect(cinematic.focusCamera('develop').origin).toContain('%');
   });
 
   it('round 16: dust drift wraps softly', () => {

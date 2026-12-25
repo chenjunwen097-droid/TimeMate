@@ -80,7 +80,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, focusCamera, stageEnterTransform, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -732,13 +732,14 @@ export function DarkroomPrintSheet({
   }, [visible, step, stageEnter, reducedMotion]);
   const stageEnterStyle = useAnimatedStyle<ViewStyle>(() => {
     const t = stageEnter.value;
-    const eased = t * t * (3 - 2 * t);
+    const enter = stageEnterTransform(t, step);
     const exit = crossfadeExitTransform(stageExit.value);
     return {
-      opacity: (0.08 + 0.92 * eased) * exit.opacity,
+      opacity: enter.opacity * exit.opacity,
       transform: [
-        { translateY: (step === 'hang' ? 26 : 18) * (1 - eased) + exit.translateY },
-        { scale: (0.965 + 0.035 * eased) * exit.scale },
+        { translateX: enter.translateX },
+        { translateY: enter.translateY + exit.translateY },
+        { scale: enter.scale * exit.scale },
       ],
     };
   });
@@ -1200,7 +1201,7 @@ export function DarkroomPrintSheet({
               </Text>
             ) : null}
 
-            <AnimatedStageView style={stageEnterStyle}>
+            <AnimatedStageView style={[{ transformOrigin: focusCamera(step).origin } as ViewStyle, stageEnterStyle]}>
             {fullWallChoice ? (
               <View style={styles.fullBox}>
                 <Text style={[styles.fullTitle, { color: tokens.textAccent }]}>

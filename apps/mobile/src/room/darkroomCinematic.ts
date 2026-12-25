@@ -49,13 +49,25 @@ export const smoothstep = (v: number) => {
 };
 
 /** Stage enter relay: rises from the countertop, dim to lit, settles exact. */
+const FOCUS_CAMERA: Record<string, { x: number; y: number; scale: number; origin: string }> = {
+  countertop: { x: 0, y: 18, scale: 0.965, origin: '50% 78%' },
+  filmstrip: { x: 26, y: 8, scale: 0.97, origin: '30% 55%' },
+  negative: { x: 0, y: 10, scale: 0.95, origin: '50% 45%' },
+  tray: { x: 0, y: 22, scale: 0.95, origin: '50% 72%' },
+  wall: { x: 0, y: -26, scale: 0.97, origin: '50% 18%' },
+  paperback: { x: -18, y: 6, scale: 0.975, origin: '50% 40%' },
+};
+export function focusCamera(step: DarkroomFlowStep) {
+  return FOCUS_CAMERA[cinematicStageForStep(step).focus] ?? FOCUS_CAMERA.countertop;
+}
 export function stageEnterTransform(progress: number, step: DarkroomFlowStep) {
   const t = smoothstep(progress);
-  const rise = step === 'hang' ? 26 : 18;
+  const cam = focusCamera(step);
   return {
     opacity: 0.08 + 0.92 * t,
-    translateY: rise * (1 - t),
-    scale: 0.965 + 0.035 * t,
+    translateX: cam.x * (1 - t),
+    translateY: cam.y * (1 - t),
+    scale: cam.scale + (1 - cam.scale) * t,
   };
 }
 
@@ -146,7 +158,7 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 16;
+export const CINEMATIC_ROUNDS = 17;
 
 /** Round 11: old stage exits under a light wash before the next enters. */
 export const CROSSFADE_EXIT_MS = 190;
