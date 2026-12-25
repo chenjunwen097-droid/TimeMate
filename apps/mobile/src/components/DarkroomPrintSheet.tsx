@@ -16,6 +16,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  FadeInRight,
   Extrapolation,
   interpolate,
   interpolateColor,
@@ -77,7 +78,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, filmstripStaggerMs, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -104,6 +105,7 @@ const AnimatedStageView = (Animated as unknown as {
   style?: unknown;
   children?: ReactNode;
   pointerEvents?: 'none' | 'auto' | 'box-none' | 'box-only';
+  entering?: unknown;
 }>;
 
 const SPROCKETS = [0, 1, 2, 3, 4, 5, 6];
@@ -1419,9 +1421,9 @@ export function DarkroomPrintSheet({
                     style={styles.circleStrip}
                     onLayout={(e) => setCircleStripWidth(e.nativeEvent.layout.width)}
                   >
-                    {memoryChoices.map((choice) => (
+                    {memoryChoices.map((choice, index) => (
+                      <AnimatedStageView key={choice.sourceId} entering={FadeInRight.delay(filmstripStaggerMs(index)).duration(440).easing(Easing.out(Easing.cubic))} style={styles.circleCellWrap}>
                       <Pressable
-                        key={choice.sourceId}
                         disabled={choice.alreadyOnWall || Boolean(thumbFailed[choice.sourceId])}
                         accessibilityRole="button"
                         accessibilityLabel={`冲这张：${choice.body || '带照片的共同回忆'}`}
@@ -1461,6 +1463,7 @@ export function DarkroomPrintSheet({
                               : choice.body || '共同回忆'}
                         </Text>
                       </Pressable>
+                      </AnimatedStageView>
                     ))}
                     {circlePoints.length > 1 ? (
                       <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -2066,8 +2069,10 @@ const styles = StyleSheet.create({
     padding: 10,
     backgroundColor: 'rgba(23, 16, 11, 0.55)',
   },
+  circleCellWrap: { flex: 1 },
   circleCell: {
     flex: 1,
+    width: '100%',
     alignItems: 'center',
     gap: 6,
   },

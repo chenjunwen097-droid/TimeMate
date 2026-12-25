@@ -86,6 +86,12 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.warmthColor(1)).toContain('196');
   });
 
+  it('round 13: filmstrip cascade is capped and ordered', () => {
+    expect(cinematic.filmstripStaggerMs(0)).toBe(0);
+    expect(cinematic.filmstripStaggerMs(20)).toBe(440);
+    expect(cinematic.filmstripEnter(0.5, 3).opacity).toBeLessThan(cinematic.filmstripEnter(0.5, 0).opacity);
+  });
+
   it('round 12: dim and warmth share slow transitions', () => {
     expect(cinematic.DIM_TRANSITION_MS).toBeGreaterThan(500);
     expect(cinematic.WARMTH_TRANSITION_MS).toBeGreaterThan(cinematic.DIM_TRANSITION_MS);

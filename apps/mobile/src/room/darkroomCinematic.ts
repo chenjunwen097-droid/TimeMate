@@ -146,7 +146,7 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 12;
+export const CINEMATIC_ROUNDS = 13;
 
 /** Round 11: old stage exits under a light wash before the next enters. */
 export const CROSSFADE_EXIT_MS = 190;
