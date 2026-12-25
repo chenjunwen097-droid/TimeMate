@@ -76,7 +76,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { cinematicStageForStep, developGrainOpacity, developVignetteOpacity, safelightDecayOpacity } from '../room/darkroomCinematic';
+import { cinematicEnterMs, cinematicStageForStep, developExposure, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, previewAmbientDim, roomDimForStep, safelightDecayOpacity, warmthColor, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -656,7 +656,7 @@ export function DarkroomPrintSheet({
     if (!visible) return;
     stageEnter.value = 0;
     stageEnter.value = withTiming(1, {
-      duration: cinematicStageForStep(step).enterMs,
+      duration: cinematicEnterMs(step),
       easing: Easing.out(Easing.cubic),
     });
   }, [visible, step, stageEnter]);
@@ -692,14 +692,19 @@ export function DarkroomPrintSheet({
     flipProgress.value = 0;
     flipProgress.value = withSpring(1, { damping: 18, stiffness: 180 });
   }, [step, flipProgress]);
-  const hangCardStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: interpolate(hangProgress.value, [0, 0.25, 1], [0, 1, 1], Extrapolation.CLAMP),
-    transform: [
-      { translateY: interpolate(hangProgress.value, [0, 1], [90, 0], Extrapolation.CLAMP) },
-      { rotate: `${interpolate(hangProgress.value, [0, 1], [-5, 1.5], Extrapolation.CLAMP)}deg` },
-    ],
-  }));
+  const hangCardStyle = useAnimatedStyle<ViewStyle>(() => {
+    const sway = hangSway(hangProgress.value);
+    return {
+      opacity: interpolate(hangProgress.value, [0, 0.25, 1], [0, 1, 1], Extrapolation.CLAMP),
+      transform: [
+        { translateY: sway.translateY },
+        { rotate: `${sway.rotate}deg` },
+        { scale: sway.scale },
+      ],
+    };
+  });
   const flipCardStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: 1 - noteFlipShadow(flipProgress.value).opacity * 0.35,
     transform: [
       { perspective: 800 },
       { rotateY: `${interpolate(flipProgress.value, [0, 1], [88, 0], Extrapolation.CLAMP)}deg` },
@@ -1046,7 +1051,7 @@ export function DarkroomPrintSheet({
   return (
     <Modal transparent animationType="slide" visible onRequestClose={handleClose}>
       <Pressable
-        style={[styles.backdrop, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}
+        style={[styles.backdrop, { paddingBottom: Math.max(insets.bottom, 12) + 4, backgroundColor: `rgba(10,6,3,${roomDimForStep(step) + (step === 'preview' && lit ? previewAmbientDim(1) - 0.34 : 0)})` }]}
         onPress={handleClose}
       >
         <Pressable style={styles.sheetWrap} onPress={() => {}}>
@@ -1608,13 +1613,16 @@ export function DarkroomPrintSheet({
                               source={{ uri: photoUrl }}
                               style={styles.paperPhoto}
                               resizeMode="cover"
-                              blurRadius={Math.max(0, Math.round((1 - ritualProgress) * 12))}
+                              blurRadius={developExposure(ritualProgress).blur}
                             />
                           </AnimatedStageView>
                         ) : null}
                         <View pointerEvents="none" style={styles.trayLiquid} />
                         <AnimatedStageView pointerEvents="none" style={[styles.developGrain, grainStyle]} />
                         <AnimatedStageView pointerEvents="none" style={[styles.developVignette, vignetteStyle]} />
+                        {dustMotes(14).map((mote, i) => (
+                          <View key={i} pointerEvents="none" style={[styles.dustMote, { left: `${mote.x * 92}%`, top: `${mote.y * 88}%`, width: mote.r * 2, height: mote.r * 2, opacity: dustOpacity(mote.phase + ritualProgress, safelightWarmthForStep(step)) }]} />
+                        ))}
                       </View>
                     </View>
                   </View>
@@ -1730,9 +1738,7 @@ export function DarkroomPrintSheet({
                 style={[
                   styles.panelLightOverlay,
                   {
-                    backgroundColor: ritualLight.safetyLightOn
-                      ? 'rgba(196, 74, 42, 1)'
-                      : 'rgba(255, 190, 110, 1)',
+                    backgroundColor: warmthColor(ritualLight.safetyLightOn ? safelightWarmthForStep(step) : 0),
                   },
                   safelightGlowStyle,
                 ]}
@@ -2185,6 +2191,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(23, 16, 11, 0.45)',
     paddingVertical: 14,
   },
+  dustMote: { position: 'absolute', borderRadius: 99, backgroundColor: 'rgba(255,214,170,0.9)' },
   developGrain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(60,32,18,0.55)' },
   developVignette: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderWidth: 18, borderColor: 'rgba(20,8,4,0.8)' },
   trayLiquid: {
