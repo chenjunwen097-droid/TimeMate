@@ -146,7 +146,7 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 15;
+export const CINEMATIC_ROUNDS = 16;
 
 /** Round 11: old stage exits under a light wash before the next enters. */
 export const CROSSFADE_EXIT_MS = 190;
@@ -186,3 +186,13 @@ export const VIGNETTE_STOPS = [
   { offset: '82%', opacity: 0.38 },
   { offset: '100%', opacity: 0.82 },
 ] as const;
+
+/** Round 16: dust drifts on slow air currents, wraps without popping. */
+export function dustDrift(phase: number, clock: number): { dx: number; dy: number; opacity: number } {
+  const t = (phase + clock) % 1;
+  return {
+    dx: 7 * Math.sin(t * Math.PI * 2),
+    dy: -11 * t + 5.5,
+    opacity: Math.sin(t * Math.PI),
+  };
+}

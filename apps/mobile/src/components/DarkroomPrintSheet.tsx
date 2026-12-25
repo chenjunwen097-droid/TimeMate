@@ -80,7 +80,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -341,6 +341,22 @@ function MemoryChoiceThumb({
   );
 }
 
+function DustMote({ mote, clock, warmth }: { mote: ReturnType<typeof dustMotes>[number]; clock: SharedValue<number>; warmth: number }) {
+  const style = useAnimatedStyle<ViewStyle>(() => {
+    const drift = dustDrift(mote.phase, clock.value);
+    return {
+      opacity: dustOpacity(mote.phase + clock.value, warmth) * drift.opacity,
+      transform: [{ translateX: drift.dx }, { translateY: drift.dy }],
+    };
+  });
+  return (
+    <AnimatedStageView
+      pointerEvents="none"
+      style={[styles.dustMote, { left: `${mote.x * 92}%`, top: `${mote.y * 88}%`, width: mote.r * 2, height: mote.r * 2 }, style]}
+    />
+  );
+}
+
 export interface DarkroomPrintSheetProps {
   visible: boolean;
   prints: readonly RoomPrintDto[];
@@ -454,6 +470,7 @@ export function DarkroomPrintSheet({
   const ritualGenerationRef = useRef(0);
   const developReveal = useSharedValue(0);
   const safelightGlow = useSharedValue(0);
+  const dustClock = useSharedValue(0);
 
   // Remembered choices: safelight switch (stored mode is legacy and
   // no longer changes the flow). SecureStore may resolve after the
@@ -728,6 +745,12 @@ export function DarkroomPrintSheet({
   const transitionWashStyle = useAnimatedStyle<ViewStyle>(() => ({
     opacity: transitionWashOpacity(transitionWash.value),
   }));
+  useEffect(() => {
+    if (!visible || step !== 'develop' || reducedMotion) return;
+    dustClock.value = 0;
+    dustClock.value = withRepeat(withTiming(1, { duration: 14000, easing: Easing.linear }), -1);
+    return () => cancelAnimation(dustClock);
+  }, [visible, step, reducedMotion, dustClock]);
   const grainStyle = useAnimatedStyle<ViewStyle>(() => ({
     opacity: developGrainOpacity(developReveal.value),
   }));
@@ -1701,7 +1724,7 @@ export function DarkroomPrintSheet({
                           </Svg>
                         </AnimatedStageView>
                         {dustMotes(14).map((mote, i) => (
-                          <View key={i} pointerEvents="none" style={[styles.dustMote, { left: `${mote.x * 92}%`, top: `${mote.y * 88}%`, width: mote.r * 2, height: mote.r * 2, opacity: dustOpacity(mote.phase + ritualProgress, safelightWarmthForStep(step)) }]} />
+                          <DustMote key={i} mote={mote} clock={dustClock} warmth={safelightWarmthForStep(step)} />
                         ))}
                       </View>
                     </View>

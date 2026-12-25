@@ -86,6 +86,12 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.warmthColor(1)).toContain('196');
   });
 
+  it('round 16: dust drift wraps softly', () => {
+    expect(cinematic.dustDrift(0, 0).opacity).toBeCloseTo(0);
+    expect(cinematic.dustDrift(0, 0.5).opacity).toBeCloseTo(1);
+    expect(Math.abs(cinematic.dustDrift(0.2, 0.3).dx)).toBeLessThanOrEqual(7);
+  });
+
   it('round 15: grain is deterministic fine scatter, vignette soft-edged', () => {
     const a = cinematic.grainDots(40); const b = cinematic.grainDots(40);
     expect(a).toEqual(b);
