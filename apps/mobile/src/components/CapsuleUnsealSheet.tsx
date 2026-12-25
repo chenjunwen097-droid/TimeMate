@@ -10,6 +10,8 @@ import { GlassSurface } from './GlassSurface';
 export interface CapsuleUnsealSheetProps {
   visible: boolean;
   capsule: MaskedCapsuleView | null;
+  busy: boolean;
+  notice: string | null;
   onClose: () => void;
   onUnseal: (capsuleId: string) => void;
   onArchive: (capsuleId: string) => void;
@@ -24,6 +26,8 @@ export interface CapsuleUnsealSheetProps {
 export function CapsuleUnsealSheet({
   visible,
   capsule,
+  busy,
+  notice,
   onClose,
   onUnseal,
   onArchive,
@@ -64,6 +68,9 @@ export function CapsuleUnsealSheet({
             <IconButton icon={X} label="关闭" size={32} onPress={onClose} />
           </View>
 
+          {notice ? (
+            <Text accessibilityRole="alert" style={{ color: tokens.textAccent }}>{notice}</Text>
+          ) : null}
           {showSealedCover ? (
             <View style={styles.sealedBox}>
               <CapsuleArt size={120} glowing />
@@ -80,7 +87,11 @@ export function CapsuleUnsealSheet({
                 </Text>
               ) : null}
               {canUnseal ? (
-                <PrimaryButton label="轻点拆封" onPress={() => onUnseal(capsule.id)} />
+                <PrimaryButton
+                  label={busy ? '正在确认…' : '轻点拆封'}
+                  disabled={busy}
+                  onPress={() => onUnseal(capsule.id)}
+                />
               ) : null}
             </View>
           ) : (
@@ -114,11 +125,9 @@ export function CapsuleUnsealSheet({
                 {canArchive ? (
                   <SecondaryButton
                     flex
-                    label="收进年轮册"
-                    onPress={() => {
-                      onArchive(capsule.id);
-                      onClose();
-                    }}
+                    label={busy ? '正在确认…' : '收进年轮册'}
+                    disabled={busy}
+                    onPress={() => onArchive(capsule.id)}
                   />
                 ) : null}
                 <SecondaryButton flex label="合上" onPress={onClose} />

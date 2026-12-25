@@ -37,7 +37,7 @@ export default function EmotionCapsuleScreen() {
     unsealCapsule,
     archiveCapsule,
     cancelScheduledCapsule,
-    cancellingCapsuleIds,
+    busyCapsuleIds,
   } = useCapsules();
 
   const [activeTab, setActiveTab] = useState<'received' | 'sent'>('received');
@@ -45,6 +45,7 @@ export default function EmotionCapsuleScreen() {
   const [sealSheetOpen, setSealSheetOpen] = useState(false);
   const [selectedCapsuleId, setSelectedCapsuleId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [sheetNotice, setSheetNotice] = useState<{ id: string; text: string } | null>(null);
 
   const partitioned = partitionCapsules(capsules);
   const activeList = activeTab === 'received' ? partitioned.receivedActive : partitioned.sentActive;
@@ -129,10 +130,10 @@ export default function EmotionCapsuleScreen() {
             {canCancel || canCheckCancellation ? (
               <DangerButton
                 compact
-                label={cancellingCapsuleIds.has(raw.id)
+                label={busyCapsuleIds.has(raw.id)
                   ? '正在确认…'
                   : canCancel ? '取消撤回' : '核对投递状态'}
-                disabled={cancellingCapsuleIds.has(raw.id)}
+                disabled={busyCapsuleIds.has(raw.id)}
                 onPress={(event) => {
                   event.stopPropagation();
                   setNotice(null);
@@ -155,15 +156,19 @@ export default function EmotionCapsuleScreen() {
             ) : !masked.isSealed && raw.capsuleArchivedAt === null ? (
               <SecondaryButton
                 compact
-                label="收进年轮册"
+                label={busyCapsuleIds.has(raw.id) ? '正在确认…' : '收进年轮册'}
+                disabled={busyCapsuleIds.has(raw.id)}
                 onPress={(event) => {
                   event.stopPropagation();
-                  archiveCapsule(raw.id);
-                  setNotice(
-                    raw.isLocalSimulated
-                      ? '本机演示：已收进本机年轮册，不会同步给对方'
-                      : '已收进共同年轮册',
-                  );
+                  setNotice(null);
+                  void archiveCapsule(raw.id).then((result) => {
+                    if (result === 'ignored') return;
+                    setNotice(result === 'unconfirmed'
+                      ? '暂时无法确认归档，请重试。'
+                      : raw.isLocalSimulated
+                        ? '本机演示：已收进本机年轮册，不会同步给对方'
+                        : '已收进年轮册');
+                  });
                 }}
               />
             ) : null}
@@ -291,9 +296,25 @@ export default function EmotionCapsuleScreen() {
       <CapsuleUnsealSheet
         visible={selectedMasked !== null}
         capsule={selectedMasked}
-        onClose={() => setSelectedCapsuleId(null)}
-        onUnseal={unsealCapsule}
-        onArchive={archiveCapsule}
+        busy={selectedCapsuleId !== null && busyCapsuleIds.has(selectedCapsuleId)}
+        notice={sheetNotice && sheetNotice.id === selectedCapsuleId ? sheetNotice.text : null}
+        onClose={() => {
+          setSheetNotice(null);
+          setSelectedCapsuleId(null);
+        }}
+        onUnseal={(id) => {
+          setSheetNotice(null);
+          void unsealCapsule(id).then((result) => {
+            if (result === 'unconfirmed') setSheetNotice({ id, text: '暂时无法确认拆封，请重试。' });
+          });
+        }}
+        onArchive={(id) => {
+          setSheetNotice(null);
+          void archiveCapsule(id).then((result) => {
+            if (result === 'unconfirmed') setSheetNotice({ id, text: '暂时无法确认归档，请重试。' });
+            if (result === 'confirmed') setSelectedCapsuleId((selected) => selected === id ? null : selected);
+          });
+        }}
       />
     </Screen>
   );
