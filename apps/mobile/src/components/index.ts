@@ -22,6 +22,7 @@ export {
   PolaroidDetailSheet,
   type PolaroidDetailSheetProps,
 } from './PolaroidDetailSheet';
+export { PrintPhotoImage, type PrintPhotoImageProps } from './PrintPhotoImage';
 export {
   AgentComposer,
   MessageComposer,

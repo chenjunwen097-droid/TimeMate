@@ -19,6 +19,7 @@ import {
   LocalDemoBanner,
   PolaroidDetailSheet,
   PrimaryButton,
+  PrintPhotoImage,
   RoomAtmosphereSheet,
 } from '../src/components';
 import RoomScene3DDom from '../src/components/RoomScene3DDom';
@@ -59,6 +60,7 @@ export default function ImmersiveRoomScreen() {
     removeWallPrint,
     updatePrintNote,
     refreshPrintPhotoUrl,
+    ensurePrintPhotoUrlFresh,
   } = useRoom();
 
   const [stationId, setStationId] = useState<RoomStationId>('center');
@@ -210,6 +212,7 @@ export default function ImmersiveRoomScreen() {
           if (!slotIndex) break;
           const found = snapshot.prints.find((p) => p.slotIndex === slotIndex) ?? null;
           if (found) {
+            ensurePrintPhotoUrlFresh(found.slotIndex);
             setActiveSlotIndex(found.slotIndex);
           } else {
             showToast('这里还空着，点「暗房冲印」挂上新照片');
@@ -237,6 +240,7 @@ export default function ImmersiveRoomScreen() {
       triggerWarmLamp,
       handleOpenDarkroom,
       snapshot.prints,
+      ensurePrintPhotoUrlFresh,
       openMamai,
       router,
       showToast,
@@ -478,7 +482,14 @@ export default function ImmersiveRoomScreen() {
           <View style={styles.contextActionsRow}>
             <Pressable
               accessibilityRole="button"
-              onPress={() => setPrintListOpen(true)}
+              onPress={() => {
+                // Signed URLs die after 120s; the wall texture may be
+                // fine while list thumbs would mount dead URLs.
+                for (const print of snapshot.prints) {
+                  ensurePrintPhotoUrlFresh(print.slotIndex);
+                }
+                setPrintListOpen(true);
+              }}
               style={styles.actionPill}
             >
               <Text style={styles.actionPillText}>
@@ -580,16 +591,18 @@ export default function ImmersiveRoomScreen() {
                     key={print.slotIndex}
                     accessibilityRole="button"
                     onPress={() => {
+                      ensurePrintPhotoUrlFresh(print.slotIndex);
                       setPrintListOpen(false);
                       setActiveSlotIndex(print.slotIndex);
                     }}
                     style={styles.listRow}
                   >
                     {print.photoUrl ? (
-                      <Image
-                        source={{ uri: print.photoUrl }}
+                      <PrintPhotoImage
+                        uri={print.photoUrl}
                         style={styles.listThumb}
-                        resizeMode="cover"
+                        onPhotoError={() => refreshPrintPhotoUrl(print.slotIndex)}
+                        brokenLabel="读不到"
                       />
                     ) : (
                       <View style={[styles.listThumb, styles.listThumbEmpty]} />
@@ -612,6 +625,7 @@ export default function ImmersiveRoomScreen() {
 
       <PolaroidDetailSheet
         print={activePrint}
+        onPhotoError={refreshPrintPhotoUrl}
         onClose={() => setActiveSlotIndex(null)}
         onSaveNote={(slotIndex, note) => {
           const decision = requestAccess('room_darkroom_print', '/room');

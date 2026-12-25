@@ -26,6 +26,7 @@ import {
   normalizeDarkroomSourceId,
   planPhotoWallAdd,
   printFingerprint,
+  printPhotoNeedsResign,
   reconcilePrints,
   removePhotoWallPrint,
   signedUrlCacheEntry,
@@ -108,6 +109,12 @@ export interface RoomContextValue {
   updatePrintNote: (slotIndex: number, note: string) => Promise<boolean>;
   /** Force a fresh signed URL for a slot whose texture failed to load. */
   refreshPrintPhotoUrl: (slotIndex: number) => void;
+  /**
+   * Re-sign a slot only when its URL is missing or past the safe window.
+   * Surfaces opened long after entering the room (notes list, polaroid
+   * detail) call this so they never mount an <Image> with a dead URL.
+   */
+  ensurePrintPhotoUrlFresh: (slotIndex: number) => void;
 }
 
 const RoomContext = createContext<RoomContextValue | null>(null);
@@ -211,6 +218,10 @@ export function RoomProvider({ children }: RoomProviderProps) {
 
   const refreshPrintPhotoUrl = useCallback(
     (slotIndex: number) => {
+      // A local pending/demo uri failing to load is not a signing
+      // problem; signing the server slot could show a different print.
+      const print = snapshotRef.current.prints.find((p) => p.slotIndex === slotIndex);
+      if (print?.photoUrl && !/^https?:\/\//.test(print.photoUrl)) return;
       // One forced re-sign per slot per minute: a permanently broken
       // object must not spin presign in a loop.
       const last = photoRetryAtRef.current.get(slotIndex) ?? 0;
@@ -220,6 +231,28 @@ export function RoomProvider({ children }: RoomProviderProps) {
       void resolvePrintPhotoUrl(slotIndex, true);
     },
     [resolvePrintPhotoUrl],
+  );
+
+  const ensurePrintPhotoUrlFresh = useCallback(
+    (slotIndex: number) => {
+      if (!liveEnabled) return;
+      const print = snapshotRef.current.prints.find((p) => p.slotIndex === slotIndex);
+      if (!print) return;
+      const fresh = getFreshSignedUrl(
+        photoUrlCacheRef.current,
+        slotIndex,
+        printFingerprint(print),
+        Date.now(),
+      );
+      if (!printPhotoNeedsResign(print, fresh)) return;
+      if (fresh) {
+        // Still-valid cached URL just needs applying to the print.
+        void resolvePrintPhotoUrl(slotIndex);
+        return;
+      }
+      refreshPrintPhotoUrl(slotIndex);
+    },
+    [liveEnabled, resolvePrintPhotoUrl, refreshPrintPhotoUrl],
   );
 
   const refreshRoom = useCallback(
@@ -688,6 +721,7 @@ export function RoomProvider({ children }: RoomProviderProps) {
       removeWallPrint,
       updatePrintNote,
       refreshPrintPhotoUrl,
+      ensurePrintPhotoUrlFresh,
     }),
     [
       snapshot,
@@ -701,6 +735,7 @@ export function RoomProvider({ children }: RoomProviderProps) {
       removeWallPrint,
       updatePrintNote,
       refreshPrintPhotoUrl,
+      ensurePrintPhotoUrlFresh,
     ],
   );
 

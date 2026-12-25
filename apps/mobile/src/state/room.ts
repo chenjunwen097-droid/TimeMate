@@ -82,6 +82,22 @@ export function getFreshSignedUrl(
   return entry.url;
 }
 
+/**
+ * Whether a print's photo URL must be (re-)signed before handing it to an
+ * <Image>. Signed URLs die after 120s while the print stays on the wall,
+ * so a surface opened later (notes list, polaroid detail) must not reuse
+ * the URL the 3D texture loaded with. A local file uri (pending or
+ * guest-demo print) is never re-signed: the server slot may not hold this
+ * print yet, and signing it would show whatever else occupies the slot.
+ */
+export function printPhotoNeedsResign(
+  print: Pick<RoomPrintDto, 'photoUrl'>,
+  freshCachedUrl: string | null,
+): boolean {
+  if (print.photoUrl && !/^https?:\/\//.test(print.photoUrl)) return false;
+  return freshCachedUrl === null || print.photoUrl !== freshCachedUrl;
+}
+
 /** Stable identity of the print occupying a slot, for cache validation. */
 export function printFingerprint(print: Pick<RoomPrintDto, 'createdAt' | 'authorId' | 'note'>): string {
   return `${print.createdAt}|${print.authorId}|${print.note}`;
