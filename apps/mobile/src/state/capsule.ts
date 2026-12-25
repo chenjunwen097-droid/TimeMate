@@ -14,6 +14,7 @@ export interface CapsuleRecord {
   emotion: EmotionKey | null;
   content: string | null;
   audioUrl: string | null;
+  hasVoice?: boolean;
   audioDurationSec: number | null;
   transcript: string | null;
   scheduledDeliverAt: string | null;
@@ -212,7 +213,7 @@ export function maskCapsuleForViewer(
   const delivered = isCapsuleDelivered(capsule, nowMs);
   const opened = capsule.capsuleOpenedAt !== null;
   const shouldStrip = viewerRole === 'recipient' && (!delivered || !opened);
-  const hasVoice = capsule.isWelcomeDemo ? false : Boolean(capsule.audioUrl);
+  const hasVoice = !capsule.isWelcomeDemo && Boolean(capsule.audioUrl || capsule.hasVoice);
 
   return {
     id: capsule.id,

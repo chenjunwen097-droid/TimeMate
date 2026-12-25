@@ -6,6 +6,11 @@ from .db import db, one, rows, run, session
 BUCKET = "timemate"
 ALLOWED = {"image":{"jpg","jpeg","png","webp"}, "voice":{"m4a"},
            "capsule":{"m4a"}, "video":{"mp4"}, "file":{"pdf","txt","docx"}}
+CONTENT_TYPES = {
+    "jpg":"image/jpeg", "jpeg":"image/jpeg", "png":"image/png", "webp":"image/webp",
+    "m4a":"audio/mp4", "mp4":"video/mp4", "pdf":"application/pdf", "txt":"text/plain",
+    "docx":"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 
 
 def client(public=False):
@@ -31,13 +36,13 @@ def presign(c,u,d):
     limit("media:"+u,120)
     if "message_id" in d or "wall_slot_index" in d or "status_card_id" in d:
         if "message_id" in d:
-            row=one("""select content as object_key from messages where couple_id=? and id=?
+            row=one("""select content as object_key,message_type from messages where couple_id=? and id=?
                 and message_type in ('image','video','file','voice') and recalled_at is null
                 and delivered_at is not null and delivered_at<=?""",c,d['message_id'],now())
             if row is None:
                 # Capsule original voice: sender anytime, recipient only
                 # after delivery + opening (sealed audio stays stripped).
-                row=one("""select capsule_audio_object_key as object_key from messages
+                row=one("""select capsule_audio_object_key as object_key,message_type from messages
                     where couple_id=? and id=? and message_type='capsule'
                     and capsule_audio_object_key is not null and recalled_at is null
                     and (sender_id=? or (delivered_at is not null and delivered_at<=?
@@ -51,8 +56,14 @@ def presign(c,u,d):
             row=one("select photo_object_key as object_key from room_darkroom_prints where couple_id=? and wall_slot_index=?",c,d["wall_slot_index"])
         key=check(row,404)["object_key"]
         check(one("select 1 from uploads where pair_id=? and object_key=? and verified=1",c,key),404)
+        params=dict(Bucket=BUCKET,Key=key)
+        if "message_id" in d:
+            ext=key.rsplit(".",1)[-1].lower()
+            params["ResponseContentType"]=CONTENT_TYPES.get(ext,"application/octet-stream")
+            if row["message_type"]=="file" and ext in ALLOWED["file"]:
+                params["ResponseContentDisposition"]=f'attachment; filename="timemate-file.{ext}"'
         return lambda: storage(lambda: dict(url=client(True).generate_presigned_url(
-            'get_object',Params=dict(Bucket=BUCKET,Key=key),ExpiresIn=120)))
+            'get_object',Params=params,ExpiresIn=120)))
     kind=d["kind"]
     ext=d["filename"].split(".")[-1].lower()
     check(ext in ALLOWED.get(kind,()) and type(d["size"]) is int and

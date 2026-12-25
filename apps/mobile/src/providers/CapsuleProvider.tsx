@@ -50,6 +50,7 @@ function mapServerCapsuleRow(
     emotion: typeof emotionRaw === 'string' ? (emotionRaw as EmotionKey) : null,
     content: typeof row.content === 'string' ? row.content : null,
     audioUrl: null,
+    hasVoice: Boolean(row.has_voice ?? row.hasVoice ?? row.capsule_audio_object_key ?? row.capsuleAudioObjectKey),
     audioDurationSec: typeof audioDurRaw === 'number' ? audioDurRaw : null,
     transcript:
       typeof (row.capsule_transcript ?? row.capsuleTranscript) === 'string'

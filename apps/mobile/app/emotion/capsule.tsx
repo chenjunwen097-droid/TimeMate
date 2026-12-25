@@ -27,6 +27,11 @@ import {
 import { useThemeTokens } from '../../src/theme';
 
 export default function EmotionCapsuleScreen() {
+  const { user, couple } = useAuth();
+  return <EmotionCapsuleSession key={JSON.stringify([user?.id, couple?.id])} />;
+}
+
+function EmotionCapsuleSession() {
   const tokens = useThemeTokens();
   const router = useRouter();
   const { requestAccess } = useAuth();

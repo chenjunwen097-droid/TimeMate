@@ -2,7 +2,7 @@ import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { MaskedCapsuleView } from '../state/capsule';
 import { useThemeTokens } from '../theme';
 import { CapsuleArt } from './CapsuleArt';
-import { CapsuleAudioPlayer } from './CapsuleAudioPlayer';
+import { MessageVoice } from './MessageVoice';
 import { X } from 'lucide-react-native';
 import { IconButton, PrimaryButton, SecondaryButton } from './Buttons';
 import { GlassSurface } from './GlassSurface';
@@ -91,8 +91,9 @@ export function CapsuleUnsealSheet({
                 </Text>
               ) : null}
 
-              {capsule.audioUrl ? (
-                <CapsuleAudioPlayer
+              {!capsule.isSealed && capsule.hasVoice ? (
+                <MessageVoice
+                  messageId={capsule.id}
                   uri={capsule.audioUrl}
                   durationSec={capsule.audioDurationSec}
                   label="点击收听封存的原声"
