@@ -23,6 +23,7 @@ import Animated, {
   runOnJS,
   cancelAnimation,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -78,7 +79,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
-import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, filmstripStaggerMs, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
+import { CROSSFADE_EXIT_MS, DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustMotes, dustOpacity, hangSway, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -376,6 +377,9 @@ export function DarkroomPrintSheet({
   onComplete,
 }: DarkroomPrintSheetProps) {
   const tokens = useThemeTokens();
+  const reducedMotion = useReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const themeMode = useThemeMode();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -420,16 +424,16 @@ export function DarkroomPrintSheet({
     }
     const gen = ++stepTransitionGenRef.current;
     if (stepTransitionRef.current) clearTimeout(stepTransitionRef.current);
-    stageExit.value = withTiming(1, { duration: CROSSFADE_EXIT_MS, easing: Easing.inOut(Easing.quad) });
+    stageExit.value = withTiming(1, { duration: crossfadeExitMs(reducedMotionRef.current), easing: Easing.inOut(Easing.quad) });
     transitionWash.value = withSequence(
-      withTiming(1, { duration: CROSSFADE_EXIT_MS, easing: Easing.out(Easing.quad) }),
+      withTiming(1, { duration: crossfadeExitMs(reducedMotionRef.current), easing: Easing.out(Easing.quad) }),
       withTiming(0, { duration: 420, easing: Easing.out(Easing.cubic) }),
     );
     stepTransitionRef.current = setTimeout(() => {
       if (stepTransitionGenRef.current !== gen) return;
       stageExit.value = 0;
       setStepRaw(next);
-    }, CROSSFADE_EXIT_MS);
+    }, crossfadeExitMs(reducedMotionRef.current));
   }, [stageExit, transitionWash]);
   const stepRef = useRef(step);
   stepRef.current = step;
@@ -704,10 +708,10 @@ export function DarkroomPrintSheet({
     if (!visible) return;
     stageEnter.value = 0;
     stageEnter.value = withTiming(1, {
-      duration: cinematicEnterMs(step),
+      duration: cinematicEnterMs(step, reducedMotion),
       easing: Easing.out(Easing.cubic),
     });
-  }, [visible, step, stageEnter]);
+  }, [visible, step, stageEnter, reducedMotion]);
   const stageEnterStyle = useAnimatedStyle<ViewStyle>(() => {
     const t = stageEnter.value;
     const eased = t * t * (3 - 2 * t);
@@ -1422,7 +1426,7 @@ export function DarkroomPrintSheet({
                     onLayout={(e) => setCircleStripWidth(e.nativeEvent.layout.width)}
                   >
                     {memoryChoices.map((choice, index) => (
-                      <AnimatedStageView key={choice.sourceId} entering={FadeInRight.delay(filmstripStaggerMs(index)).duration(440).easing(Easing.out(Easing.cubic))} style={styles.circleCellWrap}>
+                      <AnimatedStageView key={choice.sourceId} entering={reducedMotion ? undefined : FadeInRight.delay(filmstripDelayMs(index, reducedMotion)).duration(440).easing(Easing.out(Easing.cubic))} style={styles.circleCellWrap}>
                       <Pressable
                         disabled={choice.alreadyOnWall || Boolean(thumbFailed[choice.sourceId])}
                         accessibilityRole="button"

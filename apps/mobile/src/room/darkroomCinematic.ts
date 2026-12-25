@@ -146,7 +146,7 @@ export function cinematicEnterMs(step: DarkroomFlowStep, reducedMotion = false):
   const base = cinematicStageForStep(step).enterMs;
   return reducedMotion ? Math.round(base * 0.45) : base;
 }
-export const CINEMATIC_ROUNDS = 13;
+export const CINEMATIC_ROUNDS = 14;
 
 /** Round 11: old stage exits under a light wash before the next enters. */
 export const CROSSFADE_EXIT_MS = 190;
@@ -164,3 +164,11 @@ export const WARMTH_TRANSITION_MS = 760;
 export const WARM_LIGHT_COLOR = 'rgba(255, 190, 110, 1)';
 export const SAFELIGHT_COLOR = 'rgba(196, 74, 42, 1)';
 export function previewDimTarget(lit: boolean): number { return lit ? 0.3 : 0; }
+
+/** Round 14: reduced motion shortens travel, keeps light continuity. */
+export function crossfadeExitMs(reducedMotion = false): number {
+  return reducedMotion ? 70 : CROSSFADE_EXIT_MS;
+}
+export function filmstripDelayMs(index: number, reducedMotion = false): number {
+  return reducedMotion ? 0 : filmstripStaggerMs(index);
+}

@@ -86,6 +86,12 @@ describe('darkroom cinematic round 1', () => {
     expect(cinematic.warmthColor(1)).toContain('196');
   });
 
+  it('round 14: reduced motion shortens but never hard-cuts', () => {
+    expect(cinematic.crossfadeExitMs(true)).toBeGreaterThan(0);
+    expect(cinematic.crossfadeExitMs(true)).toBeLessThan(cinematic.crossfadeExitMs(false));
+    expect(cinematic.filmstripDelayMs(4, true)).toBe(0);
+  });
+
   it('round 13: filmstrip cascade is capped and ordered', () => {
     expect(cinematic.filmstripStaggerMs(0)).toBe(0);
     expect(cinematic.filmstripStaggerMs(20)).toBe(440);
