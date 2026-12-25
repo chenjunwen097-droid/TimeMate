@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Image,
   Modal,
   Pressable,
   StyleSheet,
@@ -24,12 +23,15 @@ import { useThemeTokens } from '../theme';
 import { ArrowLeft, ArrowRight } from 'lucide-react-native';
 import { GhostButton, PrimaryButton, SecondaryButton } from './Buttons';
 import { GlassSurface } from './GlassSurface';
+import { PrintPhotoImage } from './PrintPhotoImage';
 
 export interface PolaroidDetailSheetProps {
   print: RoomPrintDto | null;
   onClose: () => void;
   onSaveNote: (slotIndex: number, note: string) => void;
   onRemove: (slotIndex: number) => void;
+  /** Re-sign the print photo when its signed URL has expired. */
+  onPhotoError?: (slotIndex: number) => void;
 }
 
 export function PolaroidDetailSheet({
@@ -37,6 +39,7 @@ export function PolaroidDetailSheet({
   onClose,
   onSaveNote,
   onRemove,
+  onPhotoError,
 }: PolaroidDetailSheetProps) {
   const tokens = useThemeTokens();
   const insets = useSafeAreaInsets();
@@ -106,10 +109,10 @@ export function PolaroidDetailSheet({
                 <View style={styles.frontPane}>
                   <View style={styles.photoBox}>
                     {print.photoUrl ? (
-                      <Image
-                        source={{ uri: print.photoUrl }}
+                      <PrintPhotoImage
+                        uri={print.photoUrl}
                         style={styles.photoImage}
-                        resizeMode="cover"
+                        onPhotoError={() => onPhotoError?.(print.slotIndex)}
                       />
                     ) : (
                       <LinearGradient
