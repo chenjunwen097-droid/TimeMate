@@ -64,7 +64,7 @@
 
 | 资产类型 | 建议路径与格式 | 尺寸 / 性能预算 | 节点命名与交互规范 |
 | :--- | :--- | :--- | :--- |
-| **沉浸房间主模型** | `assets/room/immersive-room.glb`（glTF 2.0 Binary） | 体积 `≤ 10 MB`；总纹理显存预算 `≤ 200 MiB`（含 30 张照片墙增量 `< 30 MiB`） | Three.js Y-up（`x`=东, `y`=上, `z`=南）。包含射线拾取节点：<br>• `Hero_GooseneckLamp*` / `Lamp_GlowingBulbCore*` → 书桌暖灯（触碰传暖）<br>• `Hero_FilmCanister*` → 胶片暗盒（拉起暗房冲印）<br>• `PolaroidPhoto_01..30` / `Socket_Wall_Clip_01..30` / `Darkroom_*` → **30 张双人共享照片墙**（多排麻绳挂点，点击翻转看背面手记）<br>• `Hero_MaMai*` → 书架麦麦摆件（跳转麦麦对话）<br>• `WinGlass*` / `WinFrame_*` / `Hero_VinylPlayer*` → 窗户与唱片机（昼夜氛围切换）<br>• `Door_*` → 玄关房门（退出房间） |
+| **沉浸房间主模型** | `assets/room/immersive-room.glb`（glTF 2.0 Binary） | 体积 `≤ 20 MiB`（允许 15 MB 以上保精细度，与运行时 `MAX_GLB_BYTES` 一致）；总纹理显存预算 `≤ 200 MiB`（纹理显存与 GLB 文件大小是两回事，此红线不变）（含 30 张照片墙增量 `< 30 MiB`） | Three.js Y-up（`x`=东, `y`=上, `z`=南）。包含射线拾取节点：<br>• `Hero_GooseneckLamp*` / `Lamp_GlowingBulbCore*` → 书桌暖灯（触碰传暖）<br>• `Hero_FilmCanister*` → 胶片暗盒（拉起暗房冲印）<br>• `PolaroidPhoto_01..30` / `Socket_Wall_Clip_01..30` / `Darkroom_*` → **30 张双人共享照片墙**（多排麻绳挂点，点击翻转看背面手记）<br>• `Hero_MaMai*` → 书架麦麦摆件（跳转麦麦对话）<br>• `WinGlass*` / `WinFrame_*` / `Hero_VinylPlayer*` → 窗户与唱片机（昼夜氛围切换）<br>• `Door_*` → 玄关房门（退出房间） |
 | **窗外光学景深双层夜景图** | `assets/room/tex_window_trees_dof_rgba.webp`<br>`assets/room/tex_window_sky_bokeh.webp` | 每张 `1024×1024 WebP`，合计 `~300 KB` | 按 `1.4m` 室内焦点 `f/2.2` 离线预渲染：近窗 `0.85m` 微弧面放夜树透明层（微幅风摆），`2.80m` 放城市暖灯散景与深靛蓝夜空（严禁放置锐利低模绿植或像素方块楼） |
 | **房间预览封面** | `assets/room/room-overview-cover.webp` | `16:9` / `16:10`，`≤ 100 KB` | 探索页「沉浸房间」主卡封面 |
 | **房间加载占位图（5 套氛围）** | `assets/room/backdrop-{morning_glow,sunny_afternoon,sunset_blush,warm_lamp,rainy_night}.webp` | 每张 `≤ 150 KB` | WebGL2/GLB 异步加载期间占位背景（避免首帧黑屏等待） |

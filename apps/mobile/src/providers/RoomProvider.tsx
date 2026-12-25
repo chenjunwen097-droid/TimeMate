@@ -11,7 +11,9 @@ import {
 import { getConfiguredAuthClient } from '../auth/authClient';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
+  DarkroomStageTimeoutError,
   darkroomPrintFailureMessage,
+  withDarkroomStageTimeout,
   type DarkroomPrintStage,
 } from '../room/darkroomPrintErrors';
 import { ROOM_ATMOSPHERE_ORDER } from '../room/roomConfig';
@@ -580,7 +582,12 @@ export function RoomProvider({ children }: RoomProviderProps) {
         const fromSource = Boolean(sourceId && input.sourceType !== 'upload');
         if (!fromSource) {
           stage = 'read';
-          const blob = await (await fetch(input.photoUrl as string)).blob();
+          // Every stage is time-bounded: a stalled stage must fail
+          // honestly (draft kept, retry offered), never hang the
+          // sheet in `developing` forever (2026-12-25 device hang).
+          const blob = await withDarkroomStageTimeout('read', async (signal) =>
+            (await fetch(input.photoUrl as string, { signal })).blob(),
+          );
           const ext = imageExtensionForUpload(blob.type, input.photoUrl);
           if (!ext) {
             return rollback('这张照片的格式暂时冲印不了，换一张 JPG/PNG 照片试试（读图）');
@@ -589,38 +596,51 @@ export function RoomProvider({ children }: RoomProviderProps) {
             return rollback('这张照片太大了（超过 10MB），换一张小一点的试试（读图）');
           }
           stage = 'presign';
-          const presigned = await authClient.apiClient.request<{
-            object_key?: string;
-            url?: string;
-          }>({
-            method: 'POST',
-            path: '/api/v1/media/presign',
-            body: { kind: 'image', filename: `print.${ext}`, size: blob.size },
-          });
+          const presigned = await withDarkroomStageTimeout('presign', () =>
+            authClient.apiClient.request<{
+              object_key?: string;
+              url?: string;
+            }>({
+              method: 'POST',
+              path: '/api/v1/media/presign',
+              body: { kind: 'image', filename: `print.${ext}`, size: blob.size },
+            }),
+          );
           if (!presigned?.object_key || !presigned?.url) {
             return rollback(darkroomPrintFailureMessage('presign'));
           }
           stage = 'upload';
-          const put = await fetch(presigned.url, { method: 'PUT', body: blob });
+          const put = await withDarkroomStageTimeout('upload', (signal) =>
+            fetch(presigned.url as string, { method: 'PUT', body: blob, signal }),
+          );
           if (!put.ok) {
             return rollback(darkroomPrintFailureMessage('upload', put.status));
           }
           photoObjectKey = presigned.object_key;
         }
         stage = 'write_wall';
-        await authClient.apiClient.request({
-          method: 'POST',
-          path: '/api/v1/room/prints',
-          body: buildRoomPrintPayload({
-            slotIndex,
-            sourceType: input.sourceType,
-            sourceId,
-            note: input.note ?? '',
-            photoObjectKey,
-            replace: result.status === 'replaced',
+        await withDarkroomStageTimeout('write_wall', () =>
+          authClient.apiClient.request({
+            method: 'POST',
+            path: '/api/v1/room/prints',
+            body: buildRoomPrintPayload({
+              slotIndex,
+              sourceType: input.sourceType,
+              sourceId,
+              note: input.note ?? '',
+              photoObjectKey,
+              replace: result.status === 'replaced',
+            }),
           }),
-        });
+        );
       } catch (err) {
+        if (err instanceof DarkroomStageTimeoutError) {
+          // A timed-out write_wall may still land server-side; pull
+          // the real wall so local state reconciles with the server
+          // instead of claiming either outcome.
+          if (stage === 'write_wall') void refreshRoom(true);
+          return rollback(darkroomPrintFailureMessage(stage, 'timeout'));
+        }
         const status = errorStatus(err);
         // 409/404 copy describes the wall write; earlier stages must
         // not claim the wall changed or a memory vanished.
@@ -654,11 +674,13 @@ export function RoomProvider({ children }: RoomProviderProps) {
       pendingRemovalsRef.current.add(slotIndex);
       setSnapshot((prev) => ({ ...prev, prints: removed.nextPrints }));
       try {
-        await authClient.apiClient.request({
-          method: 'POST',
-          path: '/api/v1/room/prints',
-          body: { wall_slot_index: slotIndex, remove: true },
-        });
+        await withDarkroomStageTimeout('write_wall', () =>
+          authClient.apiClient.request({
+            method: 'POST',
+            path: '/api/v1/room/prints',
+            body: { wall_slot_index: slotIndex, remove: true },
+          }),
+        );
       } catch {
         pendingRemovalsRef.current.delete(slotIndex);
         setSnapshot((prev) => ({
@@ -689,11 +711,13 @@ export function RoomProvider({ children }: RoomProviderProps) {
       }));
       if (!liveEnabled || !authClient) return true;
       try {
-        await authClient.apiClient.request({
-          method: 'POST',
-          path: '/api/v1/room/prints/note',
-          body: { wall_slot_index: slotIndex, note: trimmed },
-        });
+        await withDarkroomStageTimeout('write_wall', () =>
+          authClient.apiClient.request({
+            method: 'POST',
+            path: '/api/v1/room/prints/note',
+            body: { wall_slot_index: slotIndex, note: trimmed },
+          }),
+        );
         return true;
       } catch {
         setSnapshot((prev) => ({

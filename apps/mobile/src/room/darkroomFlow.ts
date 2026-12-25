@@ -1,15 +1,16 @@
 /**
- * Darkroom flow (issue #24 T3 skeleton + #25 T4 ritual): step order,
- * panel heights and the red-pen circle pick. Pure TypeScript so the
- * sheet, tests and any future host share one source of truth.
+ * Darkroom flow: step order, panel heights and the red-pen circle
+ * pick. Pure TypeScript so the sheet, tests and any future host share
+ * one source of truth.
  *
- * Ritual: pick a source -> (common memories only) circle one ->
- * flashlight preview -> film into the canister -> choose brightness
- * -> safelight exposure -> tray develop -> one rinse step -> hang on
- * the rope -> flip the back and write a note.
- * Quick print is its own short line: pick one -> develop a moment ->
- * hang -> note. Only the ritual steps are omitted; the single-photo
- * upload chain is unchanged in both modes.
+ * Core print only (Williams, 2026-12-25 rollback after the ritual
+ * flow stranded a real device mid-commit): pick a source -> (common
+ * memories only) circle one -> flashlight preview -> tray develop
+ * under the safelight/warm light -> hang on the rope -> flip the back
+ * and write a note. The canister / brightness / exposure / rinse
+ * ritual steps are gone; both stored modes ('ritual' | 'quick' from
+ * older prefs) run this same core line, and a legacy ritual step
+ * advances into develop so nothing can strand or skip the upload.
  */
 
 import type { DarkroomMode } from './darkroomRitual';
@@ -29,23 +30,25 @@ export type DarkroomFlowStep =
 /** Where the photo comes from; camera shots upload like album picks. */
 export type DarkroomSourceKind = 'camera' | 'upload' | 'memory';
 
-const RITUAL_STEP_ORDER: readonly DarkroomFlowStep[] = [
+const CORE_STEP_ORDER: readonly DarkroomFlowStep[] = [
   'source',
   'circle',
   'preview',
-  'canister',
-  'brightness',
-  'exposure',
   'develop',
-  'rinse',
   'hang',
   'note',
 ];
 
-const QUICK_STEP_ORDER: readonly DarkroomFlowStep[] = ['source', 'develop', 'hang', 'note'];
+/** Removed ritual steps; kept in the type so legacy state can advance. */
+const LEGACY_RITUAL_STEPS: readonly DarkroomFlowStep[] = [
+  'canister',
+  'brightness',
+  'exposure',
+  'rinse',
+];
 
-export function darkroomStepOrder(mode: DarkroomMode): readonly DarkroomFlowStep[] {
-  return mode === 'quick' ? QUICK_STEP_ORDER : RITUAL_STEP_ORDER;
+export function darkroomStepOrder(_mode: DarkroomMode): readonly DarkroomFlowStep[] {
+  return CORE_STEP_ORDER;
 }
 
 export function nextDarkroomStep(
@@ -57,25 +60,23 @@ export function nextDarkroomStep(
   if (index >= 0) {
     return index >= order.length - 1 ? null : order[index + 1];
   }
-  // Step not in this mode's order (mode flipped mid-flow): fall back to
-  // the ritual order so the flow still advances instead of stranding
-  // the user on a step whose timer already fired.
-  const ritualIndex = RITUAL_STEP_ORDER.indexOf(step);
-  if (ritualIndex < 0 || ritualIndex >= RITUAL_STEP_ORDER.length - 1) return null;
-  return RITUAL_STEP_ORDER[ritualIndex + 1];
+  // Legacy ritual step (state from before the rollback): land on
+  // develop, the core step that owns the real upload — never hang,
+  // which would fake a print that never reached the wall.
+  if (LEGACY_RITUAL_STEPS.includes(step)) return 'develop';
+  return null;
 }
 
 /**
  * Only common memories get the circle step: an album pick or a fresh
  * shot is already the photo the user wants, circling it again would be
- * busywork (Williams, 2026-12-24). Quick print skips circle/preview
- * too and goes straight to the develop moment.
+ * busywork (Williams, 2026-12-24). Mode no longer changes routing:
+ * both stored modes run the core line.
  */
 export function darkroomStepAfterSource(
   kind: DarkroomSourceKind,
-  mode: DarkroomMode = 'ritual',
+  _mode: DarkroomMode = 'ritual',
 ): DarkroomFlowStep {
-  if (mode === 'quick') return 'develop';
   return kind === 'memory' ? 'circle' : 'preview';
 }
 

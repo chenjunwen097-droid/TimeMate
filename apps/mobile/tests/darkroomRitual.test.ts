@@ -49,17 +49,13 @@ function fakeStore(initial: Record<string, string> = {}) {
   return { store, data };
 }
 
-describe('darkroom ritual steps (#25 T4)', () => {
-  test('ritual order: source -> circle -> preview -> canister -> brightness -> exposure -> develop -> rinse -> hang -> note', () => {
+describe('darkroom core print steps (2026-12-25 rollback)', () => {
+  test('core order: source -> circle -> preview -> develop -> hang -> note', () => {
     const order: DarkroomFlowStep[] = [
       'source',
       'circle',
       'preview',
-      'canister',
-      'brightness',
-      'exposure',
       'develop',
-      'rinse',
       'hang',
       'note',
     ];
@@ -69,15 +65,14 @@ describe('darkroom ritual steps (#25 T4)', () => {
     expect(nextDarkroomStep('note', 'ritual')).toBeNull();
   });
 
-  test('quick mode is its own short line: pick -> develop a moment -> hang -> note', () => {
-    expect(darkroomStepAfterSource('upload', 'quick')).toBe('develop');
-    expect(darkroomStepAfterSource('camera', 'quick')).toBe('develop');
-    expect(darkroomStepAfterSource('memory', 'quick')).toBe('develop');
-    expect(nextDarkroomStep('develop', 'quick')).toBe('hang');
-    expect(nextDarkroomStep('hang', 'quick')).toBe('note');
-    // Ritual routing is unchanged from T3.
-    expect(darkroomStepAfterSource('memory', 'ritual')).toBe('circle');
-    expect(darkroomStepAfterSource('upload', 'ritual')).toBe('preview');
+  test('stored mode no longer changes routing: both run the core line', () => {
+    for (const mode of ['ritual', 'quick'] as const) {
+      expect(darkroomStepAfterSource('upload', mode)).toBe('preview');
+      expect(darkroomStepAfterSource('camera', mode)).toBe('preview');
+      expect(darkroomStepAfterSource('memory', mode)).toBe('circle');
+      expect(nextDarkroomStep('develop', mode)).toBe('hang');
+      expect(nextDarkroomStep('hang', mode)).toBe('note');
+    }
   });
 
   test('ritual panels stay half height so rope and countertop stay in frame', () => {
@@ -165,39 +160,32 @@ describe('darkroom ritual steps (#25 T4)', () => {
     expect(curtainNeededForAtmosphere('rainy_night')).toBe(false);
   });
 
-  test('safelight covers exposure/develop/rinse only, and only in ritual mode', () => {
-    for (const step of ['exposure', 'develop', 'rinse'] as const) {
-      expect(ritualLightForStep(step, 'ritual', true)).toEqual({
+  test('safelight/warm light covers develop only, in both stored modes', () => {
+    for (const mode of ['ritual', 'quick'] as const) {
+      expect(ritualLightForStep('develop', mode, true)).toEqual({
         safetyLightOn: true,
         warmLight: false,
         curtainClosed: true,
-        liquidMode: step === 'rinse' ? 'rinse' : 'developer',
-        liquidAgitation: step === 'develop' ? 1 : step === 'rinse' ? 0.85 : 0.18,
+        liquidMode: 'developer',
+        liquidAgitation: 1,
       });
-      // Switch off: warm light instead, curtain still closed, lamp witness off.
-      expect(ritualLightForStep(step, 'ritual', false)).toEqual({
+      // Switch off: warm light instead, curtain still closed.
+      expect(ritualLightForStep('develop', mode, false)).toEqual({
         safetyLightOn: false,
         warmLight: true,
         curtainClosed: true,
-        liquidMode: step === 'rinse' ? 'rinse' : 'developer',
-        liquidAgitation: step === 'develop' ? 1 : step === 'rinse' ? 0.85 : 0.18,
+        liquidMode: 'developer',
+        liquidAgitation: 1,
+      });
+      expect(ritualLightForStep('source', mode, true).curtainClosed).toBe(false);
+      expect(ritualLightForStep('hang', mode, true)).toEqual({
+        safetyLightOn: false,
+        warmLight: false,
+        curtainClosed: false,
+        liquidMode: 'developer',
+        liquidAgitation: 0.18,
       });
     }
-    expect(ritualLightForStep('source', 'ritual', true).curtainClosed).toBe(false);
-    expect(ritualLightForStep('hang', 'ritual', true)).toEqual({
-      safetyLightOn: false,
-      warmLight: false,
-      curtainClosed: false,
-      liquidMode: 'developer',
-      liquidAgitation: 0.18,
-    });
-    expect(ritualLightForStep('develop', 'quick', true)).toEqual({
-      safetyLightOn: false,
-      warmLight: false,
-      curtainClosed: false,
-      liquidMode: 'developer',
-      liquidAgitation: 0.18,
-    });
   });
 
   test('brightness bake page applies the factor on a canvas and reports back', () => {
@@ -217,24 +205,15 @@ describe('darkroom ritual steps (#25 T4)', () => {
     expect(Array.from(decodeBase64ToBytes('AAEC'))).toEqual([0, 1, 2]);
   });
 
-  test('sheet + room wiring: ritual copy, switch, curtain, nightlight, quick mode', () => {
+  test('sheet + room wiring: core copy, safelight switch, curtain, nightlight', () => {
     const sheet = readMobile('src/components/DarkroomPrintSheet.tsx');
-    const ritual = readMobile('src/room/darkroomRitual.ts');
-    for (const copy of [
-      '把胶片放进显影罐',
-      '显影中…',
-      '选明暗',
-      '安全灯',
-      '快速冲印',
-      '过一遍药水，再冲洗干净',
-      '跳过',
-    ]) {
+    for (const copy of ['开始冲印', '安全灯', '跳过', '正在冲印上墙…']) {
       expect(sheet).toContain(copy);
     }
-    for (const copy of ['亮一点', '正好', '暗一点']) {
-      expect(ritual).toContain(copy);
+    // Ritual steps are gone from the sheet (2026-12-25 rollback).
+    for (const copy of ['把胶片放进显影罐', '选明暗', '快速冲印', '慢慢冲印', '过一遍药水']) {
+      expect(sheet).not.toContain(copy);
     }
-    expect(sheet).toContain('BRIGHTNESS_CHOICES');
     expect(sheet).toContain('loadDarkroomPrefs');
     expect(sheet).toContain('createSerializedDarkroomPrefsSaver');
     expect(sheet).toContain('onRitualLightChange');
@@ -286,10 +265,12 @@ describe('darkroom ritual review fixes (PR #30)', () => {
     });
   });
 
-  test('a step outside the current mode order still advances (never stuck)', () => {
-    expect(nextDarkroomStep('canister', 'quick')).toBe('brightness');
-    expect(nextDarkroomStep('preview', 'quick')).toBe('canister');
-    expect(nextDarkroomStep('rinse', 'quick')).toBe('hang');
+  test('a legacy ritual step still advances into develop (never stuck, never past upload)', () => {
+    for (const step of ['canister', 'brightness', 'exposure', 'rinse'] as const) {
+      expect(nextDarkroomStep(step, 'quick')).toBe('develop');
+      expect(nextDarkroomStep(step, 'ritual')).toBe('develop');
+    }
+    expect(nextDarkroomStep('preview', 'quick')).toBe('develop');
   });
 
   test('prefs saves are serialized: rapid toggles cannot land out of order', async () => {
@@ -329,23 +310,23 @@ describe('darkroom ritual review fixes (PR #30)', () => {
     });
   });
 
-  test('commit status copy matches mode and safelight switch', () => {
-    expect(commitStatusMessage('ritual', true)).toContain('安全灯');
-    expect(commitStatusMessage('ritual', false)).not.toContain('安全灯');
-    expect(commitStatusMessage('ritual', false)).toContain('暖光');
-    expect(commitStatusMessage('quick', true)).not.toContain('安全灯');
-    expect(commitStatusMessage('quick', false)).not.toContain('安全灯');
+  test('commit status copy matches the safelight switch in both stored modes', () => {
+    for (const mode of ['ritual', 'quick'] as const) {
+      expect(commitStatusMessage(mode, true)).toContain('安全灯');
+      expect(commitStatusMessage(mode, false)).not.toContain('安全灯');
+      expect(commitStatusMessage(mode, false)).toContain('暖光');
+    }
   });
 
   test('safelight hint only claims the countertop once the light is on it', () => {
-    for (const step of ['canister', 'brightness'] as const) {
+    for (const step of ['source', 'preview'] as const) {
       // Future tense only: not yet covering the countertop.
       expect(safelightHint(step, true)).not.toBe('暖红光罩着台面');
-      expect(safelightHint(step, true)).toContain('曝光时');
+      expect(safelightHint(step, true)).toContain('显影时');
     }
-    expect(safelightHint('exposure', true)).toContain('罩着台面');
+    expect(safelightHint('develop', true)).toContain('罩着台面');
     expect(safelightHint('develop', false)).toContain('暖光');
-    expect(safelightHint('canister', false)).toContain('曝光时');
+    expect(safelightHint('source', false)).toContain('显影时');
   });
 
   test('bake page feature-detects canvas filter instead of faking success', () => {
@@ -354,34 +335,28 @@ describe('darkroom ritual review fixes (PR #30)', () => {
     expect(html).toContain('filter unsupported');
   });
 
-  test('sheet wiring: hold cleanup, bake cancel, save failure, paper card layers', () => {
+  test('sheet wiring: timer cleanup, save failure, paper card layers', () => {
     const sheet = readMobile('src/components/DarkroomPrintSheet.tsx');
-    // Canister hold interval is cleared with the other ritual timers and
-    // progress is step-guarded, so 换一张/close cannot be dragged back.
+    // Develop timers are cleared together, so 换一张/close cannot be
+    // dragged forward by a stale advance.
     const clearBlock = sheet.slice(
       sheet.indexOf('const clearRitualTimers'),
       sheet.indexOf('const resetRitual'),
     );
-    expect(clearBlock).toContain('canisterHoldRef');
-    expect(sheet).toContain("stepRef.current !== 'canister'");
+    expect(clearBlock).toContain('clearInterval(ritualIntervalRef.current)');
+    expect(clearBlock).toContain('ritualGenerationRef.current += 1');
     expect(sheet).toContain('goToSource');
-    // Closing mid-bake cancels pending bake + cache; reopening can bake again.
-    expect(sheet).toContain('cancelBake');
-    expect(sheet).toContain('bakeGenerationRef');
-    expect(sheet).toContain('AbortController');
-    expect(sheet).toContain('onError');
     // Prefs: load race guard + serialized save with honest failure copy.
     expect(sheet).toContain('resolveLoadedDarkroomPrefs');
     expect(sheet).toContain('pendingLoadedPrefsRef');
     expect(sheet).toContain('createSerializedDarkroomPrefsSaver');
     expect(sheet).toContain('没能记住');
     expect(sheet).not.toContain('void saveDarkroomPrefs');
-    // Brightness is local per-ritual state, default 正好, skip accelerates.
-    expect(sheet).toContain("useState<BrightnessChoice>('normal')");
-    expect(sheet).not.toContain('updatePrefs({ brightness');
-    expect(sheet).toContain('skipBrightness');
+    // No brightness step/bake in the core flow.
+    expect(sheet).not.toContain('BrightnessChoice');
+    expect(sheet).not.toContain('skipBrightness');
     // Full-wall removal leaves a real retry (label matches the action)
-    // and quick develop shows the status line too.
+    // and develop shows the status line too.
     const fullBlock = sheet.slice(
       sheet.indexOf("result.status === 'full_requires_choice'"),
       sheet.indexOf("result.status === 'full_requires_choice'") + 300,
@@ -389,7 +364,7 @@ describe('darkroom ritual review fixes (PR #30)', () => {
     expect(fullBlock).toContain('setCommitFailed(true)');
     const developBlock = sheet.slice(
       sheet.indexOf("step === 'develop' ? ("),
-      sheet.indexOf("step === 'rinse' ? ("),
+      sheet.indexOf("step === 'hang' ? ("),
     );
     expect(developBlock).toContain('statusMessage');
     // AGENTS redline #1: shadow outer, overflow-hidden inner.
