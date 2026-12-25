@@ -124,7 +124,7 @@ export function PrivacyConsentRow({
                 showsVerticalScrollIndicator={false}
               >
                 <Text style={[styles.lead, { color: tokens.textSecondary }]}>
-                  Glowby 尊重你的隐私边界。登录或注册前，请先确认并同意以下条款：
+                  TimeMate 尊重你的隐私边界。登录或注册前，请先确认并同意以下条款：
                 </Text>
                 {PRIVACY_TERMS_SECTIONS.map((sec) => (
                   <View key={sec.title} style={styles.section}>
