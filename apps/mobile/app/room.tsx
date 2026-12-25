@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   AppState,
   Image,
   Modal,
@@ -12,7 +13,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Film, MessageCircle, Scan } from 'lucide-react-native';
+import { ArrowLeft, Heart, Scan } from 'lucide-react-native';
 import {
   DarkroomPrintSheet,
   LocalDemoBanner,
@@ -33,11 +34,20 @@ import {
   type RoomStationId,
 } from '../src/room/roomConfig';
 import { ROOM_PHOTO_WALL_LIMIT, createRoomLifecycleController } from '../src/state/room';
+import {
+  RITUAL_DURATIONS_MS,
+  RITUAL_LIGHT_OFF,
+  type RitualLightState,
+} from '../src/room/darkroomRitual';
+
+const MAMAI_AVATAR = require('../assets/images/mamai-avatar.png');
 
 export default function ImmersiveRoomScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { tier, requestAccess } = useAuth();
+  const { tier, requestAccess, couple } = useAuth();
+  const partnerName = couple?.partnerNickname?.trim() || 'TA';
+  const partnerAvatarUrl = couple?.partnerAvatarUrl ?? null;
   const {
     snapshot,
     warmPulseToken,
@@ -58,6 +68,18 @@ export default function ImmersiveRoomScreen() {
   const [paused, setPaused] = useState(false);
   const [atmoSheetOpen, setAtmoSheetOpen] = useState(false);
   const [darkroomOpen, setDarkroomOpen] = useState(false);
+  // Ritual light (#25): safelight drives the countertop nightlight,
+  // curtain dims the room in daytime; both restore when the flow ends.
+  const [ritualLight, setRitualLight] = useState<RitualLightState>(RITUAL_LIGHT_OFF);
+  const curtainOpacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(curtainOpacity, {
+      toValue: ritualLight.curtainClosed ? 1 : 0,
+      duration: RITUAL_DURATIONS_MS.curtain,
+      useNativeDriver: true,
+    }).start();
+  }, [ritualLight.curtainClosed, curtainOpacity]);
+  const [darkroomIntent, setDarkroomIntent] = useState<'camera' | null>(null);
   const [printListOpen, setPrintListOpen] = useState(false);
   const [activeSlotIndex, setActiveSlotIndex] = useState<number | null>(null);
   const [highlightSlotIndex, setHighlightSlotIndex] = useState<number | null>(null);
@@ -141,11 +163,16 @@ export default function ImmersiveRoomScreen() {
     };
   }, []);
 
-  const handleOpenDarkroom = useCallback(() => {
-    const decision = requestAccess('room_darkroom_print', '/room');
-    if (decision.outcome !== 'allow') return;
-    setDarkroomOpen(true);
-  }, [requestAccess]);
+  const handleOpenDarkroom = useCallback(
+    (intent?: 'camera') => {
+      const decision = requestAccess('room_darkroom_print', '/room');
+      if (decision.outcome !== 'allow') return;
+      setStationId('photowall');
+      setDarkroomIntent(intent ?? null);
+      setDarkroomOpen(true);
+    },
+    [requestAccess],
+  );
 
   const openMamai = useCallback(() => {
     const decision = requestAccess('mamai_chat', '/mamai');
@@ -155,7 +182,12 @@ export default function ImmersiveRoomScreen() {
   }, [requestAccess, router]);
 
   const handleNodeAction = useCallback(
-    (action: RoomActionKind, slotIndex?: number, nextStationId?: RoomStationId) => {
+    (
+      action: RoomActionKind,
+      slotIndex?: number,
+      nextStationId?: RoomStationId,
+      darkroomIntent?: 'camera',
+    ) => {
       // First tap from another station glides closer; the warm lamp answers
       // immediately wherever you stand. Tapping again on arrival triggers.
       if (nextStationId && nextStationId !== stationId) {
@@ -172,7 +204,7 @@ export default function ImmersiveRoomScreen() {
           );
           break;
         case 'open_darkroom':
-          handleOpenDarkroom();
+          handleOpenDarkroom(darkroomIntent);
           break;
         case 'flip_polaroid': {
           if (!slotIndex) break;
@@ -267,10 +299,20 @@ export default function ImmersiveRoomScreen() {
           onNodeAction={handleNodeAction}
           onPrintPhotoError={refreshPrintPhotoUrl}
           highlightSlotIndex={highlightSlotIndex}
+          safetyLightOn={ritualLight.safetyLightOn}
+          trayLiquidMode={ritualLight.liquidMode}
+          trayLiquidAgitation={ritualLight.liquidAgitation}
           onReady={() => setSceneReady(true)}
           onError={handleSceneError}
         />
       </View>
+
+      {/* Daytime curtain: pulled while the ritual runs, opened again
+          when the photo hangs or the sheet closes. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.curtainVeil, { opacity: curtainOpacity }]}
+      />
 
       {!sceneReady && !sceneError ? (
         <View pointerEvents="none" style={styles.loadingOverlay}>
@@ -335,23 +377,41 @@ export default function ImmersiveRoomScreen() {
                 },
               ]}
             />
-            <Text numberOfLines={1} style={styles.pillText}>{copresenceLabel}</Text>
+            {/* At a station the left group grows; drop the copresence
+                text (dot stays) so TA/MaMai names are not truncated. */}
+            {stationId === 'center' ? (
+              <Text numberOfLines={1} style={styles.pillText}>{copresenceLabel}</Text>
+            ) : null}
           </Pressable>
+          {/* TA vs MaMai: avatar + name double coding, never a bare icon.
+              No unread badge: no unread count exists to show honestly. */}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="胶片暗盒"
-            onPress={handleOpenDarkroom}
-            style={styles.hudIconBtn}
-          >
-            <Film size={15} color="#F3D39C" strokeWidth={2.1} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="去聊天"
+            accessibilityLabel="和 TA 聊天"
             onPress={() => router.push('/conversation' as never)}
-            style={styles.hudIconBtn}
+            style={[styles.glassPill, styles.glassPillRow, styles.chatCapsule]}
           >
-            <MessageCircle size={15} color="#F3D39C" strokeWidth={2.1} />
+            {partnerAvatarUrl ? (
+              <Image source={{ uri: partnerAvatarUrl }} style={styles.capsuleAvatar} />
+            ) : (
+              <View style={[styles.capsuleAvatar, styles.capsuleAvatarFallback]}>
+                <Heart size={11} color="#F3D39C" strokeWidth={2.2} />
+              </View>
+            )}
+            <Text numberOfLines={1} style={[styles.pillText, styles.capsuleName]}>
+              {partnerName}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="和麦麦聊天"
+            onPress={openMamai}
+            style={[styles.glassPill, styles.glassPillRow, styles.chatCapsule, styles.mamaiCapsule]}
+          >
+            <Image source={MAMAI_AVATAR} style={styles.capsuleAvatar} resizeMode="contain" />
+            <Text numberOfLines={1} style={[styles.pillText, styles.capsuleName]}>
+              麦麦
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -403,13 +463,6 @@ export default function ImmersiveRoomScreen() {
             >
               <Text style={styles.actionPillText}>书桌暖灯共鸣</Text>
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={handleOpenDarkroom}
-              style={styles.actionPill}
-            >
-              <Text style={styles.actionPillText}>显影冲印胶片</Text>
-            </Pressable>
           </View>
         ) : null}
 
@@ -429,15 +482,15 @@ export default function ImmersiveRoomScreen() {
               style={styles.actionPill}
             >
               <Text style={styles.actionPillText}>
-                翻看晾片手记 {snapshot.prints.length}/{ROOM_PHOTO_WALL_LIMIT}
+                翻看手记 {snapshot.prints.length}/{ROOM_PHOTO_WALL_LIMIT}
               </Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              onPress={handleOpenDarkroom}
+              onPress={() => handleOpenDarkroom()}
               style={styles.actionPill}
             >
-              <Text style={styles.actionPillText}>冲印新相纸</Text>
+              <Text style={styles.actionPillText}>暗房冲印</Text>
             </Pressable>
           </View>
         ) : null}
@@ -485,20 +538,26 @@ export default function ImmersiveRoomScreen() {
       <DarkroomPrintSheet
         visible={darkroomOpen}
         prints={snapshot.prints}
-        onClose={() => setDarkroomOpen(false)}
-        onSubmit={async (input) => {
-          const res = await addDarkroomPrint(input);
-          if (res.status === 'added') {
-            showToast('已冲印上墙', res.print.slotIndex);
-          } else if (res.status === 'replaced') {
-            showToast('已替换上墙，原回忆未删', res.print.slotIndex);
-          }
-          return res;
+        initialIntent={darkroomIntent}
+        atmosphere={snapshot.atmosphere}
+        onRitualLightChange={setRitualLight}
+        onClose={() => {
+          setDarkroomOpen(false);
+          setDarkroomIntent(null);
         }}
+        onSubmit={async (input) => addDarkroomPrint(input)}
         onRemoveSlot={async (slotIndex) => {
           const removed = await removeWallPrint(slotIndex);
           return removed !== null;
         }}
+        onSaveNote={async (slotIndex, note) => {
+          const decision = requestAccess('room_darkroom_print', '/room');
+          if (decision.outcome !== 'allow') return false;
+          return updatePrintNote(slotIndex, note);
+        }}
+        onComplete={(slotIndex, replaced) =>
+          showToast(replaced ? '挂好了，原回忆未删' : '挂好了', slotIndex)
+        }
       />
 
       <Modal
@@ -588,6 +647,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0C0907',
   },
+  curtainVeil: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(16, 8, 5, 0.62)',
+  },
   // Explicit 100% sizing: absoluteFill Image renders at intrinsic
   // asset size on Web instead of filling the screen.
   panoramaLayer: {
@@ -664,15 +731,25 @@ const styles = StyleSheet.create({
     gap: 6,
     flexShrink: 1,
   },
-  hudIconBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  chatCapsule: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  mamaiCapsule: {
+    borderColor: 'rgba(255, 173, 193, 0.45)',
+  },
+  capsuleAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+  },
+  capsuleAvatarFallback: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(24, 17, 12, 0.84)',
-    borderWidth: 1,
-    borderColor: 'rgba(243, 211, 156, 0.24)',
+    backgroundColor: 'rgba(243, 211, 156, 0.18)',
+  },
+  capsuleName: {
+    maxWidth: 56,
   },
   demoBanner: {
     zIndex: ROOM_LAYERS.banner,

@@ -113,6 +113,22 @@ export function decodeBase64ChunkInto(
   return outPos;
 }
 
+/**
+ * URL the scene should pull a registered darkroom asset by. On web the
+ * bundled asset URL is fetched directly; natively the host pull reader
+ * routes by registered file name, so ask for it explicitly (Metro may
+ * hash the on-device asset name, which would fall back to the room GLB).
+ */
+export function darkroomAssetGlbUrl(
+  fileName: string,
+  bundledUrl: string,
+  pageLocationHref: string,
+): string {
+  const fullUrl = new URL(bundledUrl, pageLocationHref).href;
+  if (fullUrl.startsWith('http://') || fullUrl.startsWith('https://')) return bundledUrl;
+  return `asset:///www.bundle/${fileName}`;
+}
+
 export interface LoadRoomGlbBufferParams {
   resolvedUrl: string;
   pageHref: string;

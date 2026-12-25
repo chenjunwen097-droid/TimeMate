@@ -11,8 +11,8 @@ import {
  * Reset rules (the table the red tests pin down):
  * - close: EVERYTHING resets; reopening starts from a blank draft and
  *   any in-flight commit generation is invalidated.
- * - switchTab: selection, photo, note, dims, held-to-light, errors reset.
- * - selectMemory/selectUpload: held-to-light and errors reset; note is
+ * - switchTab: selection, photo, note, dims, errors reset.
+ * - selectMemory/selectUpload: errors reset; note is
  *   replaced by the new source's suggestion (never carried across).
  */
 export interface DarkroomSession {
@@ -24,7 +24,6 @@ export interface DarkroomSession {
   errorHint: string | null;
   statusMessage: string | null;
   developing: boolean;
-  heldToLight: boolean;
   commitGeneration: number;
 }
 
@@ -38,7 +37,6 @@ export function createDarkroomSession(): DarkroomSession {
     errorHint: null,
     statusMessage: null,
     developing: false,
-    heldToLight: false,
     commitGeneration: 0,
   };
 }
@@ -58,8 +56,7 @@ export type DarkroomSessionEvent =
   | { type: 'setNote'; note: string }
   | { type: 'setError'; message: string | null }
   | { type: 'setStatus'; message: string | null }
-  | { type: 'setHeldToLight'; held: boolean }
-  | { type: 'beginCommit' }
+  | { type: 'beginCommit'; message?: string }
   | { type: 'endCommit'; generation: number };
 
 export function reduceDarkroomSession(
@@ -88,7 +85,6 @@ export function reduceDarkroomSession(
         note: '',
         errorHint: null,
         statusMessage: null,
-        heldToLight: false,
       };
     case 'selectMemory':
       return {
@@ -103,7 +99,6 @@ export function reduceDarkroomSession(
         note: event.suggestedNote.slice(0, POLAROID_NOTE_MAX_CHARS),
         errorHint: null,
         statusMessage: null,
-        heldToLight: false,
       };
     case 'setNote':
       return { ...state, note: event.note.slice(0, POLAROID_NOTE_MAX_CHARS) };
@@ -111,14 +106,13 @@ export function reduceDarkroomSession(
       return { ...state, errorHint: event.message };
     case 'setStatus':
       return { ...state, statusMessage: event.message };
-    case 'setHeldToLight':
-      return { ...state, heldToLight: event.held };
     case 'beginCommit':
       return {
         ...state,
         developing: true,
         errorHint: null,
-        statusMessage: '暗房安全灯显影中…',
+        // Caller passes copy matching mode/safelight; default stays neutral.
+        statusMessage: event.message ?? '正在冲印上墙…',
         commitGeneration: state.commitGeneration + 1,
       };
     case 'endCommit':
@@ -134,6 +128,15 @@ export interface DarkroomMemoryChoice {
   body: string;
   photoUrl: string;
   alreadyOnWall: boolean;
+  /** e.g. "TA的状态卡 · 12月24日" for the thumbnail row. */
+  subtitle: string;
+}
+
+function darkroomChoiceSubtitle(title?: string, createdAt?: string): string {
+  const owner = title?.replace(/片$/, '') || '共同回忆';
+  const parsed = createdAt ? new Date(createdAt) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return owner;
+  return `${owner} · ${parsed.getMonth() + 1}月${parsed.getDate()}日`;
 }
 
 /**
@@ -146,6 +149,8 @@ export function darkroomMemoryChoices(
     sourceId: string;
     body: string;
     photoUrl: string | null;
+    title?: string;
+    createdAt?: string;
   }[],
   prints: readonly RoomPrintDto[],
 ): DarkroomMemoryChoice[] {
@@ -164,6 +169,7 @@ export function darkroomMemoryChoices(
       body: item.body,
       photoUrl: item.photoUrl,
       alreadyOnWall: onWall.has(sourceId),
+      subtitle: darkroomChoiceSubtitle(item.title, item.createdAt),
     });
   }
   return choices;

@@ -1,0 +1,34 @@
+# Darkroom camera — rangefinder, true scale (W 0.140 m), no strap.
+# Axes: X width, Y depth (lens faces +Y), Z up. Base sits at z=0.
+# Rebuilt for issue #23 (old LIB04 camera was ~0.21 m wide with a folded-paper strap).
+
+body = box(0.140, 0.036, 0.068, z0=0.004) | bevel(vertical, 0.006, segs=3) | mat("camera_leatherette", color=(0.07, 0.07, 0.08), metallic=0.0, roughness=0.85)
+bottom_plate = box(0.138, 0.035, 0.005, z0=0) | bevel(vertical, 0.005, segs=2) | mat("camera_chrome", color=(0.72, 0.74, 0.76), metallic=0.95, roughness=0.28)
+top_plate = box(0.138, 0.035, 0.009, z0=0.070) | bevel(vertical, 0.005, segs=2) | mat("camera_chrome", color=(0.72, 0.74, 0.76), metallic=0.95, roughness=0.28)
+front_panel = box(0.128, 0.004, 0.050, at=(0, 0.0185, 0.038)) | bevel(vertical, 0.004, segs=2) | mat("camera_leatherette", color=(0.07, 0.07, 0.08), metallic=0.0, roughness=0.85)
+
+# Lens stack (axis Y, front +Y), centre x=-0.008, z=0.045
+lens_mount = cyl(0.0235, 0.006, segs=48, axis=y, at=(-0.008, 0.021, 0.040)) | mat("camera_chrome", color=(0.72, 0.74, 0.76), metallic=0.95, roughness=0.28)
+lens_barrel = cyl(0.0215, 0.016, segs=48, axis=y, at=(-0.008, 0.030, 0.040)) | mat("camera_black_metal", color=(0.10, 0.10, 0.11), metallic=0.85, roughness=0.38)
+lens_focus_ring = cyl(0.0225, 0.007, segs=48, axis=y, at=(-0.008, 0.036, 0.040)) | mat("camera_rubber", color=(0.05, 0.05, 0.05), metallic=0.0, roughness=0.95)
+lens_front_ring = cyl(0.0195, 0.005, segs=48, axis=y, at=(-0.008, 0.041, 0.040)) | mat("camera_black_metal", color=(0.10, 0.10, 0.11), metallic=0.85, roughness=0.38)
+lens_inner = cyl(0.0165, 0.003, segs=40, axis=y, at=(-0.008, 0.0425, 0.040)) | mat("lens_aperture_dark", color=(0.015, 0.02, 0.035), metallic=0.2, roughness=0.15)
+lens_glass = cyl(0.0155, 0.0022, segs=40, axis=y, at=(-0.008, 0.0442, 0.040)) | mat("lens_glass", color=(0.35, 0.55, 0.75), metallic=0.0, roughness=0.03, transmission=0.85, ior=1.52)
+
+# Viewfinder / rangefinder windows on the front, upper band
+vf_window = box(0.026, 0.003, 0.011, at=(0.048, 0.0212, 0.062)) | mat("window_glass", color=(0.10, 0.16, 0.22), metallic=0.1, roughness=0.05, transmission=0.6, ior=1.5)
+rf_window = box(0.016, 0.003, 0.011, at=(-0.052, 0.0212, 0.062)) | mat("window_glass", color=(0.10, 0.16, 0.22), metallic=0.1, roughness=0.05, transmission=0.6, ior=1.5)
+frameline_window = box(0.012, 0.003, 0.011, at=(0.020, 0.0212, 0.062)) | mat("window_frosted", color=(0.85, 0.87, 0.85), metallic=0.0, roughness=0.55)
+
+# Top controls: shutter dial (knurled gear), shutter button, advance lever, rewind knob, hot shoe
+shutter_dial = gear(24, module=0.00075, h=0.005, bore=0.0025) | move(0.052, 0, 0.079) | mat("camera_chrome", color=(0.72, 0.74, 0.76), metallic=0.95, roughness=0.28)
+shutter_button = cyl(0.0035, 0.004, segs=24, at=(0.052, 0, 0.084)) | mat("camera_black_metal", color=(0.10, 0.10, 0.11), metallic=0.85, roughness=0.38)
+advance_lever = box(0.034, 0.007, 0.0025, at=(0.056, -0.009, 0.0805), rot=(0, 0, -18)) | mat("camera_black_metal", color=(0.10, 0.10, 0.11), metallic=0.85, roughness=0.38)
+rewind_knob = cyl(0.0085, 0.007, segs=32, at=(-0.056, 0, 0.0825)) | mat("camera_chrome", color=(0.72, 0.74, 0.76), metallic=0.95, roughness=0.28)
+hot_shoe = box(0.019, 0.019, 0.0018, at=(0.002, -0.002, 0.0798)) | mat("camera_chrome", color=(0.72, 0.74, 0.76), metallic=0.95, roughness=0.28)
+frame_counter = cyl(0.006, 0.002, segs=24, at=(0.034, 0, 0.0795)) | mat("camera_black_metal", color=(0.10, 0.10, 0.11), metallic=0.85, roughness=0.38)
+
+# Self-timer lever + strap lugs (no strap, per Williams 2026-12-24)
+self_timer = box(0.004, 0.003, 0.020, at=(0.030, 0.0215, 0.034), rot=(12, 0, 0)) | mat("camera_chrome", color=(0.72, 0.74, 0.76), metallic=0.95, roughness=0.28)
+lug_left = torus(0.004, 0.0012, segs=20, rings=8) | rot(0, 90, 0) | move(-0.071, 0.004, 0.058) | mat("camera_chrome", color=(0.72, 0.74, 0.76), metallic=0.95, roughness=0.28)
+lug_right = torus(0.004, 0.0012, segs=20, rings=8) | rot(0, 90, 0) | move(0.071, 0.004, 0.058) | mat("camera_chrome", color=(0.72, 0.74, 0.76), metallic=0.95, roughness=0.28)

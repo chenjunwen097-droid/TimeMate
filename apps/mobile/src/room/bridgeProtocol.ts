@@ -65,6 +65,12 @@ export interface RoomNodeAction {
   slotIndex?: number;
   stationId?: RoomStationHint;
   label: string;
+  /**
+   * Darkroom entry intent: tapping the countertop camera opens the
+   * darkroom straight at the take-a-photo source (#24 T3). Other
+   * countertop taps open the darkroom with no intent.
+   */
+  darkroomIntent?: 'camera';
 }
 
 export interface BinaryReadHandle {
@@ -206,7 +212,9 @@ const TM_HIT_PROXY_ACTIONS: Readonly<
   TM_Hit_02: { action: 'warm_lamp', stationId: 'desk', label: '书桌暖灯 · 触碰传暖' },
   TM_Hit_03: { action: 'cycle_atmosphere', stationId: 'desk', label: '窗户与唱片机 · 昼夜氛围切换' },
   TM_Hit_04: { action: 'open_mamai', stationId: 'bookshelf', label: '麦麦摆件 · 聊聊心事' },
-  TM_Hit_05: { action: 'open_darkroom', stationId: 'desk', label: '胶片暗盒 · 暗房冲印' },
+  // Desk film canister: darkroom entry removed (#24 T3, darkroom lives
+  // at the photo wall); the prop stays and just walks you to the desk.
+  TM_Hit_05: { action: 'focus_station', stationId: 'desk', label: '书桌' },
   TM_Hit_06: { action: 'focus_station', stationId: 'desk', label: '书桌' },
   TM_Hit_07: { action: 'focus_station', stationId: 'sofa', label: '布艺沙发' },
   TM_Hit_08: { action: 'focus_station', stationId: 'bed', label: '休憩床铺' },
@@ -217,6 +225,7 @@ const PREFIX_ACTIONS: ReadonlyArray<{
   action: RoomActionKind;
   stationId: RoomStationHint;
   label: string;
+  darkroomIntent?: 'camera';
 }> = [
   {
     prefixes: ['Hero_GooseneckLamp', 'Hero_AI02_GooseneckLamp', 'Lamp_GlowingBulbCore'],
@@ -225,10 +234,12 @@ const PREFIX_ACTIONS: ReadonlyArray<{
     label: '书桌暖灯 · 触碰传暖',
   },
   {
+    // Desk film canister prop stays; its darkroom entry is removed
+    // (#24 T3). Tapping it only walks to the desk, like the diary.
     prefixes: ['Hero_FilmCanister', 'Hero_AI05_FilmCanister'],
-    action: 'open_darkroom',
+    action: 'focus_station',
     stationId: 'desk',
-    label: '胶片暗盒 · 暗房冲印',
+    label: '书桌',
   },
   {
     prefixes: ['Hero_MaMai', 'Hero_AI04_MaMai'],
@@ -257,10 +268,20 @@ const PREFIX_ACTIONS: ReadonlyArray<{
     label: '玄关房门 · 离开房间',
   },
   {
+    // Precise camera rule first: the countertop camera (current GLB
+    // LIB04_VintageCamera, fine asset Darkroom_Camera_*) opens the
+    // darkroom at the take-a-photo source.
+    prefixes: ['Darkroom_Camera_', 'LIB04_VintageCamera'],
+    action: 'open_darkroom',
+    stationId: 'photowall',
+    label: '相机 · 现拍一张',
+    darkroomIntent: 'camera',
+  },
+  {
     prefixes: ['Darkroom_', 'LIB04_', 'Deco_TwineGarlands'],
     action: 'open_darkroom',
     stationId: 'photowall',
-    label: '暗房台 · 胶片冲印',
+    label: '暗房台 · 暗房冲印',
   },
   {
     prefixes: ['Hero_AI01_SleepingCat', 'LIB01_', 'LIB03_'],
@@ -322,6 +343,7 @@ export function resolveRoomNodeAction(nodeNamesChain: readonly string[]): RoomNo
           nodeName: rawName,
           action: rule.action,
           ...(rule.stationId ? { stationId: rule.stationId } : {}),
+          ...(rule.darkroomIntent ? { darkroomIntent: rule.darkroomIntent } : {}),
           label: rule.label,
         };
       }
