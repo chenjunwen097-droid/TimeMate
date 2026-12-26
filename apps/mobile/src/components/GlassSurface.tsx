@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
-import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useContext, type ReactNode } from 'react';
+import { Image, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useThemeMode, type ThemeMode } from '../theme';
 import { getSurfaceStyleContract, type SurfaceLevel } from './surfaceStyles';
+import { SurfaceBlurContext } from './SurfaceBlurContext';
 
 export interface GlassSurfaceProps {
   level?: SurfaceLevel;
@@ -29,14 +31,30 @@ export function GlassSurface({
   children,
 }: GlassSurfaceProps) {
   const mode = useThemeMode(modeOverride);
+  const blurTarget = useContext(SurfaceBlurContext);
+  const androidFallback =
+    mode === 'light' &&
+    Platform.OS === 'android' &&
+    (!blurTarget || Number(Platform.Version) < 31);
   const contract = getSurfaceStyleContract(level, mode, {
     borderRadius,
     hasExplicitHeight,
     opaque,
+    blurFallback: androidFallback,
   });
 
   const innerBody = (
     <View style={[contract.contentStyle, contentStyle]}>
+      {contract.blurIntensity > 0 && !opaque && (Platform.OS !== 'android' || blurTarget) ? (
+        <BlurView
+          intensity={contract.blurIntensity}
+          tint="light"
+          blurTarget={Platform.OS === 'android' ? blurTarget ?? undefined : undefined}
+          blurMethod={Platform.OS === 'android' ? 'dimezisBlurViewSdk31Plus' : undefined}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
       {contract.backgroundGradient ? (
         <LinearGradient
           colors={contract.backgroundGradient}

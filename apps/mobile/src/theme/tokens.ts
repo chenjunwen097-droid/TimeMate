@@ -75,6 +75,23 @@ export const BREATHING_CLOCK = {
   gamma: 2.2,
 } as const;
 
+/** Pearl Glow colors for semantic UI and low-blur solid fallbacks. */
+export const PEARL_GLOW_TOKENS = {
+  textMuted: '#786355',
+  border: '#E7D7C9',
+  blurFallback: '#FFFAF4',
+  blushFallback: '#FCECE7',
+  emotionBlueFallback: '#E3EFF8',
+  mood: {
+    happy: { bg: '#FBE4AC', fg: '#805117' },
+    miss: { bg: '#F2D8D1', fg: '#8A4D45' },
+    calm: { bg: '#E3EEE3', fg: '#496D54' },
+    sad: { bg: '#D8EAF8', fg: '#3F6484' },
+    worry: { bg: '#F5E4BB', fg: '#845219' },
+    tired: { bg: '#E8E5E1', fg: '#645B53' },
+  },
+} as const;
+
 export const THEME_TOKENS = {
   dark: {
     bgGradient: ['#14100D', '#1B140F', '#231811'] as const,
@@ -110,43 +127,37 @@ export const THEME_TOKENS = {
     dangerBorder: 'rgba(242,139,130,0.55)',
   },
   light: {
-    bgGradient: ['#FFFAF5', '#FDF0E8', '#F8E3DA'] as const,
-    orbs: ['#FAE3D6', '#FDECE3', '#F6DAD0'] as const,
-    textPrimary: '#260F00',
-    textAccent: '#B8742A',
-    textSecondary: '#6E5E4E',
-    ctaGradient: ['#F9D4A7', '#F7C894', '#F1B46F'] as const,
-    surfaceL1Bg: 'rgba(255,250,245,0.78)',
-    // AUDIT-16 (#76): light surface layers must not re-form the rectangular
-    // frame band — inner layer near-opaque so the border gradient cannot
-    // show through, border stops bounded so the top-left is not a white
-    // slab while the bottom-right frame still reads, corner glow faint.
-    surfaceL2GlowAlpha: 0.14,
-    surfaceL3GlowAlpha: 0.22,
-    l1Border: 'rgba(184,116,42,0.22)',
-    l2Bg: 'rgba(255,252,248,0.95)',
-    l2BorderGradient: ['rgba(255,255,255,0.55)', 'rgba(241,180,111,0.32)', 'rgba(241,180,111,0.20)'] as const,
-    l3Gradient: ['rgba(255,250,245,0.96)', 'rgba(253,239,227,0.94)', 'rgba(249,226,210,0.92)'] as const,
-    l3BorderGradient: ['rgba(255,255,255,0.60)', 'rgba(241,180,111,0.36)', 'rgba(241,180,111,0.22)'] as const,
-    overlayOpaqueBg: '#FFFAF5',
-    tabBarActiveBg: 'rgba(241,180,111,0.26)',
-    ctaBloomColor: 'rgba(241,180,111,0.45)',
-    shadowColor: '#8A5E34',
-    glowWarmColor: '#F7C894',
-    bgVignette: ['rgba(255,255,255,0)', 'rgba(242,196,178,0.09)'] as const,
-    orbOpacity: [0.26, 0.18, 0.28] as const,
-    // AUDIT-16 (#76): no straight white rim strip / bottom shade band on
-    // cream interiors (old GlassSurface had neither layer in light mode).
-    cardRimHighlight: 'rgba(255,255,255,0.12)',
-    cardInnerShade: ['rgba(241,180,111,0)', 'rgba(241,180,111,0.04)'] as const,
+    bgGradient: ['#FCF5F0', '#FFFCF6', '#F7E1DA'] as const,
+    orbs: ['rgba(254,248,223,0.70)', 'rgba(242,216,209,0.42)', 'rgba(242,216,209,0)'] as const,
+    textPrimary: '#342219',
+    textAccent: '#99510B',
+    textSecondary: '#725B4D',
+    ctaGradient: ['#FFE8B1', '#F8CA75', '#FFC968'] as const,
+    surfaceL1Bg: 'rgba(255,252,246,0.92)',
+    surfaceL2GlowAlpha: 0,
+    surfaceL3GlowAlpha: 0,
+    l1Border: 'rgba(231,215,201,0.55)',
+    l2Bg: 'rgba(255,252,246,0.66)',
+    l2BorderGradient: ['rgba(255,255,255,0.85)', 'rgba(255,255,255,0.55)', 'rgba(231,215,201,0.42)'] as const,
+    l3Gradient: ['rgba(255,252,246,0.82)', 'rgba(255,252,246,0.76)', 'rgba(242,216,209,0.20)'] as const,
+    l3BorderGradient: ['rgba(255,255,255,0.85)', 'rgba(255,255,255,0.55)', 'rgba(231,215,201,0.42)'] as const,
+    overlayOpaqueBg: '#FFFCF6',
+    tabBarActiveBg: 'rgba(248,202,117,0.28)',
+    ctaBloomColor: 'rgba(210,154,69,0.18)',
+    shadowColor: '#A77A63',
+    glowWarmColor: '#FEF8DF',
+    bgVignette: ['rgba(255,255,255,0)', 'rgba(255,255,255,0)'] as const,
+    orbOpacity: [1, 1, 0] as const,
+    cardRimHighlight: 'rgba(255,255,255,0.85)',
+    cardInnerShade: ['rgba(255,255,255,0)', 'rgba(255,255,255,0.60)'] as const,
     cardAmbientGlowAlpha: 0,
-    ctaHighlight: 'rgba(255,255,255,0.72)',
-    tabBarActiveGradient: ['rgba(249,212,167,0.72)', 'rgba(241,180,111,0.34)'] as const,
-    mamaiBtnBg: '#FBE6DA',
-    ctaText: '#260F00',
-    danger: '#B3261E',
-    dangerBg: '#FBE9E7',
-    dangerBorder: 'rgba(179,38,30,0.45)',
+    ctaHighlight: 'rgba(255,255,255,0.85)',
+    tabBarActiveGradient: ['rgba(255,232,177,0.88)', 'rgba(248,202,117,0.62)'] as const,
+    mamaiBtnBg: '#FBE3C8',
+    ctaText: '#342219',
+    danger: '#9C4D43',
+    dangerBg: '#FCEAE6',
+    dangerBorder: 'rgba(156,77,67,0.36)',
   },
 } as const;
 

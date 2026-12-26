@@ -9,7 +9,7 @@ import {
   shouldTriggerQuoteReply,
   type ChatMessage,
 } from '../../state/partnerChat';
-import { useThemeTokens } from '../../theme';
+import { useThemeMode, useThemeTokens } from '../../theme';
 import { Folder, Mail, Play } from 'lucide-react-native';
 import { PrimaryButton, SecondaryButton } from '../Buttons';
 import { MessageVoice } from '../MessageVoice';
@@ -56,7 +56,8 @@ export function MessageBubble({
   onPressInvite,
   onRequestTranscript,
 }: MessageBubbleProps) {
-  const tokens = useThemeTokens();
+  const mode = useThemeMode();
+  const tokens = useThemeTokens(mode);
   const now = nowMs ?? Date.now();
   const masked = maskMessageForViewer(message, viewerId, now);
   const isOwn = message.senderId === viewerId;
@@ -94,7 +95,13 @@ export function MessageBubble({
     );
   }
 
-  const bubbleBg = isOwn ? tokens.tabBarActiveBg : tokens.surfaceL1Bg;
+  const bubbleBg = isOwn
+    ? mode === 'light'
+      ? '#FCECE7'
+      : tokens.tabBarActiveBg
+    : mode === 'light'
+      ? '#FFFCF6'
+      : tokens.surfaceL1Bg;
   const alignStyle = isOwn ? styles.rowOwn : styles.rowPartner;
 
   const renderBody = () => {
@@ -308,7 +315,7 @@ export function MessageBubble({
             } | null;
           }}
           collapsable={false}
-          style={styles.bubbleMeasure}
+          style={[styles.bubbleMeasure, mode === 'light' && styles.lightBubbleMeasure]}
         >
           <Pressable
             accessibilityLabel="消息，长按查看操作，左滑引用回复"
@@ -375,19 +382,22 @@ const styles = StyleSheet.create({
   bubbleMeasure: {
     maxWidth: '82%',
   },
+  lightBubbleMeasure: {
+    maxWidth: '78%',
+  },
   bubble: {
     borderWidth: 1,
-    borderRadius: 18,
-    paddingHorizontal: 14,
+    borderRadius: 16,
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    gap: 6,
+    gap: 8,
   },
   bubbleBare: {
     borderWidth: 0,
     paddingHorizontal: 4,
     paddingVertical: 2,
   },
-  bodyText: { fontSize: 15, lineHeight: 22 },
+  bodyText: { fontSize: 15, lineHeight: 24 },
   stickerGlyph: { fontSize: 56, lineHeight: 64 },
   metaText: { fontSize: 11 },
   quoteBlock: {

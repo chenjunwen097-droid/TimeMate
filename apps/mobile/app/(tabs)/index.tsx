@@ -36,6 +36,7 @@ import {
   useAuth,
   useCapsules,
   useCouple,
+  useDevice,
   useDoll,
   useGuardReview,
   usePartnerChat,
@@ -325,7 +326,16 @@ export default function HomeScreen() {
 
   const { user, tier, requestAccess } = useAuth();
   const { couple } = useCouple();
+  const { binding, connectionStatus, deviceStatus } = useDevice();
   const { myState, partnerState, partnerStateKnown, partnerDndEnabled, dndEnabled, refreshDollLight } = useDoll();
+  const deviceLinkLabel =
+    binding && deviceStatus === 'online' && connectionStatus === 'connected'
+      ? '已连接'
+      : connectionStatus === 'connecting' || connectionStatus === 'reconnecting'
+        ? '连接中'
+        : binding
+          ? '未连接'
+          : '未绑定';
   const partnerLamp = resolvePartnerLamp(tier, partnerState, partnerStateKnown, partnerDndEnabled);
   const myLampLabel = `你 · ${DOLL_LIGHT_META[dndEnabled ? 'dnd' : myState].label}`;
   const { myCard, partnerCard, removeMyCard, refreshStatusCards } = useStatusCards();
@@ -486,7 +496,7 @@ export default function HomeScreen() {
               </Text>
             </View>
             <PrimaryButton
-              compact
+              height={48}
               label="写下此刻心情"
               accessibilityLabel="写下此刻心情"
               trailingIcon={ChevronRight}
@@ -774,7 +784,7 @@ export default function HomeScreen() {
                           { color: mode === 'dark' ? '#E5C7A3' : tokens.textAccent },
                         ]}
                       >
-                        联动
+                        {deviceLinkLabel}
                       </Text>
                     </View>
                   </View>
@@ -1037,7 +1047,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   scroll: {
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingBottom: 108,
   },
   headerRow: {
@@ -1050,8 +1060,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  brandTitle: { fontSize: 18, fontWeight: '700' },
-  brandSub: { fontSize: 11 },
+  brandTitle: { fontSize: 26, lineHeight: 32, fontWeight: '700' },
+  brandSub: { fontSize: 13, lineHeight: 20 },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1124,24 +1134,17 @@ const styles = StyleSheet.create({
   heroCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 18,
-    gap: 10,
+    paddingHorizontal: 20,
+    gap: 12,
   },
-  heroLeft: { flex: 1, gap: 14 },
-  heroTextWrap: { gap: 8 },
-  heroTitle: { fontSize: 15, fontWeight: '600', lineHeight: 22 },
-  heroSub: { fontSize: 12, fontWeight: '400', lineHeight: 17 },
-  heroCtaWrap: {
-    alignSelf: 'flex-start',
-    borderRadius: 20,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 1,
-    shadowRadius: 12,
-    elevation: 4,
-  },
+  heroLeft: { flex: 1, gap: 12 },
+  heroTextWrap: { gap: 6 },
+  heroTitle: { fontSize: 18, fontWeight: '700', lineHeight: 25 },
+  heroSub: { fontSize: 12, fontWeight: '400', lineHeight: 18 },
+  heroCtaWrap: { alignSelf: 'flex-start' },
   heroArtWrap: { alignItems: 'center', justifyContent: 'center' },
   heroHalo: { position: 'absolute', width: 210, height: 210 },
-  heroArt: { width: 128, height: 96 },
+  heroArt: { width: 110, height: 82 },
   artifactWrap: { alignItems: 'center', justifyContent: 'center' },
   artifactHalo: { position: 'absolute' },
   artifactBackdrop: {
@@ -1159,8 +1162,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 2,
   },
-  sectionTitle: { fontSize: 17, fontWeight: '700' },
-  sectionMeta: { fontSize: 12 },
+  sectionTitle: { fontSize: 18, lineHeight: 26, fontWeight: '700' },
+  sectionMeta: { fontSize: 12, lineHeight: 18 },
   sectionMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   // 空/单/双三态同一固定高: 发没发卡下方模块都不跳。
   emptyStatusCard: {
@@ -1172,8 +1175,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   emptyTextWrap: { flex: 1, gap: 3 },
-  emptyTitle: { fontSize: 14, fontWeight: '600' },
-  emptySub: { fontSize: 12, lineHeight: 17 },
+  emptyTitle: { fontSize: 16, lineHeight: 24, fontWeight: '600' },
+  emptySub: { fontSize: 13, lineHeight: 20 },
   singleStatusCard: {
     height: HOME_STATUS_CARD_HEIGHT,
     flexDirection: 'row',
@@ -1189,7 +1192,7 @@ const styles = StyleSheet.create({
   statusAvatarFallback: { alignItems: 'center', justifyContent: 'center' },
   statusAvatarLetter: { fontWeight: '700', color: '#704746' },
   statusOwnerText: { flex: 1, gap: 1 },
-  statusOwnerName: { fontSize: 12, fontWeight: '700' },
+  statusOwnerName: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
   statusMoodPill: {
     alignSelf: 'flex-start',
     borderRadius: 999,
@@ -1199,7 +1202,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
-  statusMoodText: { fontSize: 10, fontWeight: '700' },
+  statusMoodText: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
   statusHeartWrap: {
     width: 24,
     alignItems: 'center',
@@ -1216,8 +1219,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  statusRemaining: { fontSize: 11 },
-  statusNote: { fontSize: 12, lineHeight: 16 },
+  statusRemaining: { fontSize: 12, lineHeight: 18 },
+  statusNote: { fontSize: 13, lineHeight: 20 },
   pairRow: {
     flexDirection: 'row',
     gap: 14,
@@ -1253,7 +1256,7 @@ const styles = StyleSheet.create({
   noticeAvatar: { width: 36, height: 36 },
   noticeBody: { flex: 1, gap: 3 },
   noticeTopRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  noticeLabel: { fontSize: 11, fontWeight: '700' },
+  noticeLabel: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
   noticeText: { fontSize: 13, lineHeight: 18 },
   quickCardCompact: {
     flexDirection: 'row',
@@ -1295,7 +1298,7 @@ const styles = StyleSheet.create({
     width: HOME_ARTIFACT.iconSize,
   },
   artifactIcon: { width: HOME_ARTIFACT.iconSize, height: HOME_ARTIFACT.iconSize },
-  quickTitle: { fontSize: 15, fontWeight: '700' },
+  quickTitle: { fontSize: 16, lineHeight: 24, fontWeight: '700' },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(10,6,3,0.65)',

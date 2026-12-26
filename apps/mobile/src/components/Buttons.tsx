@@ -1,4 +1,5 @@
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -11,6 +12,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft, type LucideIcon } from 'lucide-react-native';
 import { useThemeMode, useThemeTokens, type ThemeMode } from '../theme';
 import { getButtonStyleContract, type ButtonVariant } from './buttonStyles';
+
+const NATIVE_DECORATIVE_ACCESSIBILITY = Platform.OS === 'web'
+  ? {}
+  : {
+      accessibilityElementsHidden: true,
+      importantForAccessibility: 'no-hide-descendants' as const,
+    };
 
 export interface AppButtonProps {
   label: string;
@@ -97,8 +105,7 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
                   color={contract.iconColor}
                   strokeWidth={2}
                   pointerEvents="none"
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
+                  {...NATIVE_DECORATIVE_ACCESSIBILITY}
                 />
               ) : null}
               <Text
@@ -116,8 +123,7 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
                   color={contract.iconColor}
                   strokeWidth={2}
                   pointerEvents="none"
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
+                  {...NATIVE_DECORATIVE_ACCESSIBILITY}
                 />
               ) : null}
             </View>
@@ -255,8 +261,7 @@ export function IconButton({
         color={tokens.textPrimary}
         strokeWidth={2}
         pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
+        {...NATIVE_DECORATIVE_ACCESSIBILITY}
       />
     </Pressable>
   );

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
+  Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -35,6 +37,8 @@ const CATEGORIES: PreferenceCategory[] = [
   'emotional_trigger',
   'soothing_style',
 ];
+
+const ARCHIVE_DIARY_PEN_ART = require('../assets/light/pearl-glow/archive-diary-pen.png');
 
 /**
  * `/relationship-profile` — 相处档案 (`spec.md` §2.3.4, ADR-0005).
@@ -335,9 +339,21 @@ export default function RelationshipProfileScreen() {
         <View style={styles.list}>
           {filtered.length === 0 ? (
             <GlassSurface level="L1" contentStyle={styles.emptyCard}>
-              <Text style={[styles.emptyText, { color: tokens.textSecondary }]}>
-                这个分类下还没有记录，点右上角「+ 新增」写下你的小习惯吧。
+              <Image
+                source={ARCHIVE_DIARY_PEN_ART}
+                style={styles.emptyArt}
+                resizeMode="contain"
+            accessible={false}
+            {...(Platform.OS === 'ios' ? { accessibilityElementsHidden: true } : {})}
+            {...(Platform.OS === 'android' ? { importantForAccessibility: 'no' as const } : {})}
+              />
+              <Text style={[styles.emptyTitle, { color: tokens.textPrimary }]}>
+                从一个小习惯开始
               </Text>
+              <Text style={[styles.emptyText, { color: tokens.textSecondary }]}>
+                记录你喜欢如何被倾听、安慰，或什么时候想独处。
+              </Text>
+              <PrimaryButton label="写下第一条偏好" onPress={openNewEditor} />
             </GlassSurface>
           ) : (
             filtered.map((item) => (
@@ -389,8 +405,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  heading: { fontSize: 24, fontWeight: '700' },
-  subheading: { fontSize: 13, marginTop: -6 },
+  heading: { fontSize: 28, lineHeight: 36, fontWeight: '700' },
+  subheading: { fontSize: 13, lineHeight: 20, marginTop: -4 },
   evalCard: { padding: 18, gap: 10 },
   evalHeader: {
     flexDirection: 'row',
@@ -452,8 +468,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   list: { gap: 10 },
-  emptyCard: { padding: 18 },
-  emptyText: { fontSize: 13, textAlign: 'center' },
+  emptyCard: { padding: 18, alignItems: 'center', gap: 10 },
+  emptyArt: { width: 108, height: 108, alignSelf: 'center' },
+  emptyTitle: { fontSize: 18, lineHeight: 26, fontWeight: '700', textAlign: 'center' },
+  emptyText: { fontSize: 13, lineHeight: 20, textAlign: 'center' },
   prefCard: { padding: 16, gap: 8 },
   prefTop: {
     flexDirection: 'row',

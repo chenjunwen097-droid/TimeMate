@@ -1,4 +1,4 @@
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { ArrowRight, Image as ImageIcon } from 'lucide-react-native';
@@ -6,6 +6,8 @@ import { GlassSurface, Screen } from '../../src/components';
 import { useCommonMemories } from '../../src/providers';
 import { ROOM_OVERVIEW_COVER } from '../../src/room/roomAssets';
 import { useThemeMode, useThemeTokens, type ThemeMode } from '../../src/theme';
+
+const MEMORY_CARDS_ART = require('../../assets/light/pearl-glow/memory-cards.png');
 
 function formatMemoryShortTime(iso?: string | null): string {
   if (!iso) return '';
@@ -99,7 +101,12 @@ export default function ExploreScreen() {
                 resizeMode="cover"
               />
               <LinearGradient
-                colors={['transparent', mode === 'dark' ? '#1D140C' : '#F8E1D1']}
+                colors={
+                  mode === 'dark'
+                    ? ['transparent', '#1D140C']
+                    : ['rgba(255,252,246,0)', 'rgba(255,252,246,0.72)', '#FFFCF6']
+                }
+                locations={mode === 'dark' ? undefined : [0, 0.7, 1]}
                 start={{ x: 0, y: 0.45 }}
                 end={{ x: 0, y: 1 }}
                 style={styles.roomFade}
@@ -144,7 +151,18 @@ export default function ExploreScreen() {
                   共 {stats.total} 条珍藏
                 </Text>
               </View>
-              <MemoriesDeckArt mode={mode} />
+              {isDark ? (
+                <MemoriesDeckArt mode={mode} />
+              ) : (
+                <Image
+                  source={MEMORY_CARDS_ART}
+                  style={styles.memoryCardsArt}
+                  resizeMode="contain"
+                  accessible={false}
+                  {...(Platform.OS === 'ios' ? { accessibilityElementsHidden: true } : {})}
+                  {...(Platform.OS === 'android' ? { importantForAccessibility: 'no' as const } : {})}
+                />
+              )}
             </View>
 
             <View style={styles.memoriesHeadingBlock}>
@@ -222,19 +240,19 @@ export default function ExploreScreen() {
 
 const styles = StyleSheet.create({
   scroll: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
+    paddingHorizontal: 16,
+    paddingTop: 20,
     paddingBottom: 92,
-    gap: 14,
+    gap: 16,
   },
-  heading: { fontSize: 26, fontWeight: '700' },
-  subheading: { fontSize: 13, marginTop: -8 },
+  heading: { fontSize: 28, lineHeight: 36, fontWeight: '700' },
+  subheading: { fontSize: 13, lineHeight: 20 },
   roomCard: { overflow: 'hidden' },
   // Explicit 100% sizing: absoluteFill Image renders at intrinsic
   // asset size on Web, showing only a dark corner slice.
   roomCover: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' },
   roomCoverWrap: {
-    height: 184,
+    height: 190,
     overflow: 'hidden',
   },
   roomFade: {
@@ -263,14 +281,14 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     gap: 6,
   },
-  roomTitle: { fontSize: 20, fontWeight: '700' },
-  roomSub: { fontSize: 13, lineHeight: 19 },
-  memoriesCard: { padding: 20, gap: 14 },
+  roomTitle: { fontSize: 18, lineHeight: 25, fontWeight: '700' },
+  roomSub: { fontSize: 13, lineHeight: 20 },
+  memoriesCard: { padding: 20, gap: 12 },
   memoriesTopRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    minHeight: 96,
+    minHeight: 80,
   },
   memoriesBadge: {
     flexDirection: 'row',
@@ -288,6 +306,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  memoryCardsArt: { width: 112, height: 98 },
   deckHalo: {
     position: 'absolute',
     width: 96,
@@ -342,9 +361,9 @@ const styles = StyleSheet.create({
     width: '50%',
     borderRadius: 2,
   },
-  memoriesHeadingBlock: { gap: 4, marginTop: -8 },
-  memoriesTitle: { fontSize: 25, fontWeight: '700' },
-  memoriesSub: { fontSize: 13, lineHeight: 19 },
+  memoriesHeadingBlock: { gap: 4 },
+  memoriesTitle: { fontSize: 18, lineHeight: 25, fontWeight: '700' },
+  memoriesSub: { fontSize: 13, lineHeight: 20 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     borderWidth: 1,
@@ -368,8 +387,8 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   latestTagText: { fontSize: 11, fontWeight: '700' },
-  latestTitle: { flex: 1, fontSize: 13, fontWeight: '600' },
-  latestTime: { fontSize: 11, fontWeight: '500' },
+  latestTitle: { flex: 1, fontSize: 13, lineHeight: 20, fontWeight: '600' },
+  latestTime: { fontSize: 12, lineHeight: 18, fontWeight: '500' },
   ctaLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   ctaLink: { fontSize: 14, fontWeight: '700' },
 });

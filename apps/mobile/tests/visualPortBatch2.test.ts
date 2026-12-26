@@ -9,7 +9,7 @@ const root = join(__dirname, '..');
 const sha = (p: string) => createHash('sha256').update(readFileSync(join(root, p))).digest('hex');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
 
-test('dark border uses specular gradient, 1px width, light unchanged', () => {
+test('dark and light glass borders use the spec one-pixel width', () => {
   const specular = [
     'rgba(240, 216, 184, 0.65)',
     'rgba(210, 175, 130, 0.18)',
@@ -18,7 +18,7 @@ test('dark border uses specular gradient, 1px width, light unchanged', () => {
   expect(THEME_TOKENS.dark.l2BorderGradient).toEqual(specular);
   expect(THEME_TOKENS.dark.l3BorderGradient).toEqual(specular);
   expect(getSurfaceStyleContract('L2', 'dark').borderWidth).toBe(1);
-  expect(getSurfaceStyleContract('L2', 'light').borderWidth).toBe(0.75);
+  expect(getSurfaceStyleContract('L2', 'light').borderWidth).toBe(1);
   expect(read('src/components/GlassSurface.tsx')).toContain('locations={[0, 0.38, 1]}');
 });
 

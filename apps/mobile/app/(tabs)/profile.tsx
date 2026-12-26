@@ -186,7 +186,7 @@ export default function ProfileScreen() {
             <AppIconTile name="moon" mode={mode} />
             <Text style={[styles.settingLabel, { color: tokens.textPrimary }]}>外观主题切换</Text>
             <Text style={[styles.settingValue, { color: tokens.textAccent }]}>
-              {mode === 'dark' ? '深夜暖灯' : '晨光暖白'}
+              {mode === 'dark' ? '深夜暖灯' : '珍珠暖光'}
             </Text>
           </Pressable>
 
@@ -247,16 +247,16 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   scroll: {
-    paddingHorizontal: 20,
-    paddingTop: 18,
+    paddingHorizontal: 16,
+    paddingTop: 20,
     paddingBottom: 112,
-    gap: 14,
+    gap: 12,
   },
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 18,
-    gap: 14,
+    padding: 16,
+    gap: 12,
   },
   avatarBadge: {
     width: 48,
@@ -277,7 +277,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  statusPillText: { fontSize: 11, fontWeight: '600' },
+  statusPillText: { fontSize: 12, lineHeight: 18, fontWeight: '600' },
   disclaimerCard: { paddingHorizontal: 16, paddingVertical: 12 },
   disclaimerText: { fontSize: 12, lineHeight: 18 },
   bindCard: {
@@ -286,8 +286,8 @@ const styles = StyleSheet.create({
   },
   bindRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   bindTextWrap: { flex: 1, gap: 4 },
-  bindTitle: { fontSize: 15, fontWeight: '600' },
-  bindSub: { fontSize: 12 },
+  bindTitle: { fontSize: 16, lineHeight: 24, fontWeight: '600' },
+  bindSub: { fontSize: 13, lineHeight: 20 },
   chevron: { fontSize: 13, fontWeight: '600', marginLeft: 58 },
   // Brand-quote heart stays pink (deliberate exception to the gold icons);
   // drawn as a AppIcon because the text glyph rendered thin and washed out.
@@ -301,20 +301,22 @@ const styles = StyleSheet.create({
   quote: {
     fontSize: 13,
   },
-  sectionTitle: { fontSize: 12, fontWeight: '600', marginLeft: 4 },
+  sectionTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', marginLeft: 4 },
   settingsList: { paddingHorizontal: 16 },
   settingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    paddingVertical: 10,
+    minHeight: 60,
+    paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   settingRowLast: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    paddingVertical: 10,
+    minHeight: 60,
+    paddingVertical: 12,
   },
   settingLabel: { flex: 1, fontSize: 15, fontWeight: '500' },
   settingValue: { fontSize: 13 },

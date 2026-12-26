@@ -58,47 +58,33 @@ test('opaque option uses solid overlayOpaqueBg to prevent ghosting', () => {
   }
 });
 
-function rgbaAlpha(color: string): number {
-  const match = color.match(/^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([\d.]+)\s*\)$/);
-  if (!match) throw new Error(`expected rgba() color, got ${color}`);
-  return Number(match[1]);
-}
-
 /**
- * AUDIT-16 (#76): in light mode the L2/L3 border gradient sits behind a
- * translucent inner layer, so a near-opaque white top-left stop showed
- * through the whole interior as a rectangular frame band, the straight
- * rimHighlight hairline read as a white strip, and the saturated corner
- * glow patch sharpened the top-left contrast. Lock the light layer
- * parameters so none of the three layers can re-form a visible band,
- * while dark values stay byte-identical (no dark regression).
+ * Pearl Glow uses translucent pearl fills over a real blur when supported,
+ * with an explicit readable solid fallback for Android devices without it.
  */
-test('light L2/L3 layers cannot form a rectangular frame band or white strip (#76)', () => {
+test('light glass surfaces use Pearl Glow fills, blur strengths, and solid fallback', () => {
   const l2 = getSurfaceStyleContract('L2', 'light');
   const l3 = getSurfaceStyleContract('L3', 'light');
 
-  // Inner layer nearly opaque: border gradient cannot show through it.
-  expect(rgbaAlpha(l2.contentStyle.backgroundColor as string)).toBeGreaterThanOrEqual(0.88);
-  for (const stop of l3.backgroundGradient ?? []) {
-    expect(rgbaAlpha(stop)).toBeGreaterThanOrEqual(0.9);
-  }
+  expect(l2.contentStyle.backgroundColor).toBe('rgba(255,252,246,0.66)');
+  expect(l2.blurIntensity).toBe(20);
+  expect(l3.blurIntensity).toBe(24);
+  expect(l3.backgroundGradient).toEqual([
+    'rgba(255,252,246,0.82)',
+    'rgba(255,252,246,0.76)',
+    'rgba(242,216,209,0.20)',
+  ]);
+  expect(l2.borderGradient).toEqual([
+    'rgba(255,255,255,0.85)',
+    'rgba(255,255,255,0.55)',
+    'rgba(231,215,201,0.42)',
+  ]);
+  expect(l2.glowAlpha).toBe(0);
+  expect(l3.glowAlpha).toBe(0);
 
-  // Border gradient: no near-opaque white slab at top-left, and the
-  // bottom-right frame must not vanish (bounded diagonal alpha ratio).
-  for (const contract of [l2, l3]) {
-    const alphas = (contract.borderGradient ?? []).map(rgbaAlpha);
-    expect(Math.max(...alphas)).toBeLessThanOrEqual(0.65);
-    expect(Math.max(...alphas) / Math.min(...alphas)).toBeLessThanOrEqual(3);
-  }
-
-  // Straight rim hairline and bottom inner shade stay below visibility
-  // on cream/peach interiors (rim is additionally rendered at 0.35 opacity).
-  expect(rgbaAlpha(l2.rimHighlight)).toBeLessThanOrEqual(0.15);
-  expect(rgbaAlpha(l2.innerShade[1])).toBeLessThanOrEqual(0.04);
-
-  // Corner glow patch stays a faint wash, not a contrasting warm block.
-  expect(l2.glowAlpha).toBeLessThanOrEqual(0.15);
-  expect(l3.glowAlpha).toBeLessThanOrEqual(0.25);
+  const fallback = getSurfaceStyleContract('L2', 'light', { blurFallback: true });
+  expect(fallback.blurIntensity).toBe(0);
+  expect(fallback.contentStyle.backgroundColor).toBe('#FFFAF4');
 });
 
 test('dark surface layer parameters match dark glassmorphism spec', () => {
