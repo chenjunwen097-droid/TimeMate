@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { getApiBaseUrl } from '../../src/transport/apiBaseUrl';
 import {
   Pressable,
   ScrollView,
@@ -246,7 +247,7 @@ export default function DollLightScreen() {
   );
 
   const isLivePaired = Boolean(
-    tier === 'paired' && process.env.EXPO_PUBLIC_API_BASE_URL?.trim(),
+    tier === 'paired' && getApiBaseUrl(),
   );
 
   const handleSync = async () => {

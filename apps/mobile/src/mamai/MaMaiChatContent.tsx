@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getApiBaseUrl } from '../transport/apiBaseUrl';
 import {
   FlatList,
   Image,
@@ -67,7 +68,7 @@ export interface MaMaiChatContentProps {
 }
 
 function createDefaultClient(): MaMaiClient {
-  const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+  const baseUrl = getApiBaseUrl() ?? '';
   const tokenStorage = createSecureTokenStorage();
   return createMaMaiClient(
     createFetchMaMaiTransports({

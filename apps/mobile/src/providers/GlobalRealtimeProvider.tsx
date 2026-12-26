@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { getApiBaseUrl } from '../transport/apiBaseUrl';
 import { AppState } from 'react-native';
 import {
   createMockRealtimeClient,
@@ -36,7 +37,7 @@ export interface GlobalRealtimeProviderProps {
 }
 
 function createDefaultRealtimeClient(): RealtimeClient {
-  const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
+  const baseUrl = getApiBaseUrl();
   if (!baseUrl) {
     return createMockRealtimeClient();
   }

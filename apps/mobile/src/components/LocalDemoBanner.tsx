@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { getApiBaseUrl } from '../transport/apiBaseUrl';
 import { useAuth } from '../providers/AuthProvider';
 import { localDemoBannerText } from '../state/localDemo';
 import { useThemeTokens } from '../theme';
@@ -18,7 +19,7 @@ export function LocalDemoBanner({ subject, style }: LocalDemoBannerProps) {
   const tokens = useThemeTokens();
   const { tier } = useAuth();
   // Paired accounts connected to a live backend must not see "本机演示" banners.
-  if (tier === 'paired' && process.env.EXPO_PUBLIC_API_BASE_URL?.trim()) {
+  if (tier === 'paired' && getApiBaseUrl()) {
     return null;
   }
   return (

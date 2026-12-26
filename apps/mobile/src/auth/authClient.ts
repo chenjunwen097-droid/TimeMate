@@ -1,4 +1,5 @@
 import type { AuthTokens, CoupleInfo, UserProfile } from '../contracts/api';
+import { getApiBaseUrl } from '../transport/apiBaseUrl';
 import {
   ApiError,
   createApiClient,
@@ -446,7 +447,7 @@ export function getConfiguredAuthClient(): AuthClient | null {
   if (configuredClient !== undefined) {
     return configuredClient;
   }
-  const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
+  const baseUrl = getApiBaseUrl();
   configuredClient = baseUrl
     ? createAuthClient({
         baseUrl,

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { getApiBaseUrl } from '../src/transport/apiBaseUrl';
 import {
   Clipboard,
   FlatList,
@@ -116,7 +117,7 @@ function ConversationSession() {
     deleteMessageLive,
     sendBilateralInviteMessage,
   } = usePartnerChat();
-  const isLive = Boolean(process.env.EXPO_PUBLIC_API_BASE_URL?.trim() && tier === 'paired' && couple);
+  const isLive = Boolean(getApiBaseUrl() && tier === 'paired' && couple);
 
   const [draft, setDraft] = useState(params.draft ?? '');
   const [quoteTarget, setQuoteTarget] = useState<ChatMessage | null>(null);

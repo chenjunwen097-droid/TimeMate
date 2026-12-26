@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { getApiBaseUrl } from '../transport/apiBaseUrl';
 import { getConfiguredAuthClient } from '../auth/authClient';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
@@ -445,7 +446,7 @@ export function RoomProvider({ children }: RoomProviderProps) {
   const roomClientRef = useRef<RealtimeClient | null>(null);
   const getRoomClient = useCallback((): RealtimeClient | null => {
     if (roomClientRef.current) return roomClientRef.current;
-    const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.trim();
+    const baseUrl = getApiBaseUrl();
     if (!baseUrl) return null;
     const tokenStorage = createSecureTokenStorage();
     roomClientRef.current = createWebSocketRealtimeClient({
