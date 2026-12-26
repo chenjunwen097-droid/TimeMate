@@ -1,10 +1,59 @@
 import os
 import secrets
+from urllib.parse import urlsplit
+
+
+def parse_cors_origins(value: str) -> list[str]:
+    origins = []
+    for entry in value.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        try:
+            parsed = urlsplit(entry)
+            port = parsed.port
+        except ValueError:
+            raise ValueError("TIMEMATE_CORS_ORIGINS contains a malformed origin") from None
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("TIMEMATE_CORS_ORIGINS must contain only origin URLs")
+        if parsed.scheme == "http" and parsed.hostname.lower() not in (
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        ):
+            raise ValueError("HTTP CORS origins are allowed only for loopback hosts")
+        try:
+            host = parsed.hostname.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            raise ValueError("TIMEMATE_CORS_ORIGINS contains an invalid hostname") from None
+        if ":" in host:
+            host = f"[{host}]"
+        default_port = (parsed.scheme == "http" and port == 80) or (
+            parsed.scheme == "https" and port == 443
+        )
+        origin = f"{parsed.scheme}://{host}"
+        if port is not None and not default_port:
+            origin += f":{port}"
+        if origin not in origins:
+            origins.append(origin)
+    return origins
 
 
 def validate(env):
     if env.get("ENVIRONMENT") != "production":
         return
+    try:
+        parse_cors_origins(env.get("TIMEMATE_CORS_ORIGINS", ""))
+    except ValueError as exc:
+        raise RuntimeError(str(exc)) from None
     key = env.get("JWT_SECRET", "")
     if len(key) < 32 or len(set(key)) < 12 or key in (key + key)[1:-1]:
         raise RuntimeError("JWT_SECRET must be a random secret of at least 32 characters")

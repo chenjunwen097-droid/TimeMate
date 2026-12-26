@@ -54,6 +54,27 @@ class SettingsAndContractsTest(unittest.TestCase):
         env.update(DOLL_GUEST_DEBUG="0", TIMEMATE_CORS_DEV="false")
         validate(env)  # 不抛错即通过
 
+    def test_production_accepts_explicit_https_and_loopback_cors_origins(self) -> None:
+        env = self._valid_production_env()
+        env["TIMEMATE_CORS_ORIGINS"] = (
+            "http://localhost:8082,https://APP.example.com:443/"
+        )
+        validate(env)
+
+    def test_production_rejects_unsafe_cors_origins(self) -> None:
+        for origins in (
+            "*",
+            "http://app.example.com",
+            "https://app.example.com/path",
+            "https://app.example.com:invalid",
+            "https://app.example.com:65536",
+            "https://user:pass@app.example.com",
+        ):
+            env = self._valid_production_env()
+            env["TIMEMATE_CORS_ORIGINS"] = origins
+            with self.assertRaises(RuntimeError, msg=origins):
+                validate(env)
+
     def test_non_production_allows_guest_debug(self) -> None:
         validate({"ENVIRONMENT": "test", "DOLL_GUEST_DEBUG": "1",
                   "TIMEMATE_CORS_DEV": "1"})
