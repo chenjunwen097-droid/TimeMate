@@ -84,7 +84,7 @@ target="${destination%/}/$filename"
 case "$target" in
   oss://*)
     printf '%s\n' "$target" > "$pending"
-    ossutil cp "$work/backup.tar.age" "$target" --region "$TM_BACKUP_OSS_REGION" \
+    ossutil cp "$work/backup.tar.age" "$target" --mode EcsRamRole --region "$TM_BACKUP_OSS_REGION" \
       --endpoint "https://oss-$TM_BACKUP_OSS_REGION.aliyuncs.com"
     mv -- "$pending" "$complete"
     ;;

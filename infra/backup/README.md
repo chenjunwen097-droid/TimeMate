@@ -4,7 +4,7 @@
 
 ## 备份
 
-1. 使用 PostgreSQL 16 兼容的 `pg_dump`、MinIO Client 和 `age`。OSS 目标使用原生 `ossutil` 和 `flock`。生产运行身份使用获批的 ECS RAM 角色和临时凭证，权限限于目标桶 `daily/` 的上传与本次上传所需的分片操作。源数据库只读，源媒体桶只读。解密私钥由 Williams 持有，恢复读取权限仅配给他的身份。
+1. 使用 PostgreSQL 16 兼容的 `pg_dump`、MinIO Client 和 `age`。OSS 目标使用原生 `ossutil` 和 `flock`；生产上传显式使用 `--mode EcsRamRole`，从 ECS 实例角色取得并自动刷新临时凭证，不配置 AccessKey。角色权限限于目标桶 `daily/` 的上传与本次上传所需的分片操作。源数据库只读，源媒体桶只读。解密私钥由 Williams 持有，恢复读取权限仅配给他的身份。
 2. 在隔离管理员环境生成 `age` 密钥。备份机只需要公钥。私钥、数据库和对象存储凭据由管理员单独保管，通过环境或工具的受限配置传入。
 3. 设置 PostgreSQL 的标准环境变量、`TM_BACKUP_SOURCE`（源别名及桶）、`TM_BACKUP_RECIPIENT`（公钥）、`TM_BACKUP_MAX_ARCHIVE_BYTES` 和 `TM_BACKUP_DESTINATION=oss://timemate-backup-20261226-a7f3k9/daily`。直传 OSS 时再设置 `TM_BACKUP_OSS_REGION=cn-beijing` 和 `TM_BACKUP_STATE_DIRECTORY`（同一备份任务独占的持久、受限目录）。用 `bash infra/backup/backup-once.sh` 单次执行。先核对临时盘有空间容纳数据库、对象和加密归档。
 4. 脚本生成数据库自定义格式转储、正式媒体副本和校验清单，使用 `age` 加密后才上传。数据库转储保留 Trace 表结构，并跳过派生 Trace 行。临时上传前缀 `pending/` 不属于恢复数据。
