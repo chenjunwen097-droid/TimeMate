@@ -1,6 +1,6 @@
 import { expect, test } from '@jest/globals';
 import { getSurfaceStyleContract, type SurfaceLevel } from '../src/components/surfaceStyles';
-import { THEME_TOKENS, type ThemeMode } from '../src/theme/tokens';
+import { PEARL_GLOW_TOKENS, THEME_TOKENS, type ThemeMode } from '../src/theme/tokens';
 
 const LEVELS: SurfaceLevel[] = ['L1', 'L2', 'L3'];
 const MODES: ThemeMode[] = ['dark', 'light'];
@@ -85,6 +85,28 @@ test('light glass surfaces use Pearl Glow fills, blur strengths, and solid fallb
   const fallback = getSurfaceStyleContract('L2', 'light', { blurFallback: true });
   expect(fallback.blurIntensity).toBe(0);
   expect(fallback.contentStyle.backgroundColor).toBe('#FFFAF4');
+});
+
+test('home glass variants can keep translucent fills over blur and on no-blur fallback', () => {
+  const heroFill = PEARL_GLOW_TOKENS.homeGlass.hero;
+  const hero = getSurfaceStyleContract('L3', 'light', {
+    backgroundGradientOverride: heroFill,
+  });
+  expect(hero.backgroundGradient).toEqual(heroFill);
+  expect(hero.contentStyle.backgroundColor).toBeUndefined();
+  expect(hero.blurIntensity).toBe(24);
+
+  const fallback = getSurfaceStyleContract('L2', 'light', {
+    blurFallback: true,
+    backgroundGradientOverride: PEARL_GLOW_TOKENS.homeGlass.doll,
+  });
+  expect(fallback.blurIntensity).toBe(0);
+  expect(fallback.backgroundGradient).toEqual(PEARL_GLOW_TOKENS.homeGlass.doll);
+  expect(fallback.contentStyle.backgroundColor).toBeUndefined();
+  expect(PEARL_GLOW_TOKENS.homeGlass.emotion.heartbroken).toEqual([
+    'rgba(216,234,248,0.84)',
+    'rgba(216,234,248,0.76)',
+  ]);
 });
 
 test('dark surface layer parameters match dark glassmorphism spec', () => {

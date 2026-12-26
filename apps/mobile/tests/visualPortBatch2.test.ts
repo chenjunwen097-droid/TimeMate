@@ -3,7 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { expect, test } from '@jest/globals';
 import { getSurfaceStyleContract } from '../src/components/surfaceStyles';
-import { THEME_TOKENS } from '../src/theme/tokens';
+import { PEARL_GLOW_TOKENS, THEME_TOKENS } from '../src/theme/tokens';
 
 const root = join(__dirname, '..');
 const sha = (p: string) => createHash('sha256').update(readFileSync(join(root, p))).digest('hex');
@@ -22,15 +22,18 @@ test('dark and light glass borders use the spec one-pixel width', () => {
   expect(read('src/components/GlassSurface.tsx')).toContain('locations={[0, 0.38, 1]}');
 });
 
-test('light bear is byte-identical and silk arcs use original parameters', () => {
+test('light bear is byte-identical and quick cards use separate soft glass fills', () => {
   expect(sha('assets/home/artifact-doll-light.png')).toBe(
     '9642ed74fc5659d18c1491f448ae6db1235bf55763935ffd740e1602bdc8dde5',
   );
   const home = read('app/(tabs)/index.tsx');
-  expect(home).toContain('quickSilkArc');
-  expect(home).toContain('quickSilkArcAlt');
-  expect(home).toContain("rgba(255,245,240,0.58)");
-  expect(home).toContain("rgba(244,212,186,0.30)");
+  expect(home).not.toContain('QuickSilkArc');
+  expect(home).toContain('PEARL_GLOW_TOKENS.homeGlass.doll');
+  expect(home).toContain('PEARL_GLOW_TOKENS.homeGlass.capsule');
+  expect(home).toContain('PEARL_GLOW_TOKENS.mood.miss.bg');
+  expect(home).toContain('PEARL_GLOW_TOKENS.mood.happy.bg');
+  expect(PEARL_GLOW_TOKENS.homeGlass.doll).not.toEqual(PEARL_GLOW_TOKENS.homeGlass.capsule);
+  expect(PEARL_GLOW_TOKENS.homeGlass.emotion.heartbroken[0]).toBe('rgba(216,234,248,0.84)');
 });
 
 test('home top pills use 30dp full-radius convex glass, lamp dot untouched', () => {

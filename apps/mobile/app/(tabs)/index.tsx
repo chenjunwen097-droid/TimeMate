@@ -55,6 +55,7 @@ import {
 } from '../../src/state/statusCard';
 import { DOLL_LIGHT_META, resolvePartnerLamp } from '../../src/state/dollLight';
 import { useThemeMode, useThemeTokens, type ThemeMode } from '../../src/theme';
+import { PEARL_GLOW_TOKENS } from '../../src/theme/tokens';
 import {
   HOME_ARTIFACT,
   computeArtifactBreathRatio,
@@ -159,23 +160,6 @@ function QuickArtifact({
         source={source}
         style={[styles.artifactIcon, { width: size, height: size }]}
         resizeMode="contain"
-      />
-    </View>
-  );
-}
-
-function QuickSilkArc({ alt }: { alt?: boolean }) {
-  return (
-    <View pointerEvents="none" style={[styles.quickSilkArc, alt && styles.quickSilkArcAlt]}>
-      <LinearGradient
-        colors={
-          alt
-            ? ['rgba(255,248,242,0.56)', 'rgba(244,212,186,0.30)']
-            : ['rgba(255,245,240,0.58)', 'rgba(248,212,202,0.32)']
-        }
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
       />
     </View>
   );
@@ -292,7 +276,8 @@ function StatusEmotionPlaceholder({
         {
           width: size,
           height: size,
-          backgroundColor: mode === 'dark' ? tint.darkBg : tint.lightBg,
+          backgroundColor:
+            mode === 'dark' ? tint.darkBg : PEARL_GLOW_TOKENS.homeGlass.emotion[emotion][0],
         },
       ]}
     >
@@ -481,6 +466,8 @@ export default function HomeScreen() {
         {/* 2. Hero Main Card (Surface L3) */}
         <GlassSurface
           level="L3"
+          fillGradient={mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.hero : undefined}
+          glassHighlight={mode === 'light'}
           contentStyle={[styles.heroCard, { paddingVertical: heroPadV }]}
         >
           <View style={styles.heroLeft}>
@@ -507,8 +494,10 @@ export default function HomeScreen() {
           <View style={styles.heroArtWrap}>
             <Image
               source={AMBIENT_GLOW}
-              tintColor={tokens.glowWarmColor}
-              style={[styles.heroHalo, { opacity: mode === 'dark' ? 0.62 : 0.5 }]}
+              tintColor={
+                mode === 'dark' ? tokens.glowWarmColor : PEARL_GLOW_TOKENS.mood.miss.bg
+              }
+              style={[styles.heroHalo, { opacity: mode === 'dark' ? 0.62 : 0.66 }]}
               resizeMode="contain"
               pointerEvents="none"
             />
@@ -532,7 +521,12 @@ export default function HomeScreen() {
               accessibilityLabel="还没有状态卡，点这里写下此刻心情"
               onPress={() => router.push('/emotion/card' as never)}
             >
-              <GlassSurface level="L1" contentStyle={styles.emptyStatusCard}>
+              <GlassSurface
+                level="L1"
+                fillGradient={mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.notice : undefined}
+                glassHighlight={mode === 'light'}
+                contentStyle={styles.emptyStatusCard}
+              >
                 <AppIcon name="cloudUpload" mode={mode} size={30} />
                 <View style={styles.emptyTextWrap}>
                   <Text style={[styles.emptyTitle, { color: tokens.textPrimary }]}>
@@ -561,7 +555,16 @@ export default function HomeScreen() {
                   accessibilityLabel={`查看${ownerName}的状态卡：${EMOTION_LABELS[activeCard.emotion]}`}
                   onPress={() => setSelectedCard({ card: activeCard, isOwn })}
                 >
-                  <GlassSurface level="L2" contentStyle={styles.singleStatusCard}>
+                  <GlassSurface
+                    level="L2"
+                    fillGradient={
+                      mode === 'light'
+                        ? PEARL_GLOW_TOKENS.homeGlass.emotion[activeCard.emotion]
+                        : undefined
+                    }
+                    glassHighlight={mode === 'light'}
+                    contentStyle={styles.singleStatusCard}
+                  >
                     <View style={styles.singleStatusBody}>
                       <View style={styles.statusOwnerRow}>
                         <View style={styles.statusAvatarSingle}>
@@ -647,7 +650,16 @@ export default function HomeScreen() {
                     onPress={() => setSelectedCard({ card: currentCard, isOwn: item.isOwn })}
                     style={styles.halfCardWrap}
                   >
-                    <GlassSurface level="L2" contentStyle={styles.pairStatusCard}>
+                    <GlassSurface
+                      level="L2"
+                      fillGradient={
+                        mode === 'light'
+                          ? PEARL_GLOW_TOKENS.homeGlass.emotion[currentCard.emotion]
+                          : undefined
+                      }
+                      glassHighlight={mode === 'light'}
+                      contentStyle={styles.pairStatusCard}
+                    >
                       <View style={styles.pairTopRow}>
                         <View style={styles.pairLead}>
                           <View style={styles.statusOwnerRow}>
@@ -715,6 +727,8 @@ export default function HomeScreen() {
         >
           <GlassSurface
             level="L2"
+            fillGradient={mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.notice : undefined}
+            glassHighlight={mode === 'light'}
             contentStyle={[styles.noticeCard, { height: noticeHeight }]}
           >
             <Image source={MAMAI_AVATAR} style={styles.noticeAvatar} resizeMode="contain" />
@@ -759,9 +773,10 @@ export default function HomeScreen() {
             >
               <GlassSurface
                 level="L2"
+                fillGradient={mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.doll : undefined}
+                glassHighlight={mode === 'light'}
                 contentStyle={[styles.quickCardCompact, { height: quickHeight }]}
               >
-                {mode === 'light' ? <QuickSilkArc /> : null}
                 <View style={styles.quickCardLeft}>
                   <View style={styles.quickTitleRow}>
                     <Text style={[styles.quickTitle, { color: tokens.textPrimary }]}>
@@ -815,7 +830,9 @@ export default function HomeScreen() {
                   <QuickArtifact
                     source={mode === 'dark' ? ARTIFACT_DOLL_DARK : ARTIFACT_DOLL_LIGHT}
                     mode={mode}
-                    glowColor={tokens.glowWarmColor}
+                    glowColor={
+                      mode === 'light' ? PEARL_GLOW_TOKENS.mood.miss.bg : tokens.glowWarmColor
+                    }
                     delayMs={0}
                     size={mode === 'light' ? HOME_ARTIFACT.lightBearIconSize : undefined}
                   />
@@ -831,9 +848,12 @@ export default function HomeScreen() {
             >
               <GlassSurface
                 level="L2"
+                fillGradient={
+                  mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.capsule : undefined
+                }
+                glassHighlight={mode === 'light'}
                 contentStyle={[styles.quickCardCompact, { height: quickHeight }]}
               >
-                {mode === 'light' ? <QuickSilkArc alt /> : null}
                 <View style={styles.quickCardLeft}>
                   <Text style={[styles.quickTitle, { color: tokens.textPrimary }]}>情感胶囊</Text>
                   <View
@@ -858,7 +878,9 @@ export default function HomeScreen() {
                   <QuickArtifact
                     source={mode === 'dark' ? ARTIFACT_CAPSULE_DARK : ARTIFACT_CAPSULE_LIGHT}
                     mode={mode}
-                    glowColor={tokens.glowWarmColor}
+                    glowColor={
+                      mode === 'light' ? PEARL_GLOW_TOKENS.mood.happy.bg : tokens.glowWarmColor
+                    }
                     delayMs={HOME_ARTIFACT.staggerMs}
                   />
                 </View>
@@ -1098,26 +1120,6 @@ const styles = StyleSheet.create({
     height: '45%',
     borderBottomLeftRadius: 999,
     borderBottomRightRadius: 999,
-  },
-  quickSilkArc: {
-    position: 'absolute',
-    right: -22,
-    bottom: -24,
-    width: 124,
-    height: 84,
-    borderTopLeftRadius: 78,
-    borderTopWidth: 1.5,
-    borderLeftWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.72)',
-    overflow: 'hidden',
-    opacity: 0.85,
-  },
-  quickSilkArcAlt: {
-    right: -28,
-    bottom: -18,
-    width: 132,
-    height: 76,
-    borderTopLeftRadius: 92,
   },
   pillText: { fontSize: 11, fontWeight: '600' },
   mamaiBtn: {

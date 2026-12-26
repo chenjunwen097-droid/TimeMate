@@ -8,6 +8,7 @@ export interface SurfaceStyleOptions {
   hasExplicitHeight?: boolean;
   opaque?: boolean;
   blurFallback?: boolean;
+  backgroundGradientOverride?: readonly [string, string, ...string[]];
 }
 
 export interface SurfaceStyleContract {
@@ -43,6 +44,7 @@ export function getSurfaceStyleContract(
   const hasExplicitHeight = options.hasExplicitHeight ?? false;
   const opaque = options.opaque ?? false;
   const blurFallback = options.blurFallback ?? false;
+  const backgroundGradientOverride = options.backgroundGradientOverride;
   const rimHighlight = tokens.cardRimHighlight;
   const innerShade = tokens.cardInnerShade;
   const ambientGlowAlpha = tokens.cardAmbientGlowAlpha;
@@ -54,7 +56,7 @@ export function getSurfaceStyleContract(
       borderWidth: 1,
       borderRadius,
       borderGradient: null,
-      backgroundGradient: null,
+      backgroundGradient: opaque ? null : backgroundGradientOverride ?? null,
       glowAlpha: 0,
       glowColor: tokens.glowWarmColor,
       rimHighlight,
@@ -71,9 +73,11 @@ export function getSurfaceStyleContract(
         borderColor: tokens.l1Border,
         backgroundColor: opaque
           ? tokens.overlayOpaqueBg
-          : blurFallback && mode === 'light'
-            ? PEARL_GLOW_TOKENS.blurFallback
-            : tokens.surfaceL1Bg,
+          : backgroundGradientOverride
+            ? undefined
+            : blurFallback && mode === 'light'
+              ? PEARL_GLOW_TOKENS.blurFallback
+              : tokens.surfaceL1Bg,
         overflow: 'hidden',
       },
     };
@@ -82,7 +86,9 @@ export function getSurfaceStyleContract(
   const isL3 = level === 'L3';
   const glowAlpha = opaque ? 0 : isL3 ? tokens.surfaceL3GlowAlpha : tokens.surfaceL2GlowAlpha;
   const borderGradient = isL3 ? tokens.l3BorderGradient : tokens.l2BorderGradient;
-  const backgroundGradient = !opaque && !blurFallback && isL3 ? tokens.l3Gradient : null;
+  const backgroundGradient = opaque
+    ? null
+    : backgroundGradientOverride ?? (!blurFallback && isL3 ? tokens.l3Gradient : null);
   const borderWidth = 1;
   const innerRadius = Math.max(0, borderRadius - borderWidth);
 
@@ -115,11 +121,13 @@ export function getSurfaceStyleContract(
       borderRadius: innerRadius,
       backgroundColor: opaque
         ? tokens.overlayOpaqueBg
-        : blurFallback && mode === 'light'
-          ? PEARL_GLOW_TOKENS.blurFallback
-          : isL3
-            ? undefined
-            : tokens.l2Bg,
+        : backgroundGradientOverride
+          ? undefined
+          : blurFallback && mode === 'light'
+            ? PEARL_GLOW_TOKENS.blurFallback
+            : isL3
+              ? undefined
+              : tokens.l2Bg,
       overflow: 'hidden',
     },
   };

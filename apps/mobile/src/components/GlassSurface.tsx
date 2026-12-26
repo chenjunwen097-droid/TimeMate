@@ -3,6 +3,7 @@ import { Image, Platform, StyleSheet, View, type StyleProp, type ViewStyle } fro
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useThemeMode, type ThemeMode } from '../theme';
+import { PEARL_GLOW_TOKENS } from '../theme/tokens';
 import { getSurfaceStyleContract, type SurfaceLevel } from './surfaceStyles';
 import { SurfaceBlurContext } from './SurfaceBlurContext';
 
@@ -12,6 +13,8 @@ export interface GlassSurfaceProps {
   borderRadius?: number;
   hasExplicitHeight?: boolean;
   opaque?: boolean;
+  fillGradient?: readonly [string, string, ...string[]];
+  glassHighlight?: boolean;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   children?: ReactNode;
@@ -26,6 +29,8 @@ export function GlassSurface({
   borderRadius,
   hasExplicitHeight = false,
   opaque = false,
+  fillGradient,
+  glassHighlight = false,
   style,
   contentStyle,
   children,
@@ -41,6 +46,7 @@ export function GlassSurface({
     hasExplicitHeight,
     opaque,
     blurFallback: androidFallback,
+    backgroundGradientOverride: fillGradient,
   });
 
   const innerBody = (
@@ -90,6 +96,32 @@ export function GlassSurface({
           <View
             pointerEvents="none"
             style={[styles.rimHighlight, { backgroundColor: contract.rimHighlight }]}
+          />
+        </>
+      ) : null}
+      {glassHighlight && mode === 'light' && !opaque ? (
+        <>
+          <LinearGradient
+            colors={PEARL_GLOW_TOKENS.glassRefraction.top}
+            locations={[0, 0.48, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={styles.refractionTop}
+            pointerEvents="none"
+          />
+          <LinearGradient
+            colors={PEARL_GLOW_TOKENS.glassRefraction.left}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.refractionLeft}
+            pointerEvents="none"
+          />
+          <LinearGradient
+            colors={PEARL_GLOW_TOKENS.glassRefraction.bottom}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={styles.refractionBottom}
+            pointerEvents="none"
           />
         </>
       ) : null}
@@ -143,5 +175,26 @@ const styles = StyleSheet.create({
     right: 18,
     height: StyleSheet.hairlineWidth,
     opacity: 0.35,
+  },
+  refractionTop: {
+    position: 'absolute',
+    top: 1,
+    left: 12,
+    right: 12,
+    height: 12,
+  },
+  refractionLeft: {
+    position: 'absolute',
+    top: 12,
+    bottom: 12,
+    left: 0,
+    width: 10,
+  },
+  refractionBottom: {
+    position: 'absolute',
+    bottom: 1,
+    left: 16,
+    right: 16,
+    height: 7,
   },
 });

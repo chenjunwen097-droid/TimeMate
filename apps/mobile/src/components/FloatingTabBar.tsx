@@ -11,6 +11,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Compass, Home, MessageCircle, User, type LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeMode, useThemeTokens } from '../theme';
+import { PEARL_GLOW_TOKENS } from '../theme/tokens';
 import { GlassSurface } from './GlassSurface';
 
 const TAB_ICONS: Record<string, LucideIcon> = {
@@ -71,6 +72,7 @@ export function FloatingTabBar({
   const mode = useThemeMode();
   const isDark = mode === 'dark';
   const tokens = useThemeTokens(mode);
+  const homeFocused = state.routes[state.index]?.name === 'index';
   const [barWidth, setBarWidth] = useState(0);
   const translateX = useRef(new Animated.Value(0)).current;
 
@@ -113,6 +115,10 @@ export function FloatingTabBar({
         level="L2"
         borderRadius={32}
         hasExplicitHeight
+        fillGradient={
+          mode === 'light' && homeFocused ? PEARL_GLOW_TOKENS.homeGlass.nav : undefined
+        }
+        glassHighlight={mode === 'light' && homeFocused}
         style={styles.pillOuter}
         contentStyle={styles.pillContent}
       >
