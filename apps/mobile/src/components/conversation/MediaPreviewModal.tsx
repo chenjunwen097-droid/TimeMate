@@ -1,20 +1,30 @@
-import { Image, Modal, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Image, Linking, Modal, StyleSheet, Text, View } from 'react-native';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import type { ChatMessage } from '../../state/partnerChat';
-import { ImageIcon, Play, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import { useThemeTokens } from '../../theme';
-import { IconButton } from '../Buttons';
+import { captureSession } from '../../auth/sessionGeneration';
+import { signMessageMedia } from '../../transport/messageMedia';
+import { IconButton, SecondaryButton } from '../Buttons';
 
 export interface MediaPreviewModalProps {
   message: ChatMessage | null;
   onClose: () => void;
 }
 
-function VideoPreview({ uri }: { uri: string }) {
+function VideoPreview({ uri, onError }: { uri: string; onError: () => void }) {
   const player = useVideoPlayer(uri, (instance) => {
     instance.loop = false;
     instance.play();
   });
+  useEffect(() => {
+    const listener = player.addListener('statusChange', ({ status }) => {
+      if (status === 'error') onError();
+    });
+    if (player.status === 'error') onError();
+    return () => listener.remove();
+  }, [player, onError]);
   return (
     <VideoView
       player={player}
@@ -27,39 +37,100 @@ function VideoPreview({ uri }: { uri: string }) {
 
 /** Fullscreen image/video preview for rich-media bubbles. */
 export function MediaPreviewModal({ message, onClose }: MediaPreviewModalProps) {
+  if (!message || message.recalledAt) return null;
+  return <MediaPreview key={message.id} message={message} onClose={onClose} />;
+}
+
+function MediaPreview({ message, onClose }: { message: ChatMessage; onClose: () => void }) {
   const tokens = useThemeTokens();
-  const isVideo = message?.messageType === 'video';
+  const isVideo = message.messageType === 'video';
+  const isFile = message.messageType === 'file';
+  const [attempt, setAttempt] = useState(0);
+  const [preview, setPreview] = useState<{ uri?: string; error?: true }>(() =>
+    !isFile && message.mediaUrl ? { uri: message.mediaUrl } : {},
+  );
+  const fileRequest = useRef(false);
+  const mounted = useRef(true);
+  const [fileBusy, setFileBusy] = useState(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (isFile || (message.mediaUrl && attempt === 0)) return;
+    let active = true;
+    void signMessageMedia(message.id).then(
+      (uri) => { if (active) setPreview({ uri }); },
+      () => { if (active) setPreview({ error: true }); },
+    );
+    return () => { active = false; };
+  }, [attempt, isFile, message.id, message.mediaUrl]);
+
+  const downloadFile = async () => {
+    if (fileRequest.current) return;
+    fileRequest.current = true;
+    setFileBusy(true);
+    setPreview({});
+    const isCurrent = captureSession();
+    try {
+      const uri = await signMessageMedia(message.id);
+      if (mounted.current && isCurrent()) await Linking.openURL(uri);
+    } catch {
+      if (mounted.current && isCurrent()) setPreview({ error: true });
+    } finally {
+      fileRequest.current = false;
+      if (mounted.current) setFileBusy(false);
+    }
+  };
+  const showError = () => setPreview({ error: true });
 
   return (
     <Modal
-      visible={message !== null}
+      visible
       transparent={false}
       animationType="fade"
       onRequestClose={onClose}
     >
       <View style={styles.root}>
         <View style={styles.headerRow}>
-          <Text style={styles.headerText}>{isVideo ? '视频' : '图片'}</Text>
+          <Text style={styles.headerText}>{isFile ? '文件' : isVideo ? '视频' : '图片'}</Text>
           <IconButton icon={X} label="关闭预览" size={32} onPress={onClose} />
         </View>
-        {message?.mediaUrl && isVideo ? (
-          <VideoPreview uri={message.mediaUrl} />
-        ) : message?.mediaUrl ? (
+        {isFile ? (
+          <View style={styles.emptyWrap}>
+            {preview.error ? (
+              <Text accessibilityRole="alert" style={[styles.emptyText, { color: tokens.textSecondary }]}>
+                暂时无法下载，请重试。
+              </Text>
+            ) : null}
+            <SecondaryButton
+              label={fileBusy ? '正在准备下载…' : '下载文件'}
+              disabled={fileBusy}
+              onPress={() => void downloadFile()}
+            />
+          </View>
+        ) : preview.uri && isVideo ? (
+          <VideoPreview uri={preview.uri} onError={showError} />
+        ) : preview.uri ? (
           <Image
-            source={{ uri: message.mediaUrl }}
+            source={{ uri: preview.uri }}
             style={styles.image}
             resizeMode="contain"
+            onError={showError}
           />
         ) : (
           <View style={styles.emptyWrap}>
-            {isVideo ? (
-              <Play size={36} color={tokens.textSecondary} strokeWidth={1.6} />
-            ) : (
-              <ImageIcon size={36} color={tokens.textSecondary} strokeWidth={1.6} />
-            )}
             <Text style={[styles.emptyText, { color: tokens.textSecondary }]}>
-              暂时无法加载该媒体文件，请稍后重试。
+              {preview.error ? '暂时无法加载该媒体文件。' : '正在加载…'}
             </Text>
+            {preview.error ? (
+              <SecondaryButton label="重试" onPress={() => {
+                setPreview({});
+                setAttempt((previous) => previous + 1);
+              }} />
+            ) : null}
           </View>
         )}
       </View>

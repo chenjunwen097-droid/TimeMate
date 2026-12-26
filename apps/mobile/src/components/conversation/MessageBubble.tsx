@@ -10,9 +10,9 @@ import {
   type ChatMessage,
 } from '../../state/partnerChat';
 import { useThemeTokens } from '../../theme';
-import { Folder, Mail, Mic, Play } from 'lucide-react-native';
+import { Folder, Mail, Play } from 'lucide-react-native';
 import { PrimaryButton, SecondaryButton } from '../Buttons';
-import { CapsuleAudioPlayer } from '../CapsuleAudioPlayer';
+import { MessageVoice } from '../MessageVoice';
 import type { MessageAnchorRect } from './messageMenuLayout';
 
 export interface MessageBubbleProps {
@@ -111,20 +111,12 @@ export function MessageBubble({
         const duration = masked.voiceDurationSec;
         return (
           <View style={styles.voiceWrap}>
-            {masked.mediaUrl ? (
-              <CapsuleAudioPlayer
-                uri={masked.mediaUrl}
-                durationSec={duration}
-                label="原声"
-              />
-            ) : (
-              <View style={styles.capsuleTitleRow}>
-                <Mic size={14} color={tokens.textAccent} strokeWidth={2} />
-                <Text style={[styles.bodyText, { color: tokens.textPrimary }]}>
-                  语音{duration ? ` ${Math.round(duration)}″` : ''}
-                </Text>
-              </View>
-            )}
+            <MessageVoice
+              messageId={masked.id}
+              uri={masked.mediaUrl}
+              durationSec={duration}
+              label="收听原声"
+            />
             <SecondaryButton
               compact
               label={transcriptShown ? '收起转文字' : '转文字'}
@@ -192,7 +184,12 @@ export function MessageBubble({
       case 'file': {
         const size = formatFileSize(masked.fileSizeBytes);
         return (
-          <View style={styles.fileRow}>
+          <Pressable
+            accessibilityLabel="打开文件"
+            style={styles.fileRow}
+            disabled={masked.id.startsWith('local-')}
+            onPress={() => onPressMedia?.(message)}
+          >
             <Folder size={20} color={tokens.textAccent} strokeWidth={1.8} />
             <View style={styles.fileMeta}>
               <Text
@@ -207,7 +204,7 @@ export function MessageBubble({
                 </Text>
               ) : null}
             </View>
-          </View>
+          </Pressable>
         );
       }
       case 'capsule': {
@@ -255,8 +252,13 @@ export function MessageBubble({
                 {masked.content}
               </Text>
             ) : null}
-            {masked.capsule?.audioUrl ? (
-              <CapsuleAudioPlayer uri={masked.capsule.audioUrl} />
+            {masked.capsule?.hasVoice || masked.capsule?.audioUrl ? (
+              <MessageVoice
+                messageId={masked.id}
+                uri={masked.capsule.audioUrl}
+                durationSec={masked.voiceDurationSec}
+                label="点击收听封存的原声"
+              />
             ) : null}
           </View>
         );

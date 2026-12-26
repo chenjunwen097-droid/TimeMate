@@ -135,6 +135,12 @@ class Audit62Contracts(unittest.TestCase):
             self.post(f"messages/{m['id']}/open", self.b)
             self.assertIn(audio, self.post('media/presign', self.b,
                                            dict(message_id=m['id']))['url'])
+            scheduled = self.post('messages', self.a, dict(
+                message_type='capsule', content='', audio_object_key=audio,
+                audio_duration_sec=9, scheduled_deliver_at=now()+3600))
+            self.post('media/presign', self.b, dict(message_id=scheduled['id']), 404)
+            self.post(f"messages/{scheduled['id']}/recall", self.a)
+            self.post('media/presign', self.b, dict(message_id=scheduled['id']), 404)
 
     def test_status_card_emotion_and_photo_round_trip(self):
         photo = self.verified_upload(self.me, 'image', 'jpg')
