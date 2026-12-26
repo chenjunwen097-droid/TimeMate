@@ -23,6 +23,7 @@ from .accounts import (
     pair,
     uid,
 )
+from .cors import configure_cors
 from .db import db, one, rows, run, session, url
 from .guard import assistant
 from .responses import error, relationship
@@ -457,13 +458,4 @@ class TraceAdminCors:
             await send(message)
         return await self.app(scope,receive,send_with_cors)
 app.add_middleware(TraceAdminCors)
-if os.getenv('TIMEMATE_CORS_DEV','') in ('1','true','True'):
-    # Dev-only browser access for `expo start --web` (native RN needs none).
-    # Mirrors X:/TimeMate's development CORSMiddleware; disabled by default.
-    from starlette.middleware.cors import CORSMiddleware
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=['*'],
-        allow_methods=['GET','POST','OPTIONS'],
-        allow_headers=['Authorization','Content-Type'],
-    )
+configure_cors(app, os.environ)

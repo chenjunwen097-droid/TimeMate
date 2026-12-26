@@ -93,6 +93,9 @@ uvicorn app.main:app --host 0.0.0.0 --port 8001 --workers 1 --reload
 
 启动后访问 `http://127.0.0.1:8001/api/v1/health` 验证返回 `200 OK`（注意：`ENVIRONMENT=production` 时会自动校验强密钥并关闭 `/docs` 与 `/redoc`）。
 
+若 Expo Web 运行在 `http://localhost:8082` 并连接此 API，在 API 进程环境中设置
+`TIMEMATE_CORS_ORIGINS=http://localhost:8082`。来源按精确 origin 匹配；生产环境拒绝通配来源和非回环 HTTP 来源，勿开启 `TIMEMATE_CORS_DEV`。
+
 ---
 
 ## 四、Git 日常协作规范（防冲突铁律）
