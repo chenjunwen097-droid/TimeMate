@@ -14,6 +14,7 @@ import {
   getConfiguredAuthClient,
   relationshipToCoupleInfo,
 } from '../../src/auth/authClient';
+import { demoRequireLogin } from '../../src/auth/demoMode';
 import { isValidEmail, isValidPassword, sanitizeNextPath } from '../../src/auth/authValidation';
 import { GhostButton, GlassSurface, PrimaryButton, Screen } from '../../src/components';
 import {
@@ -145,11 +146,13 @@ export default function LoginScreen() {
           </View>
         </GlassSurface>
 
-        <GhostButton
-          label="暂不登录，返回体验"
-          color={tokens.textSecondary}
-          onPress={() => router.replace('/(tabs)' as never)}
-        />
+        {demoRequireLogin() ? null : (
+          <GhostButton
+            label="暂不登录，返回体验"
+            color={tokens.textSecondary}
+            onPress={() => router.replace('/(tabs)' as never)}
+          />
+        )}
       </KeyboardAwareScrollView>
     </Screen>
   );

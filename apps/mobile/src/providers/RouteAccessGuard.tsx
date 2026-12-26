@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname, useRouter } from 'expo-router';
 import { evaluateRouteAccess } from '../auth/permissions';
+import { demoRequireLogin, shouldRedirectGuestToLogin } from '../auth/demoMode';
 import { GlassSurface, PrimaryButton, SecondaryButton } from '../components';
 import { useThemeTokens } from '../theme';
 import { useAuth } from './AuthProvider';
@@ -24,7 +26,13 @@ export function RouteAccessGuard() {
   const pathname = usePathname();
   const { tier, restoring } = useAuth();
 
-  if (restoring || !pathname) {
+  const guestToLogin =
+    !restoring && shouldRedirectGuestToLogin(demoRequireLogin(), tier, pathname);
+  useEffect(() => {
+    if (guestToLogin) router.replace('/(auth)/login' as never);
+  }, [guestToLogin, router]);
+
+  if (restoring || !pathname || guestToLogin) {
     return null;
   }
   const decision = evaluateRouteAccess(tier, pathname);
