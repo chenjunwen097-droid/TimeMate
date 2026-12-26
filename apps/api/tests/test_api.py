@@ -233,7 +233,15 @@ class Flow(unittest.TestCase):
         s3=MagicMock()
         s3.generate_presigned_url.return_value='https://mock.test/'
         with patch.dict(os.environ,S3_PUBLIC_ENDPOINT='https://media.test',S3_ENDPOINT='http://minio:9000'),patch.object(media,'client',return_value=s3):
-            for kind,filename,header in [('image','a.jpg',bytes.fromhex('ffd8ff')),('voice','a.m4a',b'0000ftyp')]:
+            outsider,outsider_partner=self.signup(),self.signup()
+            self.post('couples/join',outsider_partner,self.post('couples/invite',outsider))
+            attachments=[
+                ('image','a.jpg',bytes.fromhex('ffd8ff'),'image/jpeg'),
+                ('voice','a.m4a',b'0000ftyp','audio/mp4'),
+                ('video','a.mp4',b'0000ftyp','video/mp4'),
+                ('file','a.pdf',b'%PDF-1.7','application/pdf'),
+            ]
+            for kind,filename,header,mime in attachments:
                 obj=self.post('media/presign',self.a,dict(kind=kind,filename=filename,size=10,duration=4))['object_key']
                 data=dict(content=obj,message_type=kind)
                 self.post('messages',self.b,data,422)
@@ -247,7 +255,15 @@ class Flow(unittest.TestCase):
                 mid=self.post('messages',self.a,data)['id']
                 download=dict(message_id=mid)
                 self.post('media/presign',self.b,download)
+                self.post('media/presign',outsider,download,404)
+                self.post('media/presign',self.b,download)
                 self.assertEqual(s3.generate_presigned_url.call_args.args[0],'get_object')
+                signed=s3.generate_presigned_url.call_args.kwargs
+                self.assertEqual(signed['ExpiresIn'],120)
+                self.assertEqual(signed['Params'].get('ResponseContentType'),mime)
+                if kind=='file':
+                    self.assertEqual(signed['Params'].get('ResponseContentDisposition'),
+                                     'attachment; filename="timemate-file.pdf"')
                 run('update messages set delivered_at=null where id=?',mid)
                 db.commit()
                 self.post('media/presign',self.b,download,404)
@@ -255,7 +271,7 @@ class Flow(unittest.TestCase):
                 db.commit()
                 self.post('messages/'+mid+'/recall',self.a)
                 self.post('media/presign',self.b,download,404)
-            self.assertEqual(s3.copy_object.call_count,2)
+            self.assertEqual(s3.copy_object.call_count,len(attachments))
             run('delete from couples where id=?',self.c)
             run('update uploads set expires_at=1 where pair_id=?',self.c)
             db.commit()

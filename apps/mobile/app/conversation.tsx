@@ -770,7 +770,7 @@ function ConversationSession() {
       />
 
       <MediaPreviewModal
-        message={mediaTarget}
+        message={mediaTarget ? messageById.get(mediaTarget.id) ?? null : null}
         onClose={() => setMediaTarget(null)}
       />
 

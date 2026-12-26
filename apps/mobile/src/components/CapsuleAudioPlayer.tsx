@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Pause, Play } from 'lucide-react-native';
@@ -8,6 +8,9 @@ export interface CapsuleAudioPlayerProps {
   uri: string;
   durationSec?: number | null;
   label?: string;
+  autoPlay?: boolean;
+  onBeforePlay?: () => boolean;
+  onPlaybackError?: () => void;
 }
 
 /**
@@ -18,17 +21,43 @@ export function CapsuleAudioPlayer({
   uri,
   durationSec,
   label = '点击收听封存的原声',
+  autoPlay = false,
+  onBeforePlay,
+  onPlaybackError,
 }: CapsuleAudioPlayerProps) {
   const tokens = useThemeTokens();
   const player = useAudioPlayer({ uri });
   const status = useAudioPlayerStatus(player);
+  const [starting, setStarting] = useState(autoPlay);
+  const failureHandler = useRef(onPlaybackError);
+  failureHandler.current = onPlaybackError;
 
   useEffect(() => {
-    setAudioModeAsync({
+    let active = true;
+    void setAudioModeAsync({
       allowsRecording: false,
       playsInSilentMode: true,
-    }).catch(() => {});
-  }, []);
+    }).then(() => {
+      if (active && autoPlay) player.play();
+    }).catch(() => { if (active) failureHandler.current?.(); });
+    return () => { active = false; };
+  }, [autoPlay, player]);
+
+  useEffect(() => {
+    if (!starting) return;
+    if (status.playing) {
+      setStarting(false);
+      return;
+    }
+    const timeout = setTimeout(() => {
+      setStarting(false);
+      failureHandler.current?.();
+    }, 12_000);
+    return () => clearTimeout(timeout);
+  }, [starting, status.playing]);
+  useEffect(() => {
+    if (['failed', 'error'].includes(status.playbackState)) failureHandler.current?.();
+  }, [status.playbackState]);
 
   const handleToggle = () => {
     try {
@@ -36,12 +65,14 @@ export function CapsuleAudioPlayer({
         player.pause();
         return;
       }
+      if (onBeforePlay && !onBeforePlay()) return;
       if (status.didJustFinish) {
         void player.seekTo(0);
       }
       player.play();
+      if (onPlaybackError) setStarting(true);
     } catch {
-      // Ignore transient playback failures in offline/mock environments.
+      onPlaybackError?.();
     }
   };
 

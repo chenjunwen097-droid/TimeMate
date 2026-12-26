@@ -438,7 +438,10 @@ function MediationSession() {
         )}
       </View>
 
-      <MediaPreviewModal message={mediaTarget} onClose={() => setMediaTarget(null)} />
+      <MediaPreviewModal
+        message={mediaTarget ? messageById.get(mediaTarget.id) ?? null : null}
+        onClose={() => setMediaTarget(null)}
+      />
     </Screen>
   );
 }

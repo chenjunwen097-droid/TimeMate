@@ -108,7 +108,6 @@ export function mapApiMessageToChatMessage(raw: Record<string, unknown>): ChatMe
   const capsuleEmotion = (asString(raw.capsule_emotion ?? raw.capsuleEmotion) ??
     null) as EmotionKey | null;
   const capsuleTranscript = asString(raw.capsule_transcript ?? raw.capsuleTranscript);
-  const capsuleAudioKey = asString(raw.capsule_audio_object_key ?? raw.capsuleAudioObjectKey);
   const capsuleAudioDuration = asNumber(
     raw.capsule_audio_duration_sec ?? raw.capsuleAudioDurationSec,
   );
@@ -147,7 +146,7 @@ export function mapApiMessageToChatMessage(raw: Record<string, unknown>): ChatMe
           emotion: capsuleEmotion,
           hasVoice,
           // Presigned audio URL must be fetched on demand after unseal (API.md).
-          audioUrl: capsuleOpenedAt && capsuleAudioKey ? null : null,
+          audioUrl: null,
           transcript: capsuleOpenedAt ? capsuleTranscript : null,
         }
       : null,
