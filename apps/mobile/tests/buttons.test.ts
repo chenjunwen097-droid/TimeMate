@@ -14,7 +14,7 @@ test('primary button carries three-stop gold gradient, top highlight and bloom s
     expect(c.highlightGradient).not.toBeNull();
     expect(c.highlightGradient?.[1]).toBe(tokens.ctaHighlight);
     // bloom 投影 lives on the outer carrier, which must not clip it.
-    expect(c.outerStyle.shadowColor).toBe(tokens.ctaBloomColor);
+    expect(c.outerStyle.shadowColor).toBe(mode === 'light' ? '#D29A45' : tokens.ctaBloomColor);
     expect(c.outerStyle.shadowOpacity).toBeGreaterThan(0);
     expect(c.outerStyle.elevation).toBeGreaterThan(0);
     expect(c.outerStyle.overflow).toBeUndefined();
@@ -23,7 +23,7 @@ test('primary button carries three-stop gold gradient, top highlight and bloom s
     expect(c.faceStyle.overflow).toBe('hidden');
     expect(c.labelColor).toBe(tokens.ctaText);
     expect(c.iconColor).toBe(tokens.ctaText);
-    expect(c.faceStyle.minHeight).toBe(50);
+    expect(c.faceStyle.minHeight).toBe(mode === 'light' ? 48 : 50);
     expect(getButtonStyleContract('primary', mode, { compact: true }).faceStyle.minHeight).toBe(40);
   }
 });
@@ -34,15 +34,15 @@ test('secondary button is a glass face with warm border and glass top highlight 
     const c = getButtonStyleContract('secondary', mode);
     expect(c.gradient).toBeNull();
     expect(c.faceStyle.backgroundColor).toBe(
-      mode === 'light' ? 'rgba(255,252,248,0.92)' : tokens.surfaceL1Bg,
+      mode === 'light' ? 'rgba(255,252,246,0.80)' : tokens.surfaceL1Bg,
     );
-    expect(c.faceStyle.borderColor).toBe(tokens.l1Border);
+    expect(c.faceStyle.borderColor).toBe(mode === 'light' ? 'rgba(185,121,48,0.55)' : tokens.l1Border);
     // Dark cardRimHighlight is fully transparent; using it as the top
     // border erases that edge (真机: 更换状态按钮上边框消失). Top edge
     // must stay the visible warm border in both modes.
-    expect(c.faceStyle.borderTopColor).toBe(tokens.l1Border);
+    expect(c.faceStyle.borderTopColor).toBe(mode === 'light' ? 'rgba(185,121,48,0.55)' : tokens.l1Border);
     expect(c.faceStyle.borderWidth).toBe(1);
-    expect(c.labelColor).toBe(tokens.textPrimary);
+    expect(c.labelColor).toBe(mode === 'light' ? '#99510B' : tokens.textPrimary);
     expect(c.iconColor).toBe(tokens.textAccent);
   }
 });

@@ -40,7 +40,19 @@ export function getSurfaceStyleContract(
   options: SurfaceStyleOptions = {},
 ): SurfaceStyleContract {
   const tokens = THEME_TOKENS[mode];
-  const borderRadius = options.borderRadius ?? (level === 'L3' ? 32 : level === 'L2' ? 28 : 20);
+  const borderRadius =
+    options.borderRadius ??
+    (mode === 'light'
+      ? level === 'L3'
+        ? 28
+        : level === 'L2'
+          ? 24
+          : 16
+      : level === 'L3'
+        ? 32
+        : level === 'L2'
+          ? 28
+          : 20);
   const hasExplicitHeight = options.hasExplicitHeight ?? false;
   const opaque = options.opaque ?? false;
   const blurFallback = options.blurFallback ?? false;
@@ -56,7 +68,12 @@ export function getSurfaceStyleContract(
       borderWidth: 1,
       borderRadius,
       borderGradient: null,
-      backgroundGradient: opaque ? null : backgroundGradientOverride ?? null,
+      backgroundGradient: opaque
+        ? null
+        : backgroundGradientOverride ??
+          (mode === 'light' && !blurFallback
+            ? (['rgba(255,252,246,0.72)', 'rgba(255,252,246,0.62)', 'rgba(242,216,209,0.30)'] as const)
+            : null),
       glowAlpha: 0,
       glowColor: tokens.glowWarmColor,
       rimHighlight,
@@ -73,7 +90,7 @@ export function getSurfaceStyleContract(
         borderColor: tokens.l1Border,
         backgroundColor: opaque
           ? tokens.overlayOpaqueBg
-          : backgroundGradientOverride
+          : backgroundGradientOverride || (mode === 'light' && !blurFallback)
             ? undefined
             : blurFallback && mode === 'light'
               ? PEARL_GLOW_TOKENS.blurFallback
@@ -88,7 +105,12 @@ export function getSurfaceStyleContract(
   const borderGradient = isL3 ? tokens.l3BorderGradient : tokens.l2BorderGradient;
   const backgroundGradient = opaque
     ? null
-    : backgroundGradientOverride ?? (!blurFallback && isL3 ? tokens.l3Gradient : null);
+    : backgroundGradientOverride ??
+      (!blurFallback && isL3
+        ? tokens.l3Gradient
+        : !blurFallback && mode === 'light'
+          ? (['rgba(255,252,246,0.66)', 'rgba(255,252,246,0.58)', 'rgba(242,216,209,0.34)'] as const)
+          : null);
   const borderWidth = 1;
   const innerRadius = Math.max(0, borderRadius - borderWidth);
 
@@ -114,7 +136,7 @@ export function getSurfaceStyleContract(
       },
       shadowOpacity: mode === 'dark' ? (isL3 ? 0.36 : 0.28) : isL3 ? 0.14 : 0.12,
       shadowRadius: isL3 ? 24 : mode === 'dark' ? 16 : 18,
-      elevation: isL3 ? 8 : 5,
+      elevation: mode === 'light' ? (isL3 ? 3 : 2) : isL3 ? 8 : 5,
     },
     contentStyle: {
       ...(hasExplicitHeight ? { flex: 1 } : {}),
@@ -125,7 +147,7 @@ export function getSurfaceStyleContract(
           ? undefined
           : blurFallback && mode === 'light'
             ? PEARL_GLOW_TOKENS.blurFallback
-            : isL3
+            : isL3 || (mode === 'light' && !blurFallback)
               ? undefined
               : tokens.l2Bg,
       overflow: 'hidden',

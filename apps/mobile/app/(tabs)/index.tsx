@@ -1143,7 +1143,7 @@ const styles = StyleSheet.create({
   heroTextWrap: { gap: 6 },
   heroTitle: { fontSize: 18, fontWeight: '700', lineHeight: 25 },
   heroSub: { fontSize: 12, fontWeight: '400', lineHeight: 18 },
-  heroCtaWrap: { alignSelf: 'flex-start' },
+  heroCtaWrap: { alignSelf: 'flex-start', minWidth: 200 },
   heroArtWrap: { alignItems: 'center', justifyContent: 'center' },
   heroHalo: { position: 'absolute', width: 210, height: 210 },
   heroArt: { width: 110, height: 82 },

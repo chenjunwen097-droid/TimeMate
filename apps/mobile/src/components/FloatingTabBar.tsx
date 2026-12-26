@@ -113,12 +113,12 @@ export function FloatingTabBar({
     >
       <GlassSurface
         level="L2"
-        borderRadius={32}
+        borderRadius={mode === 'light' ? 34 : 32}
         hasExplicitHeight
         fillGradient={
-          mode === 'light' && homeFocused ? PEARL_GLOW_TOKENS.homeGlass.nav : undefined
+          mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.nav : undefined
         }
-        glassHighlight={mode === 'light' && homeFocused}
+        glassHighlight={mode === 'light'}
         style={styles.pillOuter}
         contentStyle={styles.pillContent}
       >
@@ -193,7 +193,7 @@ export function FloatingTabBar({
                 style={styles.tabItem}
               >
                 <View style={styles.iconSlot}>
-                  <Icon size={20} color={iconTint} strokeWidth={focused ? 2.2 : 1.8} />
+                  <Icon size={isDark ? 20 : 24} color={iconTint} strokeWidth={focused ? 2.2 : 1.8} />
                 </View>
                 <Text
                   numberOfLines={1}
@@ -226,10 +226,10 @@ const styles = StyleSheet.create({
   pillOuter: {
     width: '100%',
     maxWidth: 408,
-    height: 68,
+    height: 72,
   },
   pillContent: {
-    padding: 6,
+    padding: 8,
     justifyContent: 'center',
   },
   row: {
@@ -245,9 +245,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   activeIconPill: {
-    width: 52,
-    height: 32,
-    borderRadius: 16,
+    width: 64,
+    height: 36,
+    borderRadius: 18,
   },
   tabItem: {
     flex: 1,
@@ -257,13 +257,14 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   iconSlot: {
-    width: 52,
-    height: 32,
+    width: 64,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabLabel: {
     fontSize: 11,
+    lineHeight: 16,
     letterSpacing: 0.2,
   },
 });

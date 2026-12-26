@@ -97,10 +97,10 @@ export function MessageBubble({
 
   const bubbleBg = isOwn
     ? mode === 'light'
-      ? '#FCECE7'
+      ? 'rgba(252,236,231,0.88)'
       : tokens.tabBarActiveBg
     : mode === 'light'
-      ? '#FFFCF6'
+      ? 'rgba(255,252,246,0.85)'
       : tokens.surfaceL1Bg;
   const alignStyle = isOwn ? styles.rowOwn : styles.rowPartner;
 
@@ -335,7 +335,12 @@ export function MessageBubble({
               masked.messageType === 'sticker' ? styles.bubbleBare : null,
               masked.messageType === 'sticker'
                 ? null
-                : { backgroundColor: bubbleBg, borderColor: tokens.l1Border },
+                : {
+                    backgroundColor: bubbleBg,
+                    borderColor:
+                      mode === 'light' ? 'rgba(231,215,201,0.55)' : tokens.l1Border,
+                    ...(mode === 'light' ? styles.lightBubbleShadow : null),
+                  },
             ]}
           >
           {quotedMessage ? (
@@ -387,10 +392,17 @@ const styles = StyleSheet.create({
   },
   bubble: {
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 20,
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 8,
+  },
+  lightBubbleShadow: {
+    shadowColor: '#A77A63',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.09,
+    shadowRadius: 8,
+    elevation: 1,
   },
   bubbleBare: {
     borderWidth: 0,
