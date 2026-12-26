@@ -1,4 +1,5 @@
 import type { DollDeviceResponse } from '../contracts/api';
+import { getApiBaseUrl } from './apiBaseUrl';
 import { snakeToCamelKeys } from './contract';
 import type { DeviceBackend } from './deviceBackend';
 import { createGuestLiveRealtimeClient } from './wsRealtimeClient';
@@ -29,7 +30,7 @@ export function createGuestDeviceBackend(
 ): DeviceBackend | null {
   const baseUrl = (
     options.baseUrl ??
-    process.env.EXPO_PUBLIC_API_BASE_URL ??
+    getApiBaseUrl() ??
     ''
   ).trim().replace(/\/+$/, '');
   if (!baseUrl) return null;

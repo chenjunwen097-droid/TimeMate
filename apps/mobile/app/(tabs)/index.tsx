@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getApiBaseUrl } from '../../src/transport/apiBaseUrl';
 import {
   AccessibilityInfo,
   Animated,
@@ -382,7 +383,7 @@ export default function HomeScreen() {
   const layout = getHomeStatusLayout(myCard, partnerCard);
 
   const isLivePaired = Boolean(
-    tier === 'paired' && process.env.EXPO_PUBLIC_API_BASE_URL?.trim(),
+    tier === 'paired' && getApiBaseUrl(),
   );
   const handleMaMaiShortcut = () => {
     const decision = requestAccess('mamai_chat', '/mamai');

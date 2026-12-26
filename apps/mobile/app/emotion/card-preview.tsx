@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getApiBaseUrl } from '../../src/transport/apiBaseUrl';
 import { Animated, Image, StyleSheet, Text, View } from 'react-native';
 
 import { useRouter } from 'expo-router';
@@ -147,7 +148,7 @@ export default function StatusCardPreviewScreen() {
   };
 
   const isLivePaired = Boolean(
-    tier === 'paired' && process.env.EXPO_PUBLIC_API_BASE_URL?.trim(),
+    tier === 'paired' && getApiBaseUrl(),
   );
   const publishLabel = isArchiving
     ? isLivePaired

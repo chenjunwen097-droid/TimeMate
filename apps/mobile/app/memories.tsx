@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { getApiBaseUrl } from '../src/transport/apiBaseUrl';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { EMOTION_ASSETS } from '../src/assets/emotionAssets';
@@ -28,7 +29,7 @@ export default function CommonMemoriesScreen() {
   const router = useRouter();
   const { tier } = useAuth();
   const isLivePaired = Boolean(
-    tier === 'paired' && process.env.EXPO_PUBLIC_API_BASE_URL?.trim(),
+    tier === 'paired' && getApiBaseUrl(),
   );
   const { items, stats, removeFromMemories, removalError } = useCommonMemories();
 

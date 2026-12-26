@@ -13,6 +13,7 @@
  * stay on the same listener shape as before.
  */
 import type { RealtimeEventEnvelope, RealtimeEventType } from '../contracts/api';
+import { getApiBaseUrl } from './apiBaseUrl';
 import { createSecureTokenStorage } from './secureTokenStorage';
 import {
   computeReconnectDelayMs,
@@ -300,7 +301,7 @@ export function createUserLiveRealtimeClient(
 ): RealtimeClient {
   const baseUrl = (
     options.baseUrl ??
-    process.env.EXPO_PUBLIC_API_BASE_URL ??
+    getApiBaseUrl() ??
     ''
   ).trim();
   const getAccessToken =
@@ -354,7 +355,7 @@ export function createGuestLiveRealtimeClient(
 ): RealtimeClient {
   const baseUrl = (
     options.baseUrl ??
-    process.env.EXPO_PUBLIC_API_BASE_URL ??
+    getApiBaseUrl() ??
     ''
   ).trim();
 
