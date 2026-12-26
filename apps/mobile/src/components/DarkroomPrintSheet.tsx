@@ -16,11 +16,14 @@ import * as ImagePicker from 'expo-image-picker';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  FadeInRight,
   Extrapolation,
   interpolate,
+  interpolateColor,
   runOnJS,
   cancelAnimation,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -39,6 +42,7 @@ import Svg, {
   Image as SvgImage,
   Polyline,
   RadialGradient,
+  Rect,
   Stop,
 } from 'react-native-svg';
 
@@ -76,6 +80,7 @@ import {
   type DarkroomPrefs,
   type RitualLightState,
 } from '../room/darkroomRitual';
+import { DIM_TRANSITION_MS, SAFELIGHT_COLOR, WARMTH_TRANSITION_MS, WARM_LIGHT_COLOR, previewDimTarget, cinematicEnterMs, cinematicStageForStep, crossfadeExitTransform, transitionWashOpacity, developExposure, focusCamera, stageEnterTransform, grainDots, VIGNETTE_STOPS, crossfadeExitMs, filmstripDelayMs, developGrainOpacity, developVignetteOpacity, dustDrift, dustMotes, dustOpacity, HANG_PIVOT_ORIGIN, hangShadow, hangSway, noteFlipFaces, noteFlipShadow, roomDimForStep, safelightDecayOpacity, safelightWarmthForStep, sharedPhotoRelay } from '../room/darkroomCinematic';
 import type { RoomAtmosphere } from '../contracts/api';
 import {
   POLAROID_NOTE_MAX_CHARS,
@@ -102,6 +107,7 @@ const AnimatedStageView = (Animated as unknown as {
   style?: unknown;
   children?: ReactNode;
   pointerEvents?: 'none' | 'auto' | 'box-none' | 'box-only';
+  entering?: unknown;
 }>;
 
 const SPROCKETS = [0, 1, 2, 3, 4, 5, 6];
@@ -335,6 +341,22 @@ function MemoryChoiceThumb({
   );
 }
 
+function DustMote({ mote, clock, warmth }: { mote: ReturnType<typeof dustMotes>[number]; clock: SharedValue<number>; warmth: number }) {
+  const style = useAnimatedStyle<ViewStyle>(() => {
+    const drift = dustDrift(mote.phase, clock.value);
+    return {
+      opacity: dustOpacity(mote.phase + clock.value, warmth) * drift.opacity,
+      transform: [{ translateX: drift.dx }, { translateY: drift.dy }],
+    };
+  });
+  return (
+    <AnimatedStageView
+      pointerEvents="none"
+      style={[styles.dustMote, { left: `${mote.x * 92}%`, top: `${mote.y * 88}%`, width: mote.r * 2, height: mote.r * 2 }, style]}
+    />
+  );
+}
+
 export interface DarkroomPrintSheetProps {
   visible: boolean;
   prints: readonly RoomPrintDto[];
@@ -372,6 +394,9 @@ export function DarkroomPrintSheet({
   onComplete,
 }: DarkroomPrintSheetProps) {
   const tokens = useThemeTokens();
+  const reducedMotion = useReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const themeMode = useThemeMode();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -398,7 +423,35 @@ export function DarkroomPrintSheet({
   // Core print only (2026-12-25 rollback): source -> circle
   // (memories only) -> preview -> develop under the safelight/warm
   // light -> hang -> note. No canister/brightness/exposure/rinse.
-  const [step, setStep] = useState<DarkroomFlowStep>('source');
+  const [step, setStepRaw] = useState<DarkroomFlowStep>('source');
+  const stageExit = useSharedValue(0);
+  const transitionWash = useSharedValue(0);
+  const stepTransitionRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stepTransitionGenRef = useRef(0);
+  // Round 11: never swap cards instantly. The old stage sinks under a
+  // warm light wash, then the next physical stage enters (below).
+  const setStep = useCallback((next: DarkroomFlowStep, immediate = false) => {
+    if (immediate || next === stepRef.current) {
+      stepTransitionGenRef.current += 1;
+      if (stepTransitionRef.current) clearTimeout(stepTransitionRef.current);
+      stageExit.value = 0;
+      transitionWash.value = 0;
+      setStepRaw(next);
+      return;
+    }
+    const gen = ++stepTransitionGenRef.current;
+    if (stepTransitionRef.current) clearTimeout(stepTransitionRef.current);
+    stageExit.value = withTiming(1, { duration: crossfadeExitMs(reducedMotionRef.current), easing: Easing.inOut(Easing.quad) });
+    transitionWash.value = withSequence(
+      withTiming(1, { duration: crossfadeExitMs(reducedMotionRef.current), easing: Easing.out(Easing.quad) }),
+      withTiming(0, { duration: 420, easing: Easing.out(Easing.cubic) }),
+    );
+    stepTransitionRef.current = setTimeout(() => {
+      if (stepTransitionGenRef.current !== gen) return;
+      stageExit.value = 0;
+      setStepRaw(next);
+    }, crossfadeExitMs(reducedMotionRef.current));
+  }, [stageExit, transitionWash]);
   const stepRef = useRef(step);
   stepRef.current = step;
   const visibleRef = useRef(visible);
@@ -417,6 +470,7 @@ export function DarkroomPrintSheet({
   const ritualGenerationRef = useRef(0);
   const developReveal = useSharedValue(0);
   const safelightGlow = useSharedValue(0);
+  const dustClock = useSharedValue(0);
 
   // Remembered choices: safelight switch (stored mode is legacy and
   // no longer changes the flow). SecureStore may resolve after the
@@ -567,7 +621,7 @@ export function DarkroomPrintSheet({
         setPrefs(pendingLoadedPrefsRef.current);
       }
       pendingLoadedPrefsRef.current = null;
-      setStep('source');
+      setStep('source', true);
       setHungSlot(null);
       circlePointsRef.current = [];
       setCirclePoints([]);
@@ -583,7 +637,7 @@ export function DarkroomPrintSheet({
       resetRitual();
         dispatch({ type: 'close' });
       setFullWallChoice(null);
-      setStep('source');
+      setStep('source', true);
       setHungSlot(null);
       circlePointsRef.current = [];
       setCirclePoints([]);
@@ -618,7 +672,6 @@ export function DarkroomPrintSheet({
   }, [ritualLight.safetyLightOn, ritualLight.warmLight, curtainClosed]);
   useEffect(() => {
     if (ritualLight.safetyLightOn || ritualLight.warmLight) {
-      safelightGlow.value = 0;
       safelightGlow.value = withRepeat(
         withSequence(
           withTiming(1, { duration: 1600, easing: Easing.inOut(Easing.quad) }),
@@ -631,8 +684,25 @@ export function DarkroomPrintSheet({
       safelightGlow.value = withTiming(0, { duration: 400 });
     }
   }, [ritualLight.safetyLightOn, ritualLight.warmLight, safelightGlow]);
-  const safelightGlowStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: interpolate(safelightGlow.value, [0, 1], [0.1, 0.2]),
+  // Round 12: dim / warmth / preview ambient are shared values driven
+  // withTiming, so step changes glide instead of snapping (research:
+  // Reanimated interpolateColor on one progress value).
+  const roomDimSv = useSharedValue(roomDimForStep('source'));
+  const warmthSv = useSharedValue(0);
+  const previewDimSv = useSharedValue(0);
+  useEffect(() => {
+    roomDimSv.value = withTiming(roomDimForStep(step), { duration: DIM_TRANSITION_MS, easing: Easing.inOut(Easing.quad) });
+  }, [step, roomDimSv]);
+  useEffect(() => {
+    warmthSv.value = withTiming(ritualLight.safetyLightOn ? safelightWarmthForStep(step) : 0, { duration: WARMTH_TRANSITION_MS, easing: Easing.inOut(Easing.quad) });
+  }, [step, ritualLight.safetyLightOn, warmthSv]);
+  useEffect(() => {
+    previewDimSv.value = withTiming(step === 'preview' ? previewDimTarget(lit) : 0, { duration: 460, easing: Easing.out(Easing.cubic) });
+  }, [step, lit, previewDimSv]);
+  const roomDimStyle = useAnimatedStyle<ViewStyle>(() => ({ opacity: roomDimSv.value + previewDimSv.value }));
+  const panelLightStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: safelightDecayOpacity(1 - safelightGlow.value),
+    backgroundColor: interpolateColor(warmthSv.value, [0, 1], [WARM_LIGHT_COLOR, SAFELIGHT_COLOR]),
   }));
 
   // Panel height follows the step with a spring: half height, rising
@@ -649,6 +719,53 @@ export function DarkroomPrintSheet({
     height: sheetHeight.value,
   }));
 
+  // Cinematic relay: each step enters as a camera move toward its
+  // physical focus (countertop/filmstrip/tray/wall), never a card swap.
+  const stageEnter = useSharedValue(1);
+  useEffect(() => {
+    if (!visible) return;
+    stageEnter.value = 0;
+    stageEnter.value = withTiming(1, {
+      duration: cinematicEnterMs(step, reducedMotion),
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [visible, step, stageEnter, reducedMotion]);
+  const stageEnterStyle = useAnimatedStyle<ViewStyle>(() => {
+    const t = stageEnter.value;
+    const enter = stageEnterTransform(t, step);
+    const exit = crossfadeExitTransform(stageExit.value);
+    return {
+      opacity: enter.opacity * exit.opacity,
+      transform: [
+        { translateX: enter.translateX },
+        { translateY: enter.translateY + exit.translateY },
+        { scale: enter.scale * exit.scale },
+      ],
+    };
+  });
+  const transitionWashStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: transitionWashOpacity(transitionWash.value),
+  }));
+  const sharedPhotoStyle = useAnimatedStyle<ViewStyle>(() => {
+    const relay = sharedPhotoRelay(transitionWash.value);
+    return { opacity: relay.opacity, transform: [{ translateY: relay.translateY }, { scale: relay.scale }] };
+  });
+  useEffect(() => {
+    if (!visible || step !== 'develop' || reducedMotion) return;
+    dustClock.value = 0;
+    dustClock.value = withRepeat(withTiming(1, { duration: 14000, easing: Easing.linear }), -1);
+    return () => cancelAnimation(dustClock);
+  }, [visible, step, reducedMotion, dustClock]);
+  const grainStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: developGrainOpacity(developReveal.value),
+  }));
+  const vignetteStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: developVignetteOpacity(developReveal.value),
+  }));
+  const warmOverlayStyle = useAnimatedStyle<ViewStyle>(() => ({
+    opacity: developExposure(developReveal.value).warmOverlay,
+  }));
+
   // Hang step: photo flies up and settles with a spring, then the note
   // step flips it over. Tapping 继续 skips the wait, never the landing.
   useEffect(() => {
@@ -663,19 +780,31 @@ export function DarkroomPrintSheet({
     flipProgress.value = 0;
     flipProgress.value = withSpring(1, { damping: 18, stiffness: 180 });
   }, [step, flipProgress]);
-  const hangCardStyle = useAnimatedStyle<ViewStyle>(() => ({
-    opacity: interpolate(hangProgress.value, [0, 0.25, 1], [0, 1, 1], Extrapolation.CLAMP),
-    transform: [
-      { translateY: interpolate(hangProgress.value, [0, 1], [90, 0], Extrapolation.CLAMP) },
-      { rotate: `${interpolate(hangProgress.value, [0, 1], [-5, 1.5], Extrapolation.CLAMP)}deg` },
-    ],
+  const hangCardStyle = useAnimatedStyle<ViewStyle>(() => {
+    const sway = hangSway(hangProgress.value);
+    return {
+      opacity: interpolate(hangProgress.value, [0, 0.25, 1], [0, 1, 1], Extrapolation.CLAMP),
+      transform: [
+        { translateY: sway.translateY },
+        { rotate: `${sway.rotate}deg` },
+        { scale: sway.scale },
+      ],
+    };
+  });
+  const hangShadowStyle = useAnimatedStyle<ViewStyle>(() => {
+    const shadow = hangShadow(hangProgress.value);
+    return { opacity: shadow.opacity, transform: [{ translateX: shadow.translateX }, { scaleX: shadow.scaleX }] };
+  });
+  const flipFrontStyle = useAnimatedStyle<ViewStyle>(() => ({
+    transform: [{ perspective: 900 }, { rotateY: `${noteFlipFaces(flipProgress.value).frontDeg}deg` }],
   }));
-  const flipCardStyle = useAnimatedStyle<ViewStyle>(() => ({
-    transform: [
-      { perspective: 800 },
-      { rotateY: `${interpolate(flipProgress.value, [0, 1], [88, 0], Extrapolation.CLAMP)}deg` },
-    ],
+  const flipBackStyle = useAnimatedStyle<ViewStyle>(() => ({
+    transform: [{ perspective: 900 }, { rotateY: `${noteFlipFaces(flipProgress.value).backDeg}deg` }],
   }));
+  const flipShadowStyle = useAnimatedStyle<ViewStyle>(() => {
+    const shadow = noteFlipShadow(flipProgress.value);
+    return { opacity: shadow.opacity, transform: [{ scaleX: shadow.scaleX }] };
+  });
 
   // Develop step engine: the reveal advances on its own timer; skip
   // accelerates it to its end instead of cutting it. Either way the
@@ -1016,6 +1145,7 @@ export function DarkroomPrintSheet({
 
   return (
     <Modal transparent animationType="slide" visible onRequestClose={handleClose}>
+      <AnimatedStageView pointerEvents="none" style={[styles.roomDimOverlay, roomDimStyle]} />
       <Pressable
         style={[styles.backdrop, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}
         onPress={handleClose}
@@ -1082,6 +1212,7 @@ export function DarkroomPrintSheet({
               </Text>
             ) : null}
 
+            <AnimatedStageView style={[{ transformOrigin: focusCamera(step).origin } as ViewStyle, stageEnterStyle]}>
             {fullWallChoice ? (
               <View style={styles.fullBox}>
                 <Text style={[styles.fullTitle, { color: tokens.textAccent }]}>
@@ -1333,9 +1464,9 @@ export function DarkroomPrintSheet({
                     style={styles.circleStrip}
                     onLayout={(e) => setCircleStripWidth(e.nativeEvent.layout.width)}
                   >
-                    {memoryChoices.map((choice) => (
+                    {memoryChoices.map((choice, index) => (
+                      <AnimatedStageView key={choice.sourceId} entering={reducedMotion ? undefined : FadeInRight.delay(filmstripDelayMs(index, reducedMotion)).duration(440).easing(Easing.out(Easing.cubic))} style={styles.circleCellWrap}>
                       <Pressable
-                        key={choice.sourceId}
                         disabled={choice.alreadyOnWall || Boolean(thumbFailed[choice.sourceId])}
                         accessibilityRole="button"
                         accessibilityLabel={`冲这张：${choice.body || '带照片的共同回忆'}`}
@@ -1375,6 +1506,7 @@ export function DarkroomPrintSheet({
                               : choice.body || '共同回忆'}
                         </Text>
                       </Pressable>
+                      </AnimatedStageView>
                     ))}
                     {circlePoints.length > 1 ? (
                       <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -1578,11 +1710,34 @@ export function DarkroomPrintSheet({
                               source={{ uri: photoUrl }}
                               style={styles.paperPhoto}
                               resizeMode="cover"
-                              blurRadius={Math.max(0, Math.round((1 - ritualProgress) * 12))}
+                              blurRadius={developExposure(ritualProgress).blur}
                             />
                           </AnimatedStageView>
                         ) : null}
                         <View pointerEvents="none" style={styles.trayLiquid} />
+                        <AnimatedStageView pointerEvents="none" style={[styles.developWarm, warmOverlayStyle]} />
+                        <AnimatedStageView pointerEvents="none" style={[styles.developGrain, grainStyle]}>
+                          <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+                            {grainDots().map((d, i) => (
+                              <Circle key={i} cx={d.x} cy={d.y} r={d.r} fill={i % 2 ? '#FFF3DF' : '#1C0E06'} opacity={d.a} />
+                            ))}
+                          </Svg>
+                        </AnimatedStageView>
+                        <AnimatedStageView pointerEvents="none" style={[styles.developVignette, vignetteStyle]}>
+                          <Svg width="100%" height="100%">
+                            <Defs>
+                              <RadialGradient id="darkroomVignette" cx="50%" cy="46%" r="72%">
+                                {VIGNETTE_STOPS.map((stop) => (
+                                  <Stop key={stop.offset} offset={stop.offset} stopColor="#140804" stopOpacity={stop.opacity} />
+                                ))}
+                              </RadialGradient>
+                            </Defs>
+                            <Rect x="0" y="0" width="100%" height="100%" fill="url(#darkroomVignette)" />
+                          </Svg>
+                        </AnimatedStageView>
+                        {dustMotes(14).map((mote, i) => (
+                          <DustMote key={i} mote={mote} clock={dustClock} warmth={safelightWarmthForStep(step)} />
+                        ))}
                       </View>
                     </View>
                   </View>
@@ -1626,7 +1781,8 @@ export function DarkroomPrintSheet({
               <>
                 <View style={styles.hangStage}>
                   <View style={styles.hangRope} />
-                  <AnimatedStageView style={[styles.hangCard, hangCardStyle]}>
+                  <AnimatedStageView pointerEvents="none" style={[styles.hangShadow, hangShadowStyle]} />
+                  <AnimatedStageView style={[styles.hangCard, { transformOrigin: HANG_PIVOT_ORIGIN } as ViewStyle, hangCardStyle]}>
                     <View style={styles.hangClip} />
                     {photoUrl ? (
                       <Image
@@ -1652,7 +1808,13 @@ export function DarkroomPrintSheet({
                 <Text style={[styles.stepHint, { color: tokens.textSecondary }]}>
                   翻背面写手记
                 </Text>
-                <AnimatedStageView style={[styles.noteCard, flipCardStyle]}>
+                <View style={styles.flipStage}>
+                  <AnimatedStageView pointerEvents="none" style={[styles.flipShadow, flipShadowStyle]} />
+                  <AnimatedStageView pointerEvents="none" style={[styles.flipFront, flipFrontStyle]}>
+                    {photoUrl ? <Image source={{ uri: photoUrl }} style={styles.flipFrontPhoto} resizeMode="cover" /> : null}
+                    <View style={styles.hangCardFoot} />
+                  </AnimatedStageView>
+                  <AnimatedStageView style={[styles.noteCard, styles.flipBack, flipBackStyle]}>
                   <View style={styles.noteWrap}>
                     <TextInput
                       value={note}
@@ -1670,7 +1832,8 @@ export function DarkroomPrintSheet({
                       {note.length}/{POLAROID_NOTE_MAX_CHARS}
                     </Text>
                   </View>
-                </AnimatedStageView>
+                  </AnimatedStageView>
+                </View>
                 {errorHint ? (
                   <Text style={[styles.errorHint, { color: tokens.textAccent }]}>{errorHint}</Text>
                 ) : null}
@@ -1688,21 +1851,20 @@ export function DarkroomPrintSheet({
                 </View>
               </>
             )}
+            </AnimatedStageView>
             </KeyboardAwareScrollView>
+            <AnimatedStageView pointerEvents="none" style={[styles.transitionWash, transitionWashStyle]} />
+            {photoUrl ? (
+              <AnimatedStageView pointerEvents="none" style={[styles.sharedPhoto, sharedPhotoStyle]}>
+                <Image source={{ uri: photoUrl }} style={styles.sharedPhotoImage} resizeMode="cover" />
+              </AnimatedStageView>
+            ) : null}
             {/* Safelight (warm amber-red) or plain warm light, panel
                 only; the countertop nightlight mirrors it in the room. */}
             {ritualLight.safetyLightOn || ritualLight.warmLight ? (
               <AnimatedStageView
                 pointerEvents="none"
-                style={[
-                  styles.panelLightOverlay,
-                  {
-                    backgroundColor: ritualLight.safetyLightOn
-                      ? 'rgba(196, 74, 42, 1)'
-                      : 'rgba(255, 190, 110, 1)',
-                  },
-                  safelightGlowStyle,
-                ]}
+                style={[styles.panelLightOverlay, panelLightStyle]}
               />
             ) : null}
           </GlassSurface>
@@ -1714,6 +1876,10 @@ export function DarkroomPrintSheet({
 }
 
 const styles = StyleSheet.create({
+  roomDimOverlay: {
+    position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
+    backgroundColor: 'rgba(10, 6, 3, 1)',
+  },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -1977,8 +2143,10 @@ const styles = StyleSheet.create({
     padding: 10,
     backgroundColor: 'rgba(23, 16, 11, 0.55)',
   },
+  circleCellWrap: { flex: 1 },
   circleCell: {
     flex: 1,
+    width: '100%',
     alignItems: 'center',
     gap: 6,
   },
@@ -2015,9 +2183,14 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     elevation: 6,
   },
+  hangShadow: {
+    position: 'absolute', top: 196, width: 150, height: 18, borderRadius: 99,
+    backgroundColor: 'rgba(0,0,0,1)',
+  },
   hangClip: {
-    width: 22,
-    height: 12,
+    width: 26,
+    height: 13,
+    shadowColor: '#000000', shadowOpacity: 0.35, shadowRadius: 3, shadowOffset: { width: 0, height: 2 }, elevation: 3,
     borderRadius: 3,
     backgroundColor: '#C89B5A',
     marginBottom: 6,
@@ -2030,6 +2203,18 @@ const styles = StyleSheet.create({
   hangCardFoot: {
     height: 22,
   },
+  flipStage: { position: 'relative' },
+  flipShadow: {
+    position: 'absolute', left: '18%', right: '18%', bottom: -8, height: 16,
+    borderRadius: 99, backgroundColor: 'rgba(0,0,0,1)',
+  },
+  flipFront: {
+    position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, zIndex: 2,
+    borderRadius: 12, backgroundColor: '#FFF9EE', padding: 10,
+    backfaceVisibility: 'hidden', alignItems: 'center',
+  },
+  flipFrontPhoto: { width: '100%', flex: 1, borderRadius: 6 },
+  flipBack: { backfaceVisibility: 'hidden' },
   noteCard: {
     borderRadius: 12,
     backgroundColor: 'rgba(255, 249, 238, 0.06)',
@@ -2109,6 +2294,16 @@ const styles = StyleSheet.create({
   safelightHint: {
     fontSize: 11,
   },
+  transitionWash: {
+    position: 'absolute', left: 0, right: 0, top: 0, bottom: 0,
+    borderRadius: 24, backgroundColor: 'rgba(255, 176, 102, 1)',
+  },
+  sharedPhoto: {
+    position: 'absolute', alignSelf: 'center', top: '38%', width: 92, height: 92,
+    borderRadius: 10, backgroundColor: '#FFF9EE', padding: 5,
+    shadowColor: '#000000', shadowOpacity: 0.4, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 8,
+  },
+  sharedPhotoImage: { width: '100%', height: '100%', borderRadius: 6 },
   panelLightOverlay: {
     position: 'absolute',
     left: 0,
@@ -2152,6 +2347,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(23, 16, 11, 0.45)',
     paddingVertical: 14,
   },
+  dustMote: { position: 'absolute', borderRadius: 99, backgroundColor: 'rgba(255,214,170,0.9)' },
+  developGrain: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  developWarm: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(196, 90, 40, 1)' },
+  developVignette: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   trayLiquid: {
     position: 'absolute',
     left: 0,
