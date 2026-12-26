@@ -198,15 +198,29 @@ export default function ConflictReviewDetailScreen() {
           {/* Top Navigation Bar */}
           <View style={styles.topRow}>
             <BackButton onPress={() => router.back()} />
-            <View
-              style={[
-                styles.guardPill,
-                { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg },
-              ]}
-            >
-              <Text style={[styles.guardPillText, { color: tokens.textAccent }]}>
-                沟通守护 · {GUARD_STATUS_LABELS[guardStatus]}
-              </Text>
+            <View style={styles.topBadges}>
+              {review.id.startsWith('rev-seed-') ? (
+                <View
+                  style={[
+                    styles.guardPill,
+                    { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg },
+                  ]}
+                >
+                  <Text style={[styles.guardPillText, { color: tokens.textSecondary }]}>
+                    示意 · 非真实记录
+                  </Text>
+                </View>
+              ) : null}
+              <View
+                style={[
+                  styles.guardPill,
+                  { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg },
+                ]}
+              >
+                <Text style={[styles.guardPillText, { color: tokens.textAccent }]}>
+                  沟通守护 · {GUARD_STATUS_LABELS[guardStatus]}
+                </Text>
+              </View>
             </View>
           </View>
 
@@ -449,6 +463,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  topBadges: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   guardPill: {
     borderWidth: 1,
     borderRadius: 14,

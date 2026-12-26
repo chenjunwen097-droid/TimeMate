@@ -232,7 +232,7 @@ describe('GuardReviewProvider de-seeding & real wiring (AUDIT-02)', () => {
 
   test('pages show honest empty states and label guest example data', () => {
     const review = readApp('app/review.tsx');
-    expect(review).toContain('还没有生成过复盘');
+    expect(review).toContain('还没有可以复盘的对话');
     expect(review).toContain('阶段评估尚未生成');
     const messages = readApp('app/(tabs)/messages.tsx');
     expect(messages).toContain('示例');

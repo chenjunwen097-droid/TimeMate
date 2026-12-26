@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,12 +17,14 @@ import {
   Screen,
   SecondaryButton,
 } from '../src/components';
-import { useAuth, useDevice, useGuardReview } from '../src/providers';
+import { useAuth, useGuardReview } from '../src/providers';
 import {
   GUARD_STATUS_LABELS,
   RELATIONSHIP_STATE_LABELS,
 } from '../src/state/guardReview';
 import { useThemeTokens } from '../src/theme';
+
+const REVIEW_DIALOGUE_ART = require('../assets/light/pearl-glow/review-dialogue.png');
 
 /**
  * `/review` — 矛盾复盘 (`spec.md` §2.3.4, ADR-0003, ADR-0005).
@@ -35,7 +38,6 @@ export default function ConflictReviewScreen() {
   const tokens = useThemeTokens();
   const router = useRouter();
   const { tier, requestAccess } = useAuth();
-  const { binding, deviceStatus, alerts } = useDevice();
   const {
     guardStatus,
     guardNotice,
@@ -107,31 +109,6 @@ export default function ConflictReviewScreen() {
               </Text>
             </GlassSurface>
           ) : null}
-
-          <GlassSurface level="L1" contentStyle={styles.deviceEntryCard}>
-            <View style={styles.deviceEntryHeader}>
-              <Text style={[styles.deviceEntryTitle, { color: tokens.textPrimary }]}>
-                玩偶环境冲突监测
-              </Text>
-              <Text style={[styles.deviceEntryBadge, { color: tokens.textAccent }]}>
-                {binding
-                  ? deviceStatus === 'online'
-                    ? '已在线'
-                    : '未在线'
-                  : '未绑定'}
-              </Text>
-            </View>
-            <Text style={[styles.deviceEntrySub, { color: tokens.textSecondary }]}>
-              {alerts.length > 0
-                ? `收到 ${alerts.length} 条仅你可见的环境提醒，点击查看或管理呼吸引导。`
-                : '玩偶静默识别较大声对话后仅向你发送提醒，并可管理呼吸引导与绑定状态。'}
-            </Text>
-            <SecondaryButton
-              compact
-              label="管理玩偶节点"
-              onPress={() => router.push('/doll/connect' as never)}
-            />
-          </GlassSurface>
 
           {pendingShareInviteId ? (
             <GlassSurface level="L2" contentStyle={styles.inviteCard}>
@@ -230,12 +207,13 @@ export default function ConflictReviewScreen() {
                 双视角复盘卡片（仅自己可见）
               </Text>
               {reviews.length === 0 ? (
-                <GlassSurface level="L1" contentStyle={styles.gapCard}>
+                <GlassSurface level="L2" contentStyle={styles.reviewEmptyCard}>
+                  <Image source={REVIEW_DIALOGUE_ART} style={styles.reviewEmptyArt} resizeMode="contain" />
                   <Text style={[styles.gapTitle, { color: tokens.textPrimary }]}>
-                    还没有生成过复盘
+                    还没有可以复盘的对话
                   </Text>
                   <Text style={[styles.gapIntro, { color: tokens.textSecondary }]}>
-                    点上方「生成一次复盘」，麦麦会只基于守护开启后的授权对话整理；证据不足时会诚实说明缺口，不会编造结论。
+                    复盘只基于双方授权的对话整理。内容不足时，麦麦不会猜测彼此的感受；也不必为了生成复盘而特意聊天。
                   </Text>
                 </GlassSurface>
               ) : null}
@@ -379,6 +357,8 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 12,
   },
+  reviewEmptyCard: { padding: 18, alignItems: 'center', gap: 10 },
+  reviewEmptyArt: { width: 128, height: 92, alignSelf: 'center' },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',

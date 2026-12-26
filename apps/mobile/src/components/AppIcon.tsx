@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import {
   Bell,
   Bluetooth,
@@ -12,6 +12,13 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import type { ThemeMode } from '../theme';
+
+const NATIVE_DECORATIVE_ACCESSIBILITY = Platform.OS === 'web'
+  ? {}
+  : {
+      accessibilityElementsHidden: true,
+      importantForAccessibility: 'no-hide-descendants' as const,
+    };
 
 /**
  * AppIcon - gold line icons backed by Lucide SVG paths (lucide-react-native
@@ -86,8 +93,7 @@ export function AppIcon({
       color={color ?? APP_ICON_GOLD[mode]}
       strokeWidth={strokeWidth}
       pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
+      {...NATIVE_DECORATIVE_ACCESSIBILITY}
     />
   );
 }

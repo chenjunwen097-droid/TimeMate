@@ -13,7 +13,7 @@ import { AgentComposer, type ComposerVoiceResult } from '../components/composer'
 import { getConfiguredAuthClient } from '../auth/authClient';
 import { transcribeAudioUri } from '../media/transcribeClient';
 import { useAuth } from '../providers/AuthProvider';
-import { useThemeTokens } from '../theme';
+import { useThemeMode, useThemeTokens } from '../theme';
 import { createSecureTokenStorage } from '../transport/secureTokenStorage';
 import { MaMaiStructuredBlocks } from './MaMaiStructuredBlocks';
 import {
@@ -99,7 +99,8 @@ export function MaMaiChatContent({
   anchorMessageId = null,
   onUsePartnerDraft,
 }: MaMaiChatContentProps) {
-  const tokens = useThemeTokens();
+  const mode = useThemeMode();
+  const tokens = useThemeTokens(mode);
   const { tier, requestAccess } = useAuth();
 
   const defaultClientRef = useRef<MaMaiClient | null>(null);
@@ -326,7 +327,14 @@ export function MaMaiChatContent({
       }
       if (item.kind === 'user') {
         return (
-          <View style={[styles.bubble, styles.userBubble, { backgroundColor: tokens.tabBarActiveBg }]}>
+          <View
+            style={[
+              styles.bubble,
+              styles.userBubble,
+              mode === 'light' && styles.lightUserBubble,
+              { backgroundColor: mode === 'light' ? '#FCECE7' : tokens.tabBarActiveBg },
+            ]}
+          >
             <Text style={[styles.bubbleText, { color: tokens.textPrimary }]}>{item.text}</Text>
           </View>
         );
@@ -334,7 +342,14 @@ export function MaMaiChatContent({
       return (
         <View style={styles.assistantWrap}>
           <Image source={MAMAI_AVATAR} style={styles.bubbleAvatar} resizeMode="contain" />
-          <View style={[styles.bubble, styles.assistantBubble, { backgroundColor: tokens.surfaceL1Bg }]}>
+          <View
+            style={[
+              styles.bubble,
+              styles.assistantBubble,
+              mode === 'light' && styles.lightAssistantBubble,
+              { backgroundColor: mode === 'light' ? 'rgba(255,252,246,0.92)' : tokens.surfaceL1Bg },
+            ]}
+          >
             <Text style={[styles.bubbleText, { color: tokens.textPrimary }]}>
               {item.text || (item.streaming ? '麦麦正在想…' : '')}
             </Text>
@@ -420,9 +435,12 @@ export function MaMaiChatContent({
                   style={[
                     styles.bubble,
                     message.role === 'user' ? styles.userBubble : styles.assistantBubble,
+                    mode === 'light' && (message.role === 'user' ? styles.lightUserBubble : styles.lightAssistantBubble),
                     {
                       backgroundColor:
-                        message.role === 'user' ? tokens.tabBarActiveBg : tokens.surfaceL1Bg,
+                        message.role === 'user'
+                          ? mode === 'light' ? '#FCECE7' : tokens.tabBarActiveBg
+                          : mode === 'light' ? 'rgba(255,252,246,0.92)' : tokens.surfaceL1Bg,
                     },
                   ]}
                 >
@@ -507,10 +525,12 @@ const styles = StyleSheet.create({
   listContent: { paddingHorizontal: 16, paddingBottom: 16, gap: 10 },
   demoWrap: { gap: 10, marginBottom: 6 },
   demoLabel: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
-  bubble: { maxWidth: '82%', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
+  bubble: { maxWidth: '82%', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 12 },
+  lightUserBubble: { maxWidth: '78%' },
+  lightAssistantBubble: { maxWidth: '86%' },
   userBubble: { alignSelf: 'flex-end' },
   assistantBubble: { alignSelf: 'flex-start' },
-  bubbleText: { fontSize: 14, lineHeight: 20 },
+  bubbleText: { fontSize: 15, lineHeight: 24 },
   assistantWrap: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
   bubbleAvatar: { width: 28, height: 28, marginTop: 2 },
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },

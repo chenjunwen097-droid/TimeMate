@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { GlassSurface, Screen } from '../../src/components';
 import { useAuth, useCouple, useGuardReview, usePartnerChat } from '../../src/providers';
 import { GUARD_STATUS_LABELS } from '../../src/state/guardReview';
@@ -11,17 +11,16 @@ import { formatMessageTime } from '../../src/state/partnerChat';
 import { useThemeTokens } from '../../src/theme';
 
 const MAMAI_AVATAR = require('../../assets/images/mamai-avatar.png');
+const ARCHIVE_BOOK_ART = require('../../assets/light/pearl-glow/archive-book.png');
+const REVIEW_DIALOGUE_ART = require('../../assets/light/pearl-glow/review-dialogue.png');
 
 export default function MessagesScreen() {
   const tokens = useThemeTokens();
   const router = useRouter();
   const { tier, requestAccess } = useAuth();
   const { couple } = useCouple();
-  const { guardStatus, myGuardEnabled, preferences, evaluations, isGuestExample } =
-    useGuardReview();
+  const { guardStatus, preferences, isGuestExample } = useGuardReview();
   const { messages: partnerMessages } = usePartnerChat();
-  const latestEval = guardStatus === 'active' ? (evaluations[0] ?? null) : null;
-  const firstPref = preferences[0] ?? null;
 
   const showPartner = shouldShowPartnerConversation(tier);
   const lastPartnerMsg =
@@ -125,10 +124,10 @@ export default function MessagesScreen() {
         </View>
 
         {/* Lower: Dual Relationship Insight Entries */}
-        <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>关系洞察</Text>
+        <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>相处支持</Text>
         <View style={styles.list}>
           <Pressable
-            accessibilityLabel="打开矛盾复盘"
+            accessibilityLabel="打开沟通复盘"
             onPress={() => {
               const decision = requestAccess('communication_guard', '/review');
               if (decision.outcome === 'allow') {
@@ -138,36 +137,30 @@ export default function MessagesScreen() {
           >
             <GlassSurface level="L2" contentStyle={styles.insightCard}>
               <View style={styles.insightHeader}>
-                <Text style={[styles.insightTitle, { color: tokens.textPrimary }]}>矛盾复盘</Text>
+                <Text style={[styles.insightTitle, { color: tokens.textPrimary }]}>沟通复盘</Text>
                 <View style={[styles.pill, { borderColor: tokens.l1Border }]}>
                   <Text style={[styles.pillText, { color: tokens.textAccent }]}>
                     {GUARD_STATUS_LABELS[guardStatus]}
                   </Text>
                 </View>
               </View>
-              <View style={styles.tagRow}>
-                {['每 5 轮轻度感知', '不读私密吐槽', '不回溯历史'].map((tag) => (
-                  <View
-                    key={tag}
-                    style={[
-                      styles.tagChip,
-                      { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg },
-                    ]}
-                  >
-                    <Text style={[styles.tagText, { color: tokens.textSecondary }]}>{tag}</Text>
-                  </View>
-                ))}
-              </View>
-              <Text style={[styles.insightSub, { color: tokens.textSecondary }]}>
-                {tier === 'paired'
-                  ? latestEval
-                    ? `最近提醒（${latestEval.windowLabel}）：${latestEval.summary}`
-                    : '基于双授权沟通守护周期，查看双视角需要与破冰起手句'
-                  : '登录并配对、双方开启沟通守护后解锁阶段评估与复盘'}
+              <Text
+                style={[styles.insightBodyText, { color: tokens.textSecondary }]}
+                numberOfLines={2}
+              >
+                回看一次沟通，看见彼此的需要。
               </Text>
+              <Image
+                source={REVIEW_DIALOGUE_ART}
+                style={styles.reviewDialogueArt}
+                resizeMode="contain"
+                accessible={false}
+                {...(Platform.OS === 'ios' ? { accessibilityElementsHidden: true } : {})}
+                {...(Platform.OS === 'android' ? { importantForAccessibility: 'no' as const } : {})}
+              />
               <View style={[styles.insightFooterRow, { borderTopColor: tokens.l1Border }]}>
                 <Text style={[styles.insightMetaText, { color: tokens.textSecondary }]}>
-                  我的守护：{myGuardEnabled ? '已开启' : '暂未开启'}
+                  默认仅自己可见 · 不打分
                 </Text>
                 <Text style={[styles.insightActionText, { color: tokens.textAccent }]}>
                   查看复盘
@@ -186,48 +179,33 @@ export default function MessagesScreen() {
             }}
           >
             <GlassSurface level="L2" contentStyle={styles.insightCard}>
-              <View style={styles.insightHeader}>
-                <Text style={[styles.insightTitle, { color: tokens.textPrimary }]}>相处档案</Text>
-                <View style={[styles.pill, { borderColor: tokens.l1Border }]}>
-                  <Text style={[styles.pillText, { color: tokens.textAccent }]}>
-                    {isGuestExample
-                      ? `个人偏好示例 · ${preferences.length} 条`
-                      : `个人偏好 · ${preferences.length} 条`}
+              <View style={styles.archiveInsightHeader}>
+                <View style={styles.archiveInsightTitleBlock}>
+                  <Text style={[styles.insightTitle, { color: tokens.textPrimary }]}>相处档案</Text>
+                  <Text style={[styles.insightCount, { color: tokens.textSecondary }]}>
+                    {isGuestExample ? `示例 · ${preferences.length} 条` : `${preferences.length} 条`}
                   </Text>
                 </View>
               </View>
-              <View style={styles.tagRow}>
-                {['沟通偏好', '情绪触发点', '安抚方式'].map((tag) => (
-                  <View
-                    key={tag}
-                    style={[
-                      styles.tagChip,
-                      { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg },
-                    ]}
-                  >
-                    <Text style={[styles.tagText, { color: tokens.textSecondary }]}>{tag}</Text>
-                  </View>
-                ))}
-              </View>
-              <Text style={[styles.insightSub, { color: tokens.textSecondary }]}>
-                {firstPref
-                  ? `最近记录：${firstPref.summary}`
-                  : '集中管理仅归属你本人的沟通习惯，并查看关系阶段评估小结'}
+              <Text
+                style={[styles.insightBodyText, { color: tokens.textSecondary }]}
+                numberOfLines={2}
+              >
+                记录你的沟通习惯与安抚方式。
               </Text>
+              <Image
+                source={ARCHIVE_BOOK_ART}
+                style={styles.archiveBookArt}
+                resizeMode="contain"
+                accessible={false}
+                {...(Platform.OS === 'ios' ? { accessibilityElementsHidden: true } : {})}
+                {...(Platform.OS === 'android' ? { importantForAccessibility: 'no' as const } : {})}
+              />
               <View style={[styles.insightFooterRow, { borderTopColor: tokens.l1Border }]}>
                 <Text style={[styles.insightMetaText, { color: tokens.textSecondary }]}>
-                  仅归属你本人 · 随时可改
+                  个人偏好仅自己可见 · 随时可改
                 </Text>
-                <View
-                  style={[
-                    styles.inlineActionPill,
-                    { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg },
-                  ]}
-                >
-                  <Text style={[styles.insightActionText, { color: tokens.textAccent }]}>
-                    补充偏好
-                  </Text>
-                </View>
+                <Text style={[styles.insightActionText, { color: tokens.textAccent }]}>打开档案</Text>
               </View>
             </GlassSurface>
           </Pressable>
@@ -239,19 +217,20 @@ export default function MessagesScreen() {
 
 const styles = StyleSheet.create({
   scroll: {
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 112,
-    gap: 12,
+    gap: 16,
   },
-  heading: { fontSize: 26, fontWeight: '700' },
-  subheading: { fontSize: 13, marginBottom: 4 },
-  sectionLabel: { fontSize: 12, fontWeight: '600', marginLeft: 4, marginTop: 4 },
+  heading: { fontSize: 28, lineHeight: 36, fontWeight: '700' },
+  subheading: { fontSize: 13, lineHeight: 20, marginBottom: 4 },
+  sectionLabel: { fontSize: 14, lineHeight: 20, fontWeight: '600', marginLeft: 4, marginTop: 4 },
   list: { gap: 10 },
   convCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     gap: 12,
   },
   avatarWrap: {
@@ -287,12 +266,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  convTitle: { fontSize: 15, fontWeight: '700' },
-  convTime: { fontSize: 11 },
-  convSummary: { fontSize: 13 },
+  convTitle: { fontSize: 16, lineHeight: 24, fontWeight: '700' },
+  convTime: { fontSize: 12, lineHeight: 18 },
+  convSummary: { fontSize: 13, lineHeight: 20 },
   insightCard: {
-    padding: 18,
-    gap: 10,
+    minHeight: 140,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    justifyContent: 'space-between',
   },
   insightHeader: {
     flexDirection: 'row',
@@ -300,37 +281,32 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  insightTitle: { fontSize: 16, fontWeight: '700' },
+  insightBodyText: { maxWidth: '72%', paddingRight: 4, fontSize: 13, lineHeight: 20 },
+  insightCount: { fontSize: 12, lineHeight: 18 },
+  reviewDialogueArt: { position: 'absolute', right: 18, top: 42, width: 76, height: 52 },
+  archiveInsightHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  archiveInsightTitleBlock: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  archiveBookArt: { position: 'absolute', right: 18, top: 28, width: 72, height: 66 },
+  insightTitle: { fontSize: 18, lineHeight: 25, fontWeight: '700' },
   pill: {
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
-  pillText: { fontSize: 11, fontWeight: '600' },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tagChip: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  tagText: { fontSize: 11, fontWeight: '500' },
-  insightSub: { fontSize: 12, lineHeight: 18 },
+  pillText: { fontSize: 12, lineHeight: 18, fontWeight: '600' },
   insightFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 10,
-    marginTop: 2,
+    paddingTop: 7,
   },
-  insightMetaText: { fontSize: 11, fontWeight: '500' },
-  insightActionText: { fontSize: 12, fontWeight: '600' },
-  inlineActionPill: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
+  insightMetaText: { fontSize: 12, lineHeight: 18, fontWeight: '500' },
+  insightActionText: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
 });

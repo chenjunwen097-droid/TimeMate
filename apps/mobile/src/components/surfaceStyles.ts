@@ -1,5 +1,5 @@
 import type { ViewStyle } from 'react-native';
-import { THEME_TOKENS, type ThemeMode } from '../theme/tokens';
+import { PEARL_GLOW_TOKENS, THEME_TOKENS, type ThemeMode } from '../theme/tokens';
 
 export type SurfaceLevel = 'L1' | 'L2' | 'L3';
 
@@ -7,6 +7,7 @@ export interface SurfaceStyleOptions {
   borderRadius?: number;
   hasExplicitHeight?: boolean;
   opaque?: boolean;
+  blurFallback?: boolean;
 }
 
 export interface SurfaceStyleContract {
@@ -21,6 +22,7 @@ export interface SurfaceStyleContract {
   rimHighlight: string;
   innerShade: readonly [string, string];
   ambientGlowAlpha: number;
+  blurIntensity: number;
   outerStyle: ViewStyle;
   contentStyle: ViewStyle;
 }
@@ -40,6 +42,7 @@ export function getSurfaceStyleContract(
   const borderRadius = options.borderRadius ?? (level === 'L3' ? 32 : level === 'L2' ? 28 : 20);
   const hasExplicitHeight = options.hasExplicitHeight ?? false;
   const opaque = options.opaque ?? false;
+  const blurFallback = options.blurFallback ?? false;
   const rimHighlight = tokens.cardRimHighlight;
   const innerShade = tokens.cardInnerShade;
   const ambientGlowAlpha = tokens.cardAmbientGlowAlpha;
@@ -57,6 +60,7 @@ export function getSurfaceStyleContract(
       rimHighlight,
       innerShade,
       ambientGlowAlpha: 0,
+      blurIntensity: mode === 'light' && !blurFallback ? 8 : 0,
       outerStyle: {
         borderRadius,
       },
@@ -65,7 +69,11 @@ export function getSurfaceStyleContract(
         borderRadius,
         borderWidth: 1,
         borderColor: tokens.l1Border,
-        backgroundColor: opaque ? tokens.overlayOpaqueBg : tokens.surfaceL1Bg,
+        backgroundColor: opaque
+          ? tokens.overlayOpaqueBg
+          : blurFallback && mode === 'light'
+            ? PEARL_GLOW_TOKENS.blurFallback
+            : tokens.surfaceL1Bg,
         overflow: 'hidden',
       },
     };
@@ -74,8 +82,8 @@ export function getSurfaceStyleContract(
   const isL3 = level === 'L3';
   const glowAlpha = opaque ? 0 : isL3 ? tokens.surfaceL3GlowAlpha : tokens.surfaceL2GlowAlpha;
   const borderGradient = isL3 ? tokens.l3BorderGradient : tokens.l2BorderGradient;
-  const backgroundGradient = !opaque && isL3 ? tokens.l3Gradient : null;
-  const borderWidth = mode === 'dark' ? 1 : 0.75;
+  const backgroundGradient = !opaque && !blurFallback && isL3 ? tokens.l3Gradient : null;
+  const borderWidth = 1;
   const innerRadius = Math.max(0, borderRadius - borderWidth);
 
   return {
@@ -90,18 +98,28 @@ export function getSurfaceStyleContract(
     rimHighlight,
     innerShade,
     ambientGlowAlpha: opaque ? 0 : ambientGlowAlpha,
+      blurIntensity: mode === 'light' && !opaque && !blurFallback ? (isL3 ? 24 : 20) : 0,
     outerStyle: {
       borderRadius,
       shadowColor: tokens.shadowColor,
-      shadowOffset: { width: 0, height: isL3 ? 12 : 8 },
-      shadowOpacity: mode === 'dark' ? (isL3 ? 0.36 : 0.28) : isL3 ? 0.16 : 0.11,
-      shadowRadius: isL3 ? 24 : 16,
+      shadowOffset: {
+        width: 0,
+        height: mode === 'dark' ? (isL3 ? 12 : 8) : isL3 ? 8 : 6,
+      },
+      shadowOpacity: mode === 'dark' ? (isL3 ? 0.36 : 0.28) : isL3 ? 0.14 : 0.12,
+      shadowRadius: isL3 ? 24 : mode === 'dark' ? 16 : 18,
       elevation: isL3 ? 8 : 5,
     },
     contentStyle: {
       ...(hasExplicitHeight ? { flex: 1 } : {}),
       borderRadius: innerRadius,
-      backgroundColor: opaque ? tokens.overlayOpaqueBg : isL3 ? undefined : tokens.l2Bg,
+      backgroundColor: opaque
+        ? tokens.overlayOpaqueBg
+        : blurFallback && mode === 'light'
+          ? PEARL_GLOW_TOKENS.blurFallback
+          : isL3
+            ? undefined
+            : tokens.l2Bg,
       overflow: 'hidden',
     },
   };

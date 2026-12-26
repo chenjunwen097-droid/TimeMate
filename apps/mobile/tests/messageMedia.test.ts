@@ -25,8 +25,8 @@ jest.doMock('react-native', () => {
   const wrapper = ({ children }: { children?: unknown }) => createElement('div', null, children);
   const overrides = {
     View: wrapper, ScrollView: wrapper, Text: wrapper,
-    Pressable: ({ onPress, children }: { onPress: () => void; children?: unknown }) =>
-      createElement('button', { onClick: onPress }, children),
+    Pressable: ({ onPress, children }: { onPress?: () => void; children?: unknown }) =>
+      createElement('div', { onClick: onPress }, children),
     Modal: ({ visible, children }: { visible: boolean; children?: unknown }) =>
       visible ? createElement('div', null, children) : null,
     Image: ({ source, onError }: { source: { uri: string }; onError: () => void }) =>
@@ -56,7 +56,10 @@ jest.mock('expo-video', () => ({
   VideoView: ({ player }: { player: { uri: string } }) => require('react').createElement('video', { src: player.uri }),
   useVideoPlayer: (uri: string) => ({ uri, play: () => {}, addListener: () => ({ remove: () => {} }) }),
 }));
-jest.mock('../src/theme', () => ({ useThemeTokens: () => ({}) }));
+jest.mock('../src/theme', () => ({
+  useThemeMode: () => 'dark',
+  useThemeTokens: () => ({}),
+}));
 jest.mock('../src/components/Buttons', () => {
   const button = ({ label, onPress }: { label: string; onPress: () => void }) =>
     require('react').createElement('button', { onClick: onPress }, label);
