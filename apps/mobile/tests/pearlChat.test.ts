@@ -87,6 +87,30 @@ async function openMaMai() {
   await act(async () => root.render(createElement(MaMaiChatContent, { client: { sendMessage } })));
 }
 
+test('light MaMai keeps soft header controls and stable crescent reflections while editing', async () => {
+  await openMaMai();
+  const control = container.querySelector('[aria-label="新话题"] [data-testid="pearl-reflections"] svg');
+  expect(control?.getAttribute('opacity')).toBe('0.65');
+  const prompt = '今天有点想 TA，但不知道怎么开口';
+  const shine = () => {
+    const text = Array.from(container.querySelectorAll('*'))
+      .find(node => node.childElementCount === 0 && node.textContent === prompt);
+    return text!.parentElement!.querySelector('[data-testid="pearl-reflections"]')!;
+  };
+  const paths = () => Array.from(shine().querySelectorAll('path'), path => path.getAttribute('d'));
+  const crescent = shine().querySelector('svg')!;
+  expect(crescent.getAttribute('height')).toBe('17.5');
+  expect(crescent.getAttribute('viewBox')).toBe('0 0 32 24');
+  const path = crescent.querySelector('path')!;
+  expect(path.getAttribute('fill')).toBe('white');
+  expect(path.hasAttribute('stroke')).toBe(false);
+  expect(path.hasAttribute('stroke-width')).toBe(false);
+  const initial = paths();
+  expect(initial).toHaveLength(2);
+  await click(prompt);
+  expect(paths()).toEqual(initial);
+});
+
 test('a MaMai starter is editable and is only sent after confirmation', async () => {
   await openMaMai();
   const prompt = '今天有点想 TA，但不知道怎么开口';

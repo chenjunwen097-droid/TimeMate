@@ -73,7 +73,23 @@ export interface PartnerChatContextValue {
     mediationSessionId: string;
     idempotencyKey?: string;
   }) => Promise<'sent' | 'demo' | 'support' | 'failed'>;
-  sendBilateralInviteMessage: () => Promise<boolean>;
+  acceptBilateralInvitation: (invitationId: string) => Promise<boolean>;
+  sendBilateralInviteMessage: (onSent?: (invitationId: string) => void) => Promise<boolean>;
+}
+
+// The existing /bilateral/accept endpoint closes pending invitations after one day.
+const INVITE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const inviteDeadline = (message: ChatMessage) => Date.parse(message.createdAt) + INVITE_WINDOW_MS;
+
+// Invitations are separate server records. Local ids never enter the message API.
+function invitationCard(id: string, coupleId: string, senderId: string, createdAt = Date.now()): ChatMessage {
+  return {
+    id: 'local-invite-' + id, coupleId, senderId, messageType: 'bilateral_invite',
+    content: '想和你一起把刚才没说完的话，慢慢说清楚。',
+    createdAt: new Date(createdAt).toISOString(), source: 'chat',
+    mediaUrl: null, mediationSessionId: null, replyToId: null, editedAt: null,
+    recalledAt: null, favoriteAt: null, capsule: null,
+  };
 }
 
 const PartnerChatContext = createContext<PartnerChatContextValue | null>(null);
@@ -110,12 +126,16 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     liveEnabled ? [] : createDemoPartnerMessages(Date.now(), viewerId, partnerId),
   );
   const [syncing, setSyncing] = useState(false);
+  const [inviteSyncError, setInviteSyncError] = useState<string | null>(null);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [hasMoreOlder, setHasMoreOlder] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const loadingOlderRef = useRef(false);
   // A new scope on each switch also rejects old results after A → B → A.
-  const sessionScope = useMemo(() => ({}), [viewerId, coupleId, liveEnabled]);
+  const sessionScope = useMemo(() => ({
+    // A broadcast can precede the sender's POST response.
+    acceptedByPartner: new Set<string>(),
+  }), [viewerId, partnerId, coupleId, liveEnabled]);
   const identityRef = useRef(sessionScope);
   identityRef.current = sessionScope;
   const [messagesScope, setMessagesScope] = useState(sessionScope);
@@ -124,11 +144,72 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
 
+  // Only one timer is needed, even when several requests are outstanding.
+  useEffect(() => {
+    if (!liveEnabled || messagesScope !== sessionScope) return;
+    const pending = (m: ChatMessage) => m.messageType === 'bilateral_invite'
+      && !m.invitationAccepted && !m.invitationExpired;
+    const next = messages.reduce((t, m) => pending(m) ? Math.min(t, inviteDeadline(m)) : t, Infinity);
+    if (!Number.isFinite(next)) return;
+    const expire = () => {
+      const now = Date.now();
+      if (identityRef.current !== sessionScope) return;
+      setMessages(prev => prev.map(m => pending(m) && inviteDeadline(m) <= now
+        ? { ...m, invitationExpired: true } : m));
+    };
+    if (next <= Date.now()) return expire();
+    const timer = setTimeout(expire, next - Date.now());
+    return () => clearTimeout(timer);
+  }, [liveEnabled, messages, messagesScope, sessionScope]);
+
+  const mergeInvites = useCallback((cards: ChatMessage[]) => {
+    if (!cards.length || sessionScope !== identityRef.current) return;
+    setMessages(prev => {
+      if (sessionScope !== identityRef.current) return prev;
+      const confirmed = new Set(prev.filter(m => m.invitationAccepted).map(m => m.id));
+      return mergeMessagesById(prev, cards.map(card => ({
+        ...card,
+        invitationAccepted: card.invitationAccepted || confirmed.has(card.id)
+          || (card.senderId === viewerId && sessionScope.acceptedByPartner.has(card.id)),
+      })));
+    });
+  }, [sessionScope, viewerId]);
+
+  // An explicit invitation does not require permission to monitor chat. Reconcile
+  // on connect/resync even if the recipient was offline when it was sent.
+  const refreshInvites = useCallback(async () => {
+    if (!liveEnabled || !authClient || sessionScope !== identityRef.current) return;
+    try {
+      const rows = await authClient.apiClient.request<Record<string, unknown>[]>({
+        method: 'GET', path: '/api/v1/bilateral/invitations',
+      });
+      if (!Array.isArray(rows) || sessionScope !== identityRef.current) return;
+      const cards: ChatMessage[] = [];
+      for (const row of rows) {
+        const sender = row?.senderId ?? row?.sender_id;
+        const id = row?.id;
+        const timestamp = Number(row?.createdAt ?? row?.created_at) * 1000;
+        if (typeof id !== 'string' || !id.trim() || (row.coupleId ?? row.couple_id) !== coupleId
+          || (sender !== partnerId && sender !== viewerId)
+          || !Number.isFinite(timestamp) || timestamp <= Date.now() - INVITE_WINDOW_MS || !Number.isFinite(new Date(timestamp).valueOf())) continue;
+        const card = invitationCard(id, coupleId, sender, timestamp);
+        card.invitationAccepted = Boolean(row.acceptedAt ?? row.accepted_at);
+        cards.push(card);
+      }
+      mergeInvites(cards);
+      setInviteSyncError(null);
+    } catch {
+      // Keep known invitations and allow retry on the next sync.
+      if (sessionScope === identityRef.current) setInviteSyncError('沟通邀请同步失败，请刷新重试');
+    }
+  }, [liveEnabled, authClient, sessionScope, partnerId, viewerId, coupleId, mergeInvites]);
+
   const refreshMessages = useCallback(async () => {
     if (!liveEnabled || !chatClient) {
       return;
     }
     const identity = identityRef.current;
+    void refreshInvites();
     setSyncing(true);
     try {
       const rows = await chatClient.listMessages({ limit: 100 });
@@ -150,7 +231,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     } finally {
       setSyncing(false);
     }
-  }, [liveEnabled, chatClient, viewerId, coupleId]);
+  }, [liveEnabled, chatClient, viewerId, coupleId, refreshInvites]);
 
   const loadOlderMessages = useCallback(async () => {
     if (!liveEnabled || !chatClient || loadingOlderRef.current) return;
@@ -187,6 +268,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
   // Reset timeline on user / couple identity change and hydrate isolated cache when live.
   useEffect(() => {
     setMessagesScope(sessionScope);
+    setInviteSyncError(null);
     if (!liveEnabled) {
       setMessages(createDemoPartnerMessages(Date.now(), viewerId, partnerId));
       setLastSyncError(null);
@@ -201,7 +283,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     setLoadOlderError(null);
     void cacheRef.current.load(viewerId, coupleId).then((cached) => {
       if (cancelled || cached.length === 0) return;
-      setMessages((prev) => mergeMessagesById(prev, cached));
+      setMessages((prev) => mergeMessagesById(prev, cached.filter(m => m.messageType !== 'bilateral_invite')));
     });
     void refreshMessages();
     return () => {
@@ -215,6 +297,25 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       return;
     }
     return subscribe((event) => {
+      if (sessionScope !== identityRef.current) return;
+      if (event.type === 'bilateral.invite' || event.type === 'bilateral.accept') {
+        const payload = event.payload as { userId?: string; user_id?: string; invitationId?: string; invitation_id?: string };
+        const id = payload?.invitationId ?? payload?.invitation_id;
+        const actor = payload?.userId ?? payload?.user_id;
+        if (typeof id !== 'string' || !id.trim()) return;
+        if (event.type === 'bilateral.invite') {
+          if (actor === partnerId) mergeInvites([invitationCard(id, coupleId, partnerId)]);
+          return;
+        }
+        if (actor !== partnerId && actor !== viewerId) return;
+        const localId = 'local-invite-' + id;
+        if (actor === partnerId) sessionScope.acceptedByPartner.add(localId);
+        setMessages(prev => prev.map(msg =>
+          msg.messageType === 'bilateral_invite' && msg.senderId !== actor && msg.id === localId
+            ? { ...msg, invitationAccepted: true, invitationExpired: false } : msg,
+        ));
+        return;
+      }
       if (event.type === 'resync') {
         void refreshMessages();
         return;
@@ -235,7 +336,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
         void refreshMessages();
       }
     });
-  }, [liveEnabled, subscribe, refreshMessages, viewerId, coupleId]);
+  }, [liveEnabled, subscribe, refreshMessages, viewerId, coupleId, sessionScope, partnerId, mergeInvites]);
 
   // Safety-net HTTP poll while WS is not connected so partner messages still arrive.
   useEffect(() => {
@@ -369,45 +470,51 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
     [coupleId, viewerId, liveEnabled, chatClient, sessionScope],
   );
 
-  const sendBilateralInviteMessage = useCallback(async (): Promise<boolean> => {
-    if (sessionScope !== identityRef.current) return false;
-    const msg: ChatMessage = {
-      id: nextChatMsgId('local-invite'),
-      coupleId,
-      senderId: viewerId,
-      messageType: 'bilateral_invite',
-      content: '想和你一起把刚才没说完的话，慢慢说清楚。',
-      mediaUrl: null,
-      source: 'chat',
-      mediationSessionId: null,
-      replyToId: null,
-      createdAt: new Date().toISOString(),
-      editedAt: null,
-      recalledAt: null,
-      favoriteAt: null,
-      capsule: null,
-    };
-    setMessages((prev) => [...prev, msg]);
-    if (!liveEnabled || !authClient) {
-      return true;
-    }
+  const sendBilateralInviteMessage = useCallback(async (onSent?: (id: string) => void): Promise<boolean> => {
+    if (!liveEnabled || !authClient || sessionScope !== identityRef.current) return false;
+    let id: string | undefined;
     try {
-      await authClient.apiClient.request({
+      const response = await authClient.apiClient.request<{ invitation_id?: string; invitationId?: string }>({
         method: 'POST',
         path: '/api/v1/bilateral/invite',
         idempotent: true,
         idempotencyKey: `bilat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
         body: {},
       });
-      return sessionScope === identityRef.current;
+      id = response?.invitationId ?? response?.invitation_id;
     } catch {
-      if (sessionScope !== identityRef.current) return false;
-      // Honest failure: the invite never reached the partner, so the
-      // "已发出邀请" bubble must not stay up.
-      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
       return false;
     }
-  }, [coupleId, viewerId, liveEnabled, authClient, sessionScope]);
+    if (sessionScope !== identityRef.current || typeof id !== 'string' || !id.trim()) return false;
+    // The bubble says “已发出”, so only append it after the server confirms.
+    mergeInvites([invitationCard(id, coupleId, viewerId)]);
+    onSent?.(id);
+    return true;
+  }, [coupleId, viewerId, liveEnabled, authClient, sessionScope, mergeInvites]);
+
+  const acceptBilateralInvitation = useCallback(async (id: string) => {
+    if (!liveEnabled || !authClient || sessionScope !== identityRef.current) return false;
+    const target = messagesRef.current.find(m => m.messageType === 'bilateral_invite'
+      && m.id === 'local-invite-' + id && m.senderId === partnerId && m.coupleId === coupleId);
+    if (!target) return false;
+    if (target.invitationAccepted) return true;
+    if (target.invitationExpired || inviteDeadline(target) <= Date.now()) return false;
+    try {
+      const response = await authClient.apiClient.request<{
+        invitationId?: string; invitation_id?: string; userId?: string; user_id?: string;
+      }>({
+        method: 'POST', path: '/api/v1/bilateral/accept', body: { invitation_id: id },
+        idempotent: true, idempotencyKey: 'accept-' + id,
+      });
+      if (sessionScope !== identityRef.current || (response?.invitationId ?? response?.invitation_id) !== id
+        || (response?.userId ?? response?.user_id) !== viewerId) return false;
+      mergeInvites([{ ...target, invitationAccepted: true, invitationExpired: false }]);
+      return true;
+    } catch {
+      void refreshInvites();
+      return false;
+    }
+  }, [liveEnabled, authClient, sessionScope, partnerId, coupleId, viewerId, mergeInvites, refreshInvites]);
 
   const sendMediaMessage = useCallback(
     async (input: {
@@ -563,7 +670,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       partnerName,
       coupleId,
       syncing,
-      lastSyncError,
+      lastSyncError: lastSyncError ?? inviteSyncError,
       appendMessage,
       replaceMessage,
       refreshMessages,
@@ -579,6 +686,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       deleteMessageLive,
       markMessageRead,
       sendConfirmedMediationMessage,
+      acceptBilateralInvitation,
       sendBilateralInviteMessage,
     }),
     [
@@ -590,6 +698,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       partnerName,
       coupleId,
       syncing,
+      inviteSyncError,
       lastSyncError,
       appendMessage,
       replaceMessage,
@@ -606,6 +715,7 @@ export function PartnerChatProvider({ children }: PartnerChatProviderProps) {
       deleteMessageLive,
       markMessageRead,
       sendConfirmedMediationMessage,
+      acceptBilateralInvitation,
       sendBilateralInviteMessage,
     ],
   );

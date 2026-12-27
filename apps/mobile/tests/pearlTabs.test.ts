@@ -79,5 +79,7 @@ test('消息推送 keeps a failed registration visible and defers the technical 
   const page = renderTab(ProfileScreen);
   expect(page).toContain('注册失败 · 查看详情');
   expect(page).not.toContain('no-registration-id');
-  expect(renderTab(ProfileScreen, 'dark')).toContain('注册失败（no-registration-id）');
+  const dark = renderTab(ProfileScreen, 'dark');
+  expect(dark).toContain('未连接 · 查看详情');
+  expect(dark).not.toContain('no-registration-id');
 });

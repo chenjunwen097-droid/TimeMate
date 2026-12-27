@@ -3,9 +3,9 @@ import type {
   ReviewEffectivenessReport,
   ReviewFeedbackRating,
 } from '../../contracts/conflictReview';
-import { REVIEW_FEEDBACK_LABELS } from '../../state/guardReview';
 import { CircleMinus, Frown, Sparkles, ThumbsUp } from 'lucide-react-native';
-import { DOLL_LIGHT_COLORS, useThemeMode, useThemeTokens } from '../../theme';
+import { useThemeMode, useThemeTokens } from '../../theme';
+import { warmGlass } from '../../theme/warmGlass';
 import { GlassSurface } from '../GlassSurface';
 
 export interface EffectivenessReportCardProps {
@@ -15,7 +15,6 @@ export interface EffectivenessReportCardProps {
   onVote: (rating: ReviewFeedbackRating) => void;
 }
 
-const RATINGS: ReviewFeedbackRating[] = ['helpful', 'neutral', 'intrusive'];
 const CHOICES = [
   { rating: 'helpful', label: '有帮助', Icon: ThumbsUp },
   { rating: 'neutral', label: '一般', Icon: CircleMinus },
@@ -32,137 +31,48 @@ export function EffectivenessReportCard({
   onVote,
 }: EffectivenessReportCardProps) {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
-  if (light) {
-    const { guidanceAcceptedCount: adopted, guidanceOfferedCount: offered } = report;
-    const tracked = Number.isInteger(offered) && offered > 0 &&
-      Number.isInteger(adopted) && adopted >= 0 && adopted <= offered;
-    return (
-      <GlassSurface borderRadius={22} contentStyle={styles.pearlCard}>
-        <View style={styles.pearlHeading}>
-          <Sparkles color="#E38A25" size={19} />
-          <Text style={[styles.pearlTitle, { color: tokens.textPrimary }]}>麦麦这次的引导</Text>
-        </View>
-        <View style={styles.summary}>
-          <Text style={[styles.summaryLine, { color: tokens.textPrimary }]}>
-            {tracked ? `${adopted} 条建议被采用 · ${offered - adopted} 条被跳过` : '暂无可统计的引导记录'}
-          </Text>
-          {tracked ? (
-            <Text style={[styles.summaryLine, { color: tokens.textSecondary }]}>采纳不代表一定有效</Text>
-          ) : null}
-        </View>
-        <View style={[styles.pearlVote, { borderTopColor: tokens.l1Border }]}>
-          <Text style={[styles.votePrompt, { color: tokens.textPrimary }]}>这次引导对你有帮助吗？</Text>
-          <View style={styles.voteRow}>
-            {CHOICES.map(({ rating, label, Icon }) => {
-              const selected = myFeedback === rating;
-              const color = selected ? tokens.textAccent : tokens.textPrimary;
-              return (
-                <Pressable
-                  key={rating}
-                  accessibilityRole="button"
-                  accessibilityLabel={label}
-                  accessibilityState={{ selected, disabled: readOnly }}
-                  aria-pressed={selected}
-                  disabled={readOnly}
-                  hitSlop={5}
-                  onPress={() => onVote(rating)}
-                  style={[styles.choice, selected && { borderColor: color, backgroundColor: tokens.tabBarActiveBg }]}
-                >
-                  <Icon size={16} color={color} />
-                  <Text style={[styles.voteText, { color, flexShrink: 1 }]}>{label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      </GlassSurface>
-    );
-  }
-
+  const dark = useThemeMode() === 'dark';
+  const { guidanceAcceptedCount: adopted, guidanceOfferedCount: offered } = report;
+  const tracked = Number.isInteger(offered) && offered > 0 &&
+    Number.isInteger(adopted) && adopted >= 0 && adopted <= offered;
   return (
-    <GlassSurface level="L2" contentStyle={styles.card}>
-      <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
-        AI 调节效能评估
-      </Text>
-
-      {/* 3 Compact Metric Cards */}
-      <View style={styles.metricRow}>
-        <View style={[styles.metricBox, { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg }]}>
-          <Text style={[styles.metricValue, { color: DOLL_LIGHT_COLORS.out }]}>
-            {report.cooldownLabel}
-          </Text>
-          <Text style={[styles.metricLabel, { color: tokens.textSecondary }]}>峰值降温变化</Text>
-        </View>
-        <View style={[styles.metricBox, { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg }]}>
-          <Text style={[styles.metricValue, { color: tokens.textAccent }]}>
-            {report.recoveryMinutes !== null ? `${report.recoveryMinutes} 分钟` : '持续观察'}
-          </Text>
-          <Text style={[styles.metricLabel, { color: tokens.textSecondary }]}>冷静恢复耗时</Text>
-        </View>
-        <View style={[styles.metricBox, { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg }]}>
-          <Text style={[styles.metricValue, { color: tokens.textPrimary }]}>
-            {report.guidanceAcceptedCount}/{report.guidanceOfferedCount}
-          </Text>
-          <Text style={[styles.metricLabel, { color: tokens.textSecondary }]}>引导被采纳</Text>
-        </View>
+    <GlassSurface borderRadius={22} fillGradient={dark ? warmGlass.reading : undefined} contentStyle={styles.pearlCard}>
+      <View style={styles.pearlHeading}>
+        <Sparkles color={dark ? tokens.textAccent : '#E38A25'} size={19} />
+        <Text style={[styles.pearlTitle, { color: tokens.textPrimary }]}>麦麦这次的引导</Text>
       </View>
-
-      {/* What Worked */}
-      {report.whatWorked.length > 0 ? (
-        <View style={styles.listBlock}>
-          <Text style={[styles.blockTitle, { color: DOLL_LIGHT_COLORS.out }]}>有效动作</Text>
-          {report.whatWorked.map((item) => (
-            <Text key={item} style={[styles.listItem, { color: tokens.textPrimary }]}>
-              • {item}
-            </Text>
-          ))}
-        </View>
-      ) : null}
-
-      {/* Missed / Rejected */}
-      {report.missedItems.length > 0 ? (
-        <View style={styles.listBlock}>
-          <Text style={[styles.blockTitle, { color: tokens.textAccent }]}>待改进点</Text>
-          {report.missedItems.map((item) => (
-            <Text key={item} style={[styles.listItem, { color: tokens.textSecondary }]}>
-              • {item}
-            </Text>
-          ))}
-        </View>
-      ) : null}
-
-      {/* Subjective Closing-the-Loop Vote */}
-      <View style={[styles.voteBlock, { borderTopColor: tokens.l1Border }]}>
-        <Text style={[styles.votePrompt, { color: tokens.textPrimary }]}>
-          这次 AI 的引导对你有帮助吗？
+      <View style={styles.summary}>
+        <Text style={[styles.summaryLine, { color: tokens.textPrimary }]}>
+          {tracked ? `${adopted} 条建议被采用 · ${offered - adopted} 条被跳过` : '暂无可统计的引导记录'}
         </Text>
+        {tracked ? (
+          <Text style={[styles.summaryLine, { color: tokens.textSecondary }]}>采纳不代表一定有效</Text>
+        ) : null}
+      </View>
+      <View style={[styles.pearlVote, { borderTopColor: tokens.l1Border }]}>
+        <Text style={[styles.votePrompt, { color: tokens.textPrimary }]}>这次引导对你有帮助吗？</Text>
         <View style={styles.voteRow}>
-          {RATINGS.map((rating) => {
-            const active = myFeedback === rating;
+          {CHOICES.map(({ rating, label, Icon }) => {
+            const selected = myFeedback === rating;
+            const color = selected ? tokens.textAccent : tokens.textPrimary;
             return (
               <Pressable
                 key={rating}
                 accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={REVIEW_FEEDBACK_LABELS[rating]}
+                accessibilityLabel={label}
+                accessibilityState={{ selected, disabled: readOnly }}
+                aria-pressed={selected}
+                disabled={readOnly}
+                hitSlop={5}
                 onPress={() => onVote(rating)}
                 style={[
-                  styles.voteChip,
-                  {
-                    borderColor: active ? tokens.textAccent : tokens.l1Border,
-                    backgroundColor: active ? tokens.tabBarActiveBg : tokens.surfaceL1Bg,
-                  },
+                  styles.choice,
+                  dark && styles.darkChoice,
+                  selected && { borderColor: color, backgroundColor: tokens.tabBarActiveBg },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.voteText,
-                    { color: active ? tokens.textAccent : tokens.textSecondary },
-                  ]}
-                >
-                  {REVIEW_FEEDBACK_LABELS[rating]}
-                </Text>
+                <Icon size={16} color={color} />
+                <Text style={[styles.voteText, { color, flexShrink: 1 }]}>{label}</Text>
               </Pressable>
             );
           })}
@@ -184,38 +94,11 @@ const styles = StyleSheet.create({
     borderRadius: 19, minHeight: 34, borderWidth: 1, borderColor: '#FFF', backgroundColor: 'rgba(255,249,241,0.72)',
     shadowColor: '#A77A63', shadowOpacity: 0.16, shadowOffset: { width: 0, height: 4 }, shadowRadius: 6, elevation: 2,
   },
-  card: { padding: 16, gap: 14 },
-  sectionTitle: { fontSize: 16, fontWeight: '700' },
-  metricRow: { flexDirection: 'row', gap: 8 },
-  metricBox: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  metricValue: { fontSize: 14, fontWeight: '700', textAlign: 'center' },
-  metricLabel: { fontSize: 10, textAlign: 'center' },
-  listBlock: { gap: 5 },
-  blockTitle: { fontSize: 12, fontWeight: '700' },
-  listItem: { fontSize: 13, lineHeight: 19 },
-  voteBlock: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 12,
-    gap: 10,
+  darkChoice: {
+    borderColor: warmGlass.color.rim + '73', backgroundColor: warmGlass.color.cocoaGlass + '94',
+    shadowOpacity: 0, elevation: 0,
   },
   votePrompt: { fontSize: 13, fontWeight: '600' },
   voteRow: { flexDirection: 'row', gap: 8 },
-  voteChip: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingVertical: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   voteText: { fontSize: 12, fontWeight: '600' },
 });

@@ -1,19 +1,18 @@
 import type { ReactNode } from 'react';
 import { memo, useId, useRef, type ComponentRef } from 'react';
-import { Image, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { BlurTargetView } from 'expo-blur';
 import { StatusBar } from 'expo-status-bar';
-import Svg, { Defs, Ellipse, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, Ellipse, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SurfaceBlurContext } from './SurfaceBlurContext';
-import { useThemeMode, useThemeTokens, type ThemeMode } from '../theme';
+import { useThemeMode, type ThemeMode } from '../theme';
 
-const AMBIENT_ORB = require('../../assets/home/amber-glow-soft.png');
+import { WarmLightSide } from './AmberReflections';
 
 export interface ScreenProps {
   mode?: ThemeMode;
-  variant?: 'default' | 'chat';
+  variant?: 'default' | 'chat' | 'mamai';
   safeAreaTop?: boolean;
   safeAreaBottom?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -49,10 +48,45 @@ export const PearlBackdrop = memo(function PearlBackdrop({ chat = false }: { cha
   );
 });
 
-/**
- * Full-bleed ambient backdrop. Light mode uses broad, continuous gradients;
- * dark mode retains the existing three restrained warm light pools.
- */
+// A single broad light source. The assistant's light follows the avatar.
+export const WarmBackdrop = memo(function WarmBackdrop({ variant = 'default' }: Pick<ScreenProps, 'variant'>) {
+  const id = 'warm' + useId().replace(/[^a-zA-Z0-9]/g, '');
+  const mamai = variant === 'mamai';
+  const chat = variant === 'chat';
+  // A warm core with a feathered, oblique falloff. Both gradients share a
+  // centre so the ambient spill and the highlight read as one light source.
+  const x = mamai ? 46 : 379;
+  const y = mamai ? 55 : 43;
+  const tilt = 'rotate(' + (mamai ? 51 : -43) + ' ' + x + ' ' + y + ')';
+  return (
+    <Svg width="100%" height="100%" viewBox="0 0 390 844" preserveAspectRatio="none">
+      <Defs>
+        <LinearGradient id={id + 'base'} x1="0%" y1="0%" x2="24%" y2="100%">
+          <Stop offset="0" stopColor={mamai ? '#281412' : '#2C1714'} />
+          <Stop offset="0.38" stopColor={mamai ? '#321A16' : '#46251F'} />
+          <Stop offset="1" stopColor="#1F100E" />
+        </LinearGradient>
+        <RadialGradient id={id + 'spill'} cx="50%" cy="50%" r="50%">
+          <Stop offset="0" stopColor="#C17849" stopOpacity={chat ? 0.21 : 0.4} />
+          <Stop offset="0.54" stopColor="#AD6743" stopOpacity={chat ? 0.1 : 0.2} />
+          <Stop offset="1" stopColor="#9B543A" stopOpacity="0" />
+        </RadialGradient>
+        <RadialGradient id={id + 'lamp'} cx="50%" cy="50%" r="50%">
+          <Stop offset="0" stopColor={mamai ? '#E99247' : '#F29C5A'} stopOpacity={mamai ? 0.74 : chat ? 0.55 : 0.66} />
+          <Stop offset="0.24" stopColor="#D18450" stopOpacity={chat ? 0.36 : 0.52} />
+          <Stop offset="0.61" stopColor="#BE7041" stopOpacity={chat ? 0.12 : 0.19} />
+          <Stop offset="1" stopColor="#AC5B39" stopOpacity="0" />
+        </RadialGradient>
+      </Defs>
+      <Rect width="390" height="844" fill={'url(#' + id + 'base)'} />
+      <Ellipse cx={x} cy={y} rx={mamai ? 345 : 525} ry={mamai ? 208 : 274}
+        transform={tilt} fill={'url(#' + id + 'spill)'} />
+      <Ellipse cx={x} cy={y} rx={mamai ? 250 : 268} ry={mamai ? 158 : 149}
+        transform={tilt} fill={'url(#' + id + 'lamp)'} />
+    </Svg>
+  );
+});
+
 export function Screen({
   mode: modeOverride,
   variant = 'default',
@@ -62,52 +96,11 @@ export function Screen({
   children,
 }: ScreenProps) {
   const mode = useThemeMode(modeOverride);
-  const tokens = useThemeTokens(mode);
   const insets = useSafeAreaInsets();
   const blurTargetRef = useRef<ComponentRef<typeof View>>(null);
-  const [topRightOrbColor, midOrbColor, bottomOrbColor] = tokens.orbs;
-  const orbOpacity = tokens.orbOpacity;
   const backdrop = (
-    <View
-      pointerEvents="none"
-      style={[StyleSheet.absoluteFill, Platform.OS === 'web' && mode === 'dark' && styles.clipOrbs]}
-    >
-      {mode === 'dark' ? (
-        <>
-          <LinearGradient
-            colors={tokens.bgGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0.2, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-          <Image
-            source={AMBIENT_ORB}
-            tintColor={topRightOrbColor}
-            resizeMode="stretch"
-            style={[styles.orbTopRight, { opacity: orbOpacity[0] }]}
-          />
-          <Image
-            source={AMBIENT_ORB}
-            tintColor={midOrbColor}
-            resizeMode="stretch"
-            style={[styles.orbMidRight, { opacity: orbOpacity[1] }]}
-          />
-          <Image
-            source={AMBIENT_ORB}
-            tintColor={bottomOrbColor}
-            resizeMode="stretch"
-            style={[styles.orbBottom, { opacity: orbOpacity[2] }]}
-          />
-          <LinearGradient
-            colors={tokens.bgVignette}
-            start={{ x: 0, y: 0.3 }}
-            end={{ x: 0, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-        </>
-      ) : (
-        <PearlBackdrop chat={variant === 'chat'} />
-      )}
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {mode === 'dark' ? <WarmBackdrop variant={variant} /> : <PearlBackdrop chat={variant !== 'default'} />}
     </View>
   );
 
@@ -133,7 +126,9 @@ export function Screen({
             },
           ]}
         >
-          {children}
+          <WarmLightSide.Provider value={variant === 'mamai' ? 'left' : 'right'}>
+            {children}
+          </WarmLightSide.Provider>
         </View>
       </View>
     </SurfaceBlurContext.Provider>
@@ -141,40 +136,6 @@ export function Screen({
 }
 
 const styles = StyleSheet.create({
-  // Off-screen light pools must not make the Web phone frame scroll on login.
-  clipOrbs: { overflow: 'hidden' },
-  root: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-  },
-  orbTopRight: {
-    position: 'absolute',
-    top: -260,
-    right: -240,
-    width: 640,
-    height: 640,
-  },
-  orbMidRight: {
-    position: 'absolute',
-    top: '30%',
-    right: -300,
-    width: 560,
-    height: 560,
-  },
-  orbBottom: {
-    position: 'absolute',
-    bottom: -330,
-    left: '4%',
-    width: 660,
-    height: 660,
-  },
-  orbBottomRight: {
-    position: 'absolute',
-    bottom: -320,
-    right: -260,
-    width: 640,
-    height: 640,
-  },
+  root: { flex: 1 },
+  content: { flex: 1 },
 });

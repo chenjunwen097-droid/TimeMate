@@ -25,13 +25,17 @@ import {
 } from '../src/state/commonMemories';
 import { EMOTION_LABELS } from '../src/state/statusCard';
 import { PEARL_GLOW_TOKENS, useThemeMode, useThemeTokens } from '../src/theme';
-import { pearl } from '../src/theme/pearl';
-
-const MEMORY_CARDS = require('../assets/light/pearl-glow/memory-cards.png');
+import { getWarmMood } from '../src/theme/warmGlass';
+import { detailTheme } from '../src/theme/detailTheme';
 
 export default function CommonMemoriesScreen() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const detail = detailTheme(mode);
+  const memoryCards = light
+    ? require('../assets/light/pearl-glow/memory-cards.png')
+    : require('../assets/dark/warm-glass/memory-cards.png');
   const router = useRouter();
   const { tier } = useAuth();
   const isLivePaired = Boolean(
@@ -45,32 +49,31 @@ export default function CommonMemoriesScreen() {
 
   const visibleItems = filterCommonMemories(items, filter);
   const count = (
-    <View style={[styles.totalBadge, { backgroundColor: tokens.tabBarActiveBg }, light && styles.count]}>
-      {light && <Images size={14} color={tokens.textAccent} />}
+    <View style={[styles.totalBadge, { backgroundColor: tokens.tabBarActiveBg }, styles.count, !light && { borderColor: tokens.l1Border }]}>
+      <Images size={14} color={tokens.textAccent} />
       <Text style={[styles.totalText, { color: tokens.textAccent }]}>共 {stats.total} 条</Text>
     </View>
   );
 
   return (
     <Screen safeAreaBottom>
-      <ScrollView contentContainerStyle={[styles.scroll, light && styles.lightScroll]} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.backRow}>
           <BackButton onPress={() => router.back()} />
-          {light && count}
+          {count}
         </View>
 
-        <View style={[styles.headerRow, light && styles.intro]}>
+        <View style={[styles.headerRow, styles.intro]}>
           <View style={styles.headerText}>
-            <Text accessibilityRole="header" style={[styles.heading, { color: tokens.textPrimary }, light && pearl.pageTitle]}>
+            <Text accessibilityRole="header" style={detail.pageTitle}>
               共同回忆
             </Text>
-            <Text style={[styles.subheading, { color: tokens.textSecondary }, light && pearl.description]}>
+            <Text style={detail.description}>
               {isLivePaired ? '只读纪念时间流' : '只读纪念时间流（本机演示聚合）'}
             </Text>
           </View>
-          {!light && count}
-          {light && visibleItems.length > 0 && (
-            <Image source={MEMORY_CARDS} accessible={false} resizeMode="contain" style={styles.deck} />
+          {visibleItems.length > 0 && (
+            <Image source={memoryCards} accessible={false} resizeMode="contain" style={styles.deck} />
           )}
         </View>
 
@@ -80,7 +83,7 @@ export default function CommonMemoriesScreen() {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[styles.filterRow, light && styles.lightFilters]}
+          contentContainerStyle={[styles.filterRow, styles.filterSpacing]}
         >
           {MEMORY_FILTER_OPTIONS.map((opt) => {
             const active = opt.key === filter;
@@ -90,7 +93,7 @@ export default function CommonMemoriesScreen() {
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 aria-pressed={active}
-                hitSlop={light ? 6 : undefined}
+                hitSlop={6}
                 onPress={() => setFilter(opt.key)}
                 style={[
                   styles.filterChip,
@@ -99,21 +102,19 @@ export default function CommonMemoriesScreen() {
                     backgroundColor: tokens.tabBarActiveBg,
                     borderColor: tokens.textAccent,
                   },
-                  light && styles.lightChip,
+                  light ? styles.lightChip : styles.darkChip,
                 ]}
               >
-                {light && (
-                  <LinearGradient
-                    pointerEvents="none"
-                    colors={active ? PEARL_GLOW_TOKENS.tabHoney : pearl.reading}
-                    style={styles.filterTint}
-                  />
-                )}
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={active ? detail.tabHoney : detail.reading}
+                  style={styles.filterTint}
+                />
                 <Text
                   style={[
                     styles.filterText,
-                    light && styles.meta,
-                    { color: active ? tokens.textAccent : tokens.textSecondary },
+                    styles.meta,
+                    { color: !active ? tokens.textSecondary : light ? tokens.textAccent : tokens.ctaText },
                   ]}
                 >
                   {opt.label}
@@ -127,12 +128,12 @@ export default function CommonMemoriesScreen() {
         {removalError ? <Text style={[styles.notice, { color: tokens.danger }]}>{removalError}</Text> : null}
 
         {visibleItems.length === 0 ? (
-          <GlassSurface level={light ? 'L2' : 'L1'} fillGradient={light ? pearl.blush : undefined} contentStyle={styles.emptyCard}>
-            {light && <Image source={MEMORY_CARDS} accessible={false} resizeMode="contain" style={styles.emptyArt} />}
-            <Text style={[styles.emptyTitle, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
+          <GlassSurface level="L2" fillGradient={detail.blush} contentStyle={styles.emptyCard}>
+            <Image source={memoryCards} accessible={false} resizeMode="contain" style={styles.emptyArt} />
+            <Text style={detail.sectionTitle}>
               暂时还没有这类珍藏
             </Text>
-            <Text style={[styles.emptySub, { color: tokens.textSecondary }, light && pearl.description]}>
+            <Text style={[styles.emptySub, { color: tokens.textSecondary }, detail.description]}>
               {isLivePaired
                 ? '保存状态卡片、拆封情感胶囊或收藏对话后，都会自动沉淀到这里'
                 : '本机演示期间，保存状态卡片、拆封胶囊或收藏的话只会沉淀在这台设备上'}
@@ -143,11 +144,12 @@ export default function CommonMemoriesScreen() {
             {visibleItems.map((item) => (
               <GlassSurface
                 key={item.id}
-                level={light ? 'L2' : 'L1'}
-                borderRadius={light ? 22 : undefined}
-                fillGradient={!light ? undefined : item.emotion
-                  ? PEARL_GLOW_TOKENS.homeGlass.emotion[item.emotion]
-                  : item.kind === 'capsule' ? pearl.warm : pearl.reading}
+                level="L2"
+                borderRadius={22}
+                rimColor={!light && item.emotion ? getWarmMood(item.emotion).rim : undefined}
+                fillGradient={item.emotion
+                  ? (light ? PEARL_GLOW_TOKENS.homeGlass.emotion[item.emotion] : getWarmMood(item.emotion).gradient)
+                  : item.kind === 'capsule' ? detail.warm : detail.reading}
                 contentStyle={styles.memoryCard}
               >
                 <View style={styles.cardTop}>
@@ -158,11 +160,11 @@ export default function CommonMemoriesScreen() {
                         size={30}
                         accessibilityLabel={EMOTION_LABELS[item.emotion]}
                       />
-                    ) : light && item.kind === 'favorite_message' ? (
+                    ) : item.kind === 'favorite_message' ? (
                       <Quote color={tokens.textAccent} size={21} />
                     ) : null}
-                    <View style={light && styles.cardHeading}>
-                      <Text style={[styles.cardTitle, { color: tokens.textPrimary }, light && styles.entryTitle]}>
+                    <View style={styles.cardHeading}>
+                      <Text style={[styles.cardTitle, { color: tokens.textPrimary }, styles.entryTitle]}>
                         {item.title}
                         {item.isWelcomeDemo
                           ? ' · 演示'
@@ -170,13 +172,13 @@ export default function CommonMemoriesScreen() {
                             ? ' · 本机模拟'
                             : ''}
                       </Text>
-                      <Text style={[styles.cardSub, { color: tokens.textSecondary }, light && styles.meta]}>
+                      <Text style={[styles.cardSub, { color: tokens.textSecondary }, styles.meta]}>
                         {MEMORY_KIND_LABELS[item.kind]}
                         {item.emotion ? ` · ${EMOTION_LABELS[item.emotion]}` : ''}
                       </Text>
                     </View>
                   </View>
-                  <Text style={[styles.timeText, { color: tokens.textSecondary }, light && styles.entryTime]}>
+                  <Text style={[styles.timeText, { color: tokens.textSecondary }, styles.entryTime]}>
                     {formatCapsuleTimestamp(item.createdAt)}
                   </Text>
                 </View>
@@ -185,16 +187,16 @@ export default function CommonMemoriesScreen() {
                   <Image source={{ uri: item.photoUrl }} style={styles.photo} />
                 ) : null}
 
-                <Text style={[styles.bodyText, { color: tokens.textPrimary }, light && styles.entryText]}>{item.body}</Text>
+                <Text style={[styles.bodyText, { color: tokens.textPrimary }, styles.entryText]}>{item.body}</Text>
 
-                <View style={[styles.cardFooter, light && styles.footerLine]}>
-                  <Text style={[styles.readonlyTag, { color: tokens.textSecondary }, light && styles.meta]}>
+                <View style={[styles.cardFooter, styles.footerLine, !light && { borderTopColor: tokens.l1Border }]}>
+                  <Text style={[styles.readonlyTag, { color: tokens.textSecondary }, styles.meta]}>
                     只读纪念
                   </Text>
                   <GhostButton
                     compact
                     label="从回忆中移除"
-                    color={light ? tokens.danger : tokens.textSecondary}
+                    color={tokens.danger}
                     onPress={() => setConfirmRemoveItem(item)}
                   />
                 </View>
@@ -211,9 +213,9 @@ export default function CommonMemoriesScreen() {
         visible={confirmRemoveItem !== null}
         onRequestClose={() => setConfirmRemoveItem(null)}
       >
-        <View style={[styles.modalBackdrop, light && styles.lightScrim]}>
+        <View style={[styles.modalBackdrop, light ? styles.lightScrim : detail.scrim]}>
           <DialogFrame>
-            <Text style={[styles.modalTitle, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
+            <Text style={detail.sectionTitle}>
               从共同回忆中移除？
             </Text>
             <Text style={[styles.modalHint, { color: tokens.textSecondary }]}>
@@ -253,9 +255,6 @@ export default function CommonMemoriesScreen() {
 }
 
 const styles = StyleSheet.create({
-  lightScroll: {
-    paddingHorizontal: 16, gap: 12, width: '100%', maxWidth: 632, alignSelf: 'center',
-  },
   backRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   intro: { alignItems: 'center', minHeight: 74 },
   deck: { width: 88, height: 74, marginRight: 4 },
@@ -263,11 +262,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 0,
     borderRadius: 18, minHeight: 30, borderWidth: 1, borderColor: '#FFF',
   },
-  lightFilters: { paddingVertical: 6, paddingHorizontal: 2 },
+  filterSpacing: { paddingVertical: 6, paddingHorizontal: 2 },
   lightChip: {
-    paddingHorizontal: 11, paddingVertical: 6, borderColor: '#FFF',
+    borderColor: '#FFF',
     boxShadow: '0 3px 5px rgba(167, 122, 99, 0.14)',
   },
+  darkChip: { boxShadow: '0 2px 5px rgba(18,9,7,0.18)' },
   filterTint: { ...StyleSheet.absoluteFill, borderRadius: 18 },
   meta: { fontSize: 12, lineHeight: 18 },
   cardHeading: { flex: 1, gap: 2 },
@@ -280,10 +280,8 @@ const styles = StyleSheet.create({
   emptyArt: { width: 106, height: 100, marginBottom: 4 },
   lightScrim: { backgroundColor: 'rgba(60, 36, 23, 0.34)' },
   scroll: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 48,
-    gap: 14,
+    paddingHorizontal: 16, paddingTop: 14, paddingBottom: 48, gap: 12,
+    width: '100%', maxWidth: 632, alignSelf: 'center',
   },
   headerRow: {
     flexDirection: 'row',
@@ -292,8 +290,6 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   headerText: { flex: 1, gap: 4 },
-  heading: { fontSize: 26, fontWeight: '700' },
-  subheading: { fontSize: 12 },
   totalBadge: {
     borderRadius: 12,
     paddingHorizontal: 10,
@@ -305,8 +301,8 @@ const styles = StyleSheet.create({
   filterChip: {
     borderWidth: 1,
     borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
   filterText: { fontSize: 13, fontWeight: '600' },
   notice: { fontSize: 12, textAlign: 'center' },
@@ -332,7 +328,6 @@ const styles = StyleSheet.create({
   },
   readonlyTag: { fontSize: 11 },
   emptyCard: { padding: 24, alignItems: 'center', gap: 8 },
-  emptyTitle: { fontSize: 15, fontWeight: '600' },
   emptySub: { fontSize: 12, textAlign: 'center', lineHeight: 19 },
   modalBackdrop: {
     flex: 1,
@@ -340,6 +335,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalTitle: { fontSize: 17, fontWeight: '700' },
   modalHint: { fontSize: 13, lineHeight: 20 },
 });

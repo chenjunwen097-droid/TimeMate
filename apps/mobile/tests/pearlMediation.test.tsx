@@ -136,6 +136,18 @@ test('mediation groups partner messages by the same five-minute breaks as chat',
   expect(container.textContent).toContain('10:00');
   expect(container.textContent).not.toContain('10:02');
   expect(container.textContent).toContain('10:07');
+  const bubbles = container.querySelectorAll('[aria-label="消息，长按查看操作，左滑引用回复"]');
+  expect(bubbles).toHaveLength(3);
+  for (const bubble of bubbles) {
+    const rim = bubble.querySelector('[data-testid="pearl-reflections"]')!;
+    const crescent = rim.querySelector('svg')!;
+    expect(crescent.getAttribute('height')).toBe('15.5');
+    expect(crescent.getAttribute('opacity')).toBe('0.85');
+    const path = crescent.querySelector('path')!;
+    expect(path.getAttribute('fill')).toBe('white');
+    expect(path.hasAttribute('stroke')).toBe(false);
+    expect(dom.window.getComputedStyle(rim.firstElementChild).borderTopColor).toBe('rgba(255, 255, 255, 0.39)');
+  }
 });
 
 test('the private composer starts at one 44 dp line like the other two chats', async () => {

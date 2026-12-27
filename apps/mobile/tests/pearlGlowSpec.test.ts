@@ -4,17 +4,17 @@ import { getSurfaceStyleContract } from '../src/components/surfaceStyles';
 import { PEARL_GLOW_TOKENS, THEME_TOKENS } from '../src/theme/tokens';
 
 /**
- * 珍珠暖光 V1.0 规范对齐（只改浅色，深色不动）：
+ * 珍珠暖光 V1.0 规范对齐：
  * 卡片圆角 lg20/xl24/hero28、玻璃内高光柔和、主按钮高48 纵向金渐变
  * + shadow.button(0 4 12 #D29A45/18%)、次按钮描边 #B97930 字 #99510B、
  * 禁用 #EAE1DA/#A79A90 无光晕。
  */
-test('light surface radii follow spec scale, dark unchanged', () => {
+test('both themes share the reference corner radii', () => {
   expect(getSurfaceStyleContract('L1', 'light').borderRadius).toBe(16);
   expect(getSurfaceStyleContract('L2', 'light').borderRadius).toBe(24);
   expect(getSurfaceStyleContract('L3', 'light').borderRadius).toBe(28);
-  expect(getSurfaceStyleContract('L2', 'dark').borderRadius).toBe(28);
-  expect(getSurfaceStyleContract('L3', 'dark').borderRadius).toBe(32);
+  expect(getSurfaceStyleContract('L2', 'dark').borderRadius).toBe(24);
+  expect(getSurfaceStyleContract('L3', 'dark').borderRadius).toBe(28);
 });
 
 test('light glass inner shade and refraction stay soft (no banding strips)', () => {
@@ -53,8 +53,7 @@ test('light primary button: 48 high, spec button shadow, disabled tokens', () =>
   expect(d.labelColor).toBe('#A79A90');
   expect(d.outerStyle.shadowOpacity).toBe(0);
   expect(d.outerStyle.opacity).toBeUndefined();
-  // 深色保持原样
-  expect(getButtonStyleContract('primary', 'dark').faceStyle.minHeight).toBe(50);
+  expect(getButtonStyleContract('primary', 'dark').faceStyle.minHeight).toBe(48);
 });
 
 test('light secondary button follows B03 outline spec', () => {

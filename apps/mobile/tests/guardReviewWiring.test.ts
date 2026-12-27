@@ -232,12 +232,17 @@ describe('GuardReviewProvider de-seeding & real wiring (AUDIT-02)', () => {
 
   test('pages show honest empty states and label guest example data', () => {
     const review = readApp('app/review.tsx');
-    expect(review).toContain('还没有可以复盘的对话');
-    expect(review).toContain('阶段评估尚未生成');
+    const overview = readApp('src/components/review/ReviewOverview.tsx');
+    expect(review).toContain('<ReviewGeneration');
+    expect(overview).toContain('还没有可以复盘的对话');
+    expect(review).toContain('还没有记录');
+    expect(review).toContain("guardStatus === 'active' && evaluations.length > 0");
     const messages = readApp('app/(tabs)/messages.tsx');
     expect(messages).toContain('示例');
     const profile = readApp('app/relationship-profile.tsx');
-    expect(profile).toContain('阶段评估尚未生成');
+    expect(profile).toContain('暂无小结');
+    expect(profile).toContain("ev.windowLabel === '近 30 天'");
+    expect(profile).toContain("guardStatus === 'active' ? month : null");
   });
 });
 

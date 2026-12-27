@@ -1,10 +1,9 @@
 import { StyleSheet, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname, useRouter } from 'expo-router';
 import { evaluateRouteAccess } from '../auth/permissions';
 import { AccessCard } from '../components/AccessCard';
-import { useThemeMode, useThemeTokens } from '../theme';
-import { PearlBackdrop } from '../components/Screen';
+import { useThemeMode } from '../theme';
+import { PearlBackdrop, WarmBackdrop } from '../components/Screen';
 import { useAuth } from './AuthProvider';
 
 /**
@@ -21,7 +20,6 @@ import { useAuth } from './AuthProvider';
  */
 export function RouteAccessGuard() {
   const light = useThemeMode() === 'light';
-  const tokens = useThemeTokens();
   const router = useRouter();
   const pathname = usePathname();
   const { tier, restoring } = useAuth();
@@ -43,14 +41,10 @@ export function RouteAccessGuard() {
   const targetRoute = decision.route;
 
   return (
-    <View style={[styles.backdrop, light && styles.lightInset]} accessibilityViewIsModal>
-      {light ? (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <PearlBackdrop />
-        </View>
-      ) : (
-        <LinearGradient colors={tokens.bgGradient} style={StyleSheet.absoluteFill} />
-      )}
+    <View style={styles.backdrop} accessibilityViewIsModal>
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        {light ? <PearlBackdrop /> : <WarmBackdrop />}
+      </View>
       <AccessCard
         title={decision.title}
         message={decision.message}
@@ -69,7 +63,6 @@ const styles = StyleSheet.create({
     zIndex: 900,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: 8,
   },
-  lightInset: { paddingHorizontal: 8 },
 });

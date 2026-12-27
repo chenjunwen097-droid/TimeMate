@@ -50,10 +50,10 @@ export function getHomeLampBadge(
   >,
 ) {
   // 访客的实时通道也会重连，不能据此推断有实体灯。
-  if (!binding && mode === 'light') return '虚拟灯语';
-  if (binding && deviceStatus === 'online' && connectionStatus === 'connected') return '已连接';
+  if (!binding) return mode === 'light' ? '虚拟灯语' : '未绑定';
+  if (deviceStatus === 'online' && connectionStatus === 'connected') return '已连接';
   if (connectionStatus === 'connecting' || connectionStatus === 'reconnecting') return '连接中';
-  return binding ? '未连接' : '未绑定';
+  return '未连接';
 }
 
 /**

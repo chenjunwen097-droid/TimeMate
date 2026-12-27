@@ -23,7 +23,7 @@ test('primary button carries three-stop gold gradient, top highlight and bloom s
     expect(c.faceStyle.overflow).toBe('hidden');
     expect(c.labelColor).toBe(tokens.ctaText);
     expect(c.iconColor).toBe(tokens.ctaText);
-    expect(c.faceStyle.minHeight).toBe(mode === 'light' ? 48 : 50);
+    expect(c.faceStyle.minHeight).toBe(48);
     expect(getButtonStyleContract('primary', mode, { compact: true }).faceStyle.minHeight).toBe(40);
   }
 });
@@ -37,9 +37,7 @@ test('secondary button is a glass face with warm border and glass top highlight 
       mode === 'light' ? 'rgba(255,252,246,0.80)' : tokens.surfaceL1Bg,
     );
     expect(c.faceStyle.borderColor).toBe(mode === 'light' ? 'rgba(185,121,48,0.55)' : tokens.l1Border);
-    // Dark cardRimHighlight is fully transparent; using it as the top
-    // border erases that edge (真机: 更换状态按钮上边框消失). Top edge
-    // must stay the visible warm border in both modes.
+    // Keep the top edge continuous in both modes.
     expect(c.faceStyle.borderTopColor).toBe(mode === 'light' ? 'rgba(185,121,48,0.55)' : tokens.l1Border);
     expect(c.faceStyle.borderWidth).toBe(1);
     expect(c.labelColor).toBe(mode === 'light' ? '#99510B' : tokens.textPrimary);
@@ -48,7 +46,7 @@ test('secondary button is a glass face with warm border and glass top highlight 
 });
 
 test('danger button and error text go through danger tokens, distinct per mode', () => {
-  expect(THEME_TOKENS.dark.danger).toBe('#F28B82');
+  expect(THEME_TOKENS.dark.danger).toBe('#F0B2A2');
   expect(THEME_TOKENS.light.danger).not.toBe(THEME_TOKENS.dark.danger);
   for (const mode of MODES) {
     const tokens = THEME_TOKENS[mode];
@@ -67,10 +65,13 @@ test('pressed and disabled states are unified across variants', () => {
     expect(pressed.outerStyle.opacity).toBeLessThan(1);
     expect(pressed.outerStyle.transform).toEqual([{ scale: 0.98 }]);
     const disabled = getButtonStyleContract(variant, 'dark', { disabled: true });
-    expect(disabled.outerStyle.opacity).toBe(0.42);
+    expect(disabled.faceStyle.backgroundColor).toBe('#604941');
+    expect(disabled.labelColor).toBe('#A58A7E');
+    expect(disabled.gradient).toBeNull();
+    expect(disabled.outerStyle.shadowOpacity).toBe(0);
     // disabled wins over pressed: no press feedback while disabled.
     const both = getButtonStyleContract(variant, 'dark', { pressed: true, disabled: true });
-    expect(both.outerStyle.opacity).toBe(0.42);
+    expect(both).toEqual(disabled);
     expect(both.outerStyle.transform).toBeUndefined();
     // primary loses its highlight when disabled (old CtaTopHighlight rule).
     if (variant === 'primary') expect(disabled.highlightGradient).toBeNull();

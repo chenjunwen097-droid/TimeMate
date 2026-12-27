@@ -26,6 +26,9 @@ export type ChatMessageKind = MessageType | 'bilateral_invite';
 
 export interface ChatMessage extends Omit<MessageDto, 'messageType'> {
   messageType: ChatMessageKind;
+  /** Only an acceptance for this specific invitation enables the join action. */
+  invitationAccepted?: boolean;
+  invitationExpired?: boolean;
   voiceDurationSec?: number | null;
   /** On-demand STT transcript for voice bubbles; null until requested. */
   transcript?: string | null;

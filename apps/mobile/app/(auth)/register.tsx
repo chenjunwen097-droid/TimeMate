@@ -26,11 +26,10 @@ import {
 import { useAuth } from '../../src/providers';
 import { AuthForm } from '../../src/components/identity/IdentityLayout';
 import { IdentityField } from '../../src/components/identity/IdentityField';
-import { useThemeMode, useThemeTokens } from '../../src/theme';
+import { useThemeTokens } from '../../src/theme';
 
 export default function RegisterScreen() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
   const router = useRouter();
   const { signIn } = useAuth();
   const { next } = useLocalSearchParams<{ next?: string | string[] }>();
@@ -140,7 +139,7 @@ export default function RegisterScreen() {
   return (
     <AuthForm
       title="创建你的账号"
-      subtitle={light ? '准备好后，用 6 位邀请码和 TA 配对' : '准备好后，再通过 6 位邀请码和 TA 连结'}
+      subtitle="准备好后，用 6 位邀请码和 TA 配对"
       art="couple"
       footer={
         <GhostButton label="已有账号？返回登录" onPress={() => router.back()} />

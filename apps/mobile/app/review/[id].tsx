@@ -1,4 +1,4 @@
-import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Image,
   Modal,
@@ -7,7 +7,6 @@ import {
   Text,
   useWindowDimensions,
   View,
-  type LayoutChangeEvent,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { LockKeyhole, Users } from 'lucide-react-native';
@@ -20,39 +19,25 @@ import {
   Screen,
   SecondaryButton,
 } from '../../src/components';
-import {
-  EffectivenessReportCard,
-} from '../../src/components/review/EffectivenessReportCard';
-import {
-  ReviewMediationBar,
-  ReviewPrivacyCard,
-} from '../../src/components/review/ReviewPrivacyFooter';
-import {
-  TensionCurveChart,
-  type CurveViewMode,
-} from '../../src/components/review/TensionCurveChart';
-import { TurningPointCard } from '../../src/components/review/TurningPointCard';
+import { EffectivenessReportCard } from '../../src/components/review/EffectivenessReportCard';
+import { ReviewPrivacyCard } from '../../src/components/review/ReviewPrivacyFooter';
+import type { CurveViewMode } from '../../src/components/review/TensionCurveChart';
 import { PearlTensionCurve } from '../../src/components/review/PearlTensionCurve';
 import { blushGlass, canReadReview } from '../../src/components/review/ReviewOverview';
 import { useAuth, useGuardReview } from '../../src/providers';
 import {
-  GUARD_STATUS_LABELS,
-  REVIEW_TRIGGER_LABELS,
   canUnlockDualPerspective,
   formatDurationLabel,
   getReviewShareBadgeLabel,
 } from '../../src/state/guardReview';
 import { useThemeMode, useThemeTokens } from '../../src/theme';
+import { warmGlass } from '../../src/theme/warmGlass';
 
 /**
  * `/review/[id]` — 矛盾复盘详情页 (`ADR-0003`, `ADR-0005` Option A: discrete tension bands).
  *
- * Self-contained vertical flow:
- * 1. Summary Header (date, duration, trigger source, neutral 1-sentence summary)
- * 2. TensionCurveChart (pure RN `View` + `LinearGradient`, single/dual toggle, 3 pin types)
- * 3. Turning Points Timeline (abstract emotion tags & summaries — never raw quarrel quotes)
- * 4. AI Effectiveness Report (3 qualitative metric cards + What Worked / Missed + vote)
- * 5. Privacy & Next Step controls + opaque mediation footer bar
+ * A single time scale connects the qualitative chart to its expandable turning points.
+ * Dual perspectives and shared actions remain gated by the server's consent state.
  */
 export default function ConflictReviewDetailScreen() {
   const tokens = useThemeTokens();
@@ -85,40 +70,10 @@ export default function ConflictReviewDetailScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewId, tier]);
   const [viewMode, setViewMode] = useState<CurveViewMode>('combined');
-  const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
   const [expandedPointId, setExpandedPointId] = useState<string | null>(null);
   const [inlineNotice, setInlineNotice] = useState<string | null>(null);
   const [showShareSheet, setShowShareSheet] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-
-  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
-  const timelineYRef = useRef(0);
-  const timelineListYRef = useRef(0);
-  const cardOffsetsRef = useRef<Record<string, number>>({});
-  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (highlightTimerRef.current) {
-        clearTimeout(highlightTimerRef.current);
-      }
-    };
-  }, []);
-
-  const flashSelectPoint = (pointId: string) => {
-    setSelectedPointId(pointId);
-    if (highlightTimerRef.current) {
-      clearTimeout(highlightTimerRef.current);
-    }
-    highlightTimerRef.current = setTimeout(() => {
-      setSelectedPointId((cur) => (cur === pointId ? null : cur));
-    }, 1800);
-  };
-
-  const pinPoints = useMemo(() => {
-    const combined = review?.series?.combined ?? [];
-    return combined.filter((p) => p.pinType !== null);
-  }, [review]);
 
   if (tier !== 'paired') {
     return (
@@ -148,22 +103,11 @@ export default function ConflictReviewDetailScreen() {
 
   const canDual = review.visibility === 'shared' && canUnlockDualPerspective(review);
   const example = review.id.startsWith('rev-seed-');
-  const createdDate = new Date(light ? review.windowStartAt : review.createdAt);
+  const createdDate = new Date(review.windowStartAt);
   const ShareIcon = review.visibility === 'shared' ? Users : LockKeyhole;
   const dateLabel = Number.isNaN(createdDate.getTime())
     ? ''
     : `${createdDate.getMonth() + 1}月${createdDate.getDate()}日`;
-
-  const handleSelectPoint = (pointId: string) => {
-    flashSelectPoint(pointId);
-    const localY = cardOffsetsRef.current[pointId];
-    if (localY !== undefined && scrollRef.current) {
-      scrollRef.current.scrollTo({
-        y: Math.max(0, timelineYRef.current + timelineListYRef.current + localY - 18),
-        animated: true,
-      });
-    }
-  };
 
   const handleInviteShare = async () => {
     const res = await inviteReviewShare(review.id);
@@ -219,108 +163,47 @@ export default function ConflictReviewDetailScreen() {
     <Screen safeAreaBottom>
       <View style={styles.root}>
         <ScrollView
-          ref={scrollRef}
-          contentContainerStyle={light ? styles.pearlScroll : styles.scroll}
+          contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
         >
-          {light ? (
-            <>
-              <View style={styles.topRow}>
-                <BackButton style={{ minHeight: 44 }} onPress={() => router.back()} />
-                <Text style={[styles.brand, { color: tokens.textPrimary }]}>TimeMate</Text>
-              </View>
-              <View style={styles.intro}>
-                <View style={[styles.topRow, { flexWrap: 'wrap' }]}>
-                  <Text accessibilityRole="header" style={[styles.pearlTitle, { color: tokens.textPrimary }]}>沟通复盘</Text>
-                  <View style={[styles.topBadges, { flexWrap: 'wrap' }]}>
-                    {example ? (
-                      <GlassSurface borderRadius={18} contentStyle={styles.pill}>
-                        <Text style={[styles.guardPillText, { color: tokens.textPrimary }]}>示意 · 非真实记录</Text>
-                      </GlassSurface>
-                    ) : null}
-                    <GlassSurface borderRadius={18} contentStyle={styles.pill}>
-                      <View><ShareIcon size={12} color={tokens.textPrimary} /></View>
-                      <Text style={[styles.guardPillText, { color: tokens.textPrimary }]}>{getReviewShareBadgeLabel(review)}</Text>
-                    </GlassSurface>
-                  </View>
-                </View>
-                <Text style={[styles.caption, { color: tokens.textSecondary }]}>
-                  {width < 380 ? '回看沟通中的变化与转折，帮助你下次聊得更顺畅。' : '回顾一次真实的沟通过程，看到变化与转折，帮助你下次聊得更顺畅。'}
-                </Text>
-              </View>
-              <GlassSurface borderRadius={22} fillGradient={blushGlass} contentStyle={styles.overview}>
-                <View style={styles.overviewText}>
-                  <Text style={[styles.overviewTitle, { color: tokens.textPrimary }]}>{review.summaryText}</Text>
-                  <Text style={[styles.metaChip, { color: tokens.textSecondary }]}>
-                    {dateLabel}{dateLabel && review.durationSec > 0 ? ' · ' : ''}
-                    {review.durationSec > 0 ? formatDurationLabel(review.durationSec) : ''}
-                  </Text>
-                </View>
-                <Image
-                  source={require('../../assets/home/hero-scene-light.png')}
-                  accessible={false}
-                  resizeMode="contain"
-                  style={styles.partners}
-                />
-              </GlassSurface>
-            </>
-          ) : (
-          <>
-          {/* Top Navigation Bar */}
           <View style={styles.topRow}>
-            <BackButton onPress={() => router.back()} />
-            <View style={styles.topBadges}>
-              {review.id.startsWith('rev-seed-') ? (
-                <View
-                  style={[
-                    styles.guardPill,
-                    { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg },
-                  ]}
-                >
-                  <Text style={[styles.guardPillText, { color: tokens.textSecondary }]}>
-                    示意 · 非真实记录
-                  </Text>
-                </View>
-              ) : null}
-              <View
-                style={[
-                  styles.guardPill,
-                  { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg },
-                ]}
-              >
-                <Text style={[styles.guardPillText, { color: tokens.textAccent }]}>
-                  沟通守护 · {GUARD_STATUS_LABELS[guardStatus]}
-                </Text>
-              </View>
-            </View>
+            <BackButton style={{ minHeight: 44 }} onPress={() => router.back()} />
+            <Text style={[styles.brand, { color: tokens.textPrimary }]}>TimeMate</Text>
           </View>
-
-          {/* 1. Summary Header */}
-          <GlassSurface level="L1" contentStyle={styles.summaryCard}>
-            <View style={styles.metaLine}>
-              <Text style={[styles.metaChip, { color: tokens.textSecondary }]}>
-                {dateLabel} · {formatDurationLabel(review.durationSec)}
-              </Text>
-              <View style={[styles.triggerBadge, { borderColor: tokens.textAccent }]}>
-                <Text style={[styles.triggerText, { color: tokens.textAccent }]}>
-                  {REVIEW_TRIGGER_LABELS[review.triggerSource]}
-                </Text>
+          <View style={styles.intro}>
+            <View style={[styles.topRow, { flexWrap: 'wrap' }]}>
+              <Text accessibilityRole="header" style={[styles.pearlTitle, { color: tokens.textPrimary }]}>沟通复盘</Text>
+              <View style={[styles.topBadges, { flexWrap: 'wrap' }]}>
+                {example ? (
+                  <GlassSurface borderRadius={18} contentStyle={styles.pill}>
+                    <Text style={[styles.guardPillText, { color: tokens.textPrimary }]}>示意 · 非真实记录</Text>
+                  </GlassSurface>
+                ) : null}
+                <GlassSurface borderRadius={18} contentStyle={styles.pill}>
+                  <View><ShareIcon size={12} color={tokens.textPrimary} /></View>
+                  <Text style={[styles.guardPillText, { color: tokens.textPrimary }]}>{getReviewShareBadgeLabel(review)}</Text>
+                </GlassSurface>
               </View>
             </View>
-            <View style={styles.summaryTitleRow}>
-              <Text style={[styles.summaryTitle, { color: tokens.textPrimary }]}>矛盾复盘</Text>
-              <View style={[styles.shareBadge, { borderColor: tokens.l1Border, backgroundColor: tokens.surfaceL1Bg }]}>
-                <Text style={[styles.shareBadgeText, { color: tokens.textAccent }]}>
-                  {getReviewShareBadgeLabel(review)}
-                </Text>
-              </View>
-            </View>
-            <Text style={[styles.summaryText, { color: tokens.textSecondary }]}>
-              {review.summaryText}
+            <Text style={[styles.caption, { color: tokens.textSecondary }]}>
+              {width < 380 ? '回看沟通中的变化与转折，帮助你下次聊得更顺畅。' : '回顾一次真实的沟通过程，看到变化与转折，帮助你下次聊得更顺畅。'}
             </Text>
+          </View>
+          <GlassSurface borderRadius={22} fillGradient={light ? blushGlass : warmGlass.rose} contentStyle={styles.overview}>
+            <View style={styles.overviewText}>
+              <Text style={[styles.overviewTitle, { color: tokens.textPrimary }]}>{review.summaryText}</Text>
+              <Text style={[styles.metaChip, { color: tokens.textSecondary }]}>
+                {dateLabel}{dateLabel && review.durationSec > 0 ? ' · ' : ''}
+                {review.durationSec > 0 ? formatDurationLabel(review.durationSec) : ''}
+              </Text>
+            </View>
+            <Image
+              source={light ? require('../../assets/home/hero-scene-light.png') : require('../../assets/home/hero-scene-dark.png')}
+              accessible={false}
+              resizeMode="contain"
+              style={styles.partners}
+            />
           </GlassSurface>
-          </>
-          )}
 
           {guardStatus !== 'active' ? (
             <GlassSurface level="L1" contentStyle={styles.noticeBar}>
@@ -358,8 +241,8 @@ export default function ConflictReviewDetailScreen() {
             </GlassSurface>
           ) : (
             <>
-              {/* 2. Tension Curve Chart */}
-              {light && review.series?.combined.length ? (
+              {/* Qualitative curve and turning points */}
+              {review.series?.combined.length ? (
                 <PearlTensionCurve
                   combined={review.series.combined}
                   durationSec={review.durationSec}
@@ -386,66 +269,13 @@ export default function ConflictReviewDetailScreen() {
                   selectedPointId={expandedPointId}
                   onSelectPoint={id => setExpandedPointId(current => current === id ? null : id)}
                 />
-              ) : light ? (
+              ) : (
                 <GlassSurface borderRadius={22} contentStyle={styles.noticeBar}>
                   <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>沟通变化暂未载入</Text>
                   <GhostButton label="重新载入" onPress={() => refreshReviewDetail(review.id)} />
                 </GlassSurface>
-              ) : review.series ? (
-                <GlassSurface level="L2" contentStyle={styles.chartCard}>
-                  <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
-                    情绪温度变化（离散温区）
-                  </Text>
-                  <TensionCurveChart
-                    combined={review.series.combined}
-                    myPerspective={review.series.myPerspective}
-                    partnerPerspective={review.series.partnerPerspective}
-                    canViewDualSeries={canDual}
-                    viewMode={viewMode}
-                    onChangeViewMode={setViewMode}
-                    onRequestDualUnlock={() => setShowShareSheet(true)}
-                    selectedPointId={selectedPointId}
-                    onSelectPoint={handleSelectPoint}
-                  />
-                </GlassSurface>
-              ) : null}
+              )}
 
-              {/* 3. Turning Points Timeline */}
-              {!light && pinPoints.length > 0 ? (
-                <View
-                  onLayout={(e: LayoutChangeEvent) => {
-                    timelineYRef.current = e.nativeEvent.layout.y;
-                  }}
-                  style={styles.timelineSection}
-                >
-                  <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>
-                    关键节点时间轴（轻点与图表联动 · 不展示争吵原话）
-                  </Text>
-                  <View
-                    onLayout={(e: LayoutChangeEvent) => {
-                      timelineListYRef.current = e.nativeEvent.layout.y;
-                    }}
-                    style={styles.timelineList}
-                  >
-                    {pinPoints.map((pt) => (
-                      <View
-                        key={pt.id}
-                        onLayout={(e: LayoutChangeEvent) => {
-                          cardOffsetsRef.current[pt.id] = e.nativeEvent.layout.y;
-                        }}
-                      >
-                        <TurningPointCard
-                          point={pt}
-                          highlighted={selectedPointId === pt.id}
-                          onPress={() => flashSelectPoint(pt.id)}
-                        />
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-
-              {/* 4. AI Effectiveness Report */}
               {review.effectiveness ? (
                 <EffectivenessReportCard
                   readOnly={example}
@@ -460,24 +290,20 @@ export default function ConflictReviewDetailScreen() {
             </>
           )}
 
-          {/* 5. Privacy & Next Steps */}
+          {/* Privacy & Next Steps */}
           <ReviewPrivacyCard
             review={review}
-            onInviteShare={light ? () => setShowShareSheet(true) : handleInviteShare}
+            onInviteShare={() => setShowShareSheet(true)}
             onAcceptShare={handleAcceptShare}
             onRevokeShare={handleRevokeShare}
             onArchiveCapsule={() => handleArchive('capsule')}
             onArchiveMemory={() => handleArchive('memory')}
             onRequestDelete={() => setShowDeleteConfirm(true)}
           />
-          {light && !example ? (
+          {!example ? (
             <GhostButton label="进入双边调解室" onPress={() => router.push('/mediation?mode=bilateral' as never)} />
           ) : null}
         </ScrollView>
-
-        {!light ? <ReviewMediationBar
-          onEnterMediation={() => router.push('/mediation?mode=bilateral' as never)}
-        /> : null}
       </View>
 
       {/* Opaque Dual-View Unlock Sheet (AGENTS.md §2) */}
@@ -563,7 +389,7 @@ export default function ConflictReviewDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  pearlScroll: {
+  scroll: {
     width: '100%', maxWidth: 630, alignSelf: 'center',
     paddingHorizontal: 14, paddingTop: 6, paddingBottom: 20, gap: 12,
   },
@@ -577,12 +403,6 @@ const styles = StyleSheet.create({
   overviewTitle: { fontSize: 17, lineHeight: 23, fontWeight: '700' },
   partners: { width: 86, height: 65, marginRight: 5 },
   root: { flex: 1 },
-  scroll: {
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 24,
-    gap: 12,
-  },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -590,50 +410,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   topBadges: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  guardPill: {
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
   guardPillText: { fontSize: 11, fontWeight: '600' },
-  summaryCard: { padding: 16, gap: 6 },
-  metaLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
   metaChip: { fontSize: 12, fontWeight: '500' },
-  triggerBadge: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 2,
-  },
-  triggerText: { fontSize: 10, fontWeight: '600' },
-  summaryTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  summaryTitle: { fontSize: 22, fontWeight: '700' },
-  shareBadge: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-  },
-  shareBadgeText: { fontSize: 10, fontWeight: '600' },
-  summaryText: { fontSize: 13, lineHeight: 20 },
   noticeBar: { paddingHorizontal: 14, paddingVertical: 10 },
   noticeText: { fontSize: 12, lineHeight: 18 },
-  chartCard: { padding: 16, gap: 12 },
   sectionTitle: { fontSize: 16, fontWeight: '700' },
-  sectionLabel: { fontSize: 12, fontWeight: '600', marginLeft: 4 },
-  timelineSection: { gap: 8 },
-  timelineList: { gap: 10 },
   gapCard: { padding: 16, gap: 8 },
   gapTitle: { fontSize: 15, fontWeight: '700' },
   gapIntro: { fontSize: 13, lineHeight: 19 },

@@ -88,8 +88,8 @@ export function initialMediationState(
 
 export function mediationSubtitle(mode: MediationMode): string {
   return mode === 'solo'
-    ? '自己先用 · 发送前只你可见'
-    : '双边同屏 · 帮把刺去掉、留住真实心意';
+    ? '自己先用 · 草稿仅你可见'
+    : '双边沟通 · 草稿仅你可见';
 }
 
 export function reduceMediation(

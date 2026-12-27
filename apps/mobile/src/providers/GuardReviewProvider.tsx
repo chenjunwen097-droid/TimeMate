@@ -83,7 +83,7 @@ export interface GuardReviewContextValue {
   generateReview: () => Promise<{ ok: boolean; message: string }>;
   overlayState: ConflictOverlayState;
   dismissConflictOverlay: () => void;
-  enterMediationFromOverlay: () => void;
+  enterMediationFromOverlay: () => Promise<boolean>;
 }
 
 const GuardReviewContext = createContext<GuardReviewContextValue | null>(null);
@@ -116,7 +116,7 @@ export function GuardReviewProvider({ children }: { children: ReactNode }) {
   const { user, tier, setCouple } = useAuth();
   const { couple, isPaired } = useCouple();
   const { subscribe } = useGlobalRealtime();
-  const { partnerName } = usePartnerChat();
+  const { messages, partnerName, partnerId, acceptBilateralInvitation } = usePartnerChat();
 
   const isGuestExample = tier === 'guest';
   // Guest-sandbox examples only; signed-in users get backend data or an
@@ -305,6 +305,7 @@ export function GuardReviewProvider({ children }: { children: ReactNode }) {
       if (envelope.type === 'review.share_invited' || envelope.type === 'bilateral.invite') {
         const sender = envelope.payload as { userId?: string; user_id?: string } | null;
         if (!user?.id || (sender?.userId ?? sender?.user_id) === user.id) return;
+        if (envelope.type === 'bilateral.invite' && (sender?.userId ?? sender?.user_id) !== partnerId) return;
       }
       if (envelope.type === 'review.share_invited') {
         const payload = (envelope.payload ?? {}) as { review_id?: string; reviewId?: string };
@@ -399,10 +400,11 @@ export function GuardReviewProvider({ children }: { children: ReactNode }) {
           evaluationId: evalId,
           partnerName,
           invitationOnly: true,
+          invitationId: payload.invitation_id ?? payload.invitationId,
         });
       }
     });
-  }, [subscribe, guardStatus, partnerName, user?.id]);
+  }, [subscribe, guardStatus, partnerName, partnerId, user?.id]);
 
   const toggleMyGuard = useCallback(() => {
     if (!isPaired || tier !== 'paired' || guardTogglePendingRef.current) {
@@ -817,9 +819,35 @@ export function GuardReviewProvider({ children }: { children: ReactNode }) {
     dispatchOverlay({ type: 'DISMISS' });
   }, []);
 
-  const enterMediationFromOverlay = useCallback(() => {
+  // Do not navigate after dismissal, a new invitation, or a switch of accounts.
+  const currentPrompt = useRef(overlayState.activePrompt);
+  currentPrompt.current = guardStatus === 'active' ? overlayState.activePrompt : null;
+  const joiningFromOverlay = useRef<string | null>(null);
+  useEffect(() => {
+    const id = overlayState.activePrompt?.invitationId;
+    if (!id || joiningFromOverlay.current === id) return;
+    const card = messages?.find(m => m.id === 'local-invite-' + id);
+    if (card?.invitationAccepted || card?.invitationExpired) {
+      dispatchOverlay({ type: 'ENTER_MEDIATION', invitationId: id });
+    }
+  }, [messages, overlayState.activePrompt]);
+
+  const enterMediationFromOverlay = useCallback(async () => {
+    const prompt = currentPrompt.current;
+    if (!prompt) return false;
+    if (prompt.partnerInvited) {
+      const id = prompt.invitationId;
+      if (!id || joiningFromOverlay.current) return false;
+      joiningFromOverlay.current = id;
+      try {
+        if (!await acceptBilateralInvitation(id) || currentPrompt.current !== prompt) return false;
+      } finally {
+        joiningFromOverlay.current = null;
+      }
+    }
     dispatchOverlay({ type: 'ENTER_MEDIATION' });
-  }, []);
+    return true;
+  }, [acceptBilateralInvitation]);
 
   const value = useMemo<GuardReviewContextValue>(
     () => ({

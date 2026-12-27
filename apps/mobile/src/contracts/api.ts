@@ -43,7 +43,7 @@ export interface CoupleInfo {
 export interface StatusCardDto {
   id: string;
   authorId: string;
-  emotion: EmotionKey;
+  emotion: EmotionKey | null;
   note: string;
   photoUrl: string | null;
   createdAt: string;

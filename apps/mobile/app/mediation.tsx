@@ -1,7 +1,6 @@
 import { useMemo, useReducer, useRef, useState } from 'react';
 import {
   FlatList,
-  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -25,7 +24,7 @@ import {
 } from '../src/components';
 import { AgentComposer, type ComposerVoiceResult } from '../src/components/composer';
 import { MediaPreviewModal, MessageBubble } from '../src/components/conversation';
-import { chatGlass } from '../src/components/conversation/chatGlass';
+import { chatGlass, darkChatGlass } from '../src/components/conversation/chatGlass';
 import { getConfiguredAuthClient } from '../src/auth/authClient';
 import { createMaMaiHistoryAndRelayClient } from '../src/mamai/mamaiClient';
 import { transcribeAudioUri } from '../src/media/transcribeClient';
@@ -40,7 +39,8 @@ import {
 } from '../src/state/mediation';
 import { formatMessageTime, sortMessagesForInvertedList, type ChatMessage } from '../src/state/partnerChat';
 import { useThemeMode, useThemeTokens } from '../src/theme';
-import { pearl } from '../src/theme/pearl';
+import { PortraitImage } from '../src/components/PortraitImage';
+import { detailTheme } from '../src/theme/detailTheme';
 
 const MAMAI_AVATAR = require('../assets/images/mamai-avatar.png');
 
@@ -80,7 +80,10 @@ export default function MediationScreen() {
 
 function MediationSession() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
+  const theme = useThemeMode();
+  const light = theme === 'light';
+  const detail = detailTheme(theme);
+  const glass = light ? chatGlass : darkChatGlass;
   const router = useRouter();
   const params = useLocalSearchParams<{ mode?: string; draft?: string; evalId?: string }>();
   const { tier } = useAuth();
@@ -253,13 +256,10 @@ function MediationSession() {
     const back = <BackButton onPress={() => router.back()} />;
     const gate = (
       <>
-        <Text
-          accessibilityRole="header"
-          style={light ? pearl.sectionTitle : [styles.gateTitle, { color: tokens.textPrimary }]}
-        >
+        <Text accessibilityRole="header" style={detail.sectionTitle}>
           麦麦温和表达
         </Text>
-        <Text style={light ? pearl.description : [styles.gateSub, { color: tokens.textSecondary }]}>
+        <Text style={detail.description}>
           {tier === 'guest'
             ? '登录并完成配对后，即可进入双边调解室。'
             : '完成 6 位邀请码配对后，即可与伴侣一起使用温和表达。'}
@@ -278,36 +278,31 @@ function MediationSession() {
     );
     return (
       <Screen safeAreaBottom>
-        {light ? (
-          <ScrollView style={styles.readingColumn} contentContainerStyle={styles.gatePage}>
-            {back}
-            <GlassSurface fillGradient={pearl.blush} contentStyle={styles.gateCard}>
-              <Image source={MAMAI_AVATAR} style={styles.gateAvatar} resizeMode="contain" />
-              {gate}
-            </GlassSurface>
-          </ScrollView>
-        ) : (
-          <View style={styles.gateWrap}>{back}{gate}</View>
-        )}
+        <ScrollView style={styles.readingColumn} contentContainerStyle={styles.gatePage}>
+          {back}
+          <GlassSurface fillGradient={detail.blush} contentStyle={styles.gateCard}>
+            <PortraitImage amber={!light} source={MAMAI_AVATAR} style={styles.gateAvatar} resizeMode="contain" />
+            {gate}
+          </GlassSurface>
+        </ScrollView>
       </Screen>
     );
   }
 
-  const ChoiceScroll = light ? KeyboardAwareScrollView : ScrollView;
   const guidance = (
     <>
       {state.emotionDetected ? (
         <View style={styles.emotionBlock}>
-          <Text style={[styles.emotionTitle, light && styles.lightLabel, { color: tokens.textAccent }]}>
+          <Text style={[styles.optionLabel, { color: tokens.textAccent }]}>
             麦麦帮你听见了底下的感受
           </Text>
-          <Text style={[styles.emotionBody, { color: tokens.textSecondary }, light && pearl.description]}>
+          <Text style={detail.description}>
             {state.emotionDetected}
           </Text>
         </View>
       ) : null}
       {state.canSendOriginalDirectly ? (
-        <Text style={[styles.warmHint, { color: tokens.textSecondary }, light && pearl.description]}>
+        <Text style={detail.description}>
           这句话本身已经很温暖，可以直接发送原话，或选一版更细腻的表达
         </Text>
       ) : null}
@@ -316,18 +311,15 @@ function MediationSession() {
 
   return (
     <Screen variant="chat" safeAreaBottom>
-      <View style={[styles.root, light && styles.readingColumn]}>
+      <View style={[styles.root, styles.readingColumn]}>
         {/* Top bar */}
         <View style={[styles.header, light ? styles.lightHeader : { borderBottomColor: tokens.l1Border }]}>
-          <Image source={MAMAI_AVATAR} style={styles.mamaiAvatar} resizeMode="contain" />
+          <PortraitImage amber={!light} source={MAMAI_AVATAR} style={styles.mamaiAvatar} resizeMode="contain" />
           <View style={styles.headerMeta}>
-            <Text style={[styles.headerTitle, light && styles.lightTitle, { color: tokens.textPrimary }]}>
+            <Text style={[styles.headerTitle, { color: tokens.textPrimary }]}>
               麦麦温和表达
             </Text>
-            <Text
-              numberOfLines={light ? undefined : 1}
-              style={[styles.headerSub, light && styles.lightSub, { color: tokens.textSecondary }]}
-            >
+            <Text style={[styles.headerSub, { color: tokens.textSecondary }]}>
               {mediationSubtitle(mode)}
             </Text>
           </View>
@@ -339,14 +331,9 @@ function MediationSession() {
         </View>
 
         {/* Fixed confirmation principle bar */}
-        <View
-          style={[
-            styles.bannerBar,
-            light ? styles.lightBanner : { backgroundColor: tokens.surfaceL1Bg, borderBottomColor: tokens.l1Border },
-          ]}
-        >
-          {light && <LockKeyhole size={16} color={tokens.textAccent} />}
-          <Text style={[styles.bannerText, light && styles.lightBannerText, { color: tokens.textSecondary }]}>
+        <View style={styles.bannerBar}>
+          <LockKeyhole size={16} color={tokens.textAccent} />
+          <Text style={[styles.bannerText, { color: tokens.textSecondary }]}>
             发送前会由你亲自确认：按麦麦推荐、修改后发送，或坚持原话（改写只给你看，不会暴露整理中状态）
           </Text>
         </View>
@@ -357,29 +344,29 @@ function MediationSession() {
           <Text style={[styles.notice, { color: tokens.textAccent }]}>{notice}</Text>
         ) : null}
         {state.error ? (
-          <Text style={[styles.notice, { color: light ? tokens.danger : tokens.textAccent }]}>{state.error}</Text>
+          <Text style={[styles.notice, { color: tokens.danger }]}>{state.error}</Text>
         ) : null}
 
         {/* Live shared partner chat stream (1:1 MessageBubble parity, ADR-0002) */}
         <FlatList
           inverted
-          style={light && styles.timeline}
+          style={styles.timeline}
           data={visibleMessages}
           ListEmptyComponent={
             <View style={styles.emptyCard}>
-              {light && <Image source={MAMAI_AVATAR} style={styles.gateAvatar} resizeMode="contain" />}
-              <Text style={[styles.emptyTitle, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
-                {mode === 'solo' ? '麦麦已就位，先由你慢慢写或说' : '麦麦已就位，双方都在这里'}
+              <PortraitImage amber={!light} source={MAMAI_AVATAR} style={styles.gateAvatar} resizeMode="contain" />
+              <Text style={[styles.centered, detail.sectionTitle]}>
+                麦麦已就位，先由你慢慢写或说
               </Text>
-              <Text style={[styles.emptyBody, { color: tokens.textSecondary }, light && pearl.description]}>
+              <Text style={[styles.centered, detail.description]}>
                 有委屈或气话先写进或说进下方输入框，麦麦会先帮你温和整理，再由你决定怎么发给 {partnerName}
               </Text>
             </View>
           }
           keyExtractor={(item) => item.id}
-          contentContainerStyle={light ? styles.lightList : styles.listContent}
+          contentContainerStyle={styles.listContent}
           renderItem={({ item, index }) => {
-            const time = light && groupTime(item, visibleMessages[index + 1]);
+            const time = groupTime(item, visibleMessages[index + 1]);
             return (
               <View>
                 {time ? <Text style={[styles.time, { color: tokens.textSecondary }]}>{time}</Text> : null}
@@ -418,14 +405,14 @@ function MediationSession() {
               styles.choicePanel,
               {
                 backgroundColor: tokens.overlayOpaqueBg,
-                borderTopColor: tokens.textAccent,
+                borderTopColor: detail.paper.borderColor,
+                boxShadow: light ? '0 -4px 18px rgba(167,122,99,0.14)' : '0 -4px 18px rgba(16,6,5,0.36)',
               },
-              light && styles.lightChoicePanel,
             ]}
           >
-            <View style={[styles.choiceHeader, light && styles.lightChoiceHeader]}>
-              {light && <LockKeyhole size={16} color={tokens.textAccent} />}
-              <Text style={[styles.choiceTitle, light && styles.lightChoiceTitle, { color: tokens.textPrimary }]}>
+            <View style={styles.choiceHeader}>
+              <LockKeyhole size={16} color={tokens.textAccent} />
+              <Text style={[styles.choiceTitle, { color: tokens.textPrimary }]}>
                 私密选单 · 发送前仅你可见
               </Text>
               <GhostButton
@@ -433,17 +420,16 @@ function MediationSession() {
                 label="取消返回"
                 accessibilityLabel="取消传话确认"
                 color={tokens.textSecondary}
-                style={light && styles.cancel}
+                style={styles.cancel}
                 onPress={() => dispatch({ type: 'CANCEL_CHOICE' })}
               />
             </View>
-            {!light && guidance}
-            <ChoiceScroll
-              style={light ? styles.lightChoiceScroll : styles.choiceScroll}
-              contentContainerStyle={[styles.choiceScrollInner, light && styles.lightChoiceInner]}
-              keyboardShouldPersistTaps={light ? 'handled' : undefined}
+            <KeyboardAwareScrollView
+              style={styles.choiceScroll}
+              contentContainerStyle={styles.choiceScrollInner}
+              keyboardShouldPersistTaps="handled"
             >
-              {light && guidance}
+              {guidance}
               {state.options.map((opt) => {
                 const selected = state.selectedOptionId === opt.id;
                 return (
@@ -455,20 +441,15 @@ function MediationSession() {
                     onPress={() => dispatch({ type: 'SELECT_OPTION', optionId: opt.id })}
                     style={[
                       styles.optionCard,
-                      {
-                        borderColor: selected ? tokens.textAccent : tokens.l1Border,
-                        backgroundColor: selected ? tokens.tabBarActiveBg : tokens.surfaceL1Bg,
-                      },
-                      light && [styles.lightOption, selected ? chatGlass.warm : chatGlass.pearl],
-                      light && selected && { borderColor: tokens.textAccent },
+                      selected ? glass.warm : glass.control,
+                      selected && { borderColor: tokens.textAccent },
                     ]}
                   >
-                    <View style={light && styles.labelRow}>
-                      {light && selected && <Check size={16} color={tokens.textAccent} />}
+                    <View style={styles.labelRow}>
+                      {selected && <Check size={16} color={tokens.textAccent} />}
                       <Text
                         style={[
                           styles.optionLabel,
-                          light && styles.lightLabel,
                           { color: selected ? tokens.textAccent : tokens.textSecondary },
                         ]}
                       >
@@ -483,12 +464,12 @@ function MediationSession() {
                         dispatch({ type: 'UPDATE_OPTION_TEXT', optionId: opt.id, text })
                       }
                       multiline
-                      style={[styles.optionInput, { color: tokens.textPrimary }, light && styles.lightOptionInput]}
+                      style={[styles.optionInput, { color: tokens.textPrimary }]}
                     />
                   </Pressable>
                 );
               })}
-            </ChoiceScroll>
+            </KeyboardAwareScrollView>
             <PrimaryButton
               label={sending ? '发送中…' : `确认发送给 ${partnerName}`}
               accessibilityLabel="确认发送所选版本"
@@ -498,7 +479,7 @@ function MediationSession() {
           </View>
         ) : (
           <AgentComposer
-            chatAppearance={light}
+            chatAppearance
             disabled={state.phase === 'requesting'}
             value={state.draft}
             onChangeText={(text) => dispatch({ type: 'SET_DRAFT', text })}
@@ -521,36 +502,32 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   readingColumn: { width: '100%', maxWidth: 600, alignSelf: 'center' },
   timeline: { flex: 1, minHeight: 0 },
-  lightList: { paddingVertical: 12 },
+  listContent: { paddingVertical: 12 },
   time: { fontSize: 12, lineHeight: 18, fontWeight: '600', textAlign: 'center', paddingVertical: 6 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
+    gap: 8,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
   },
   mamaiAvatar: { width: 38, height: 38 },
   headerMeta: { flex: 1, gap: 1 },
-  headerTitle: { fontSize: 15, fontWeight: '700' },
-  headerSub: { fontSize: 11 },
+  headerTitle: { fontSize: 17, lineHeight: 23, fontWeight: '700' },
+  headerSub: { fontSize: 12, lineHeight: 18, fontWeight: '500' },
   lightHeader: {
-    paddingHorizontal: 12,
-    gap: 8,
     borderBottomColor: 'rgba(255,255,255,0.88)',
     boxShadow: '0px 3px 7px rgba(169,110,76,0.07)',
   },
-  lightTitle: { fontSize: 17, lineHeight: 23 },
-  lightSub: { fontSize: 12, lineHeight: 18, fontWeight: '500' },
-  lightBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: 0, paddingVertical: 10 },
-  lightBannerText: { flex: 1, fontSize: 12, lineHeight: 18, textAlign: 'left' },
   bannerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 10,
   },
-  bannerText: { fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  bannerText: { flex: 1, fontSize: 12, lineHeight: 18, textAlign: 'left' },
   demoBanner: { marginHorizontal: 14, marginTop: 8 },
   notice: {
     fontSize: 12,
@@ -558,50 +535,33 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingHorizontal: 16,
   },
-  listContent: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 10,
-  },
   choicePanel: {
     borderTopWidth: 1,
     paddingHorizontal: 14,
-    paddingTop: 12,
     paddingBottom: 12,
-    gap: 10,
-    maxHeight: 330,
-  },
-  choiceHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  lightChoicePanel: {
     maxHeight: '68%',
     flexShrink: 1,
     paddingTop: 6,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    borderTopColor: '#FFFFFF',
-    boxShadow: '0 -4px 18px rgba(167,122,99,0.14)',
     gap: 8,
   },
-  lightChoiceHeader: { gap: 8 },
-  lightChoiceTitle: { flex: 1, fontSize: 15, lineHeight: 22 },
+  choiceHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  choiceTitle: { flex: 1, fontSize: 15, lineHeight: 22, fontWeight: '700' },
   cancel: { minHeight: 44 },
-  lightChoiceScroll: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
-  lightChoiceInner: { paddingHorizontal: 4, paddingVertical: 8, gap: 12 },
-  lightOption: { borderRadius: 18, paddingVertical: 10, paddingHorizontal: 14 },
+  choiceScroll: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
+  choiceScrollInner: { paddingHorizontal: 4, paddingVertical: 8, gap: 12 },
+  optionCard: { borderRadius: 18, paddingVertical: 10, paddingHorizontal: 14, gap: 4 },
   labelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  lightLabel: { fontSize: 13, lineHeight: 20, flexShrink: 1 },
-  lightOptionInput: {
+  optionLabel: { fontSize: 13, lineHeight: 20, flexShrink: 1, fontWeight: '700' },
+  optionInput: {
+    padding: 0,
     minHeight: 48,
     fontSize: 15,
     lineHeight: 24,
     textAlignVertical: 'top',
     ...(Platform.OS === 'web' ? { fieldSizing: 'content' } : {}),
   },
-  choiceTitle: { fontSize: 13, fontWeight: '700' },
   // Counter the inverted list flip so the empty state reads upright.
   emptyCard: {
     paddingVertical: 28,
@@ -610,36 +570,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     transform: [{ scaleY: -1 }],
   },
-  emptyTitle: { fontSize: 14, fontWeight: '700', textAlign: 'center' },
-  emptyBody: { fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  centered: { textAlign: 'center' },
   emotionBlock: { gap: 3 },
-  emotionTitle: { fontSize: 12, fontWeight: '700' },
-  emotionBody: { fontSize: 12, lineHeight: 18 },
-  warmHint: { fontSize: 12, lineHeight: 18 },
-  choiceScroll: { maxHeight: 210 },
-  choiceScrollInner: { gap: 8 },
-  optionCard: {
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 4,
-  },
-  optionLabel: { fontSize: 11, fontWeight: '700' },
-  optionInput: {
-    fontSize: 13,
-    lineHeight: 19,
-    padding: 0,
-    minHeight: 24,
-  },
-  gateWrap: {
-    flex: 1,
-    padding: 24,
-    justifyContent: 'center',
-    gap: 12,
-  },
-  gateTitle: { fontSize: 22, fontWeight: '700' },
-  gateSub: { fontSize: 14, lineHeight: 20 },
   gatePage: { padding: 16, gap: 20 },
   gateCard: { padding: 20, gap: 12 },
   gateAvatar: { width: 64, height: 64, alignSelf: 'center' },

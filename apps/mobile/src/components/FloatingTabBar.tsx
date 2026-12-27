@@ -14,6 +14,7 @@ import { useTabBarLayout } from './useTabBarLayout';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useThemeMode, useThemeTokens } from '../theme';
 import { PEARL_GLOW_TOKENS } from '../theme/tokens';
+import { warmGlass } from '../theme/warmGlass';
 import { GlassSurface } from './GlassSurface';
 import { PearlReflections } from './PearlReflections';
 
@@ -124,14 +125,13 @@ export function FloatingTabBar({
       ]}
     >
       <GlassSurface
-        level="L2"
-        borderRadius={isDark ? 32 : barHeight / 2}
+        level={isDark ? 'L3' : 'L2'}
+        borderRadius={barHeight / 2}
         hasExplicitHeight
         fillGradient={
           mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.nav : undefined
         }
-        glassHighlight={mode === 'light'}
-        style={[styles.pillOuter, { height: barHeight }]}
+        style={[styles.pillOuter, isDark && styles.warmFloating, { height: barHeight }]}
         contentStyle={[styles.pillContent, !isDark && styles.lightContent]}
       >
         <View accessibilityRole="tablist" style={styles.row} onLayout={handleLayout}>
@@ -151,9 +151,9 @@ export function FloatingTabBar({
                 colors={!isDark && state.index >= 2 ? PEARL_GLOW_TOKENS.tabHoney : tokens.tabBarActiveGradient}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 0, y: 1 }}
-                style={[styles.activeIconPill, !isDark && styles.lightActivePill]}
+                style={isDark ? styles.warmActivePill : styles.lightActivePill}
               >
-                {!isDark && <PearlReflections radius={16} kind="control" />}
+                <PearlReflections mode={mode} radius={16} kind="control" />
               </LinearGradient>
             </Animated.View>
           ) : null}
@@ -185,20 +185,8 @@ export function FloatingTabBar({
             };
 
             const Icon = TAB_ICONS[route.name] ?? Home;
-            const iconTint = focused
-              ? isDark
-                ? '#FFFDF9'
-                : tokens.textAccent
-              : isDark
-                ? 'rgba(235,218,198,0.48)'
-                : tokens.textSecondary;
-            const labelTint = focused
-              ? isDark
-                ? '#F5DEC0'
-                : tokens.textAccent
-              : isDark
-                ? 'rgba(235,218,198,0.48)'
-                : tokens.textSecondary;
+            const labelTint = focused ? (isDark ? tokens.textPrimary : tokens.textAccent) : tokens.textSecondary;
+            const iconTint = isDark ? (focused ? tokens.ctaText : warmGlass.color.icon) : labelTint;
             return (
               <Pressable
                 key={route.key}
@@ -209,7 +197,10 @@ export function FloatingTabBar({
                 style={styles.tabItem}
               >
                 <View style={[styles.iconSlot, !isDark && styles.lightIconSlot]}>
-                  <Icon size={20} color={iconTint} strokeWidth={focused ? 2.2 : 1.8} />
+                  {isDark && focused && tabWidth === 0 && (
+                    <LinearGradient colors={tokens.tabBarActiveGradient} style={[StyleSheet.absoluteFill, styles.warmActivePill]} />
+                  )}
+                  <Icon size={isDark ? 24 : 20} color={iconTint} strokeWidth={focused ? 2.2 : 1.8} />
                 </View>
                 <Text
                   numberOfLines={1}
@@ -241,6 +232,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 408,
   },
+  warmFloating: {
+    boxShadow: '0 8px 24px rgba(16,6,5,0.36), 0 2px 6px rgba(18,9,7,0.18)',
+  },
   pillContent: {
     padding: 8,
     justifyContent: 'center',
@@ -271,15 +265,18 @@ const styles = StyleSheet.create({
   },
   activePillWrap: {
     position: 'absolute',
-    top: 4,
+    top: 1,
     left: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  activeIconPill: {
-    width: 64,
-    height: 36,
-    borderRadius: 18,
+  warmActivePill: {
+    width: 48,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: 'rgba(255,228,206,0.80)',
+    boxShadow: 'inset 0 1px 3px rgba(255,244,233,0.56), 0 3px 10px rgba(240,173,77,0.16)',
   },
   tabItem: {
     flex: 1,
@@ -289,8 +286,8 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   iconSlot: {
-    width: 64,
-    height: 36,
+    width: 48,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },

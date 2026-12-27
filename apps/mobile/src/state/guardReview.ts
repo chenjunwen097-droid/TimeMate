@@ -236,6 +236,7 @@ export interface ConflictOverlayPrompt {
   summary: string;
   primaryCta: '进入双边沟通' | '立即加入';
   partnerInvited: boolean;
+  invitationId?: string;
 }
 
 export interface ConflictOverlayState {
@@ -257,9 +258,10 @@ export type ConflictOverlayAction =
       evaluationId: string;
       partnerName: string;
       invitationOnly?: boolean;
+      invitationId?: string;
     }
   | { type: 'DISMISS' }
-  | { type: 'ENTER_MEDIATION' }
+  | { type: 'ENTER_MEDIATION'; invitationId?: string }
   | { type: 'GUARD_PAUSED' }
   | { type: 'RESET' };
 
@@ -321,6 +323,7 @@ export function reduceConflictOverlay(
           summary: existingSummary,
           primaryCta: '立即加入',
           partnerInvited: true,
+          invitationId: action.invitationId,
         },
       };
     }
@@ -336,6 +339,7 @@ export function reduceConflictOverlay(
       };
     }
     case 'ENTER_MEDIATION':
+      if (action.invitationId && action.invitationId !== state.activePrompt?.invitationId) return state;
       return {
         ...state,
         activePrompt: null,

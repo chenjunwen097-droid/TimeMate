@@ -39,7 +39,7 @@ import {
   type DollLightSelectionState,
 } from '../../src/state/dollLight';
 import { useBreathingOpacity } from '../../src/theme/breathingClock';
-import { pearl } from '../../src/theme/pearl';
+import { detailTheme } from '../../src/theme/detailTheme';
 import { PAT_SCATTER_DURATION_MS } from '../../src/state/dollHeart';
 import {
   DOLL_LIGHT_COLORS,
@@ -51,6 +51,7 @@ import {
 export default function DollLightScreen() {
   const mode = useThemeMode();
   const light = mode === 'light';
+  const detail = detailTheme(mode);
   const { fontScale, width } = useWindowDimensions();
   const tokens = useThemeTokens();
   const router = useRouter();
@@ -276,20 +277,20 @@ export default function DollLightScreen() {
 
   return (
     <Screen safeAreaBottom>
-      <ScrollView contentContainerStyle={[styles.scroll, light && styles.lightScroll]} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.topBar}>
           <BackButton accessibilityLabel="返回" onPress={() => router.back()} />
           <GhostButton
             label="连接玩偶"
             accessibilityLabel="连接玩偶"
             trailingIcon={ChevronRight}
-            color={light ? tokens.textAccent : tokens.textSecondary}
+            color={tokens.textAccent}
             onPress={() => router.push('/doll/connect' as never)}
           />
         </View>
 
-        <Text accessibilityRole="header" style={light ? pearl.pageTitle : [styles.heading, { color: tokens.textPrimary }]}>玩偶灯语</Text>
-        <Text style={[styles.subheading, { color: tokens.textSecondary }, light && pearl.description]}>
+        <Text accessibilityRole="header" style={detail.pageTitle}>玩偶灯语</Text>
+        <Text style={[detail.description, styles.subheading]}>
           {effectiveDnd
             ? '守夜模式已开启 · 屏蔽非紧急打扰'
             : `当前：${DOLL_LIGHT_META[myState].label} · ${DOLL_LIGHT_META[myState].hint}`}
@@ -301,10 +302,10 @@ export default function DollLightScreen() {
         <GlassSurface
           level="L2"
           borderRadius={28}
-          fillGradient={light ? effectiveDnd ? pearl.reading : pearl.blush : undefined}
-          contentStyle={[styles.heroCard, light && styles.lightHero]}
+          fillGradient={effectiveDnd ? detail.reading : detail.blush}
+          contentStyle={styles.heroCard}
         >
-          <View style={[styles.heartStageWrap, light && styles.lightHeart]}>
+          <View style={styles.heartStageWrap}>
             <DollBigHeart
               state={displayState}
               isDark={isDark}
@@ -325,28 +326,24 @@ export default function DollLightScreen() {
               styles.warmPill,
               isDark ? styles.warmPillDark : styles.warmPillLight,
               !effectiveDnd && {
-                borderColor: isDark ? 'rgba(244,196,130,0.52)' : '#FFFFFF',
+                borderColor: isDark ? tokens.l1Border : '#FFFFFF',
                 shadowColor: activeColor,
               },
               effectiveDnd && styles.warmPillDnd,
-              light && effectiveDnd && styles.quietPill,
+              effectiveDnd && (light ? styles.quietPill : detail.halo),
               pressed && styles.warmPillPressed,
             ]}
           >
-            {light ? (
-              effectiveDnd
-                ? <Moon size={16} color={tokens.textSecondary} />
-                : <Sparkles size={16} color={tokens.textAccent} />
-            ) : !effectiveDnd ? (
-              <Text style={[styles.warmPillIcon, { color: tokens.textAccent }]}>✦</Text>
-            ) : null}
+            {effectiveDnd
+              ? <Moon size={16} color={tokens.textSecondary} />
+              : <Sparkles size={16} color={tokens.textAccent} />}
             <Text
               style={[
                 styles.warmPillText,
                 { color: effectiveDnd ? tokens.textSecondary : tokens.textAccent },
               ]}
             >
-              {effectiveDnd ? light ? '守夜静默中' : '守夜静默中（全黑轮廓）' : '轻拍传暖'}
+              {effectiveDnd ? '守夜静默中' : '轻拍传暖'}
             </Text>
           </Pressable>
         </GlassSurface>
@@ -354,11 +351,11 @@ export default function DollLightScreen() {
         {/* 2x4 Eight-State Matrix */}
         <GlassSurface
           level="L2"
-          fillGradient={light ? pearl.warm : undefined}
-          contentStyle={[styles.matrixCard, light && styles.lightMatrix]}
+          fillGradient={detail.warm}
+          contentStyle={styles.matrixCard}
         >
-          <Text style={light ? pearl.sectionTitle : [styles.sectionTitle, { color: tokens.textSecondary }]}>八态灯语</Text>
-          <View style={[styles.matrixGrid, light && styles.lightGrid]}>
+          <Text style={detail.sectionTitle}>八态灯语</Text>
+          <View style={styles.matrixGrid}>
             {DOLL_LIGHT_MATRIX_ORDER.map((state) => {
               const selected = isDollLightCardSelected(state, selection);
               const pressable = isDollLightPressable(state);
@@ -377,32 +374,27 @@ export default function DollLightScreen() {
                   onPress={() => handleSelectState(state)}
                   style={({ pressed }) => [
                     styles.stateCell,
-                    { borderColor: tokens.l1Border },
-                    isDark && !pressable && !selected && { opacity: 0.55 },
-                    isDark && selected && {
-                      borderColor: tokens.textAccent,
-                      backgroundColor: tokens.tabBarActiveBg,
-                    },
-                    light && styles.lightCell,
-                    light && (width < 340 || fontScale > 1.3) && styles.wideCell,
+                    light ? styles.lightCell : detail.halo,
+                    (width < 340 || fontScale > 1.3) && styles.wideCell,
                     light && !pressable && styles.systemCell,
-                    light && selected && styles.selectedCell,
-                    light && pressed && styles.pressedCell,
+                    selected && (light ? styles.selectedCell : {
+                      borderColor: tokens.textAccent, backgroundColor: tokens.tabBarActiveBg,
+                    }),
+                    pressed && (light ? styles.pressedCell : { backgroundColor: tokens.l2Bg }),
                   ]}
                 >
-                  {light && selected && (
+                  {selected && (
                     <View pointerEvents="none" style={styles.check}>
                       <Check size={13} color={tokens.textAccent} strokeWidth={2.5} />
                     </View>
                   )}
-                  <View style={light && styles.dotSlot}>
+                  <View style={styles.dotSlot}>
                     <DollGlowDot state={state} size={9} brightness={brightnessPercent / 100} />
                   </View>
                   <Text
                     style={[
                       styles.stateLabel,
-                      light && styles.lightStateLabel,
-                      { color: selected ? tokens.textAccent : light && !pressable ? tokens.textSecondary : tokens.textPrimary },
+                      { color: selected ? tokens.textAccent : !pressable ? tokens.textSecondary : tokens.textPrimary },
                     ]}
                   >
                     {meta.label}
@@ -414,12 +406,12 @@ export default function DollLightScreen() {
         </GlassSurface>
 
         {/* DND (守夜模式) & Brightness Slider (10% - 100%) */}
-        <GlassSurface level={light ? 'L2' : 'L1'} fillGradient={light ? pearl.reading : undefined} contentStyle={styles.controlCard}>
+        <GlassSurface level="L2" fillGradient={detail.reading} contentStyle={styles.controlCard}>
           <View style={[styles.controlRow, { borderBottomColor: tokens.l1Border }]}>
-            {light && <Moon size={19} color={tokens.textAccent} />}
+            <Moon size={19} color={tokens.textAccent} />
             <View style={styles.controlText}>
               <Text style={[styles.controlLabel, { color: tokens.textPrimary }]}>守夜模式</Text>
-              <Text style={[styles.controlSub, { color: tokens.textSecondary }, light && styles.lightControlSub]}>
+              <Text style={[styles.controlSub, { color: tokens.textSecondary }]}>
                 开启后屏蔽灯效扰动与非紧急离线提醒
               </Text>
             </View>
@@ -439,15 +431,15 @@ export default function DollLightScreen() {
                 }
               }}
               trackColor={light ? { false: '#DED4CB', true: '#D89439' } : { false: tokens.l1Border, true: tokens.textAccent }}
-              {...(light && Platform.OS === 'web' ? { activeThumbColor: '#FFFCF6' } : {})}
-              thumbColor="#FFF9EE"
+              {...(Platform.OS === 'web' ? { activeThumbColor: light ? '#FFFCF6' : tokens.ctaText } : {})}
+              thumbColor={light ? '#FFF9EE' : tokens.textPrimary}
             />
           </View>
 
           <View style={styles.brightnessBlock}>
-            <View style={[styles.brightnessHeader, light && styles.lightBrightnessHeader]}>
-              {light && <Sun size={19} color={tokens.textAccent} />}
-              <Text style={[styles.controlLabel, light && styles.lightBrightnessLabel, { color: tokens.textPrimary }]}>灯语亮度</Text>
+            <View style={styles.brightnessHeader}>
+              <Sun size={19} color={tokens.textAccent} />
+              <Text style={[styles.controlLabel, styles.brightnessLabel, { color: tokens.textPrimary }]}>灯语亮度</Text>
               <Text style={[styles.brightnessValue, { color: tokens.textAccent }]}>
                 {brightnessPercent}%
               </Text>
@@ -460,12 +452,12 @@ export default function DollLightScreen() {
                 max: DOLL_MAX_BRIGHTNESS,
                 now: brightnessPercent,
               }}
-              style={[styles.sliderWrap, light && styles.lightSlider]}
+              style={styles.sliderWrap}
             >
               <GestureDetector gesture={sliderGesture}>
                 <View
                   onLayout={(e: LayoutChangeEvent) => setTrackWidth(e.nativeEvent.layout.width)}
-                  style={[styles.sliderTouchArea, light && styles.lightTouch]}
+                  style={styles.sliderTouchArea}
                 >
                   <View style={[styles.track, { backgroundColor: tokens.l1Border }]}>
                     <View
@@ -482,10 +474,10 @@ export default function DollLightScreen() {
                     pointerEvents="none"
                     style={[
                       styles.thumb,
-                      light && styles.lightThumb,
+                      { shadowColor: tokens.shadowColor, shadowOpacity: light ? 0.18 : 0.28 },
                       {
                         left: Math.max(0, Math.min(trackWidth, brightnessRatio * trackWidth)) - 11,
-                        backgroundColor: '#FFF9EE',
+                        backgroundColor: light ? '#FFF9EE' : tokens.textPrimary,
                         borderColor: sliderColor,
                       },
                     ]}
@@ -505,7 +497,7 @@ export default function DollLightScreen() {
         </GlassSurface>
 
         {notice ? (
-          <Text accessibilityLiveRegion="polite" style={[styles.notice, light && styles.lightNotice, { color: tokens.textAccent }]}>{notice}</Text>
+          <Text accessibilityLiveRegion="polite" style={[styles.notice, styles.noticeBox, !light && detail.halo, { color: tokens.textAccent }]}>{notice}</Text>
         ) : null}
 
         <PrimaryButton
@@ -519,14 +511,8 @@ export default function DollLightScreen() {
 }
 
 const styles = StyleSheet.create({
-  lightScroll: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 16, gap: 12 },
-  lightHero: { paddingVertical: 12, gap: 2 },
-  lightHeart: { height: 138, transform: [{ scale: 0.64 }] },
-  lightMatrix: { paddingHorizontal: 16, paddingVertical: 14, gap: 10 },
-  lightGrid: { gap: 8 },
   lightCell: {
-    width: '22%', flexGrow: 1, minHeight: 54, justifyContent: 'center', gap: 1, paddingVertical: 5,
-    borderRadius: 16, borderColor: '#FFFFFF', backgroundColor: 'rgba(255,255,255,0.66)',
+    borderColor: '#FFFFFF', backgroundColor: 'rgba(255,255,255,0.66)',
   },
   wideCell: { width: '46%' },
   systemCell: { backgroundColor: 'rgba(244,235,225,0.66)' },
@@ -534,39 +520,30 @@ const styles = StyleSheet.create({
   pressedCell: { backgroundColor: '#FFDB98' },
   check: { position: 'absolute', top: 5, right: 6 },
   dotSlot: { height: 22, alignItems: 'center', justifyContent: 'center' },
-  lightStateLabel: { fontSize: 13, lineHeight: 18 },
-  lightControlSub: { lineHeight: 18 },
-  lightBrightnessHeader: { gap: 10 },
-  lightBrightnessLabel: { flexGrow: 1, flexShrink: 1 },
-  lightSlider: { paddingHorizontal: 8, gap: 0 },
-  lightTouch: { height: 44 },
-  lightThumb: { shadowColor: '#A77A63', shadowOpacity: 0.18 },
-  lightNotice: { lineHeight: 19, padding: 10, backgroundColor: '#FFF3E1', borderRadius: 16 },
+  brightnessLabel: { flexGrow: 1, flexShrink: 1 },
+  noticeBox: { lineHeight: 19, padding: 10, backgroundColor: '#FFF3E1', borderRadius: 16 },
   scroll: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 24,
-    gap: 10,
+    paddingHorizontal: 16, paddingTop: 10, paddingBottom: 24, gap: 12,
+    width: '100%', maxWidth: 600, alignSelf: 'center',
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  heading: { fontSize: 26, fontWeight: '700' },
-  subheading: { fontSize: 13, marginTop: -6 },
+  subheading: { marginTop: -6 },
   heroCard: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    paddingVertical: 12,
     paddingHorizontal: 14,
-    gap: 6,
+    gap: 2,
   },
   heartStageWrap: {
-    height: 162,
+    height: 138,
     alignItems: 'center',
     justifyContent: 'center',
-    transform: [{ scale: 0.72 }],
+    transform: [{ scale: 0.64 }],
   },
   warmPill: {
     flexDirection: 'row',
@@ -582,7 +559,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   warmPillDark: {
-    backgroundColor: 'rgba(92,68,46,0.58)',
+    minHeight: 44, backgroundColor: 'rgba(117,80,53,0.64)',
   },
   warmPillLight: {
     minHeight: 44, backgroundColor: '#FFE7B6', shadowOpacity: 0.17,
@@ -596,31 +573,22 @@ const styles = StyleSheet.create({
     opacity: 0.82,
     transform: [{ scale: 0.97 }],
   },
-  warmPillIcon: {
-    fontSize: 14,
-    lineHeight: 16,
-  },
   warmPillText: {
     fontSize: 14,
     fontWeight: '600',
     letterSpacing: 0.4,
   },
-  matrixCard: { padding: 12, gap: 8 },
-  sectionTitle: { fontSize: 12, fontWeight: '600' },
+  matrixCard: { paddingHorizontal: 16, paddingVertical: 14, gap: 10 },
   matrixGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
   },
   stateCell: {
-    width: '23%',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 3,
+    width: '22%', flexGrow: 1, minHeight: 54, justifyContent: 'center', gap: 1,
+    paddingVertical: 5, alignItems: 'center', borderRadius: 16, borderWidth: 1,
   },
-  stateLabel: { fontSize: 12, fontWeight: '600' },
+  stateLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   controlCard: { paddingHorizontal: 16, paddingVertical: 8 },
   controlRow: {
     flexDirection: 'row',
@@ -632,17 +600,18 @@ const styles = StyleSheet.create({
   },
   controlText: { flex: 1, gap: 3 },
   controlLabel: { fontSize: 14, fontWeight: '600' },
-  controlSub: { fontSize: 12 },
+  controlSub: { fontSize: 12, lineHeight: 18 },
   brightnessBlock: { paddingVertical: 8, gap: 6 },
   brightnessHeader: {
+    gap: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
   brightnessValue: { fontSize: 13, fontWeight: '700' },
-  sliderWrap: { gap: 4 },
+  sliderWrap: { paddingHorizontal: 8 },
   sliderTouchArea: {
-    height: 36,
+    height: 44,
     justifyContent: 'center',
   },
   track: {

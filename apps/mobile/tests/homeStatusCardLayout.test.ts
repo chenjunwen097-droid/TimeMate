@@ -60,10 +60,10 @@ describe('home status card old layout, fixed height (no jump)', () => {
     expect(src).toContain('状态卡片大图');
   });
 
-  test('mamai note is fixed height, not minHeight', () => {
+  test('the notice reserves a minimum height but can grow with text', () => {
     const src = read('app/(tabs)/index.tsx');
-    expect(src).toContain('height: noticeHeight');
-    expect(src).not.toContain('minHeight: noticeMinH');
+    expect(src).toContain('minHeight: pearl.noticeHeight');
+    expect(src).not.toContain('height: noticeHeight');
     expect(src).not.toMatch(/noticeCard: \{[^}]*minHeight/);
   });
 });

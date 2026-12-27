@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Image, Modal, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Image, Modal, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { CalendarClock, Link2, Unlink } from 'lucide-react-native';
 
@@ -20,20 +20,19 @@ import {
   Screen,
   SecondaryButton,
 } from '../src/components';
+import { IdentityField } from '../src/components/identity/IdentityField';
 import { DialogActions, DialogFrame } from '../src/components/DialogFrame';
 import { useAuth } from '../src/providers';
 import { canBindNewPartner, getCooldownRemainingDays } from '../src/state/pairing';
 import { useThemeMode, useThemeTokens } from '../src/theme';
-import { pearl } from '../src/theme/pearl';
+import { detailTheme } from '../src/theme/detailTheme';
 
 function PairingPanels({ summary, children }: { summary: ReactNode; children: ReactNode }) {
-  if (useThemeMode() === 'dark') {
-    return <GlassSurface level="L2" contentStyle={styles.card}>{summary}{children}</GlassSurface>;
-  }
+  const detail = detailTheme(useThemeMode());
   return (
     <>
-      <GlassSurface fillGradient={pearl.blush} contentStyle={styles.lightCard}>{summary}</GlassSurface>
-      <GlassSurface fillGradient={pearl.reading} contentStyle={styles.lightCard}>{children}</GlassSurface>
+      <GlassSurface fillGradient={detail.blush} contentStyle={styles.panel}>{summary}</GlassSurface>
+      <GlassSurface fillGradient={detail.reading} contentStyle={styles.panel}>{children}</GlassSurface>
     </>
   );
 }
@@ -41,24 +40,23 @@ function PairingPanels({ summary, children }: { summary: ReactNode; children: Re
 function PairingHero({ title, paired }: { title: string; paired?: boolean }) {
   const { width, fontScale } = useWindowDimensions();
   const tokens = useThemeTokens();
-  if (useThemeMode() === 'dark') {
-    return <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>{title}</Text>;
-  }
+  const mode = useThemeMode();
+  const detail = detailTheme(mode);
   return (
     <View style={[styles.heroRow, (width < 360 || fontScale > 1.2) && styles.heroStack]}>
       <View style={styles.heroText}>
         {paired && (
-          <View style={styles.badge}>
+          <View style={[styles.badge, mode === 'dark' && { backgroundColor: tokens.tabBarActiveBg }]}>
             <Link2 size={15} color={tokens.textAccent} />
             <Text style={[styles.badgeText, { color: tokens.textAccent }]}>已配对</Text>
           </View>
         )}
-        <Text style={pearl.sectionTitle}>{title}</Text>
-        {!paired && <Text style={pearl.description}>生成邀请码，分享给 TA。</Text>}
+        <Text style={detail.sectionTitle}>{title}</Text>
+        {!paired && <Text style={detail.description}>生成邀请码，分享给 TA。</Text>}
       </View>
       <Image
         accessible={false}
-        source={require('../assets/home/hero-scene-light.png')}
+        source={detail.coupleArt}
         resizeMode="contain"
         style={styles.pairArt}
       />
@@ -73,17 +71,19 @@ export default function PairingScreen() {
 
 function PairingSession() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
-  const hint = light ? pearl.description : [styles.hint, { color: tokens.textSecondary }];
-  const backdrop = [styles.modalBackdrop, light && styles.lightBackdrop];
-  const modalTitle = light ? pearl.sectionTitle : [styles.modalTitle, { color: tokens.textPrimary }];
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const detail = detailTheme(mode);
+  const hint = detail.description;
+  const backdrop = [styles.modalBackdrop, light ? styles.lightBackdrop : detail.scrim];
+  const modalTitle = detail.sectionTitle;
+  const iconTile = [styles.iconTile, !light && detail.halo];
   const router = useRouter();
   const { user, tier, couple, setCouple, refreshRelationship } = useAuth();
 
   const [myInviteCode, setMyInviteCode] = useState<string | null>(null);
   const [myInviteExpiresAt, setMyInviteExpiresAt] = useState<string | null>(null);
   const [partnerCode, setPartnerCode] = useState('');
-  const [codeFocused, setCodeFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmUnbindOpen, setConfirmUnbindOpen] = useState(false);
@@ -93,7 +93,7 @@ function PairingSession() {
   const cooldown = couple?.cooldown ?? null;
   const bindCheck = canBindNewPartner(cooldown);
   const codeInput = (
-    <TextInput
+    <IdentityField
       value={partnerCode}
       onChangeText={setPartnerCode}
       placeholder={bindCheck.requiresEarlyRelease ? '新伴侣的 6 位邀请码' : '6 位数字邀请码'}
@@ -101,11 +101,6 @@ function PairingSession() {
       placeholderTextColor={tokens.textSecondary}
       keyboardType="number-pad"
       maxLength={6}
-      onFocus={light ? () => setCodeFocused(true) : undefined}
-      onBlur={light ? () => setCodeFocused(false) : undefined}
-      style={light
-        ? [pearl.field, codeFocused && { borderColor: tokens.textAccent }]
-        : [styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }]}
     />
   );
 
@@ -186,10 +181,10 @@ function PairingSession() {
   if (tier === 'guest') {
     return (
       <Screen safeAreaBottom>
-        <ScrollView contentContainerStyle={[styles.scroll, light && styles.lightScroll]}>
+        <ScrollView contentContainerStyle={styles.scroll}>
           <BackButton onPress={() => router.back()} />
-          <GlassSurface level="L2" fillGradient={light ? pearl.blush : undefined} contentStyle={styles.card}>
-            <Text style={light ? pearl.sectionTitle : [styles.cardTitle, { color: tokens.textPrimary }]}>登录后即可伴侣配对</Text>
+          <GlassSurface level="L2" fillGradient={detail.blush} contentStyle={styles.card}>
+            <Text style={detail.sectionTitle}>登录后即可伴侣配对</Text>
             <Text style={hint}>
               访客模式下暂不支持生成或绑定 6 位邀请码。
             </Text>
@@ -286,10 +281,10 @@ function PairingSession() {
 
   return (
     <Screen safeAreaBottom>
-      <ScrollView contentContainerStyle={[styles.scroll, light && styles.lightScroll]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <BackButton onPress={() => router.back()} />
 
-        <Text accessibilityRole="header" style={light ? pearl.pageTitle : [styles.heading, { color: tokens.textPrimary }]}>伴侣配对与冷静期</Text>
+        <Text accessibilityRole="header" style={detail.pageTitle}>伴侣配对与冷静期</Text>
 
         {!couple || cooldown?.status === 'released' ? (
           <PairingPanels summary={<>
@@ -300,11 +295,11 @@ function PairingSession() {
               disabled={busy}
             />
             {myInviteCode ? (
-              <View style={[styles.codeBox, light && styles.lightCodeBox]}>
+              <View style={[styles.codeBox, styles.codeInset, !light && detail.halo]}>
                 <Text style={[styles.generatedCode, { color: tokens.textPrimary }]}>
                   {myInviteCode}
                 </Text>
-                <Text style={[hint, light && styles.centerText]}>
+                <Text style={[hint, styles.centerText]}>
                   24 小时内有效，单次使用
                   {myInviteExpiresAt
                     ? ` · 有效期至 ${new Date(myInviteExpiresAt).toLocaleString('zh-CN')}`
@@ -323,32 +318,30 @@ function PairingSession() {
             ) : null}
 
           </>}>
-            {light ? (
-              <View style={styles.sectionHeading}>
-                <View style={styles.iconTile}><Link2 size={20} color={tokens.textAccent} /></View>
-                <Text style={[pearl.sectionTitle, styles.wrap]}>输入 TA 的 6 位邀请码</Text>
-              </View>
-            ) : <Text style={[styles.label, { color: tokens.textSecondary }]}>输入 TA 的 6 位邀请码</Text>}
+            <View style={styles.sectionHeading}>
+              <View style={iconTile}><Link2 size={20} color={tokens.textAccent} /></View>
+              <Text style={[detail.sectionTitle, styles.wrap]}>输入 TA 的 6 位邀请码</Text>
+            </View>
             {codeInput}
-            {error ? <Text style={[styles.error, { color: tokens.danger }, light && styles.lightError]}>{error}</Text> : null}
+            {error ? <Text style={[styles.error, { color: tokens.danger }, styles.errorBox, { backgroundColor: tokens.dangerBg }]}>{error}</Text> : null}
 
             <PrimaryButton label="确认配对" onPress={() => handleConfirmPair()} disabled={busy} />
           </PairingPanels>
         ) : cooldown?.status === 'cooling_down' ? (
           <PairingPanels summary={<>
-            <Text style={light ? pearl.sectionTitle : [styles.cardTitle, { color: tokens.textPrimary }]}>
+            <Text style={detail.sectionTitle}>
               30 天解绑冷静期（剩余 {getCooldownRemainingDays(cooldown)} 天）
             </Text>
             <Text style={hint}>
               双人空间当前处于只读冻结宽限期。双方均同意可撤回恢复；若需提前与新人配对，必须先确认提前结束冷静期并释放原关系。
             </Text>
 
-            {error ? <Text style={[styles.error, { color: tokens.danger }, light && styles.lightError]}>{error}</Text> : null}
+            {error ? <Text style={[styles.error, { color: tokens.danger }, styles.errorBox, { backgroundColor: tokens.dangerBg }]}>{error}</Text> : null}
 
             <PrimaryButton label="我同意撤回解绑" onPress={handleRestoreRelation} disabled={busy} />
 
           </>}>
-            <Text style={light ? pearl.sectionTitle : [styles.label, { color: tokens.textSecondary }]}>
+            <Text style={detail.sectionTitle}>
               与新人配对（将提前释放原关系）
             </Text>
             {codeInput}
@@ -368,12 +361,10 @@ function PairingSession() {
             <PairingHero title={`当前伴侣：${couple.partnerNickname}`} paired />
             {notice ? <Text style={[styles.notice, { color: tokens.textAccent }]}>{notice}</Text> : null}
           </>}>
-            {light && (
-              <View style={styles.sectionHeading}>
-                <View style={styles.iconTile}><CalendarClock size={20} color={tokens.textAccent} /></View>
-                <Text style={[pearl.sectionTitle, styles.wrap]}>解绑冷静期</Text>
-              </View>
-            )}
+            <View style={styles.sectionHeading}>
+              <View style={iconTile}><CalendarClock size={20} color={tokens.textAccent} /></View>
+              <Text style={[detail.sectionTitle, styles.wrap]}>解绑冷静期</Text>
+            </View>
             <Text style={hint}>
               发起解绑后将进入 30 天解绑冷静期，期间双人空间只读冻结，双方同意可撤回。
             </Text>
@@ -397,22 +388,22 @@ function PairingSession() {
       >
         <View style={backdrop}>
           <DialogFrame>
-            {light && <View style={styles.iconTile}><Unlink size={20} color={tokens.textAccent} /></View>}
+            <View style={iconTile}><Unlink size={20} color={tokens.textAccent} /></View>
             <Text style={modalTitle}>确认解除伴侣绑定？</Text>
             <Text style={hint}>
               进入 30 天解绑冷静期后，双人空间将变为只读；满 30 天后共享数据将被清理。
             </Text>
-            {error ? <Text style={[styles.error, { color: tokens.danger }, light && styles.lightError]}>{error}</Text> : null}
+            {error ? <Text style={[styles.error, { color: tokens.danger }, styles.errorBox, { backgroundColor: tokens.dangerBg }]}>{error}</Text> : null}
             <DialogActions>
               <SecondaryButton
-                height={light ? 44 : undefined}
+                height={44}
                 compact
                 label="取消"
                 onPress={() => setConfirmUnbindOpen(false)}
                 disabled={busy}
               />
               <DangerButton
-                height={light ? 44 : undefined}
+                height={44}
                 compact
                 label={busy ? '处理中...' : '确认解绑'}
                 onPress={handleInitiateUnbind}
@@ -432,24 +423,24 @@ function PairingSession() {
       >
         <View style={backdrop}>
           <DialogFrame>
-            {light && <View style={styles.iconTile}><CalendarClock size={20} color={tokens.textAccent} /></View>}
+            <View style={iconTile}><CalendarClock size={20} color={tokens.textAccent} /></View>
             <Text style={modalTitle}>
               二次确认：提前结束冷静期？
             </Text>
             <Text style={hint}>
               提前释放原关系后不可撤回，将使用你输入的新邀请码立即配对。
             </Text>
-            {error ? <Text style={[styles.error, { color: tokens.danger }, light && styles.lightError]}>{error}</Text> : null}
+            {error ? <Text style={[styles.error, { color: tokens.danger }, styles.errorBox, { backgroundColor: tokens.dangerBg }]}>{error}</Text> : null}
             <DialogActions>
               <SecondaryButton
-                height={light ? 44 : undefined}
+                height={44}
                 compact
                 label="再想想"
                 onPress={() => setConfirmEarlyReleaseOpen(false)}
                 disabled={busy}
               />
               <DangerButton
-                height={light ? 44 : undefined}
+                height={44}
                 compact
                 label={busy ? '处理中...' : '确认释放并配对'}
                 onPress={() => couple && handleConfirmPair(couple.id)}
@@ -464,8 +455,7 @@ function PairingSession() {
 }
 
 const styles = StyleSheet.create({
-  lightScroll: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 16 },
-  lightCard: { padding: 18, gap: 14 },
+  panel: { padding: 18, gap: 14 },
   heroRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   heroStack: { flexDirection: 'column-reverse', alignItems: 'flex-start' },
   heroText: { gap: 6, flexShrink: 1 },
@@ -481,25 +471,17 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   wrap: { flexShrink: 1 },
-  lightCodeBox: { borderRadius: 16, backgroundColor: '#FFFCF6', padding: 12, gap: 8 },
+  codeInset: { borderRadius: 16, backgroundColor: '#FFFCF6', padding: 12, gap: 8 },
   centerText: { textAlign: 'center' },
-  lightError: { lineHeight: 20, padding: 10, backgroundColor: '#FCEAE6', borderRadius: 12 },
+  errorBox: { lineHeight: 20, padding: 10, borderRadius: 12 },
   lightBackdrop: { backgroundColor: 'rgba(64,40,28,0.34)' },
-  scroll: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40, gap: 16 },
-  heading: { fontSize: 24, fontWeight: '700' },
+  scroll: {
+    paddingHorizontal: 16, paddingTop: 16, paddingBottom: 40, gap: 16,
+    width: '100%', maxWidth: 600, alignSelf: 'center',
+  },
   card: { padding: 20, gap: 12 },
-  cardTitle: { fontSize: 17, fontWeight: '700' },
-  label: { fontSize: 13, fontWeight: '500', marginTop: 4 },
-  hint: { fontSize: 13, lineHeight: 19 },
   codeBox: { alignItems: 'center', paddingVertical: 8, gap: 4 },
   generatedCode: { fontSize: 28, fontWeight: '700', letterSpacing: 6 },
-  input: {
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
   error: { fontSize: 13 },
   notice: { fontSize: 13, fontWeight: '600' },
   modalBackdrop: {
@@ -508,5 +490,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalTitle: { fontSize: 17, fontWeight: '700' },
 });

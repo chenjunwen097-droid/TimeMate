@@ -37,14 +37,16 @@ import {
 } from '../../src/state/statusCard';
 import { useThemeMode, useThemeTokens } from '../../src/theme';
 import { getHomeMood } from '../../src/theme/homeArtifact';
-import { pearl } from '../../src/theme/pearl';
+import { detailTheme } from '../../src/theme/detailTheme';
+import { getWarmMood, warmGlass } from '../../src/theme/warmGlass';
 
 export default function StatusCardEditorScreen() {
   const mode = useThemeMode();
   const isDark = mode === 'dark';
+  const material = detailTheme(mode);
   const { width, fontScale } = useWindowDimensions();
   // Leave room for both glyphs and the selected border at large text sizes.
-  const wideCells = !isDark && width < 380 && fontScale > 1.5;
+  const wideCells = width < 380 && fontScale > 1.5;
   const tokens = useThemeTokens();
   const router = useRouter();
   const { user, tier, requestAccess } = useAuth();
@@ -56,18 +58,18 @@ export default function StatusCardEditorScreen() {
   const [showPhotoChoices, setShowPhotoChoices] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedTint = EMOTION_TINTS[emotion];
+  const warmMood = getWarmMood(emotion);
   const authorLabel = tier === 'guest' ? '你' : getProfileDisplayName(user);
   const authorGlyph = tier === 'guest' ? '☺' : getProfileAvatarLetter(user);
 
   const tapeBg = isDark ? 'rgba(244,196,130,0.34)' : 'rgba(249,204,138,0.65)';
-  const tileBg = isDark ? 'rgba(42,30,20,0.82)' : 'rgba(255,252,246,0.94)';
-  const tileBorder = isDark ? 'rgba(243,211,156,0.14)' : '#FFFFFF';
+  const tileBg = isDark ? tokens.surfaceL1Bg : 'rgba(255,252,246,0.94)';
+  const tileBorder = isDark ? tokens.l1Border : '#FFFFFF';
   const mood = getHomeMood(emotion);
-  const pillTagBg = isDark ? 'rgba(255,244,224,0.10)' : mood.bg;
-  const primaryInk = isDark ? '#FFF9EE' : tokens.textPrimary;
-  const mutedInk = isDark ? 'rgba(228,212,199,0.72)' : tokens.textSecondary;
-  const placeholderInk = isDark ? 'rgba(228,212,199,0.44)' : '#786355';
+  const pillTagBg = isDark ? warmMood.center : mood.bg;
+  const primaryInk = tokens.textPrimary;
+  const mutedInk = tokens.textSecondary;
+  const placeholderInk = isDark ? warmGlass.color.textMuted : '#786355';
 
   const handlePhotoSlotPress = () => {
     const decision = requestAccess('status_card_photo', '/emotion/card');
@@ -160,7 +162,7 @@ export default function StatusCardEditorScreen() {
   return (
     <Screen safeAreaBottom>
       <KeyboardAwareScrollView
-        contentContainerStyle={[styles.scroll, !isDark && styles.lightScroll]}
+        contentContainerStyle={[styles.scroll, styles.lightScroll]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -170,7 +172,7 @@ export default function StatusCardEditorScreen() {
             icon={ChevronLeft}
             label="返回"
             onPress={handleExit}
-            style={isDark ? { backgroundColor: 'rgba(46,34,24,0.88)', borderColor: tileBorder, borderRadius: 12 } : pearl.back}
+            style={material.back}
           />
           <Text style={[styles.headerTitle, { color: primaryInk }]}>状态卡片</Text>
           <View style={styles.headerSpacer} />
@@ -187,13 +189,13 @@ export default function StatusCardEditorScreen() {
           <View
             style={[
               styles.polaroidShadow,
-              isDark ? { shadowColor: tokens.shadowColor } : pearl.paperShadow,
+              material.paperShadow,
             ]}
           >
             <View
               style={[
                 styles.polaroidCard,
-                isDark ? { backgroundColor: '#2B2017', borderColor: 'rgba(243,211,156,0.18)' } : pearl.paper,
+                material.paper,
               ]}
             >
               {/* Photo Slot */}
@@ -203,9 +205,9 @@ export default function StatusCardEditorScreen() {
                 accessibilityLabel="轻点添一张此刻照片"
                 style={[
                   styles.photoSlot,
-                  !isDark && pearl.photo,
-                  !isDark && !photoUrl ? styles.emptySlot : styles.photoFrame,
-                  { backgroundColor: isDark ? '#382A1E' : mood.bg },
+                  material.photo,
+                  !photoUrl ? styles.emptySlot : styles.photoFrame,
+                  { backgroundColor: isDark ? warmMood.center : mood.bg },
                 ]}
               >
                 {photoUrl ? (
@@ -220,13 +222,13 @@ export default function StatusCardEditorScreen() {
                     <View
                       style={[
                         styles.photoEmotionHalo,
-                        isDark ? { backgroundColor: selectedTint.darkBg } : pearl.halo,
+                        material.halo,
                       ]}
                     >
                       <StatusCardEmotionIcon
                         key={emotion}
                         emotion={emotion}
-                        size={isDark ? 44 : 54}
+                        size={54}
                         accessibilityLabel={`${EMOTION_LABELS[emotion]}情绪插画`}
                       />
                     </View>
@@ -241,7 +243,7 @@ export default function StatusCardEditorScreen() {
               </Pressable>
 
               {showPhotoChoices ? (
-                <View style={[styles.photoChoiceRow, !isDark && styles.flexWrap]}>
+                <View style={[styles.photoChoiceRow, styles.flexWrap]}>
                   <SecondaryButton
                     compact
                     label="拍照"
@@ -276,7 +278,7 @@ export default function StatusCardEditorScreen() {
                     size={18}
                     accessibilityLabel={`${EMOTION_LABELS[emotion]}情绪插画`}
                   />
-                  <Text style={[styles.emotionTagLabel, { color: isDark ? primaryInk : mood.fg }]}>
+                  <Text style={[styles.emotionTagLabel, { color: isDark ? warmMood.labelText : mood.fg }]}>
                     {EMOTION_LABELS[emotion]}
                   </Text>
                 </View>
@@ -296,13 +298,13 @@ export default function StatusCardEditorScreen() {
                 placeholderTextColor={placeholderInk}
                 multiline
                 maxLength={STATUS_CARD_MAX_NOTE_LENGTH}
-                style={[styles.noteInput, !isDark && styles.pearlNote, { color: primaryInk }]}
+                style={[styles.noteInput, styles.pearlNote, { color: primaryInk }]}
               />
 
               {error ? <Text style={[styles.error, { color: tokens.danger }]}>{error}</Text> : null}
 
               {/* Bottom Signature Line */}
-              <View style={[styles.authorRow, !isDark && pearl.signature]}>
+              <View style={[styles.authorRow, material.signature]}>
                 <StatusCardAuthorAvatar
                   avatarUrl={tier === 'guest' ? null : user?.avatarUrl}
                   fallbackGlyph={authorGlyph}
@@ -311,7 +313,7 @@ export default function StatusCardEditorScreen() {
                   foregroundColor={isDark ? '#261C14' : '#F3D39C'}
                   accessibilityLabel={`${authorLabel}的头像`}
                 />
-                <Text style={[styles.authorText, !isDark && styles.lightAuthor, { color: mutedInk }]}>
+                <Text style={[styles.authorText, styles.lightAuthor, { color: mutedInk }]}>
                   来自 {authorLabel}
                 </Text>
               </View>
@@ -324,6 +326,7 @@ export default function StatusCardEditorScreen() {
           {EMOTION_KEYS.map((key) => {
             const selected = key === emotion;
             const tint = EMOTION_TINTS[key];
+            const warm = getWarmMood(key);
             return (
               <Pressable
                 key={key}
@@ -334,15 +337,15 @@ export default function StatusCardEditorScreen() {
                 accessibilityLabel={EMOTION_LABELS[key]}
                 style={[
                   styles.emotionCell,
-                  !isDark && styles.pearlCell,
+                  styles.pearlCell,
                   wideCells && styles.wideCell,
                   {
                     backgroundColor: selected
                       ? isDark
-                        ? tint.darkBg
+                        ? warm.center
                         : getHomeMood(key).bg
                       : tileBg,
-                    borderColor: selected ? tint.accent : tileBorder,
+                    borderColor: selected ? (isDark ? warm.rim : tint.accent) : tileBorder,
                   },
                   selected && styles.emotionCellSelected,
                 ]}
@@ -350,7 +353,7 @@ export default function StatusCardEditorScreen() {
                 <View
                   style={[
                     styles.gridIconCircle,
-                    { backgroundColor: isDark ? tint.darkBg : tint.lightBg },
+                    { backgroundColor: isDark ? warm.center : tint.lightBg },
                   ]}
                 >
                   <StatusCardEmotionIcon
@@ -363,7 +366,7 @@ export default function StatusCardEditorScreen() {
                   style={[
                     styles.emotionLabel,
                     {
-                      color: selected ? primaryInk : mutedInk,
+                      color: selected ? (isDark ? warm.labelText : primaryInk) : mutedInk,
                       fontWeight: selected ? '700' : '500',
                     },
                   ]}
