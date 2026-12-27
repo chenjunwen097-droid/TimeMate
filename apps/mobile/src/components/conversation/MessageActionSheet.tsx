@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
+  Image,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -14,9 +16,12 @@ import {
   type ChatMessage,
   type MessageAction,
 } from '../../state/partnerChat';
-import { useThemeTokens } from '../../theme';
+import { useThemeMode, useThemeTokens } from '../../theme';
+import { pearl } from '../../theme/pearl';
 import {
   ARROW_SIZE,
+  MENU_GAP,
+  MENU_MARGIN,
   computeMessageMenuPosition,
   type MessageAnchorRect,
 } from './messageMenuLayout';
@@ -32,6 +37,8 @@ export interface MessageActionSheetProps {
 }
 
 const DEFAULT_MENU_WIDTH = 264;
+const HEADER_HEIGHT = 56;
+const MAMAI_AVATAR = require('../../../assets/images/mamai-avatar.png');
 
 /**
  * WeChat-style anchored long-press popover (`spec.md` §2.3.7 & §6.2).
@@ -49,6 +56,7 @@ export function MessageActionSheet({
   onAction,
 }: MessageActionSheetProps) {
   const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
   const insets = useSafeAreaInsets();
   const screen = useWindowDimensions();
   const [menuSize, setMenuSize] = useState<{ width: number; height: number } | null>(null);
@@ -62,7 +70,9 @@ export function MessageActionSheet({
   const rowActions = actions.filter((a) => a !== 'mamai_chat');
   const showMaMaiRow = actions.includes('mamai_chat');
 
-  const menuWidth = Math.min(DEFAULT_MENU_WIDTH, Math.max(220, screen.width - 24));
+  const menuWidth = Math.min(DEFAULT_MENU_WIDTH, Math.max(220, screen.width - 2 * MENU_MARGIN));
+  const maxHeight = screen.height - insets.top - insets.bottom - HEADER_HEIGHT - MENU_GAP - MENU_MARGIN;
+  const MenuContent = light ? ScrollView : View;
   const position =
     anchor && menuSize
       ? computeMessageMenuPosition({
@@ -71,7 +81,7 @@ export function MessageActionSheet({
           screen,
           insets,
           isOwn,
-          headerHeight: 56,
+          headerHeight: HEADER_HEIGHT,
         })
       : null;
 
@@ -82,11 +92,12 @@ export function MessageActionSheet({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <View style={styles.root}>
+      <View style={[styles.root, light && !anchor && styles.lightFallback]}>
         <Pressable
           accessibilityLabel="关闭操作菜单"
+          accessibilityRole="button"
           onPress={onClose}
-          style={styles.backdrop}
+          style={[styles.backdrop, light && styles.lightBackdrop]}
         />
         {message ? (
           <View
@@ -107,11 +118,12 @@ export function MessageActionSheet({
                 backgroundColor: tokens.overlayOpaqueBg,
                 borderColor: tokens.l1Border,
               },
+              light && [pearl.paperShadow, styles.lightMenu, { maxHeight: Math.max(72, maxHeight) }],
               position
                 ? { left: position.left, top: position.top }
                 : anchor
                   ? styles.measuring
-                  : styles.centeredFallback,
+                  : !light && styles.centeredFallback,
             ]}
           >
             {position?.placement === 'below' ? (
@@ -123,49 +135,67 @@ export function MessageActionSheet({
                   {
                     left: position.arrowLeft,
                     backgroundColor: tokens.overlayOpaqueBg,
-                    borderColor: tokens.l1Border,
+                    borderColor: light ? tokens.cardRimHighlight : tokens.l1Border,
                   },
                 ]}
               />
             ) : null}
 
-            <View style={styles.actionGrid}>
-              {rowActions.map((action) => {
-                const destructive = action === 'recall' || action === 'delete';
-                return (
-                  <Pressable
-                    key={action}
-                    accessibilityLabel={MESSAGE_ACTION_LABELS[action]}
-                    onPress={() => onAction(action, message)}
-                    style={[styles.gridItem, { borderColor: tokens.l1Border }]}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.actionText,
-                        { color: destructive ? '#E26A5A' : tokens.textPrimary },
+            <MenuContent style={light && styles.scroll}>
+              <View style={styles.actionGrid}>
+                {rowActions.map((action) => {
+                  const destructive = action === 'recall' || action === 'delete';
+                  const label = action === 'favorite' && message.favoriteAt
+                    ? '取消收藏'
+                    : MESSAGE_ACTION_LABELS[action];
+                  return (
+                    <Pressable
+                      key={action}
+                      accessibilityRole="button"
+                      accessibilityLabel={label}
+                      onPress={() => onAction(action, message)}
+                      style={({ pressed }) => [
+                        styles.gridItem,
+                        { borderColor: tokens.l1Border },
+                        light && styles.lightItem,
+                        light && destructive && { backgroundColor: tokens.dangerBg },
+                        light && pressed && { backgroundColor: tokens.tabBarActiveBg },
                       ]}
                     >
-                      {action === 'favorite' && message.favoriteAt
-                        ? '取消收藏'
-                        : MESSAGE_ACTION_LABELS[action]}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                      <Text
+                        numberOfLines={light ? undefined : 1}
+                        style={[
+                          styles.actionText,
+                          light && styles.lightText,
+                          { color: destructive ? (light ? tokens.danger : '#E26A5A') : tokens.textPrimary },
+                        ]}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
-            {showMaMaiRow ? (
-              <Pressable
-                accessibilityLabel={MESSAGE_ACTION_LABELS.mamai_chat}
-                onPress={() => onAction('mamai_chat', message)}
-                style={[styles.mamaiRow, { borderTopColor: tokens.l1Border }]}
-              >
-                <Text style={[styles.actionText, { color: tokens.textPrimary }]}>
-                  {MESSAGE_ACTION_LABELS.mamai_chat}
-                </Text>
-              </Pressable>
-            ) : null}
+              {showMaMaiRow ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={MESSAGE_ACTION_LABELS.mamai_chat}
+                  onPress={() => onAction('mamai_chat', message)}
+                  style={({ pressed }) => [
+                    styles.mamaiRow,
+                    { borderTopColor: tokens.l1Border },
+                    light && styles.lightMaMaiRow,
+                    light && pressed && { backgroundColor: tokens.tabBarActiveBg },
+                  ]}
+                >
+                  {light && <Image source={MAMAI_AVATAR} style={styles.avatar} resizeMode="contain" />}
+                  <Text style={[styles.actionText, light && styles.lightText, { color: tokens.textPrimary }]}>
+                    {MESSAGE_ACTION_LABELS.mamai_chat}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </MenuContent>
 
             {position?.placement === 'above' ? (
               <View
@@ -176,7 +206,7 @@ export function MessageActionSheet({
                   {
                     left: position.arrowLeft,
                     backgroundColor: tokens.overlayOpaqueBg,
-                    borderColor: tokens.l1Border,
+                    borderColor: light ? tokens.cardRimHighlight : tokens.l1Border,
                   },
                 ]}
               />
@@ -222,6 +252,31 @@ const styles = StyleSheet.create({
     left: '15%',
     top: '38%',
   },
+  lightBackdrop: { backgroundColor: 'rgba(61,39,26,0.16)' },
+  lightMenu: { borderRadius: 20, borderColor: '#FFFFFF' },
+  lightFallback: { alignItems: 'center', justifyContent: 'center' },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  lightItem: {
+    flexGrow: 1,
+    minWidth: 44,
+    minHeight: 44,
+    maxWidth: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 0,
+    backgroundColor: 'rgba(251,227,200,0.36)',
+  },
+  lightText: { fontSize: 14, lineHeight: 20, flexShrink: 1, textAlign: 'center' },
+  lightMaMaiRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+    paddingTop: 6,
+  },
+  avatar: { width: 28, height: 28 },
   actionGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -239,6 +294,7 @@ const styles = StyleSheet.create({
   },
   mamaiRow: {
     borderTopWidth: StyleSheet.hairlineWidth,
+    marginTop: 8,
     paddingTop: 10,
     paddingBottom: 2,
     alignItems: 'center',

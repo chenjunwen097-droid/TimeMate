@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { LinearGradient } from 'expo-linear-gradient';
+import { PearlReflections } from '../../src/components/PearlReflections';
 import { useRouter } from 'expo-router';
-import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import { BookOpen, ChevronDown, ChevronUp, LockKeyhole, PenLine } from 'lucide-react-native';
 import {
   BackButton,
   CapsuleArt,
@@ -24,7 +26,8 @@ import {
   partitionCapsules,
   type CapsuleRecord,
 } from '../../src/state/capsule';
-import { useThemeTokens } from '../../src/theme';
+import { PEARL_GLOW_TOKENS, useThemeMode, useThemeTokens } from '../../src/theme';
+import { pearl } from '../../src/theme/pearl';
 
 export default function EmotionCapsuleScreen() {
   const { user, couple } = useAuth();
@@ -33,6 +36,7 @@ export default function EmotionCapsuleScreen() {
 
 function EmotionCapsuleSession() {
   const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
   const router = useRouter();
   const { requestAccess } = useAuth();
   const {
@@ -79,6 +83,7 @@ function EmotionCapsuleSession() {
     const canCancel = canCancelScheduledCapsule(raw);
     const canCheckCancellation = !raw.isLocalSimulated && canCancelScheduledCapsule(raw, 0);
     const isScheduledPending = !isReceived && raw.deliveredAt === null && raw.scheduledDeliverAt;
+    const localPrefix = raw.isLocalSimulated ? '本机' : '';
 
     return (
       <Pressable
@@ -88,38 +93,43 @@ function EmotionCapsuleSession() {
           setSelectedCapsuleId(raw.id);
         }}
       >
-        <GlassSurface level="L1" contentStyle={styles.card}>
-          <View style={styles.cardTop}>
-            <View style={styles.cardLeft}>
+        <GlassSurface
+          level={light ? 'L2' : 'L1'}
+          borderRadius={light ? 22 : undefined}
+          fillGradient={!light ? undefined : masked.isSealed ? pearl.warm : pearl.reading}
+          contentStyle={styles.card}
+        >
+          <View style={[styles.cardTop, light && styles.wrap]}>
+            <View style={[styles.cardLeft, light && styles.lightSender]}>
               {/* 68dp 发光胶囊本体：未拆呼吸/已拆余烬，统一尺寸不外露时长 */}
               <CapsuleArt size={68} glowing={masked.isSealed} />
               <View style={styles.cardTitleWrap}>
-                <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>
+                <Text style={[styles.cardTitle, light && styles.lightTitle, { color: tokens.textPrimary }]}>
                   {isReceived ? masked.senderLabel : '我寄出的情感胶囊'}
                   {masked.isWelcomeDemo ? ' · 演示' : ''}
                 </Text>
-                <Text style={[styles.cardMeta, { color: tokens.textSecondary }]}>
+                <Text style={[styles.cardMeta, light && styles.meta, { color: tokens.textSecondary }]}>
                   {'封存信件'}
                   {masked.isLocalSimulated ? ' · 本机模拟' : ''}
                 </Text>
               </View>
             </View>
 
-            <View style={[styles.badge, { borderColor: tokens.l1Border }]}>
-              <Text style={[styles.badgeText, { color: tokens.textAccent }]}>
+            <View style={[styles.badge, { borderColor: tokens.l1Border }, light && styles.lightBadge]}>
+              <Text style={[styles.badgeText, light && styles.meta, { color: tokens.textAccent }]}>
                 {isScheduledPending && raw.scheduledDeliverAt
-                  ? `本机定时 · ${formatCapsuleScheduleLabel(raw.scheduledDeliverAt)}`
+                  ? `${localPrefix}定时 · ${formatCapsuleScheduleLabel(raw.scheduledDeliverAt)}`
                   : isReceived
                     ? masked.isSealed
                       ? '待拆封'
                       : '已拆封'
-                    : '本机已寄出'}
+                    : `${localPrefix}已寄出`}
               </Text>
             </View>
           </View>
 
           {isReceived && masked.isSealed ? (
-            <Text style={[styles.sealedPreview, { color: tokens.textSecondary }]}>
+            <Text style={light ? pearl.description : [styles.sealedPreview, { color: tokens.textSecondary }]}>
               已封蜡保护 · 轻点拆封后才可见内容{masked.hasVoice ? '（含原声）' : ''}
             </Text>
           ) : (
@@ -128,8 +138,8 @@ function EmotionCapsuleSession() {
             </Text>
           )}
 
-          <View style={styles.cardFooter}>
-            <Text style={[styles.timeText, { color: tokens.textSecondary }]}>
+          <View style={[styles.cardFooter, light && styles.footerLine]}>
+            <Text style={[styles.timeText, light && styles.meta, { color: tokens.textSecondary }]}>
               {formatCapsuleTimestamp(raw.createdAt)}
             </Text>
             {canCancel || canCheckCancellation ? (
@@ -186,50 +196,52 @@ function EmotionCapsuleSession() {
   return (
     <Screen safeAreaBottom>
       <View style={styles.flex}>
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={[styles.scroll, light && styles.lightScroll]} showsVerticalScrollIndicator={false}>
           <BackButton onPress={() => router.back()} />
 
-          <Text style={[styles.heading, { color: tokens.textPrimary }]}>情感胶囊</Text>
-          <Text style={[styles.subheading, { color: tokens.textSecondary }]}>
-            写下心意封存起来，拆封前严格保密
+          <Text accessibilityRole="header" style={[styles.heading, { color: tokens.textPrimary }, light && pearl.pageTitle]}>
+            情感胶囊
           </Text>
+          <View style={light && styles.privacy}>
+            {light && <LockKeyhole size={15} color={tokens.textSecondary} />}
+            <Text style={[styles.subheading, { color: tokens.textSecondary }, light && pearl.description, light && styles.shrink]}>
+              写下心意封存起来，拆封前严格保密
+            </Text>
+          </View>
 
           <LocalDemoBanner subject="情感胶囊" />
 
           {/* Dual Tabs */}
-          <GlassSurface level="L1" borderRadius={22} contentStyle={styles.tabBar}>
-            <Pressable
-              onPress={() => setActiveTab('received')}
-              style={[
-                styles.tabItem,
-                activeTab === 'received' && { backgroundColor: tokens.tabBarActiveBg },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabText,
-                  { color: activeTab === 'received' ? tokens.textAccent : tokens.textSecondary },
-                ]}
-              >
-                TA 寄来的（{partitioned.receivedActive.length}）
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setActiveTab('sent')}
-              style={[
-                styles.tabItem,
-                activeTab === 'sent' && { backgroundColor: tokens.tabBarActiveBg },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.tabText,
-                  { color: activeTab === 'sent' ? tokens.textAccent : tokens.textSecondary },
-                ]}
-              >
-                我寄出的（{partitioned.sentActive.length}）
-              </Text>
-            </Pressable>
+          <GlassSurface level={light ? 'L2' : 'L1'} borderRadius={light ? 26 : 22} fillGradient={light ? pearl.reading : undefined}>
+            <View accessibilityRole="tablist" style={styles.tabBar}>
+              {(['received', 'sent'] as const).map(tab => {
+                const selected = activeTab === tab;
+                return (
+                  <Pressable
+                    key={tab}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    aria-selected={selected}
+                    onPress={() => setActiveTab(tab)}
+                    style={[
+                      styles.tabItem,
+                      light && styles.lightTab,
+                      selected && !light && { backgroundColor: tokens.tabBarActiveBg },
+                    ]}
+                  >
+                    {selected && light && <LinearGradient colors={PEARL_GLOW_TOKENS.tabHoney} style={styles.honey} />}
+                    {selected && light && <PearlReflections radius={22} kind="control" />}
+                    <Text style={[styles.tabText, light && styles.tabLabel, {
+                      color: !selected ? tokens.textSecondary : light ? tokens.textPrimary : tokens.textAccent,
+                    }]}>
+                      {tab === 'received'
+                        ? `TA 寄来的（${partitioned.receivedActive.length}）`
+                        : `我寄出的（${partitioned.sentActive.length}）`}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </GlassSurface>
 
           {notice ? (
@@ -237,12 +249,17 @@ function EmotionCapsuleSession() {
           ) : null}
 
           {activeList.length === 0 ? (
-            <GlassSurface level="L1" contentStyle={styles.emptyCard}>
-              <Text style={[styles.emptyTitle, { color: tokens.textPrimary }]}>
+            <GlassSurface
+              level={light ? 'L2' : 'L1'}
+              fillGradient={light ? pearl.warm : undefined}
+              contentStyle={[styles.emptyCard, light && styles.lightEmpty]}
+            >
+              {light && <CapsuleArt size={100} glowing />}
+              <Text style={[styles.emptyTitle, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
                 {activeTab === 'received' ? '暂时没有待拆封的胶囊' : '还没有寄出过情感胶囊'}
               </Text>
-              <Text style={[styles.emptySub, { color: tokens.textSecondary }]}>
-                点击底部「寄一枚情感胶囊」，写一段话或留一段可选原声
+              <Text style={[styles.emptySub, { color: tokens.textSecondary }, light && pearl.description]}>
+                点击底部「寄一枚情感胶囊」，{light && '\n'}写一段话或留一段可选原声
               </Text>
             </GlassSurface>
           ) : (
@@ -252,14 +269,25 @@ function EmotionCapsuleSession() {
           {/* Collapsible Ring Archive (年轮册) */}
           <View style={styles.ringSection}>
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: ringExpanded }}
+              aria-expanded={ringExpanded}
               onPress={() => setRingExpanded((prev) => !prev)}
-              style={[styles.ringHeader, { borderColor: tokens.l1Border }]}
+              style={[styles.ringHeader, { borderColor: tokens.l1Border }, light && styles.lightRing]}
             >
-              <Text style={[styles.ringTitle, { color: tokens.textSecondary }]}>
+              {light ? (
+                <>
+                  <View style={styles.book}><BookOpen size={20} color={tokens.textAccent} /></View>
+                  <View style={styles.flex}>
+                    <Text style={[styles.lightTitle, { color: tokens.textPrimary }]}>年轮册（{ringList.length}）</Text>
+                    <Text style={[styles.meta, { color: tokens.textSecondary }]}>拆封满 7 天自动归档</Text>
+                  </View>
+                </>
+              ) : <Text style={[styles.ringTitle, { color: tokens.textSecondary }]}>
                 年轮册（{ringList.length}）· 拆封满 7 天自动归档
-              </Text>
+              </Text>}
               <View style={styles.ringArrowRow}>
-                <Text style={[styles.ringArrow, { color: tokens.textAccent }]}>
+                <Text style={[styles.ringArrow, { color: tokens.textAccent }, light && styles.meta]}>
                   {ringExpanded ? '收起' : '展开'}
                 </Text>
                 {ringExpanded ? (
@@ -271,7 +299,7 @@ function EmotionCapsuleSession() {
             </Pressable>
             {ringExpanded ? (
               ringList.length === 0 ? (
-                <Text style={[styles.ringEmpty, { color: tokens.textSecondary }]}>
+                <Text style={[styles.ringEmpty, { color: tokens.textSecondary }, light && pearl.description]}>
                   还没有归档到年轮册的胶囊
                 </Text>
               ) : (
@@ -281,9 +309,14 @@ function EmotionCapsuleSession() {
           </View>
         </ScrollView>
 
-        {/* Floating Amber CTA */}
-        <View style={styles.fabWrap}>
-          <PrimaryButton label="寄一枚情感胶囊" onPress={handleOpenSealSheet} />
+        {/* Keep the letter list above the action, including on short phones. */}
+        <View style={light ? styles.lightFooter : styles.fabWrap}>
+          <PrimaryButton
+            label="寄一枚情感胶囊"
+            icon={light ? PenLine : undefined}
+            style={light && styles.lightCTA}
+            onPress={handleOpenSealSheet}
+          />
         </View>
       </View>
 
@@ -326,6 +359,30 @@ function EmotionCapsuleSession() {
 }
 
 const styles = StyleSheet.create({
+  lightScroll: { paddingHorizontal: 16, paddingBottom: 16, width: '100%', maxWidth: 632, alignSelf: 'center', gap: 16 },
+  privacy: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: -10 },
+  shrink: { flexShrink: 1 },
+  lightTab: { height: 'auto', minHeight: 44, paddingVertical: 6 },
+  honey: { ...StyleSheet.absoluteFill, borderRadius: 24 },
+  tabLabel: { textAlign: 'center', lineHeight: 20, paddingHorizontal: 4 },
+  lightEmpty: { gap: 8, paddingVertical: 26 },
+  wrap: { flexWrap: 'wrap' },
+  lightSender: { flexBasis: 186 },
+  lightTitle: { fontSize: 16, lineHeight: 24, fontWeight: '700' },
+  meta: { fontSize: 12, lineHeight: 18 },
+  lightBadge: { maxWidth: '100%', backgroundColor: '#FFEACB', borderColor: '#FFF', borderRadius: 16 },
+  footerLine: { flexWrap: 'wrap', gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(123,88,61,0.14)' },
+  lightRing: {
+    paddingVertical: 14, paddingHorizontal: 16, gap: 12, borderRadius: 22,
+    backgroundColor: 'rgba(255,252,246,0.72)', borderWidth: 1, borderBottomWidth: 1, borderColor: '#FFF',
+    boxShadow: '0 5px 12px rgba(167, 122, 99, 0.14)',
+  },
+  book: {
+    width: 38, height: 38, borderRadius: 14, backgroundColor: '#FDEAD5',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  lightCTA: { minWidth: 202, maxWidth: '100%' },
+  lightFooter: { paddingTop: 12, paddingBottom: 24, paddingHorizontal: 16, alignItems: 'center' },
   flex: { flex: 1 },
   scroll: {
     paddingHorizontal: 18,

@@ -13,6 +13,8 @@ import { useThemeMode, useThemeTokens } from '../../theme';
 import { Folder, Mail, Play } from 'lucide-react-native';
 import { PrimaryButton, SecondaryButton } from '../Buttons';
 import { MessageVoice } from '../MessageVoice';
+import { chatGlass } from './chatGlass';
+import { PearlReflections } from '../PearlReflections';
 import type { MessageAnchorRect } from './messageMenuLayout';
 
 export interface MessageBubbleProps {
@@ -95,20 +97,20 @@ export function MessageBubble({
     );
   }
 
-  const bubbleBg = isOwn
-    ? mode === 'light'
-      ? 'rgba(252,236,231,0.88)'
-      : tokens.tabBarActiveBg
-    : mode === 'light'
-      ? 'rgba(255,252,246,0.85)'
-      : tokens.surfaceL1Bg;
+  const light = mode === 'light';
+  const capsule = masked.messageType === 'capsule';
+  const delivered = capsule && isCapsuleDeliveredAt(masked.capsule, now);
+  const sealed = capsule && !(masked.capsule?.capsuleOpenedAt && delivered);
+  const lightFace = capsule
+    ? sealed ? chatGlass.warm : chatGlass.pearl
+    : isOwn ? chatGlass.outgoing : chatGlass.pearl;
   const alignStyle = isOwn ? styles.rowOwn : styles.rowPartner;
 
   const renderBody = () => {
     switch (masked.messageType) {
       case 'text':
         return (
-          <Text style={[styles.bodyText, { color: tokens.textPrimary }]}>
+          <Text style={[styles.bodyText, light && styles.lightText, { color: tokens.textPrimary }]}>
             {masked.content ?? ''}
           </Text>
         );
@@ -215,9 +217,7 @@ export function MessageBubble({
         );
       }
       case 'capsule': {
-        const delivered = isCapsuleDeliveredAt(masked.capsule, now);
-        const opened = Boolean(masked.capsule?.capsuleOpenedAt) && delivered;
-        if (!opened) {
+        if (sealed) {
           // Sealed / undelivered: no body, no audio, no transcript (masked).
           return (
             <Pressable
@@ -226,12 +226,12 @@ export function MessageBubble({
               style={styles.capsuleWrap}
             >
               <View style={styles.capsuleTitleRow}>
-                <Mail size={15} color={tokens.textAccent} strokeWidth={2} />
+                <Mail size={15} color={light ? '#C77613' : tokens.textAccent} strokeWidth={2} />
                 <Text style={[styles.capsuleTitle, { color: tokens.textAccent }]}>
                   情感胶囊
                 </Text>
               </View>
-              <Text style={[styles.capsuleSub, { color: tokens.textSecondary }]}>
+              <Text style={[styles.capsuleSub, light && styles.lightText, { color: tokens.textSecondary }]}>
                 {!delivered
                   ? '定时寄出中，送达前内容保持封存'
                   : isOwn
@@ -305,7 +305,7 @@ export function MessageBubble({
 
   return (
     <GestureDetector gesture={swipeGesture}>
-      <View style={[styles.row, alignStyle, { transform: [{ translateX }] }]}>
+      <View style={[styles.row, light && styles.lightRow, alignStyle, { transform: [{ translateX }] }]}>
         <View
           ref={(node) => {
             bubbleRef.current = node as {
@@ -332,15 +332,11 @@ export function MessageBubble({
             delayLongPress={350}
             style={[
               styles.bubble,
-              masked.messageType === 'sticker' ? styles.bubbleBare : null,
               masked.messageType === 'sticker'
-                ? null
-                : {
-                    backgroundColor: bubbleBg,
-                    borderColor:
-                      mode === 'light' ? 'rgba(231,215,201,0.55)' : tokens.l1Border,
-                    ...(mode === 'light' ? styles.lightBubbleShadow : null),
-                  },
+                ? styles.bubbleBare
+                : light
+                  ? [styles.lightBubble, lightFace]
+                  : { backgroundColor: isOwn ? tokens.tabBarActiveBg : tokens.surfaceL1Bg, borderColor: tokens.l1Border },
             ]}
           >
           {quotedMessage ? (
@@ -359,6 +355,9 @@ export function MessageBubble({
             </View>
           ) : null}
           {renderBody()}
+          {light && masked.messageType !== 'sticker' && (
+            <PearlReflections radius={18} kind="bubble" seed={message.id} />
+          )}
           {masked.editedAt || masked.favoriteAt ? (
             <Text style={[styles.metaText, { color: tokens.textSecondary }]}>
               {[
@@ -397,13 +396,9 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 8,
   },
-  lightBubbleShadow: {
-    shadowColor: '#A77A63',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.09,
-    shadowRadius: 8,
-    elevation: 1,
-  },
+  lightRow: { paddingHorizontal: 12 },
+  lightBubble: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 },
+  lightText: { fontWeight: '600' },
   bubbleBare: {
     borderWidth: 0,
     paddingHorizontal: 4,
@@ -421,10 +416,11 @@ const styles = StyleSheet.create({
   quoteText: { fontSize: 12, lineHeight: 17 },
   voiceWrap: { gap: 8, minWidth: 180 },
   transcriptText: { fontSize: 13, lineHeight: 19 },
-  mediaThumb: { width: 220, height: 220, borderRadius: 14 },
+  mediaThumb: { width: 220, maxWidth: '100%', aspectRatio: 1, borderRadius: 14 },
   mediaPlaceholder: {
     width: 220,
-    height: 160,
+    maxWidth: '100%',
+    aspectRatio: 220 / 160,
     borderWidth: 1,
     borderRadius: 14,
     alignItems: 'center',
@@ -434,7 +430,7 @@ const styles = StyleSheet.create({
   mediaGlyph: { fontSize: 34 },
   mediaLabel: { fontSize: 12 },
   fileRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 180 },
-  fileMeta: { gap: 2, maxWidth: 200 },
+  fileMeta: { gap: 2, maxWidth: 200, minWidth: 0, flexShrink: 1 },
   fileName: { fontSize: 14, fontWeight: '600' },
   fileSize: { fontSize: 11 },
   capsuleWrap: { gap: 6, minWidth: 200 },

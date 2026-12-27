@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { useRef, type ComponentRef } from 'react';
+import { memo, useId, useRef, type ComponentRef } from 'react';
 import { Image, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurTargetView } from 'expo-blur';
 import { StatusBar } from 'expo-status-bar';
+import Svg, { Defs, Ellipse, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SurfaceBlurContext } from './SurfaceBlurContext';
 import { useThemeMode, useThemeTokens, type ThemeMode } from '../theme';
@@ -12,11 +13,41 @@ const AMBIENT_ORB = require('../../assets/home/amber-glow-soft.png');
 
 export interface ScreenProps {
   mode?: ThemeMode;
+  variant?: 'default' | 'chat';
   safeAreaTop?: boolean;
   safeAreaBottom?: boolean;
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
 }
+
+// Limit the warm light to the top right. A full-screen diagonal wash turns
+// the reading surface yellow on narrow phones, especially on the web.
+export const PearlBackdrop = memo(function PearlBackdrop({ chat = false }: { chat?: boolean }) {
+  const id = 'canvas' + useId().replace(/[^a-zA-Z0-9]/g, '');
+  return (
+    <Svg width="100%" height="100%" viewBox="0 0 390 867" preserveAspectRatio="none">
+      <Defs>
+        <RadialGradient id={id + 'sun'} gradientUnits="userSpaceOnUse" cx="404" cy="80" r="235">
+          <Stop offset="0" stopColor="#FFFBD9" />
+          <Stop offset="0.42" stopColor="#FFEBCB" stopOpacity={chat ? 0.48 : 0.58} />
+          <Stop offset="1" stopColor="#FFE8D8" stopOpacity="0" />
+        </RadialGradient>
+        <RadialGradient id={id + 'rose'} gradientUnits="userSpaceOnUse" cx="-30" cy="830" r="365">
+          <Stop offset="0" stopColor="#FBDDD8" stopOpacity={chat ? 0.34 : 0.71} />
+          <Stop offset="1" stopColor="#FBDDD8" stopOpacity="0" />
+        </RadialGradient>
+        <RadialGradient id={id + 'glint'} cx="50%" cy="50%" r="50%">
+          <Stop offset="0" stopColor="#FFFFF2" stopOpacity="0.77" />
+          <Stop offset="1" stopColor="#FFFFF2" stopOpacity="0" />
+        </RadialGradient>
+      </Defs>
+      <Rect width="390" height="867" fill={chat ? '#FCF5F0' : '#FBF4EF'} />
+      <Rect width="390" height="320" fill={`url(#${id}sun)`} />
+      <Ellipse cx="375" cy="52" rx="126" ry="29" transform="rotate(-40 375 52)" fill={`url(#${id}glint)`} />
+      <Rect y="460" width="390" height="407" fill={`url(#${id}rose)`} />
+    </Svg>
+  );
+});
 
 /**
  * Full-bleed ambient backdrop. Light mode uses broad, continuous gradients;
@@ -24,6 +55,7 @@ export interface ScreenProps {
  */
 export function Screen({
   mode: modeOverride,
+  variant = 'default',
   safeAreaTop = true,
   safeAreaBottom = false,
   style,
@@ -36,15 +68,18 @@ export function Screen({
   const [topRightOrbColor, midOrbColor, bottomOrbColor] = tokens.orbs;
   const orbOpacity = tokens.orbOpacity;
   const backdrop = (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <LinearGradient
-        colors={tokens.bgGradient}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0.2, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
+    <View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, Platform.OS === 'web' && mode === 'dark' && styles.clipOrbs]}
+    >
       {mode === 'dark' ? (
         <>
+          <LinearGradient
+            colors={tokens.bgGradient}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0.2, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
           <Image
             source={AMBIENT_ORB}
             tintColor={topRightOrbColor}
@@ -71,22 +106,7 @@ export function Screen({
           />
         </>
       ) : (
-        <>
-          <LinearGradient
-            colors={[topRightOrbColor, 'rgba(254,248,223,0.38)', 'rgba(254,248,223,0)']}
-            locations={[0, 0.38, 1]}
-            start={{ x: 1, y: 0 }}
-            end={{ x: 0.08, y: 0.62 }}
-            style={StyleSheet.absoluteFill}
-          />
-          <LinearGradient
-            colors={['rgba(242,216,209,0.42)', 'rgba(242,216,209,0.18)', 'rgba(242,216,209,0)']}
-            locations={[0, 0.45, 1]}
-            start={{ x: 0.06, y: 1 }}
-            end={{ x: 0.9, y: 0.35 }}
-            style={StyleSheet.absoluteFill}
-          />
-        </>
+        <PearlBackdrop chat={variant === 'chat'} />
       )}
     </View>
   );
@@ -121,6 +141,8 @@ export function Screen({
 }
 
 const styles = StyleSheet.create({
+  // Off-screen light pools must not make the Web phone frame scroll on login.
+  clipOrbs: { overflow: 'hidden' },
   root: {
     flex: 1,
   },

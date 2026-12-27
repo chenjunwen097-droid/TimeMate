@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -9,10 +10,12 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Compass, Home, MessageCircle, User, type LucideIcon } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTabBarLayout } from './useTabBarLayout';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useThemeMode, useThemeTokens } from '../theme';
 import { PEARL_GLOW_TOKENS } from '../theme/tokens';
 import { GlassSurface } from './GlassSurface';
+import { PearlReflections } from './PearlReflections';
 
 const TAB_ICONS: Record<string, LucideIcon> = {
   index: Home,
@@ -59,7 +62,8 @@ export interface FloatingTabBarProps {
 }
 
 /**
- * Floating Surface L2 pill tab bar (`spec.md` §2.3.1): 68dp height, 32dp radius, max 408dp width.
+ * Floating four-tab glass bar. Keep touch targets full height even when
+ * the selected background surrounds just the icon.
  */
 export function FloatingTabBar({
   state,
@@ -68,31 +72,37 @@ export function FloatingTabBar({
   emitter,
   navigateToTab,
 }: FloatingTabBarProps) {
-  const insets = useSafeAreaInsets();
   const mode = useThemeMode();
   const isDark = mode === 'dark';
   const tokens = useThemeTokens(mode);
-  const homeFocused = state.routes[state.index]?.name === 'index';
+  const { barHeight, bottom } = useTabBarLayout(mode);
+  const reduceMotion = useReducedMotion();
   const [barWidth, setBarWidth] = useState(0);
   const translateX = useRef(new Animated.Value(0)).current;
 
   const routeCount = Math.max(1, state.routes.length);
-  // `onLayout` measures the inner `row` (already inset by `pillContent` padding: 6),
-  // so dividing `barWidth` directly keeps the active pill centered under each tab.
+  // The measured row already excludes the glass edge and inner padding.
   const tabWidth = barWidth > 0 ? barWidth / routeCount : 0;
 
   useEffect(() => {
     if (tabWidth <= 0) {
       return;
     }
-    Animated.spring(translateX, {
-      toValue: state.index * tabWidth,
-      useNativeDriver: true,
+    const toValue = state.index * tabWidth;
+    if (reduceMotion) {
+      translateX.setValue(toValue);
+      return;
+    }
+    const slide = Animated.spring(translateX, {
+      toValue,
+      useNativeDriver: Platform.OS !== 'web',
       damping: 18,
       stiffness: 220,
       mass: 0.9,
-    }).start();
-  }, [state.index, tabWidth, translateX]);
+    });
+    slide.start();
+    return () => slide.stop();
+  }, [state.index, tabWidth, translateX, reduceMotion]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const nextWidth = event.nativeEvent.layout.width;
@@ -107,27 +117,30 @@ export function FloatingTabBar({
       style={[
         styles.wrapper,
         {
-          bottom: Math.max(insets.bottom, 0) + 10,
+          bottom,
+          left: isDark ? 16 : 14,
+          right: isDark ? 16 : 14,
         },
       ]}
     >
       <GlassSurface
         level="L2"
-        borderRadius={mode === 'light' ? 34 : 32}
+        borderRadius={isDark ? 32 : barHeight / 2}
         hasExplicitHeight
         fillGradient={
           mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.nav : undefined
         }
         glassHighlight={mode === 'light'}
-        style={styles.pillOuter}
-        contentStyle={styles.pillContent}
+        style={[styles.pillOuter, { height: barHeight }]}
+        contentStyle={[styles.pillContent, !isDark && styles.lightContent]}
       >
-        <View style={styles.row} onLayout={handleLayout}>
+        <View accessibilityRole="tablist" style={styles.row} onLayout={handleLayout}>
           {tabWidth > 0 ? (
             <Animated.View
               pointerEvents="none"
               style={[
                 styles.activePillWrap,
+                !isDark && styles.lightPillWrap,
                 {
                   width: tabWidth,
                   transform: [{ translateX }],
@@ -135,11 +148,13 @@ export function FloatingTabBar({
               ]}
             >
               <LinearGradient
-                colors={tokens.tabBarActiveGradient}
+                colors={!isDark && state.index >= 2 ? PEARL_GLOW_TOKENS.tabHoney : tokens.tabBarActiveGradient}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 0, y: 1 }}
-                style={styles.activeIconPill}
-              />
+                style={[styles.activeIconPill, !isDark && styles.lightActivePill]}
+              >
+                {!isDark && <PearlReflections radius={16} kind="control" />}
+              </LinearGradient>
             </Animated.View>
           ) : null}
           {state.routes.map((route, index) => {
@@ -188,12 +203,13 @@ export function FloatingTabBar({
               <Pressable
                 key={route.key}
                 accessibilityRole="tab"
+                aria-selected={focused}
                 accessibilityState={{ selected: focused }}
                 onPress={onPress}
                 style={styles.tabItem}
               >
-                <View style={styles.iconSlot}>
-                  <Icon size={isDark ? 20 : 24} color={iconTint} strokeWidth={focused ? 2.2 : 1.8} />
+                <View style={[styles.iconSlot, !isDark && styles.lightIconSlot]}>
+                  <Icon size={20} color={iconTint} strokeWidth={focused ? 2.2 : 1.8} />
                 </View>
                 <Text
                   numberOfLines={1}
@@ -219,18 +235,34 @@ export function FloatingTabBar({
 const styles = StyleSheet.create({
   wrapper: {
     position: 'absolute',
-    left: 16,
-    right: 16,
     alignItems: 'center',
   },
   pillOuter: {
     width: '100%',
     maxWidth: 408,
-    height: 72,
   },
   pillContent: {
     padding: 8,
     justifyContent: 'center',
+  },
+  lightContent: {
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+  },
+  lightPillWrap: {
+    top: 2,
+  },
+  lightActivePill: {
+    width: 54,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.84)',
+    boxShadow: 'inset 0 1px 5px #FFFFFF, 0 2px 5px rgba(212,133,65,0.16)',
+  },
+  lightIconSlot: {
+    width: 54,
+    height: 32,
   },
   row: {
     flex: 1,

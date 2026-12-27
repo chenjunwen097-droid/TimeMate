@@ -2,10 +2,8 @@ import { useState } from 'react';
 import {
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -15,12 +13,14 @@ import {
   relationshipToCoupleInfo,
 } from '../../src/auth/authClient';
 import { isValidEmail, isValidPassword, sanitizeNextPath } from '../../src/auth/authValidation';
-import { GhostButton, GlassSurface, PrimaryButton, Screen } from '../../src/components';
+import { GhostButton, PrimaryButton } from '../../src/components';
 import {
   PRIVACY_TERMS_TITLE,
   PrivacyConsentRow,
 } from '../../src/components/PrivacyConsentModal';
 import { useAuth } from '../../src/providers';
+import { AuthForm } from '../../src/components/identity/IdentityLayout';
+import { IdentityField } from '../../src/components/identity/IdentityField';
 import { useThemeTokens } from '../../src/theme';
 
 export default function LoginScreen() {
@@ -78,101 +78,74 @@ export default function LoginScreen() {
   };
 
   return (
-    <Screen safeAreaBottom>
-      <KeyboardAwareScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={[styles.heading, { color: tokens.textPrimary }]}>回到 TimeMate</Text>
-        <Text style={[styles.subheading, { color: tokens.textSecondary }]}>
-          在意彼此，也照顾自己
-        </Text>
-
-        <GlassSurface level="L2" contentStyle={styles.card}>
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>邮箱</Text>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            placeholder="you@example.com"
-            placeholderTextColor={tokens.textSecondary}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            style={[styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }]}
-          />
-
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>密码</Text>
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            placeholder="至少 8 位密码"
-            placeholderTextColor={tokens.textSecondary}
-            secureTextEntry
-            style={[styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }]}
-          />
-
-          <PrivacyConsentRow
-            accepted={acceptedTerms}
-            onToggle={(next) => {
-              setAcceptedTerms(next);
-              if (next && error?.includes(PRIVACY_TERMS_TITLE)) setError(null);
-            }}
-            disabled={submitting}
-          />
-
-          {error ? <Text style={[styles.error, { color: tokens.danger }]}>{error}</Text> : null}
-
-          <PrimaryButton
-            label={submitting ? '登录中...' : '登录'}
-            onPress={handleLogin}
-            disabled={submitting}
-          />
-
-          <View style={styles.linkRow}>
-            <GhostButton
-              label="忘记密码？"
-              onPress={() => router.push('/(auth)/forgot-password' as never)}
-            />
-            <GhostButton
-              label="注册新账号"
-              onPress={() =>
-                router.push(
-                  (safeNext
-                    ? `/(auth)/register?next=${encodeURIComponent(safeNext)}`
-                    : '/(auth)/register') as never,
-                )
-              }
-            />
-          </View>
-        </GlassSurface>
-
+    <AuthForm
+      title="回到 TimeMate"
+      subtitle="在意彼此，也照顾自己"
+      art="couple"
+      footer={
         <GhostButton
           label="暂不登录，返回体验"
           color={tokens.textSecondary}
           onPress={() => router.replace('/(tabs)' as never)}
         />
-      </KeyboardAwareScrollView>
-    </Screen>
+      }
+    >
+      <Text style={[styles.label, { color: tokens.textSecondary }]}>邮箱</Text>
+      <IdentityField
+        value={email}
+        onChangeText={setEmail}
+        placeholder="you@example.com"
+        autoCapitalize="none"
+        keyboardType="email-address"
+      />
+
+      <Text style={[styles.label, { color: tokens.textSecondary }]}>密码</Text>
+      <IdentityField
+        value={password}
+        onChangeText={setPassword}
+        placeholder="至少 8 位密码"
+        secureTextEntry
+      />
+
+      <PrivacyConsentRow
+        accepted={acceptedTerms}
+        onToggle={(next) => {
+          setAcceptedTerms(next);
+          if (next && error?.includes(PRIVACY_TERMS_TITLE)) setError(null);
+        }}
+        disabled={submitting}
+      />
+
+      {error ? <Text style={[styles.error, { color: tokens.danger }]}>{error}</Text> : null}
+
+      <PrimaryButton
+        label={submitting ? '登录中...' : '登录'}
+        onPress={handleLogin}
+        disabled={submitting}
+      />
+
+      <View style={styles.linkRow}>
+        <GhostButton
+          label="忘记密码？"
+          onPress={() => router.push('/(auth)/forgot-password' as never)}
+        />
+        <GhostButton
+          label="注册新账号"
+          onPress={() =>
+            router.push(
+              (safeNext
+                ? `/(auth)/register?next=${encodeURIComponent(safeNext)}`
+                : '/(auth)/register') as never,
+            )
+          }
+        />
+      </View>
+    </AuthForm>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 32,
-  },
-  heading: { fontSize: 28, fontWeight: '700', marginBottom: 6 },
-  subheading: { fontSize: 14, marginBottom: 24 },
-  card: { padding: 20, gap: 12 },
   label: { fontSize: 13, fontWeight: '500' },
-  input: {
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
   error: { fontSize: 13 },
   linkRow: {
     flexDirection: 'row',

@@ -12,6 +12,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronLeft, type LucideIcon } from 'lucide-react-native';
 import { useThemeMode, useThemeTokens, type ThemeMode } from '../theme';
 import { getButtonStyleContract, type ButtonVariant } from './buttonStyles';
+import { PearlReflections } from './PearlReflections';
 
 const NATIVE_DECORATIVE_ACCESSIBILITY = Platform.OS === 'web'
   ? {}
@@ -64,6 +65,7 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
+      hitSlop={(height ?? (compact ? 40 : 50)) < 44 ? 4 : undefined}
       disabled={disabled}
       onPress={onPress}
       testID={testID}
@@ -99,17 +101,18 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
                   pointerEvents="none"
                 />
               ) : null}
+              {mode === 'light' && contract.gradient ? (
+                <View pointerEvents="none" style={styles.honeyRim} />
+              ) : null}
+              {mode === 'light' && variant !== 'danger' && !disabled && !opaqueFace && (
+                <PearlReflections radius={Number(contract.faceStyle.minHeight) / 2} kind="control" />
+              )}
               {Icon ? (
-                <Icon
-                  size={iconSize}
-                  color={contract.iconColor}
-                  strokeWidth={2}
-                  pointerEvents="none"
-                  {...NATIVE_DECORATIVE_ACCESSIBILITY}
-                />
+                <View pointerEvents="none" {...NATIVE_DECORATIVE_ACCESSIBILITY}>
+                  <Icon size={iconSize} color={contract.iconColor} strokeWidth={2} />
+                </View>
               ) : null}
               <Text
-                numberOfLines={1}
                 style={[
                   styles.label,
                   { color: contract.labelColor, fontSize: contract.labelFontSize },
@@ -118,13 +121,9 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
                 {label}
               </Text>
               {TrailingIcon ? (
-                <TrailingIcon
-                  size={compact ? 14 : 16}
-                  color={contract.iconColor}
-                  strokeWidth={2}
-                  pointerEvents="none"
-                  {...NATIVE_DECORATIVE_ACCESSIBILITY}
-                />
+                <View pointerEvents="none" {...NATIVE_DECORATIVE_ACCESSIBILITY}>
+                  <TrailingIcon size={compact ? 14 : 16} color={contract.iconColor} strokeWidth={2} />
+                </View>
               ) : null}
             </View>
           </View>
@@ -195,7 +194,6 @@ export function GhostButton({
     >
       {Icon ? <Icon size={compact ? 14 : 16} color={labelColor} strokeWidth={2} pointerEvents="none" /> : null}
       <Text
-        numberOfLines={1}
         style={[styles.ghostLabel, { color: labelColor, fontSize: compact ? 13 : 14 }]}
       >
         {label}
@@ -301,7 +299,12 @@ export function BackButton({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  label: { fontWeight: '600', lineHeight: 22 },
+  label: { fontWeight: '600', lineHeight: 22, flexShrink: 1, textAlign: 'center', paddingVertical: 4 },
+  honeyRim: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 999,
+    boxShadow: 'inset 0 2px 6px rgba(255,255,245,0.76), inset 0 -1px 3px rgba(255,240,191,0.85)',
+  },
   topHighlight: {
     position: 'absolute',
     top: 0,
@@ -318,7 +321,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 4,
   },
-  ghostLabel: { fontWeight: '600', lineHeight: 20 },
+  ghostLabel: { fontWeight: '600', lineHeight: 20, flexShrink: 1, textAlign: 'center' },
   ghostPressed: { opacity: 0.65 },
   disabled: { opacity: 0.42 },
   iconButton: {

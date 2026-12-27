@@ -16,6 +16,7 @@ import { DeviceProvider } from './DeviceProvider';
 import { DollProvider } from './DollProvider';
 import { GlobalRealtimeProvider } from './GlobalRealtimeProvider';
 import { GuardReviewProvider } from './GuardReviewProvider';
+import { OverlayTheme } from './OverlayTheme';
 import { PartnerChatProvider } from './PartnerChatProvider';
 import { PushProvider } from './PushProvider';
 import { RouteAccessGuard } from './RouteAccessGuard';
@@ -78,9 +79,11 @@ export function AppProviders({ children }: AppProvidersProps) {
                                   <RoomProvider>
                                     {children}
                                     <RouteAccessGuard />
-                                    <ConflictOverlaySlot />
-                                    <DeviceAlertBanner />
-                                    <AccessGateModal />
+                                    <OverlayTheme>
+                                      <ConflictOverlaySlot />
+                                      <DeviceAlertBanner />
+                                      <AccessGateModal />
+                                    </OverlayTheme>
                                     <LaunchSplashOverlay
                                       appReady={appReady}
                                       onFirstPaint={handleSplashFirstPaint}

@@ -7,9 +7,11 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { maMaiSheetHeight } from '../../state/partnerChat';
 import { X } from 'lucide-react-native';
-import { useThemeTokens } from '../../theme';
+import { PEARL_GLOW_TOKENS, useThemeMode, useThemeTokens } from '../../theme';
+import { pearl } from '../../theme/pearl';
 import { IconButton } from '../Buttons';
 
 export interface MaMaiSheetProps {
@@ -17,6 +19,8 @@ export interface MaMaiSheetProps {
   onClose: () => void;
   /** 0.85–0.90 of screen height; clamped by maMaiSheetHeight. */
   heightFraction?: number;
+  /** Measured partner bar, excluding the system status bar. */
+  partnerHeaderHeight?: number;
   title?: string;
   /** Hide default shell header when embedding a child that renders its own header (e.g. MaMaiChatContent). */
   showHeader?: boolean;
@@ -33,27 +37,37 @@ export function MaMaiSheet({
   visible,
   onClose,
   heightFraction,
+  partnerHeaderHeight = 0,
   title = '麦麦 · 你的私密关系助手',
   showHeader = true,
   children,
 }: MaMaiSheetProps) {
   const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
+  const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
-  const sheetHeight = maMaiSheetHeight(screenHeight, heightFraction);
+  // On short screens a large-text header can occupy more than 15% of the screen.
+  const sheetHeight = Math.min(
+    maMaiSheetHeight(screenHeight, heightFraction),
+    Math.max(0, screenHeight - insets.top - partnerHeaderHeight),
+  );
 
   return (
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="slide"
       onRequestClose={onClose}
     >
       <View style={styles.root}>
         {/* Top strip stays transparent so the partner header shows through. */}
         <Pressable
+          accessibilityRole="button"
           accessibilityLabel="关闭麦麦抽屉"
           onPress={onClose}
-          style={styles.backdrop}
+          style={light ? styles.lightBackdrop : styles.backdrop}
         />
         <View
           style={[
@@ -61,25 +75,29 @@ export function MaMaiSheet({
             !showHeader && styles.sheetFlush,
             {
               height: sheetHeight,
+              // A Modal sits outside Screen. Match its bottom inset so the
+              // embedded composer subtracts it from the live keyboard height.
+              paddingBottom: showHeader ? Math.max(14, insets.bottom) : insets.bottom,
               backgroundColor: tokens.overlayOpaqueBg,
               borderColor: tokens.l1Border,
             },
+            light && styles.lightSheet,
           ]}
         >
           <View style={showHeader ? styles.header : styles.headerFlush}>
             <View
-              style={[styles.grabber, { backgroundColor: tokens.textSecondary }]}
+              style={[styles.grabber, light ? styles.lightGrabber : { backgroundColor: tokens.textSecondary }]}
             />
             {showHeader ? (
               <View style={styles.headerRow}>
-                <Text style={[styles.title, { color: tokens.textPrimary }]}>
+                <Text style={[styles.title, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
                   {title}
                 </Text>
-                <IconButton icon={X} label="关闭" size={32} onPress={onClose} />
+                <IconButton icon={X} label="关闭" size={light ? 36 : 32} onPress={onClose} />
               </View>
             ) : null}
           </View>
-          <View style={[styles.contentSlot, !showHeader && styles.contentSlotFlush]}>
+          <View style={[styles.contentSlot, !showHeader && styles.contentSlotFlush, light && styles.readingColumn]}>
             {children ?? (
               <Text style={[styles.placeholder, { color: tokens.textSecondary }]}>
                 麦麦对话内容区（由 FE-08 接入）
@@ -101,17 +119,22 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.18)',
   },
+  lightBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(61,39,26,0.14)' },
+  lightSheet: {
+    borderColor: '#FFFFFF',
+    boxShadow: '0 -6px 22px rgba(167,122,99,0.18), inset 0 2px 4px #FFFFFF',
+  },
+  lightGrabber: { height: 4, width: 40, backgroundColor: PEARL_GLOW_TOKENS.border, opacity: 1 },
+  readingColumn: { alignSelf: 'center', maxWidth: 600, width: '100%' },
   sheet: {
     borderTopWidth: 1,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 18,
     paddingTop: 10,
-    paddingBottom: 14,
   },
   sheetFlush: {
     paddingHorizontal: 0,
-    paddingBottom: 0,
   },
   header: { gap: 10 },
   headerFlush: { paddingBottom: 4 },
@@ -128,7 +151,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
-  title: { fontSize: 16, fontWeight: '700' },
+  title: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
   contentSlot: {
     flex: 1,
     paddingTop: 14,

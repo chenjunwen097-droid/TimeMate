@@ -1,6 +1,7 @@
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { MaskedCapsuleView } from '../state/capsule';
-import { useThemeTokens } from '../theme';
+import { useThemeMode, useThemeTokens } from '../theme';
+import { pearl } from '../theme/pearl';
 import { CapsuleArt } from './CapsuleArt';
 import { MessageVoice } from './MessageVoice';
 import { X } from 'lucide-react-native';
@@ -33,6 +34,9 @@ export function CapsuleUnsealSheet({
   onArchive,
 }: CapsuleUnsealSheetProps) {
   const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
+  const { height, width, fontScale } = useWindowDimensions();
+  const stackActions = light && (width < 360 || fontScale > 1.25);
 
   if (!visible || !capsule) {
     return null;
@@ -44,35 +48,44 @@ export function CapsuleUnsealSheet({
 
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, light && pearl.scrim]}>
         <GlassSurface
           level="L2"
           opaque
           borderRadius={28}
           style={styles.sheetOuter}
-          contentStyle={styles.sheetContent}
+          contentStyle={[
+            styles.sheetContent,
+            light && pearl.paper,
+            light && showSealedCover && styles.lightCover,
+            light && { maxHeight: Math.round(height * 0.9) },
+          ]}
         >
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <CapsuleArt size={44} glowing={capsule.isSealed} />
-              <View>
-                <Text style={[styles.title, { color: tokens.textPrimary }]}>
+          <View style={[styles.header, light && styles.lightHeader]}>
+            <View style={[styles.headerLeft, light && styles.shrink]}>
+              {(!light || !showSealedCover) && <CapsuleArt size={44} glowing={capsule.isSealed} />}
+              <View style={light && styles.shrink}>
+                <Text
+                  accessibilityRole="header"
+                  numberOfLines={light ? 2 : undefined}
+                  style={[styles.title, { color: tokens.textPrimary }, light && pearl.sectionTitle]}
+                >
                   {capsule.senderLabel}
                 </Text>
-                <Text style={[styles.subtitle, { color: tokens.textSecondary }]}>
+                <Text style={[styles.subtitle, { color: tokens.textSecondary }, light && pearl.description]}>
                   {'封存信件'}
                   {capsule.isWelcomeDemo ? ' · 内置演示' : ''}
                 </Text>
               </View>
             </View>
-            <IconButton icon={X} label="关闭" size={32} onPress={onClose} />
+            <IconButton icon={X} label="关闭" size={light ? 36 : 32} onPress={onClose} />
           </View>
 
           {notice ? (
-            <Text accessibilityRole="alert" style={{ color: tokens.textAccent }}>{notice}</Text>
+            <Text accessibilityRole="alert" style={{ color: light ? tokens.danger : tokens.textAccent }}>{notice}</Text>
           ) : null}
           {showSealedCover ? (
-            <View style={styles.sealedBox}>
+            <ScrollView contentContainerStyle={styles.sealedBox} style={styles.shrink} bounces={false}>
               <CapsuleArt size={120} glowing />
               <Text style={[styles.sealedHint, { color: tokens.textSecondary }]}>
                 {capsule.isDelivered
@@ -82,18 +95,19 @@ export function CapsuleUnsealSheet({
                   : '尚未到达定时寄出时间，内容处于严密保护中。'}
               </Text>
               {capsule.hasVoice ? (
-                <Text style={[styles.voiceTag, { color: tokens.textAccent }]}>
+                <Text style={[styles.voiceTag, { color: tokens.textAccent }, light && styles.lightTag]}>
                   内含一段封存原声（拆封后可收听）
                 </Text>
               ) : null}
               {canUnseal ? (
                 <PrimaryButton
                   label={busy ? '正在确认…' : '轻点拆封'}
+                  style={light && styles.unsealAction}
                   disabled={busy}
                   onPress={() => onUnseal(capsule.id)}
                 />
               ) : null}
-            </View>
+            </ScrollView>
           ) : (
             <ScrollView style={styles.bodyScroll} contentContainerStyle={styles.bodyContent}>
               {capsule.content ? (
@@ -112,7 +126,7 @@ export function CapsuleUnsealSheet({
               ) : null}
 
               {capsule.transcript ? (
-                <View style={[styles.transcriptBox, { borderColor: tokens.l1Border }]}>
+                <View style={[styles.transcriptBox, { borderColor: tokens.l1Border }, light && pearl.halo]}>
                   <Text style={[styles.transcriptLabel, { color: tokens.textSecondary }]}>
                     封存转写预览
                   </Text>
@@ -122,16 +136,16 @@ export function CapsuleUnsealSheet({
                 </View>
               ) : null}
 
-              <View style={styles.footerActions}>
+              <View style={[styles.footerActions, stackActions && styles.stacked]}>
                 {canArchive ? (
                   <SecondaryButton
-                    flex
+                    flex={!stackActions}
                     label={busy ? '正在确认…' : '收进年轮册'}
                     disabled={busy}
                     onPress={() => onArchive(capsule.id)}
                   />
                 ) : null}
-                <SecondaryButton flex label="合上" onPress={onClose} />
+                <SecondaryButton flex={!stackActions} label="合上" onPress={onClose} />
               </View>
             </ScrollView>
           )}
@@ -142,6 +156,12 @@ export function CapsuleUnsealSheet({
 }
 
 const styles = StyleSheet.create({
+  lightCover: { backgroundColor: '#FFF8EE' },
+  lightHeader: { gap: 12, borderBottomColor: 'rgba(123,88,61,0.14)', borderBottomWidth: 1, paddingBottom: 12 },
+  shrink: { flexShrink: 1 },
+  lightTag: { lineHeight: 18, textAlign: 'center' },
+  unsealAction: { marginTop: 8, minWidth: 172 },
+  stacked: { flexDirection: 'column' },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(10,6,3,0.72)',

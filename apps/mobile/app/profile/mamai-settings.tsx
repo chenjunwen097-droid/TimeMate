@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
+import { AudioLines, BookHeart, ChevronRight, LockKeyhole, ShieldCheck } from 'lucide-react-native';
 import {
   BackButton,
   GhostButton,
@@ -16,7 +16,15 @@ import {
   PREFERENCE_CATEGORY_LABELS,
   PREFERENCE_MAX_COUNT,
 } from '../../src/state/guardReview';
-import { useThemeTokens } from '../../src/theme';
+import { IdentityHeading, SettingsTitle } from '../../src/components/identity/IdentityLayout';
+import { useThemeMode, useThemeTokens } from '../../src/theme';
+import { pearl } from '../../src/theme/pearl';
+
+const pearlSwitch = {
+  trackColor: { false: '#D6C8BE', true: '#88BDAA' },
+  thumbColor: '#FFFCF6',
+  ...(Platform.OS === 'web' && { activeThumbColor: '#386B57' }),
+};
 
 /**
  * `/profile/mamai-settings` — 4-section layout (`spec.md` §2.3.6, ADR-0003, ADR-0005).
@@ -28,6 +36,7 @@ import { useThemeTokens } from '../../src/theme';
  */
 export default function MaMaiSettingsScreen() {
   const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
   const router = useRouter();
   const { tier, requestAccess } = useAuth();
   const {
@@ -50,7 +59,7 @@ export default function MaMaiSettingsScreen() {
       <Screen safeAreaBottom>
         <View style={styles.gateWrap}>
           <BackButton onPress={() => router.back()} />
-          <Text style={[styles.heading, { color: tokens.textPrimary }]}>麦麦守护与偏好</Text>
+          <IdentityHeading title="麦麦守护与偏好" />
           <Text style={[styles.gateSub, { color: tokens.textSecondary }]}>
             登录后可管理仅归属你本人的沟通偏好，配对后可与伴侣共同开启沟通守护。
           </Text>
@@ -68,19 +77,23 @@ export default function MaMaiSettingsScreen() {
 
   return (
     <Screen safeAreaBottom>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.scroll, light && styles.lightScroll]}
+        showsVerticalScrollIndicator={false}
+      >
         <BackButton onPress={() => router.back()} />
 
-        <Text style={[styles.heading, { color: tokens.textPrimary }]}>麦麦守护与偏好</Text>
-        <Text style={[styles.subheading, { color: tokens.textSecondary }]}>
-          克制光效、清晰边界，决定权始终在你手里
-        </Text>
+        <IdentityHeading
+          title="麦麦守护与偏好"
+          subtitle={light ? '沟通守护和语音语气感知，由你分别开启。' : '克制光效、清晰边界，决定权始终在你手里'}
+          art="mamai"
+        />
 
         {/* 1. 麦麦沟通守护 */}
-        <GlassSurface level="L2" contentStyle={styles.card}>
+        <GlassSurface level="L2" fillGradient={light ? pearl.blush : undefined} contentStyle={styles.card}>
           <View style={styles.cardHeader}>
             <View style={styles.cardTitleWrap}>
-              <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>麦麦沟通守护</Text>
+              <SettingsTitle title="麦麦沟通守护" icon={ShieldCheck} />
               <View
                 style={[
                   styles.statusPill,
@@ -90,6 +103,7 @@ export default function MaMaiSettingsScreen() {
                     backgroundColor:
                       guardStatus === 'active' ? tokens.tabBarActiveBg : tokens.surfaceL1Bg,
                   },
+                  light && styles.lightPill,
                 ]}
               >
                 <Text
@@ -99,6 +113,8 @@ export default function MaMaiSettingsScreen() {
                       color:
                         guardStatus === 'active' ? tokens.textAccent : tokens.textSecondary,
                     },
+                    light && styles.lightPillLabel,
+                    light && guardStatus === 'active' && styles.activeLabel,
                   ]}
                 >
                   {isPaired ? statusLabel : '配对后可开启'}
@@ -112,11 +128,12 @@ export default function MaMaiSettingsScreen() {
               : '沟通守护不会随登录或配对自动开启。完成伴侣配对后，你和伴侣各自在这里单独打开，双方都开启后才生效。'}
           </Text>
           {isPaired ? (
-            <View style={styles.cardHeader}>
-              <Text style={[styles.bodyText, { color: tokens.textPrimary }]}>
+            <View style={[styles.cardHeader, light && styles.toggleRow]}>
+              <Text style={[styles.bodyText, { color: tokens.textPrimary }, light && styles.toggleLabel]}>
                 我的沟通守护授权
               </Text>
               <Switch
+                {...(light ? pearlSwitch : {})}
                 value={myGuardEnabled}
                 onValueChange={toggleMyGuard}
                 accessibilityLabel="我的沟通守护授权开关"
@@ -138,8 +155,12 @@ export default function MaMaiSettingsScreen() {
         </GlassSurface>
 
         {/* 2. 隐私与能力边界说明 */}
-        <GlassSurface level="L1" contentStyle={styles.card}>
-          <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>隐私与能力边界</Text>
+        <GlassSurface
+          level={light ? 'L2' : 'L1'}
+          fillGradient={light ? pearl.reading : undefined}
+          contentStyle={styles.card}
+        >
+          <SettingsTitle title="隐私与能力边界" icon={LockKeyhole} />
           <View style={styles.bulletList}>
             <Text style={[styles.bodyText, { color: tokens.textSecondary }]}>
               • 登录/注册时同意的是条款本身，沟通守护与语音语气感知都不会随之开启，需你在这里单独打开；关闭后登录也不会重新开启。
@@ -157,11 +178,9 @@ export default function MaMaiSettingsScreen() {
         </GlassSurface>
 
         {/* 3. 语音语气隐式感知 */}
-        <GlassSurface level="L2" contentStyle={styles.card}>
-          <View style={styles.cardHeader}>
-            <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>
-              语音语气隐式感知
-            </Text>
+        <GlassSurface level="L2" fillGradient={light ? pearl.warm : undefined} contentStyle={styles.card}>
+          <View style={[styles.cardHeader, light && styles.wrap]}>
+            <SettingsTitle title="语音语气隐式感知" icon={AudioLines} />
             <View
               style={[
                 styles.statusPill,
@@ -169,9 +188,13 @@ export default function MaMaiSettingsScreen() {
                   borderColor: tokens.l1Border,
                   backgroundColor: tokens.surfaceL1Bg,
                 },
+                light && styles.lightPill,
               ]}
             >
-              <Text style={[styles.statusPillText, { color: tokens.textSecondary }]}>
+              <Text style={[
+                styles.statusPillText, { color: tokens.textSecondary }, light && styles.lightPillLabel,
+                light && vocalEmotionEnabled && styles.activeLabel,
+              ]}>
                 {vocalEmotionEnabled ? '已开启' : '未开启'}
               </Text>
             </View>
@@ -179,11 +202,12 @@ export default function MaMaiSettingsScreen() {
           <Text style={[styles.bodyText, { color: tokens.textSecondary }]}>
             默认关闭。打开后仅在麦麦对话与双边调解室发送语音时隐式参考声学语气，绝不向伴侣界面展示任何情绪标签，不影响语音转文字。
           </Text>
-          <View style={styles.cardHeader}>
-            <Text style={[styles.bodyText, { color: tokens.textPrimary }]}>
+          <View style={[styles.cardHeader, light && styles.toggleRow]}>
+            <Text style={[styles.bodyText, { color: tokens.textPrimary }, light && styles.toggleLabel]}>
               语音语气感知
             </Text>
             <Switch
+              {...(light ? pearlSwitch : {})}
               value={vocalEmotionEnabled}
               onValueChange={toggleVocalEmotion}
               accessibilityLabel="语音语气感知开关"
@@ -192,12 +216,14 @@ export default function MaMaiSettingsScreen() {
         </GlassSurface>
 
         {/* 4. 个人沟通偏好速览 */}
-        <GlassSurface level="L1" contentStyle={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={styles.cardTitleWrap}>
-              <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>
-                个人沟通偏好
-              </Text>
+        <GlassSurface
+          level={light ? 'L2' : 'L1'}
+          fillGradient={light ? pearl.reading : undefined}
+          contentStyle={styles.card}
+        >
+          <View style={[styles.cardHeader, light && styles.wrap]}>
+            <View style={[styles.cardTitleWrap, light && styles.prefTitle]}>
+              <SettingsTitle title="个人沟通偏好" icon={BookHeart} />
               <Text style={[styles.countMeta, { color: tokens.textSecondary }]}>
                 {preferences.length}/{PREFERENCE_MAX_COUNT} · 60 天有效
               </Text>
@@ -238,7 +264,7 @@ export default function MaMaiSettingsScreen() {
           </Text>
 
           {preferenceError ? (
-            <Text style={[styles.emptyText, { color: tokens.textAccent }]}>
+            <Text style={[styles.emptyText, { color: light ? tokens.danger : tokens.textAccent }]}>
               {preferenceError}
             </Text>
           ) : null}
@@ -277,7 +303,7 @@ export default function MaMaiSettingsScreen() {
 
           <SecondaryButton
             compact
-            label="打开「相处档案」完整编辑与新增"
+            label={light ? '打开相处档案' : '打开「相处档案」完整编辑与新增'}
             trailingIcon={ChevronRight}
             accessibilityLabel="前往相处档案完整管理"
             onPress={() => router.push('/relationship-profile' as never)}
@@ -289,14 +315,13 @@ export default function MaMaiSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  lightScroll: { paddingHorizontal: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
   scroll: {
     paddingHorizontal: 18,
     paddingTop: 14,
     paddingBottom: 48,
     gap: 14,
   },
-  heading: { fontSize: 24, fontWeight: '700' },
-  subheading: { fontSize: 13, marginTop: -6 },
   card: { padding: 18, gap: 10 },
   cardHeader: {
     flexDirection: 'row',
@@ -311,7 +336,13 @@ const styles = StyleSheet.create({
     gap: 8,
     flex: 1,
   },
-  cardTitle: { fontSize: 16, fontWeight: '700' },
+  toggleRow: { paddingTop: 12, minHeight: 44, borderTopColor: '#E7D7C9', borderTopWidth: StyleSheet.hairlineWidth },
+  toggleLabel: { flexShrink: 1, fontWeight: '600', fontSize: 14 },
+  lightPill: { borderRadius: 999, borderColor: '#FFFFFF', backgroundColor: '#FFFCF6', paddingVertical: 3 },
+  lightPillLabel: { fontSize: 12, lineHeight: 18 },
+  activeLabel: { color: '#386B57' },
+  wrap: { flexWrap: 'wrap' },
+  prefTitle: { flexBasis: 150 },
   statusPill: {
     borderWidth: 1,
     borderRadius: 12,

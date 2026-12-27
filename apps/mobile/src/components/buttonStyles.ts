@@ -115,7 +115,7 @@ export function getButtonStyleContract(
       faceStyle: {
         ...faceStyle,
         borderWidth: 1,
-        borderColor: 'rgba(255,246,224,0.34)',
+        borderColor: mode === 'light' ? 'rgba(255,255,255,0.86)' : 'rgba(255,246,224,0.34)',
       },
       labelColor: tokens.ctaText,
       iconColor: tokens.ctaText,

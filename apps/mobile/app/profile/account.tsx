@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Modal, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useRouter } from 'expo-router';
 import {
   authErrorMessage,
@@ -7,7 +8,7 @@ import {
   getConfiguredAuthClient,
 } from '../../src/auth/authClient';
 import { isValidPassword } from '../../src/auth/authValidation';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronRight, Download, KeyRound, Mail, Trash2 } from 'lucide-react-native';
 import {
   BackButton,
   DangerButton,
@@ -17,12 +18,19 @@ import {
   Screen,
   SecondaryButton,
 } from '../../src/components';
+import { DialogActions, DialogFrame } from '../../src/components/DialogFrame';
 import { evaluateRouteAccess } from '../../src/auth/permissions';
 import { useAuth } from '../../src/providers';
-import { useThemeTokens } from '../../src/theme';
+import { IdentityField } from '../../src/components/identity/IdentityField';
+import { IdentityHeading, SettingsTitle } from '../../src/components/identity/IdentityLayout';
+import { useThemeMode, useThemeTokens } from '../../src/theme';
+import { pearl } from '../../src/theme/pearl';
 
 export default function AccountSecurityScreen() {
   const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
+  const FormScroll = light ? KeyboardAwareScrollView : ScrollView;
+  const PasswordButton = light ? PrimaryButton : SecondaryButton;
   const router = useRouter();
   const { user, tier, requestAccess, signOut } = useAuth();
 
@@ -42,7 +50,7 @@ export default function AccountSecurityScreen() {
       <Screen safeAreaBottom>
         <View style={styles.container}>
           <BackButton onPress={() => router.back()} />
-          <Text style={[styles.heading, { color: tokens.textPrimary }]}>账号与安全</Text>
+          <IdentityHeading title="账号与安全" />
           <Text style={[styles.gateSub, { color: tokens.textSecondary }]}>{guard.message}</Text>
           <PrimaryButton
             label="去登录"
@@ -127,19 +135,30 @@ export default function AccountSecurityScreen() {
     }
   };
 
-  const inputStyle = [styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }];
-
   return (
     <Screen safeAreaBottom>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <FormScroll
+        contentContainerStyle={[styles.container, light && styles.lightScroll]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={!light}
+      >
         <BackButton onPress={() => router.back()} />
 
-        <Text style={[styles.heading, { color: tokens.textPrimary }]}>账号与安全</Text>
+        <IdentityHeading title="账号与安全" />
 
-        <GlassSurface level="L1" contentStyle={styles.card}>
-          <View style={styles.rowLast}>
+        <GlassSurface
+          level={light ? 'L2' : 'L1'}
+          fillGradient={light ? pearl.blush : undefined}
+          contentStyle={styles.card}
+        >
+          <View style={[styles.rowLast, light && styles.emailRow]}>
+            {light ? (
+              <View style={styles.emailIcon}>
+                <Mail color={tokens.textAccent} size={20} strokeWidth={1.8} />
+              </View>
+            ) : null}
             <Text style={[styles.label, { color: tokens.textSecondary }]}>绑定邮箱</Text>
-            <Text style={[styles.value, { color: tokens.textPrimary }]}>
+            <Text style={[styles.value, { color: tokens.textPrimary }, light && styles.email]}>
               {user?.email ?? '未登录'}
             </Text>
           </View>
@@ -147,51 +166,53 @@ export default function AccountSecurityScreen() {
 
         {user ? (
           <>
-            <GlassSurface level="L1" contentStyle={styles.section}>
-              <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>修改密码</Text>
-              <TextInput
+            <GlassSurface
+              level={light ? 'L2' : 'L1'}
+              fillGradient={light ? pearl.warm : undefined}
+              contentStyle={styles.section}
+            >
+              <SettingsTitle title="修改密码" icon={KeyRound} />
+              <IdentityField
                 value={currentPassword}
                 onChangeText={setCurrentPassword}
                 placeholder="当前密码"
-                placeholderTextColor={tokens.textSecondary}
                 secureTextEntry
                 autoComplete="current-password"
-                style={inputStyle}
               />
-              <TextInput
+              <IdentityField
                 value={newPassword}
                 onChangeText={setNewPassword}
                 placeholder="新密码（至少 8 位）"
-                placeholderTextColor={tokens.textSecondary}
                 secureTextEntry
                 autoComplete="new-password"
-                style={inputStyle}
               />
-              <TextInput
+              <IdentityField
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
                 placeholder="再次输入新密码"
-                placeholderTextColor={tokens.textSecondary}
                 secureTextEntry
                 autoComplete="new-password"
-                style={inputStyle}
               />
-              <SecondaryButton
+              <PasswordButton
                 label={busy ? '处理中...' : '确认修改密码'}
                 onPress={() => void handleChangePassword()}
                 disabled={busy}
               />
               <GhostButton
                 align="flex-start"
-                label="忘了当前密码？用邮箱验证码重置"
+                label={light ? '忘记密码？用邮箱重置' : '忘了当前密码？用邮箱验证码重置'}
                 trailingIcon={ChevronRight}
                 color={tokens.textSecondary}
                 onPress={() => router.push('/(auth)/forgot-password' as never)}
               />
             </GlassSurface>
 
-            <GlassSurface level="L1" contentStyle={styles.section}>
-              <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>我的数据</Text>
+            <GlassSurface
+              level={light ? 'L2' : 'L1'}
+              fillGradient={light ? pearl.reading : undefined}
+              contentStyle={styles.section}
+            >
+              <SettingsTitle title="我的数据" icon={Download} />
               <Text style={[styles.hint, { color: tokens.textSecondary }]}>
                 导出你的账号资料、消息、麦麦对话与状态卡记录（JSON）。
               </Text>
@@ -202,19 +223,21 @@ export default function AccountSecurityScreen() {
               />
             </GlassSurface>
 
-            <GlassSurface level="L1" contentStyle={styles.section}>
-              <Text style={[styles.sectionTitle, { color: tokens.danger }]}>注销账号</Text>
+            <GlassSurface
+              level={light ? 'L2' : 'L1'}
+              fillGradient={light ? pearl.reading : undefined}
+              contentStyle={styles.section}
+            >
+              <SettingsTitle title="注销账号" icon={Trash2} danger />
               <Text style={[styles.hint, { color: tokens.textSecondary }]}>
                 注销后账号资料将被清除且不可恢复。配对中或解绑冷静期内不能注销。
               </Text>
-              <TextInput
+              <IdentityField
                 value={deletePassword}
                 onChangeText={setDeletePassword}
                 placeholder="输入当前密码以确认注销"
-                placeholderTextColor={tokens.textSecondary}
                 secureTextEntry
                 autoComplete="current-password"
-                style={inputStyle}
               />
               <DangerButton
                 label="注销账号"
@@ -242,7 +265,7 @@ export default function AccountSecurityScreen() {
             router.replace('/(tabs)/profile' as never);
           }}
         />
-      </ScrollView>
+      </FormScroll>
 
       <Modal
         transparent
@@ -250,37 +273,29 @@ export default function AccountSecurityScreen() {
         visible={confirmDeleteOpen}
         onRequestClose={() => setConfirmDeleteOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <GlassSurface
-            level="L2"
-            opaque
-            borderRadius={24}
-            style={styles.modalOuter}
-            contentStyle={styles.modalCard}
-          >
-            <Text style={[styles.modalTitle, { color: tokens.textPrimary }]}>
+        <View style={[styles.modalBackdrop, light && styles.lightBackdrop]}>
+          <DialogFrame gutter={light ? 16 : 24}>
+            <Text style={[styles.modalTitle, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
               二次确认：注销账号？
             </Text>
             <Text style={[styles.hint, { color: tokens.textSecondary }]}>
               这是不可恢复的操作：账号将被注销，登录状态立即失效。如需保留数据，请先导出。
             </Text>
-            <View style={styles.modalActions}>
+            <DialogActions>
               <SecondaryButton
-                flex
                 compact
                 label="取消"
                 onPress={() => setConfirmDeleteOpen(false)}
                 disabled={busy}
               />
               <DangerButton
-                flex
                 compact
                 label={busy ? '注销中...' : '确认注销'}
                 onPress={() => void handleDeleteAccount()}
                 disabled={busy}
               />
-            </View>
-          </GlassSurface>
+            </DialogActions>
+          </DialogFrame>
         </View>
       </Modal>
     </Screen>
@@ -288,11 +303,17 @@ export default function AccountSecurityScreen() {
 }
 
 const styles = StyleSheet.create({
+  lightScroll: { paddingHorizontal: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
   container: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40, gap: 16 },
-  heading: { fontSize: 24, fontWeight: '700' },
   card: { paddingHorizontal: 18 },
   section: { padding: 18, gap: 12 },
-  sectionTitle: { fontSize: 16, fontWeight: '700' },
+  emailRow: { gap: 10 },
+  email: { flex: 1, textAlign: 'right', lineHeight: 21, fontWeight: '600' },
+  emailIcon: {
+    width: 38, height: 38, borderRadius: 13, backgroundColor: '#FFEBCF',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  lightBackdrop: { backgroundColor: 'rgba(52,34,25,0.42)' },
   rowLast: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -302,13 +323,6 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, fontWeight: '500' },
   value: { fontSize: 14 },
   hint: { fontSize: 13, lineHeight: 19 },
-  input: {
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
   notice: { fontSize: 13, fontWeight: '600' },
   error: { fontSize: 13, lineHeight: 19 },
   modalBackdrop: {
@@ -316,11 +330,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(10,6,3,0.65)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
   },
-  modalOuter: { width: '100%', maxWidth: 340 },
-  modalCard: { padding: 22, gap: 12 },
   modalTitle: { fontSize: 17, fontWeight: '700' },
-  modalActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
   gateSub: { fontSize: 14, lineHeight: 21 },
 });

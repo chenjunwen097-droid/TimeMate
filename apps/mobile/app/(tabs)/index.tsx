@@ -16,12 +16,12 @@ import {
 
 import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
+import { PearlReflections } from '../../src/components/PearlReflections';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, CircleX, Heart, PenLine, X } from 'lucide-react-native';
 import {
   DangerButton,
   DollGlowDot,
-  GhostButton,
   GlassSurface,
   IconButton,
   PrimaryButton,
@@ -59,10 +59,15 @@ import {
 import { DOLL_LIGHT_META, resolvePartnerLamp } from '../../src/state/dollLight';
 import { useThemeMode, useThemeTokens, type ThemeMode } from '../../src/theme';
 import { PEARL_GLOW_TOKENS } from '../../src/theme/tokens';
+import { pearl as detailTheme } from '../../src/theme/pearl';
+import { useTabBarLayout } from '../../src/components/useTabBarLayout';
 import {
   HOME_ARTIFACT,
   computeArtifactBreathRatio,
   getHomeArtifactVisual,
+  getHomeLampBadge,
+  getHomeMood,
+  getPearlHomeLayout,
 } from '../../src/theme/homeArtifact';
 
 const AMBIENT_GLOW = require('../../assets/home/amber-glow-soft.png');
@@ -74,11 +79,7 @@ const ARTIFACT_DOLL_LIGHT = require('../../assets/home/artifact-doll-light.png')
 const ARTIFACT_CAPSULE_DARK = require('../../assets/home/artifact-capsule-dark.png');
 const ARTIFACT_CAPSULE_LIGHT = require('../../assets/home/artifact-capsule-light.png');
 
-/**
- * 首页双卡入口资产 (#71): 92dp 本体静止保锐利, 底层 halo 按全局呼吸
- * 口径 (4s / 下限 0.15) 呼吸并以 delayMs 错峰; 浅色加柔和底衬盘
- * 拉开奶油色主体与奶油卡面的边缘对比。减动效时停在中位静态光晕。
- */
+/** 浅色保持局部心灯和接触阴影静止，深色沿用错峰呼吸光晕。 */
 function QuickArtifact({
   source,
   mode,
@@ -96,6 +97,10 @@ function QuickArtifact({
   const progress = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    if (mode === 'light') {
+      progress.setValue(0.8);
+      return;
+    }
     let cancelled = false;
     let animation: Animated.CompositeAnimation | null = null;
     const halfPeriod = HOME_ARTIFACT.breathPeriodMs / 2;
@@ -128,7 +133,7 @@ function QuickArtifact({
       cancelled = true;
       animation?.stop();
     };
-  }, [delayMs, progress]);
+  }, [delayMs, mode, progress]);
 
   const haloOpacity = progress.interpolate({
     inputRange: [0, 0.5, 1],
@@ -158,11 +163,23 @@ function QuickArtifact({
         resizeMode="contain"
         pointerEvents="none"
       />
-      {/* No hard circular backdrop behind bear/capsule — soft warm ambient glow only. */}
+      {mode === 'light' && (
+        <Image
+          source={AMBIENT_GLOW}
+          tintColor="#B1632A"
+          style={[styles.artifactShadow, { bottom: size === HOME_ARTIFACT.lightBearIconSize ? 2 : -2 }]}
+          resizeMode="stretch"
+          accessible={false}
+        />
+      )}
       <Image
         source={source}
-        style={[styles.artifactIcon, { width: size, height: size }]}
+        style={[
+          { width: size, height: size },
+          mode === 'light' && (source === ARTIFACT_CAPSULE_LIGHT ? detailTheme.capsuleArt : styles.pearlArtifact),
+        ]}
         resizeMode="contain"
+        accessible={false}
       />
     </View>
   );
@@ -197,6 +214,7 @@ function PillConvexGlass({ mode }: { mode: ThemeMode }) {
         style={styles.pillConvexReflect}
         pointerEvents="none"
       />
+      {mode === 'light' && <PearlReflections radius={14} kind="control" />}
     </>
   );
 }
@@ -237,11 +255,14 @@ function StatusMoodPill({
   iconSize?: number;
 }) {
   const tint = EMOTION_TINTS[emotion];
+  const mood = getHomeMood(emotion);
   return (
     <View
       style={[
         styles.statusMoodPill,
-        { backgroundColor: mode === 'dark' ? tint.darkBg : tint.lightBg },
+        mode === 'dark'
+          ? { backgroundColor: tint.darkBg }
+          : [styles.pearlMoodPill, { backgroundColor: mood.bg }],
       ]}
     >
       <StatusCardEmotionIcon
@@ -249,7 +270,7 @@ function StatusMoodPill({
         size={iconSize}
         accessibilityLabel={EMOTION_LABELS[emotion]}
       />
-      <Text style={[styles.statusMoodText, { color: tint.accent }]}>
+      <Text style={[styles.statusMoodText, { color: mode === 'dark' ? tint.accent : mood.fg }]}>
         {EMOTION_LABELS[emotion]}
       </Text>
     </View>
@@ -271,6 +292,7 @@ function StatusEmotionPlaceholder({
     <View
       style={[
         styles.statusEmotionPlaceholder,
+        mode === 'light' && styles.pearlThumbnail,
         {
           width: size,
           height: size,
@@ -279,11 +301,25 @@ function StatusEmotionPlaceholder({
         },
       ]}
     >
-      <StatusCardEmotionIcon
-        emotion={emotion}
-        size={size * 0.62}
-        accessibilityLabel={EMOTION_LABELS[emotion]}
-      />
+      {mode === 'light' && (
+        <LinearGradient
+          colors={emotion === 'heartbroken' || emotion === 'sad'
+            ? ['#DDEDFC', '#BFDCF5', '#CFE6FA']
+            : ['rgba(255,255,255,0.08)', getHomeMood(emotion).fg + '1A']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[StyleSheet.absoluteFill, styles.thumbnailFill]}
+          pointerEvents="none"
+        />
+      )}
+      {/* Keep the SVG above the absolute gradient on web as well as native. */}
+      <View style={styles.thumbnailFace}>
+        <StatusCardEmotionIcon
+          emotion={emotion}
+          size={size * (mode === 'light' ? 0.58 : 0.62)}
+          accessibilityLabel={EMOTION_LABELS[emotion]}
+        />
+      </View>
     </View>
   );
 }
@@ -293,32 +329,43 @@ export default function HomeScreen() {
   const tokens = useThemeTokens(mode);
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { height, width, fontScale } = useWindowDimensions();
+  const light = mode === 'light';
 
-  // Available vertical space between top safe area and floating tab bar (68dp + 10dp gap).
-  const tabBarReserved = Math.max(insets.bottom, 0) + 78;
+  const { reserved: tabBarReserved } = useTabBarLayout(mode);
   const availableHeight = height - insets.top - tabBarReserved;
+  const pearl = getPearlHomeLayout(width, fontScale, availableHeight);
+  // Dark cards use a wider illustration and a 16 dp title.
+  const stacked = light ? pearl.stacked : (width - 32 - 14) / 2 < 96 + 4 * 16 * fontScale || fontScale > 1.15;
+  const stackHero = pearl.stackHero || (!light && width < 350);
+  const stackActions = width < 350 || fontScale > 1.2;
   const layoutTier: 'tight' | 'compact' | 'roomy' =
     availableHeight < 630 ? 'tight' : availableHeight < 710 ? 'compact' : 'roomy';
   const compact = layoutTier !== 'roomy';
-  const sectionGap = layoutTier === 'tight' ? 12 : layoutTier === 'compact' ? 16 : 22;
+  const sectionGap = light ? pearl.sectionGap : layoutTier === 'tight' ? 12 : layoutTier === 'compact' ? 16 : 22;
   const heroPadV = layoutTier === 'tight' ? 16 : layoutTier === 'compact' ? 22 : 28;
-  const quickHeight = layoutTier === 'tight' ? 98 : layoutTier === 'compact' ? 106 : 114;
+  const quickHeight = light ? pearl.quickHeight : compact ? 110 : 114;
   const noticeHeight = layoutTier === 'tight' ? 60 : layoutTier === 'compact' ? 66 : 72;
-  const bottomPad = tabBarReserved + (layoutTier === 'tight' ? 12 : 16);
+  const bottomPad = tabBarReserved + (light || layoutTier !== 'tight' ? 16 : 12);
+  const sectionStyle = [styles.sectionBlock, light && { gap: pearl.headingGap }];
+  const rowStyle = [styles.pairRow, light && styles.pearlRow, stacked && styles.stacked];
+  const halfCardStyle = stacked ? styles.stackedText : styles.halfCardWrap;
+  const quickCardStyle = [
+    styles.quickCardCompact,
+    { minHeight: quickHeight },
+    light && styles.pearlQuickCard,
+    stacked && styles.growingQuickCard,
+  ];
+  const headingStyle = [styles.sectionTitle, light && styles.pearlHeading, { color: tokens.textPrimary }];
+  const ownerStyle = [styles.statusOwnerName, light && styles.pearlOwner, { color: tokens.textPrimary }];
+  const timeStyle = [styles.statusRemaining, light && styles.pearlTime, { color: tokens.textSecondary }];
+  const noteStyle = [styles.statusNote, light && styles.pearlNote, { color: tokens.textPrimary }];
 
   const { user, tier, requestAccess } = useAuth();
   const { couple } = useCouple();
-  const { binding, connectionStatus, deviceStatus } = useDevice();
+  const device = useDevice();
   const { myState, partnerState, partnerStateKnown, partnerDndEnabled, dndEnabled, refreshDollLight } = useDoll();
-  const deviceLinkLabel =
-    binding && deviceStatus === 'online' && connectionStatus === 'connected'
-      ? '已连接'
-      : connectionStatus === 'connecting' || connectionStatus === 'reconnecting'
-        ? '连接中'
-        : binding
-          ? '未连接'
-          : '未绑定';
+  const deviceLinkLabel = getHomeLampBadge(mode, device);
   const partnerLamp = resolvePartnerLamp(tier, partnerState, partnerStateKnown, partnerDndEnabled);
   const myLampLabel = `你 · ${DOLL_LIGHT_META[dndEnabled ? 'dnd' : myState].label}`;
   const { myCard, partnerCard, removeMyCard, refreshStatusCards } = useStatusCards();
@@ -389,64 +436,67 @@ export default function HomeScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
+          light && styles.pearlScroll,
           {
             gap: sectionGap,
-            paddingTop: layoutTier === 'tight' ? 8 : layoutTier === 'compact' ? 12 : 18,
+            paddingTop: light ? pearl.top : layoutTier === 'tight' ? 8 : layoutTier === 'compact' ? 12 : 18,
             paddingBottom: bottomPad,
           },
         ]}
         showsVerticalScrollIndicator={false}
       >
         {/* 1. Top Brand Header */}
-        <View style={styles.headerRow}>
+        <View style={[styles.headerRow, light && styles.pearlHeader, pearl.stackHero && styles.stacked]}>
           <View style={styles.brandLeft}>
             <View>
-              <Text style={[styles.brandTitle, { color: tokens.textPrimary }]}>TimeMate</Text>
-              <Text style={[styles.brandSub, { color: tokens.textSecondary }]}>
+              <Text style={[styles.brandTitle, light && styles.pearlBrandTitle, { color: tokens.textPrimary }]}>TimeMate</Text>
+              <Text style={[styles.brandSub, light && styles.pearlBrandSub, { color: tokens.textSecondary }]}>
                 在意彼此，也照顾自己
               </Text>
             </View>
           </View>
 
           <View style={styles.headerRight}>
-            <View style={styles.dollStack}>
+            <View style={[styles.dollStack, light && styles.pearlDollStack]}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="查看 TA 的灯语状态"
+                accessibilityValue={{ text: partnerLamp.label }}
+                hitSlop={light ? 8 : undefined}
                 onPress={() => router.push('/doll/light' as never)}
                 style={({ pressed }) => [
                   styles.statusPill,
                   pressed && styles.pillPressed,
                   {
-                    backgroundColor: mode === 'light' ? '#FFFBF5' : tokens.surfaceL1Bg,
-                    borderColor:
-                      mode === 'light' ? 'rgba(184,116,42,0.22)' : tokens.l1Border,
+                    backgroundColor: tokens.surfaceL1Bg, borderColor: tokens.l1Border,
                   },
+                  light && styles.pearlPill,
                 ]}
               >
                 <PillConvexGlass mode={mode} />
                 <DollGlowDot state={partnerLamp.dotState} size={8} />
-                <Text numberOfLines={1} style={[styles.pillText, { color: tokens.textSecondary }]}>
+                <Text numberOfLines={1} style={[styles.pillText, light && styles.pearlPillText, { color: tokens.textSecondary }]}>
                   {partnerLamp.label}
                 </Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="查看我的灯语状态"
+                accessibilityValue={{ text: myLampLabel }}
+                hitSlop={light ? 8 : undefined}
                 onPress={() => router.push('/doll/light' as never)}
                 style={({ pressed }) => [
                   styles.statusPill,
                   pressed && styles.pillPressed,
                   {
-                    backgroundColor: mode === 'light' ? '#FFFBF5' : tokens.surfaceL1Bg,
-                    borderColor:
-                      mode === 'light' ? 'rgba(184,116,42,0.22)' : tokens.l1Border,
+                    backgroundColor: tokens.surfaceL1Bg, borderColor: tokens.l1Border,
                   },
+                  light && styles.pearlPill,
                 ]}
               >
                 <PillConvexGlass mode={mode} />
                 <DollGlowDot state={myState} dndEnabled={dndEnabled} size={8} />
-                <Text numberOfLines={1} style={[styles.pillText, { color: tokens.textPrimary }]}>{myLampLabel}</Text>
+                <Text numberOfLines={1} style={[styles.pillText, light && styles.pearlPillText, { color: tokens.textPrimary }]}>{myLampLabel}</Text>
               </Pressable>
             </View>
 
@@ -454,8 +504,21 @@ export default function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="打开麦麦私密对话"
               onPress={handleMaMaiShortcut}
-              style={[styles.mamaiBtn, { borderColor: tokens.l1Border, backgroundColor: tokens.mamaiBtnBg }]}
+              style={({ pressed }) => [
+                styles.mamaiBtn,
+                { borderColor: tokens.l1Border, backgroundColor: tokens.mamaiBtnBg },
+                light && styles.pearlMaMai,
+                light && pressed && styles.pillPressed,
+              ]}
             >
+              {light && (
+                <LinearGradient
+                  colors={['rgba(255,252,241,0.62)', 'rgba(255,221,182,0.34)']}
+                  style={[StyleSheet.absoluteFill, styles.pearlMaMaiFill]}
+                  pointerEvents="none"
+                />
+              )}
+              {light && <PearlReflections radius={14} kind="control" />}
               <Image source={MAMAI_AVATAR} style={styles.mamaiAvatar} resizeMode="contain" />
             </Pressable>
           </View>
@@ -466,51 +529,73 @@ export default function HomeScreen() {
           level="L3"
           fillGradient={mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.hero : undefined}
           glassHighlight={mode === 'light'}
-          contentStyle={[styles.heroCard, { paddingVertical: heroPadV }]}
+          contentStyle={[
+            styles.heroCard,
+            light
+              ? { minHeight: pearl.heroHeight, paddingVertical: 20, paddingHorizontal: pearl.heroPadding, gap: pearl.heroGap }
+              : { paddingVertical: heroPadV },
+            stackHero && styles.stacked,
+          ]}
         >
-          <View style={styles.heroLeft}>
+          <View style={[stackHero ? styles.stackedText : styles.heroLeft, light && styles.pearlHeroLeft]}>
             <View style={styles.heroTextWrap}>
-              <Text style={[styles.heroTitle, { color: tokens.textPrimary }]}>
+              <Text style={[styles.heroTitle, light && styles.pearlHeroTitle, { color: tokens.textPrimary }]}>
                 今天过得怎么样？
               </Text>
               <Text
-                numberOfLines={1}
-                style={[styles.heroSub, { color: tokens.textSecondary }]}
+                style={[styles.heroSub, light && styles.pearlCaption, { color: tokens.textSecondary }]}
               >
                 选一张照片和心情，分享你的状态
               </Text>
             </View>
             <PrimaryButton
-              height={48}
+              height={light ? 40 : 48}
+              compact={light}
               label="写下此刻心情"
               accessibilityLabel="写下此刻心情"
               trailingIcon={ChevronRight}
               onPress={() => router.push('/emotion/card' as never)}
-              style={styles.heroCtaWrap}
+              style={light ? styles.pearlHeroCta : styles.heroCtaWrap}
             />
           </View>
-          <View style={styles.heroArtWrap}>
+          <View style={[styles.heroArtWrap, light && styles.pearlHeroArtWrap]}>
             <Image
               source={AMBIENT_GLOW}
               tintColor={
                 mode === 'dark' ? tokens.glowWarmColor : PEARL_GLOW_TOKENS.mood.miss.bg
               }
-              style={[styles.heroHalo, { opacity: mode === 'dark' ? 0.62 : 0.66 }]}
+              style={[styles.heroHalo, { opacity: light ? 0.35 : 0.62 }]}
               resizeMode="contain"
               pointerEvents="none"
             />
+            {light && (
+              <View pointerEvents="none" style={styles.heroReflections}>
+                <Image
+                  source={AMBIENT_GLOW}
+                  tintColor="#FFF4B4"
+                  resizeMode="stretch"
+                  accessible={false}
+                  style={styles.heroLightPool}
+                />
+                <View style={styles.heroBlueShadow} />
+                <View style={styles.heroCoralShadow} />
+              </View>
+            )}
             <Image
               source={mode === 'dark' ? HERO_DARK : HERO_LIGHT}
-              style={[styles.heroArt, compact && styles.heroArtCompact]}
+              style={light
+                ? [styles.pearlHeroArt, { width: pearl.heroArtWidth, height: pearl.heroArtWidth * 465 / 640 }]
+                : [styles.heroArt, compact && styles.heroArtCompact]}
               resizeMode="contain"
+              accessible={false}
             />
           </View>
         </GlassSurface>
 
         {/* 3. Your Status Section (48h TTL) */}
-        <View style={styles.sectionBlock}>
+        <View style={sectionStyle}>
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>你们的状态</Text>
+            <Text style={headingStyle}>你们的状态</Text>
           </View>
 
           {layout === 'empty' ? (
@@ -520,12 +605,12 @@ export default function HomeScreen() {
               onPress={() => router.push('/emotion/card' as never)}
             >
               <GlassSurface
-                level="L1"
+                level={light ? 'L2' : 'L1'}
                 fillGradient={mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.notice : undefined}
                 glassHighlight={mode === 'light'}
-                contentStyle={styles.emptyStatusCard}
+                contentStyle={[styles.emptyStatusCard, light && styles.growingStatus]}
               >
-                <AppIcon name="cloudUpload" mode={mode} size={30} />
+                <View><AppIcon name="cloudUpload" mode={mode} size={30} /></View>
                 <View style={styles.emptyTextWrap}>
                   <Text style={[styles.emptyTitle, { color: tokens.textPrimary }]}>
                     还没有此刻的状态卡片
@@ -561,8 +646,18 @@ export default function HomeScreen() {
                         : undefined
                     }
                     glassHighlight={mode === 'light'}
-                    contentStyle={styles.singleStatusCard}
+                    style={light && (activeCard.emotion === 'heartbroken' || activeCard.emotion === 'sad') && styles.mistShadow}
+                    contentStyle={[styles.singleStatusCard, light && styles.pearlSingle, stacked && styles.growingStatus]}
                   >
+                    {light && (
+                      <LinearGradient
+                        colors={['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.36)', 'rgba(255,255,255,0)']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 0.92, y: 1 }}
+                        style={StyleSheet.absoluteFill}
+                        pointerEvents="none"
+                      />
+                    )}
                     <View style={styles.singleStatusBody}>
                       <View style={styles.statusOwnerRow}>
                         <View style={styles.statusAvatarSingle}>
@@ -576,13 +671,13 @@ export default function HomeScreen() {
                         <View style={styles.statusOwnerText}>
                           <Text
                             numberOfLines={1}
-                            style={[styles.statusOwnerName, { color: tokens.textPrimary }]}
+                            style={ownerStyle}
                           >
                             {ownerName}
                           </Text>
                           <Text
-                            numberOfLines={1}
-                            style={[styles.statusRemaining, { color: tokens.textSecondary }]}
+                            numberOfLines={stacked ? undefined : 1}
+                            style={timeStyle}
                           >
                             {getRemainingHoursLabel(activeCard)}
                           </Text>
@@ -591,7 +686,7 @@ export default function HomeScreen() {
                       <StatusMoodPill emotion={activeCard.emotion} mode={mode} />
                       <Text
                         numberOfLines={2}
-                        style={[styles.statusNote, { color: tokens.textPrimary }]}
+                        style={noteStyle}
                       >
                         {activeCard.note}
                       </Text>
@@ -599,16 +694,16 @@ export default function HomeScreen() {
                     <View style={styles.statusHeartWrap} pointerEvents="none">
                       <Heart
                         size={22}
-                        color={mode === 'dark' ? '#E4AD67' : '#DFAA65'}
-                        strokeWidth={1.8}
-                        style={styles.statusHeartIcon}
+                        color={light ? '#E48A11' : '#E4AD67'}
+                        strokeWidth={light ? 2.35 : 1.8}
+                        style={light ? undefined : styles.statusHeartIcon}
                       />
                     </View>
                     {activeCard.photoUrl ? (
                       <Image
                         accessibilityLabel={`${ownerName}的状态照片`}
                         source={{ uri: activeCard.photoUrl }}
-                        style={styles.singleThumb}
+                        style={[styles.singleThumb, light && styles.pearlThumbnail]}
                         resizeMode="cover"
                       />
                     ) : (
@@ -623,7 +718,7 @@ export default function HomeScreen() {
               );
             })()
           ) : (
-            <View style={styles.pairRow}>
+            <View style={rowStyle}>
               {[
                 {
                   card: myCard,
@@ -646,7 +741,7 @@ export default function HomeScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={`查看${item.name}的状态卡：${EMOTION_LABELS[currentCard.emotion]}`}
                     onPress={() => setSelectedCard({ card: currentCard, isOwn: item.isOwn })}
-                    style={styles.halfCardWrap}
+                    style={halfCardStyle}
                   >
                     <GlassSurface
                       level="L2"
@@ -656,10 +751,10 @@ export default function HomeScreen() {
                           : undefined
                       }
                       glassHighlight={mode === 'light'}
-                      contentStyle={styles.pairStatusCard}
+                      contentStyle={[styles.pairStatusCard, light && styles.pearlPair, stacked && styles.growingStatus]}
                     >
                       <View style={styles.pairTopRow}>
-                        <View style={styles.pairLead}>
+                        <View style={[styles.pairLead, light && styles.pearlPairLead]}>
                           <View style={styles.statusOwnerRow}>
                             <StatusAvatar
                               avatarUrl={item.avatarUrl}
@@ -670,18 +765,14 @@ export default function HomeScreen() {
                             <View style={styles.statusOwnerText}>
                               <Text
                                 numberOfLines={1}
-                                style={[styles.statusOwnerName, { color: tokens.textPrimary }]}
+                                style={ownerStyle}
                               >
                                 {item.name}
                               </Text>
-                              <Text
-                                numberOfLines={1}
-                                style={[styles.statusRemaining, { color: tokens.textSecondary }]}
-                              >
-                                {getRemainingHoursLabel(currentCard)}
-                              </Text>
+                              {!light && <Text numberOfLines={1} style={timeStyle}>{getRemainingHoursLabel(currentCard)}</Text>}
                             </View>
                           </View>
+                          {light && <Text style={timeStyle}>{getRemainingHoursLabel(currentCard)}</Text>}
                           <StatusMoodPill
                             emotion={currentCard.emotion}
                             mode={mode}
@@ -692,7 +783,7 @@ export default function HomeScreen() {
                           <Image
                             accessibilityLabel={`${item.name}的状态照片`}
                             source={{ uri: currentCard.photoUrl }}
-                            style={styles.pairThumb}
+                            style={[styles.pairThumb, light && styles.pearlThumbnail]}
                             resizeMode="cover"
                           />
                         ) : (
@@ -705,7 +796,7 @@ export default function HomeScreen() {
                       </View>
                       <Text
                         numberOfLines={2}
-                        style={[styles.statusNote, { color: tokens.textPrimary }]}
+                        style={noteStyle}
                       >
                         {currentCard.note}
                       </Text>
@@ -727,57 +818,63 @@ export default function HomeScreen() {
             level="L2"
             fillGradient={mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.notice : undefined}
             glassHighlight={mode === 'light'}
-            contentStyle={[styles.noticeCard, { height: noticeHeight }]}
+            borderRadius={light ? 22 : undefined}
+            contentStyle={[
+              styles.noticeCard,
+              light ? [styles.pearlNotice, { minHeight: pearl.noticeHeight }] : { height: noticeHeight },
+            ]}
           >
             <Image source={MAMAI_AVATAR} style={styles.noticeAvatar} resizeMode="contain" />
             <View style={styles.noticeBody}>
               <View style={styles.noticeTopRow}>
-                <Text style={[styles.noticeLabel, { color: tokens.textAccent }]}>
+                <Text style={[styles.noticeLabel, { color: light ? '#B35C07' : tokens.textAccent }]}>
                   {homeNotice.badge}
                 </Text>
               </View>
               <Text
                 numberOfLines={2}
-                style={[styles.noticeText, { color: tokens.textPrimary }]}
+                style={[styles.noticeText, light && styles.pearlNoticeText, { color: tokens.textPrimary }]}
               >
                 {homeNotice.body}
               </Text>
             </View>
-            <ChevronRight size={16} color={tokens.textSecondary} strokeWidth={2} />
+            <View><ChevronRight size={16} color={tokens.textSecondary} strokeWidth={light ? 2.4 : 2} /></View>
           </GlassSurface>
         </Pressable>
 
         {/* 4. Do It Now Row (Compact horizontal 2 half-width cards: Doll Light + Capsule) */}
-        <View style={styles.sectionBlock}>
-          <View style={styles.sectionHeader}>
+        <View style={sectionStyle}>
+          <View style={[styles.sectionHeader, stacked && styles.wrappingHeading]}>
             <View style={styles.sectionTitleRow}>
-              <View style={[styles.sectionAccentBar, { backgroundColor: tokens.textAccent }]} />
-              <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>现在就做</Text>
+              <View style={[styles.sectionAccentBar, { backgroundColor: light ? '#CA740D' : tokens.textAccent }]} />
+              <Text style={headingStyle}>现在就做</Text>
             </View>
             <View style={styles.sectionMetaRow}>
-              <Text style={[styles.sectionMeta, { color: tokens.textSecondary }]}>
+              <Text style={[styles.sectionMeta, light && styles.pearlCaption, { color: tokens.textSecondary }]}>
                 轻轻开始就好
               </Text>
-              <Heart size={13} color={tokens.textAccent} strokeWidth={2} />
+              <Heart size={13} color={light ? '#E48A11' : tokens.textAccent} strokeWidth={light ? 2.4 : 2} />
             </View>
           </View>
 
-          <View style={styles.pairRow}>
+          <View style={rowStyle}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="打开玩偶灯语"
+              accessibilityValue={{ text: deviceLinkLabel }}
               onPress={() => router.push('/doll/light' as never)}
-              style={styles.halfCardWrap}
+              style={halfCardStyle}
             >
               <GlassSurface
                 level="L2"
                 fillGradient={mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.doll : undefined}
                 glassHighlight={mode === 'light'}
-                contentStyle={[styles.quickCardCompact, { height: quickHeight }]}
+                borderRadius={light ? 22 : undefined}
+                contentStyle={quickCardStyle}
               >
                 <View style={styles.quickCardLeft}>
                   <View style={styles.quickTitleRow}>
-                    <Text style={[styles.quickTitle, { color: tokens.textPrimary }]}>
+                    <Text style={[styles.quickTitle, light && styles.pearlQuickTitle, { color: tokens.textPrimary }]}>
                       玩偶灯语
                     </Text>
                     <View
@@ -785,7 +882,7 @@ export default function HomeScreen() {
                         styles.linkBadgeInline,
                         {
                           backgroundColor:
-                            mode === 'dark' ? 'rgba(212,165,112,0.16)' : tokens.tabBarActiveBg,
+                            mode === 'dark' ? 'rgba(212,165,112,0.16)' : 'rgba(251,219,174,0.8)',
                           borderColor:
                             mode === 'dark' ? 'rgba(255,224,184,0.18)' : 'transparent',
                         },
@@ -794,6 +891,7 @@ export default function HomeScreen() {
                       <Text
                         style={[
                           styles.linkBadgeText,
+                          light && styles.pearlLinkText,
                           { color: mode === 'dark' ? '#E5C7A3' : tokens.textAccent },
                         ]}
                       >
@@ -810,6 +908,7 @@ export default function HomeScreen() {
                         backgroundColor:
                           mode === 'dark' ? 'rgba(255,240,220,0.07)' : tokens.surfaceL1Bg,
                       },
+                      light && styles.pearlArrow,
                     ]}
                   >
                     <ChevronRight
@@ -822,7 +921,7 @@ export default function HomeScreen() {
                 <View
                   style={[
                     styles.quickArtifactSlot,
-                    mode === 'light' && { width: HOME_ARTIFACT.lightBearIconSize },
+                    light && styles.pearlArtifactSlot,
                   ]}
                 >
                   <QuickArtifact
@@ -842,7 +941,7 @@ export default function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel="打开情感胶囊"
               onPress={() => router.push('/emotion/capsule' as never)}
-              style={styles.halfCardWrap}
+              style={halfCardStyle}
             >
               <GlassSurface
                 level="L2"
@@ -850,10 +949,11 @@ export default function HomeScreen() {
                   mode === 'light' ? PEARL_GLOW_TOKENS.homeGlass.capsule : undefined
                 }
                 glassHighlight={mode === 'light'}
-                contentStyle={[styles.quickCardCompact, { height: quickHeight }]}
+                borderRadius={light ? 22 : undefined}
+                contentStyle={quickCardStyle}
               >
                 <View style={styles.quickCardLeft}>
-                  <Text style={[styles.quickTitle, { color: tokens.textPrimary }]}>情感胶囊</Text>
+                  <Text style={[styles.quickTitle, light && styles.pearlQuickTitle, { color: tokens.textPrimary }]}>情感胶囊</Text>
                   <View
                     style={[
                       styles.quickArrowCircle,
@@ -863,6 +963,7 @@ export default function HomeScreen() {
                         backgroundColor:
                           mode === 'dark' ? 'rgba(255,240,220,0.07)' : tokens.surfaceL1Bg,
                       },
+                      light && styles.pearlArrow,
                     ]}
                   >
                     <ChevronRight
@@ -872,7 +973,7 @@ export default function HomeScreen() {
                     />
                   </View>
                 </View>
-                <View style={styles.quickArtifactSlot}>
+                <View style={[styles.quickArtifactSlot, light && styles.pearlArtifactSlot]}>
                   <QuickArtifact
                     source={mode === 'dark' ? ARTIFACT_CAPSULE_DARK : ARTIFACT_CAPSULE_LIGHT}
                     mode={mode}
@@ -896,14 +997,14 @@ export default function HomeScreen() {
         visible={selectedCard !== null && !confirmingRemove}
         onRequestClose={closeSelectedCard}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, light && detailTheme.scrim]}>
           <Pressable
             accessibilityLabel="关闭状态卡片背景"
             onPress={closeSelectedCard}
             style={StyleSheet.absoluteFill}
           />
           {selectedCard ? (
-            <View style={styles.modalWrap}>
+            <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalWrap}>
               <GlassSurface
                 level="L2"
                 opaque
@@ -913,7 +1014,7 @@ export default function HomeScreen() {
                 <IconButton
                   icon={X}
                   label="收起状态卡片"
-                  size={30}
+                  size={light ? 36 : 30}
                   onPress={closeSelectedCard}
                   style={styles.modalDismissIcon}
                 />
@@ -947,6 +1048,14 @@ export default function HomeScreen() {
                     maxHeight={340}
                     borderRadius={18}
                   />
+                ) : light ? (
+                  <View style={[styles.modalMood, { backgroundColor: getHomeMood(selectedCard.card.emotion).bg }]}>
+                    <StatusCardEmotionIcon
+                      emotion={selectedCard.card.emotion}
+                      size={82}
+                      accessibilityLabel={EMOTION_LABELS[selectedCard.card.emotion]}
+                    />
+                  </View>
                 ) : null}
 
                 <Text style={[styles.modalNote, { color: tokens.textPrimary }]}>
@@ -954,14 +1063,14 @@ export default function HomeScreen() {
                 </Text>
               </GlassSurface>
 
-            <View style={styles.modalActions}>
+              <View style={[styles.modalActions, stackActions && styles.stackedActions]}>
                 {selectedCard.isOwn ? (
                   <>
                     <DangerButton
                       accessibilityLabel="取消状态"
                       label="取消状态"
                       icon={CircleX}
-                      flex
+                      flex={!stackActions}
                       height={48}
                       opaqueFace
                       style={styles.modalActionBtn}
@@ -971,7 +1080,7 @@ export default function HomeScreen() {
                       accessibilityLabel="更换状态"
                       label="更换状态"
                       icon={PenLine}
-                      flex
+                      flex={!stackActions}
                       height={48}
                       opaqueFace
                       style={styles.modalActionBtn}
@@ -985,7 +1094,7 @@ export default function HomeScreen() {
                   <SecondaryButton
                     accessibilityLabel="关闭状态卡片"
                     label="关闭"
-                    flex
+                    flex={!stackActions}
                     height={48}
                     opaqueFace
                     style={styles.modalActionBtn}
@@ -993,7 +1102,7 @@ export default function HomeScreen() {
                   />
                 )}
               </View>
-            </View>
+            </ScrollView>
           ) : null}
         </View>
       </Modal>
@@ -1005,7 +1114,7 @@ export default function HomeScreen() {
         visible={confirmingRemove}
         onRequestClose={() => setConfirmingRemove(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={[styles.modalBackdrop, light && detailTheme.scrim]}>
           <GlassSurface
             level="L2"
             opaque
@@ -1013,7 +1122,7 @@ export default function HomeScreen() {
             style={styles.modalOuter}
             contentStyle={styles.modalCard}
           >
-            <Text style={[styles.modalTitle, { color: tokens.textPrimary }]}>
+            <Text style={[styles.modalTitle, { color: tokens.textPrimary }, light && detailTheme.sectionTitle]}>
               确认取消当前状态？
             </Text>
             <Text style={[styles.modalNote, { color: tokens.textSecondary }]}>
@@ -1029,11 +1138,11 @@ export default function HomeScreen() {
                 {removeError}
               </Text>
             ) : null}
-            <View style={styles.modalActions}>
+            <View style={[styles.modalActions, stackActions && styles.stackedActions]}>
               <SecondaryButton
                 accessibilityLabel="取消撤下"
                 label="取消"
-                flex
+                flex={!stackActions}
                 height={48}
                 style={styles.modalActionBtn}
                 onPress={() => setConfirmingRemove(false)}
@@ -1041,7 +1150,7 @@ export default function HomeScreen() {
               <DangerButton
                 accessibilityLabel="确认取消状态"
                 label="确认取消"
-                flex
+                flex={!stackActions}
                 height={48}
                 style={styles.modalActionBtn}
                 onPress={async () => {
@@ -1070,6 +1179,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 108,
   },
+  pearlScroll: { width: '100%', maxWidth: 600, alignSelf: 'center' },
+  pearlHeader: { paddingLeft: 2 },
+  pearlBrandTitle: { fontSize: 19, lineHeight: 23, letterSpacing: -0.55 },
+  pearlBrandSub: { fontSize: 10.5, lineHeight: 16, fontWeight: '600' },
+  pearlDollStack: { paddingVertical: 8, marginVertical: -8 },
+  pearlPill: {
+    height: 'auto',
+    minWidth: 98,
+    minHeight: 29,
+    paddingVertical: 3,
+    backgroundColor: 'rgba(255,248,239,0.78)',
+    borderColor: 'rgba(255,255,255,0.98)',
+    boxShadow: '0px 4px 7px rgba(196,121,50,0.16), inset 0px 0px 3px rgba(255,255,255,0.82)',
+  },
+  pearlPillText: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  pearlMaMai: {
+    overflow: 'visible', borderRadius: 14,
+    backgroundColor: 'rgba(255,235,201,0.68)', borderColor: '#FFFFFF',
+    boxShadow: '0px 4px 7px rgba(211,127,45,0.18), inset 0px 0px 4px rgba(255,255,255,0.7)',
+  },
+  pearlMaMaiFill: { borderRadius: 13 },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1097,7 +1227,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingLeft: 10,
     paddingRight: 12,
-    height: 30,
+    minHeight: 30,
     overflow: 'visible',
   },
   pillPressed: { opacity: 0.75, transform: [{ scale: 0.985 }] },
@@ -1141,21 +1271,45 @@ const styles = StyleSheet.create({
   heroTextWrap: { gap: 6 },
   heroTitle: { fontSize: 18, fontWeight: '700', lineHeight: 25 },
   heroSub: { fontSize: 12, fontWeight: '400', lineHeight: 18 },
-  heroCtaWrap: { alignSelf: 'flex-start', minWidth: 200 },
+  heroCtaWrap: { width: 200, maxWidth: '100%' },
   heroArtWrap: { alignItems: 'center', justifyContent: 'center' },
   heroHalo: { position: 'absolute', width: 210, height: 210 },
   heroArt: { width: 110, height: 82 },
+  pearlHeroLeft: { gap: 10, paddingTop: 5 },
+  pearlHeroTitle: { fontSize: 15, lineHeight: 22 },
+  pearlCaption: { fontWeight: '600', fontSize: 11.6 },
+  pearlHeroCta: { alignSelf: 'flex-start', minWidth: 126, paddingVertical: 2, marginLeft: -2 },
+  pearlHeroArtWrap: { paddingTop: 4 },
+  pearlHeroArt: {
+    filter: 'saturate(1.1) brightness(1.025)',
+  },
+  heroReflections: {
+    position: 'absolute', bottom: 4, width: '91%', height: 2,
+    flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center',
+  },
+  heroLightPool: { position: 'absolute', width: 290, height: 32 },
+  heroBlueShadow: {
+    width: '26%', height: 2, borderRadius: 30,
+    boxShadow: '0px 2px 6px 2px rgba(76,69,96,0.4), 0px 10px 12px 6px rgba(86,108,142,0.19)',
+  },
+  heroCoralShadow: {
+    width: '26%', height: 2, borderRadius: 30,
+    boxShadow: '0px 2px 6px 2px rgba(207,88,37,0.45), 0px 11px 12px 6px rgba(223,104,80,0.19)',
+  },
+  stacked: { flexDirection: 'column', gap: 12 },
+  // A zero flex basis collapses a stacked card's touch target on the Web.
+  stackedText: { alignSelf: 'stretch' },
   artifactWrap: { alignItems: 'center', justifyContent: 'center' },
   artifactHalo: { position: 'absolute' },
-  artifactBackdrop: {
-    position: 'absolute',
-    width: HOME_ARTIFACT.backdropSize,
-    height: HOME_ARTIFACT.backdropSize,
-    borderRadius: HOME_ARTIFACT.backdropSize / 2,
-    borderWidth: 1,
-  },
+  artifactShadow: { position: 'absolute', width: 136, height: 29, opacity: 0.33 },
+  pearlArtifact: { filter: 'saturate(1.12) contrast(1.04)' },
   heroArtCompact: { width: 110, height: 82 },
   sectionBlock: { gap: 14 },
+  pearlHeading: { fontSize: 16.5 },
+  pearlRow: { gap: 12 },
+  wrappingHeading: { flexWrap: 'wrap', rowGap: 4 },
+  growingStatus: { height: 'auto', minHeight: HOME_STATUS_CARD_HEIGHT },
+  growingQuickCard: { minHeight: 112 },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1187,6 +1341,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   singleStatusBody: { flex: 1, gap: 6 },
+  pearlSingle: { paddingVertical: 7 },
+  pearlOwner: { fontSize: 12.5, lineHeight: 17 },
+  pearlTime: { fontSize: 10.5, lineHeight: 15, fontWeight: '600' },
+  pearlNote: { fontSize: 11.5, lineHeight: 17, fontWeight: '600' },
+  pearlPair: { paddingHorizontal: 9, paddingVertical: 6, gap: 4 },
+  pearlPairLead: { gap: 2 },
   statusOwnerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   statusAvatarSingle: { width: 30, height: 30 },
   statusOwnerText: { flex: 1, gap: 1 },
@@ -1201,6 +1361,11 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   statusMoodText: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  pearlMoodPill: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.88)',
+    boxShadow: '0px 2px 5px rgba(77,111,145,0.10), inset 0px 1px 3px rgba(255,255,255,0.42)',
+  },
   statusHeartWrap: {
     width: 24,
     alignItems: 'center',
@@ -1216,6 +1381,15 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  pearlThumbnail: {
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.91)',
+    boxShadow: '0px 2px 4px rgba(91,124,156,0.08), inset 0px 1px 4px rgba(255,255,255,0.32)',
+  },
+  thumbnailFill: { borderRadius: 13 },
+  thumbnailFace: { zIndex: 1 },
+  mistShadow: {
+    boxShadow: '0 8px 16px rgba(83,126,168,0.18), 0 3px 5px rgba(87,138,185,0.11)',
   },
   statusRemaining: { fontSize: 12, lineHeight: 18 },
   statusNote: { fontSize: 13, lineHeight: 20 },
@@ -1252,6 +1426,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   noticeAvatar: { width: 36, height: 36 },
+  pearlNotice: { paddingVertical: 6, gap: 10 },
+  pearlNoticeText: { fontWeight: '700' },
   noticeBody: { flex: 1, gap: 3 },
   noticeTopRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   noticeLabel: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
@@ -1260,7 +1436,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     justifyContent: 'space-between',
-    height: 114,
     paddingVertical: 12,
     paddingLeft: 14,
     paddingRight: 8,
@@ -1295,17 +1470,27 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     width: HOME_ARTIFACT.iconSize,
   },
-  artifactIcon: { width: HOME_ARTIFACT.iconSize, height: HOME_ARTIFACT.iconSize },
+  pearlQuickCard: { paddingRight: 15 },
+  pearlQuickTitle: { fontSize: 14.5, lineHeight: 20 },
+  pearlLinkText: { fontSize: 10.5, fontWeight: '700', lineHeight: 14 },
+  pearlArrow: {
+    width: 28, height: 28, borderColor: '#FFFFFF',
+    backgroundColor: 'rgba(255,252,246,0.43)',
+    boxShadow: '0px 3px 4px rgba(177,114,53,0.13), inset 0px 0px 3px rgba(226,193,166,0.26)',
+  },
+  pearlArtifactSlot: { width: 64, alignItems: 'center' },
   quickTitle: { fontSize: 16, lineHeight: 24, fontWeight: '700' },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(10,6,3,0.65)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: 8,
   },
   modalOuter: { width: '100%', maxWidth: 340 },
-  modalWrap: { width: '100%', maxWidth: 360, gap: 16 },
+  modalScroll: { width: '100%', maxWidth: 392, maxHeight: '92%', flexGrow: 0 },
+  modalWrap: { paddingHorizontal: 16, paddingVertical: 18, gap: 16 },
+  modalMood: { minHeight: 140, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   modalCard: { padding: 20, gap: 14 },
   modalHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingRight: 34 },
   modalDismissIcon: {
@@ -1319,6 +1504,7 @@ const styles = StyleSheet.create({
   modalTitle: { fontSize: 16, fontWeight: '700' },
   modalNote: { fontSize: 15, lineHeight: 22 },
   modalActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stackedActions: { flexDirection: 'column', alignItems: 'stretch' },
   // AUDIT-15: detail/confirm actions are 48dp solid shared buttons.
   modalActionBtn: { height: 48 },
 });

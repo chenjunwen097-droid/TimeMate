@@ -2,9 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
-  TextInput,
 } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -20,16 +18,19 @@ import {
   isValidVerificationCode,
   sanitizeNextPath,
 } from '../../src/auth/authValidation';
-import { GhostButton, GlassSurface, PrimaryButton, Screen } from '../../src/components';
+import { GhostButton, PrimaryButton } from '../../src/components';
 import {
   PRIVACY_TERMS_TITLE,
   PrivacyConsentRow,
 } from '../../src/components/PrivacyConsentModal';
 import { useAuth } from '../../src/providers';
-import { useThemeTokens } from '../../src/theme';
+import { AuthForm } from '../../src/components/identity/IdentityLayout';
+import { IdentityField } from '../../src/components/identity/IdentityField';
+import { useThemeMode, useThemeTokens } from '../../src/theme';
 
 export default function RegisterScreen() {
   const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
   const router = useRouter();
   const { signIn } = useAuth();
   const { next } = useLocalSearchParams<{ next?: string | string[] }>();
@@ -137,134 +138,103 @@ export default function RegisterScreen() {
   };
 
   return (
-    <Screen safeAreaBottom>
-      <KeyboardAwareScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={[styles.heading, { color: tokens.textPrimary }]}>创建你的账号</Text>
-        <Text style={[styles.subheading, { color: tokens.textSecondary }]}>
-          准备好后，再通过 6 位邀请码和 TA 连结
-        </Text>
-
-        <GlassSurface level="L2" contentStyle={styles.card}>
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>昵称</Text>
-          <TextInput
-            value={nickname}
-            onChangeText={setNickname}
-            editable={!codeSent}
-            placeholder="怎么称呼你"
-            placeholderTextColor={tokens.textSecondary}
-            style={[styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }]}
-          />
-
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>邮箱</Text>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            editable={!codeSent}
-            placeholder="you@example.com"
-            placeholderTextColor={tokens.textSecondary}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            style={[styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }]}
-          />
-
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>密码</Text>
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            editable={!codeSent}
-            placeholder="至少 8 位密码"
-            placeholderTextColor={tokens.textSecondary}
-            secureTextEntry
-            style={[styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }]}
-          />
-
-          {codeSent ? (
-            <>
-              <Text style={[styles.label, { color: tokens.textSecondary }]}>
-                邮箱验证码（15 分钟内有效）
-              </Text>
-              <TextInput
-                value={code}
-                onChangeText={setCode}
-                placeholder="6 位数字验证码"
-                placeholderTextColor={tokens.textSecondary}
-                keyboardType="number-pad"
-                maxLength={6}
-                style={[styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }]}
-              />
-            </>
-          ) : null}
-
-          {notice ? (
-            <Text style={[styles.notice, { color: tokens.textSecondary }]}>{notice}</Text>
-          ) : null}
-          {codeSent ? (
-            <>
-              <GhostButton
-                align="flex-start"
-                label={cooldownSec > 0 ? `重新发送验证码（${cooldownSec}s）` : '重新发送验证码'}
-                onPress={() => void handleResend()}
-                disabled={cooldownSec > 0 || submitting}
-              />
-              <GhostButton
-                align="flex-start"
-                label="邮箱填错了？换邮箱重新填写"
-                color={tokens.textSecondary}
-                onPress={handleRestart}
-              />
-              <GhostButton
-                align="flex-start"
-                label="已注册但忘了密码？去找回密码"
-                color={tokens.textSecondary}
-                onPress={() => router.replace('/(auth)/forgot-password' as never)}
-              />
-            </>
-          ) : null}
-          <PrivacyConsentRow
-            accepted={acceptedTerms}
-            onToggle={(next) => {
-              setAcceptedTerms(next);
-              if (next && error?.includes(PRIVACY_TERMS_TITLE)) setError(null);
-            }}
-            disabled={submitting}
-          />
-
-          {error ? <Text style={[styles.error, { color: tokens.danger }]}>{error}</Text> : null}
-
-          <PrimaryButton
-            label={submitting ? '处理中...' : codeSent ? '验证并登录' : '发送验证码'}
-            onPress={handleRegister}
-            disabled={submitting}
-          />
-        </GlassSurface>
-
+    <AuthForm
+      title="创建你的账号"
+      subtitle={light ? '准备好后，用 6 位邀请码和 TA 配对' : '准备好后，再通过 6 位邀请码和 TA 连结'}
+      art="couple"
+      footer={
         <GhostButton label="已有账号？返回登录" onPress={() => router.back()} />
-      </KeyboardAwareScrollView>
-    </Screen>
+      }
+    >
+      <Text style={[styles.label, { color: tokens.textSecondary }]}>昵称</Text>
+      <IdentityField
+        value={nickname}
+        onChangeText={setNickname}
+        editable={!codeSent}
+        placeholder="怎么称呼你"
+      />
+
+      <Text style={[styles.label, { color: tokens.textSecondary }]}>邮箱</Text>
+      <IdentityField
+        value={email}
+        onChangeText={setEmail}
+        editable={!codeSent}
+        placeholder="you@example.com"
+        autoCapitalize="none"
+        keyboardType="email-address"
+      />
+
+      <Text style={[styles.label, { color: tokens.textSecondary }]}>密码</Text>
+      <IdentityField
+        value={password}
+        onChangeText={setPassword}
+        editable={!codeSent}
+        placeholder="至少 8 位密码"
+        secureTextEntry
+      />
+
+      {codeSent ? (
+        <>
+          <Text style={[styles.label, { color: tokens.textSecondary }]}>
+            邮箱验证码（15 分钟内有效）
+          </Text>
+          <IdentityField
+            value={code}
+            onChangeText={setCode}
+            placeholder="6 位数字验证码"
+            keyboardType="number-pad"
+            maxLength={6}
+          />
+        </>
+      ) : null}
+
+      {notice ? (
+        <Text style={[styles.notice, { color: tokens.textSecondary }]}>{notice}</Text>
+      ) : null}
+      {codeSent ? (
+        <>
+          <GhostButton
+            align="flex-start"
+            label={cooldownSec > 0 ? `重新发送验证码（${cooldownSec}s）` : '重新发送验证码'}
+            onPress={() => void handleResend()}
+            disabled={cooldownSec > 0 || submitting}
+          />
+          <GhostButton
+            align="flex-start"
+            label="邮箱填错了？换邮箱重新填写"
+            color={tokens.textSecondary}
+            onPress={handleRestart}
+          />
+          <GhostButton
+            align="flex-start"
+            label="已注册但忘了密码？去找回密码"
+            color={tokens.textSecondary}
+            onPress={() => router.replace('/(auth)/forgot-password' as never)}
+          />
+        </>
+      ) : null}
+      <PrivacyConsentRow
+        accepted={acceptedTerms}
+        onToggle={(next) => {
+          setAcceptedTerms(next);
+          if (next && error?.includes(PRIVACY_TERMS_TITLE)) setError(null);
+        }}
+        disabled={submitting}
+      />
+
+      {error ? <Text style={[styles.error, { color: tokens.danger }]}>{error}</Text> : null}
+
+      <PrimaryButton
+        label={submitting ? '处理中...' : codeSent ? '验证并登录' : '发送验证码'}
+        onPress={handleRegister}
+        disabled={submitting}
+      />
+    </AuthForm>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 32,
-  },
-  heading: { fontSize: 28, fontWeight: '700', marginBottom: 6 },
-  subheading: { fontSize: 14, marginBottom: 24 },
-  card: { padding: 20, gap: 12 },
   label: { fontSize: 13, fontWeight: '500' },
-  input: {
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
   error: { fontSize: 13 },
   notice: { fontSize: 13, lineHeight: 19 },
 });

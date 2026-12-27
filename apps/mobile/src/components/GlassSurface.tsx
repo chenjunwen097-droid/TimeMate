@@ -3,9 +3,13 @@ import { Image, Platform, StyleSheet, View, type StyleProp, type ViewStyle } fro
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useThemeMode, type ThemeMode } from '../theme';
-import { PEARL_GLOW_TOKENS } from '../theme/tokens';
 import { getSurfaceStyleContract, type SurfaceLevel } from './surfaceStyles';
 import { SurfaceBlurContext } from './SurfaceBlurContext';
+import { PearlReflections } from './PearlReflections';
+
+// Android 10+ supports inset shadows. Keep the same thin rim and the
+// existing platform shadow on older devices.
+const supportsInset = Platform.OS !== 'android' || Number(Platform.Version) >= 29;
 
 export interface GlassSurfaceProps {
   level?: SurfaceLevel;
@@ -36,7 +40,8 @@ export function GlassSurface({
   children,
 }: GlassSurfaceProps) {
   const mode = useThemeMode(modeOverride);
-  const showHighlight = glassHighlight ?? mode === 'light';
+  const pearl = mode === 'light' && !opaque;
+  const showHighlight = pearl && (glassHighlight ?? true);
   const blurTarget = useContext(SurfaceBlurContext);
   const androidFallback =
     mode === 'light' &&
@@ -49,6 +54,10 @@ export function GlassSurface({
     blurFallback: androidFallback,
     backgroundGradientOverride: fillGradient,
   });
+  // Backdrop filters inside a scrolling sheet can paint past a clipped parent on Web.
+  const backdrop = pearl
+    ? [StyleSheet.absoluteFill, { borderRadius: contract.contentStyle.borderRadius }]
+    : StyleSheet.absoluteFill;
 
   const innerBody = (
     <View style={[contract.contentStyle, contentStyle]}>
@@ -59,15 +68,15 @@ export function GlassSurface({
           blurTarget={Platform.OS === 'android' ? blurTarget ?? undefined : undefined}
           blurMethod={Platform.OS === 'android' ? 'dimezisBlurViewSdk31Plus' : undefined}
           pointerEvents="none"
-          style={StyleSheet.absoluteFill}
+          style={backdrop}
         />
       ) : null}
       {contract.backgroundGradient ? (
         <LinearGradient
           colors={contract.backgroundGradient}
           start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
+          end={{ x: 1, y: pearl && fillGradient ? 0.36 : 1 }}
+          style={backdrop}
           pointerEvents="none"
         />
       ) : null}
@@ -85,7 +94,7 @@ export function GlassSurface({
           resizeMode="contain"
         />
       ) : null}
-      {contract.borderGradient ? (
+      {contract.borderGradient && !pearl ? (
         <>
           <LinearGradient
             colors={contract.innerShade}
@@ -100,47 +109,42 @@ export function GlassSurface({
           />
         </>
       ) : null}
-      {showHighlight && mode === 'light' && !opaque ? (
-        <>
-          <LinearGradient
-            colors={PEARL_GLOW_TOKENS.glassRefraction.top}
-            locations={[0, 0.48, 1]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-            style={styles.refractionTop}
-            pointerEvents="none"
-          />
-          <LinearGradient
-            colors={PEARL_GLOW_TOKENS.glassRefraction.left}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.refractionLeft}
-            pointerEvents="none"
-          />
-          <LinearGradient
-            colors={PEARL_GLOW_TOKENS.glassRefraction.bottom}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-            style={styles.refractionBottom}
-            pointerEvents="none"
-          />
-        </>
-      ) : null}
-      {mode === 'light' && !opaque ? (
+      {showHighlight ? (
         <View
           pointerEvents="none"
           style={[
             styles.innerRim,
-            { borderRadius: Math.max(0, contract.borderRadius - 2) },
+            level !== 'L1' && styles.glassLine,
+            level !== 'L1' && supportsInset && styles.refraction,
+            { borderRadius: Math.max(0, contract.borderRadius - 3) },
           ]}
         />
       ) : null}
+      {showHighlight && level !== 'L1' && <PearlReflections radius={contract.borderRadius} />}
       {children}
     </View>
   );
 
   if (!contract.borderGradient) {
     return <View style={[contract.outerStyle, style]}>{innerBody}</View>;
+  }
+
+  // Paint only the edge, leaving the center clear for blur and the card's
+  // own tint. A full warm-grey gradient underneath muddies blue moods.
+  if (pearl) {
+    return (
+      <View style={[contract.outerStyle, supportsInset && styles.pearlShadow, style]}>
+        <View
+          style={[
+            hasExplicitHeight && styles.flexFill,
+            styles.edge,
+            { borderRadius: contract.borderRadius, borderWidth: contract.borderWidth },
+          ]}
+        >
+          {innerBody}
+        </View>
+      </View>
+    );
   }
 
   return (
@@ -178,14 +182,31 @@ const styles = StyleSheet.create({
     height: 280,
     borderRadius: 140,
   },
+  pearlShadow: {
+    shadowOpacity: 0,
+    elevation: 0,
+    boxShadow: '0 8px 15px rgba(165,91,47,0.13), 0 4px 6px rgba(189,116,63,0.11)',
+  },
+  edge: {
+    borderColor: 'rgba(255,255,255,0.91)',
+    borderBottomColor: '#FFFFFF',
+  },
   innerRim: {
-    position: 'absolute',
-    top: 1,
-    left: 1,
-    right: 1,
-    bottom: 1,
+    ...StyleSheet.absoluteFill,
+    margin: 1.5,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.85)',
+    borderColor: 'rgba(255,255,255,0.62)',
+    borderTopColor: 'rgba(255,255,255,0.96)',
+    borderBottomColor: 'rgba(255,255,255,0.94)',
+  },
+  glassLine: {
+    margin: 2,
+    borderColor: 'rgba(255,255,255,0.35)',
+    borderTopColor: 'rgba(255,255,255,0.56)',
+    borderBottomColor: 'rgba(255,255,255,0.52)',
+  },
+  refraction: {
+    boxShadow: 'inset 1px 2px 5px rgba(255,255,255,0.64), inset -1px -2px 5px rgba(255,255,255,0.52)',
   },
   rimHighlight: {
     position: 'absolute',
@@ -194,26 +215,5 @@ const styles = StyleSheet.create({
     right: 18,
     height: StyleSheet.hairlineWidth,
     opacity: 0.35,
-  },
-  refractionTop: {
-    position: 'absolute',
-    top: 1,
-    left: 12,
-    right: 12,
-    height: 12,
-  },
-  refractionLeft: {
-    position: 'absolute',
-    top: 12,
-    bottom: 12,
-    left: 0,
-    width: 10,
-  },
-  refractionBottom: {
-    position: 'absolute',
-    bottom: 1,
-    left: 16,
-    right: 16,
-    height: 7,
   },
 });

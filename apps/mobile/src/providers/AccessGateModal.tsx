@@ -1,8 +1,9 @@
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
 
 import { useRouter } from 'expo-router';
-import { GlassSurface, PrimaryButton, SecondaryButton } from '../components';
-import { useThemeTokens } from '../theme';
+import { AccessCard } from '../components/AccessCard';
+import { useThemeMode } from '../theme';
+import { pearl } from '../theme/pearl';
 import { useAuth } from './AuthProvider';
 
 /**
@@ -11,7 +12,7 @@ import { useAuth } from './AuthProvider';
  */
 export function AccessGateModal() {
   const { gatePrompt, dismissGate } = useAuth();
-  const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
   const router = useRouter();
 
   if (!gatePrompt) {
@@ -29,15 +30,15 @@ export function AccessGateModal() {
 
   return (
     <Modal transparent animationType="fade" visible onRequestClose={dismissGate}>
-      <View style={styles.backdrop}>
-        <GlassSurface level="L2" opaque borderRadius={24} style={styles.cardOuter} contentStyle={styles.cardContent}>
-          <Text style={[styles.title, { color: tokens.textPrimary }]}>{gatePrompt.title}</Text>
-          <Text style={[styles.message, { color: tokens.textSecondary }]}>{gatePrompt.message}</Text>
-          <View style={styles.actions}>
-            <SecondaryButton flex label="先看看" onPress={dismissGate} />
-            <PrimaryButton flex label={primaryLabel} onPress={handleConfirm} />
-          </View>
-        </GlassSurface>
+      <View style={[styles.backdrop, light && pearl.scrim, light && styles.lightInset]}>
+        <AccessCard
+          title={gatePrompt.title}
+          message={gatePrompt.message}
+          primaryLabel={primaryLabel}
+          dismissLabel="先看看"
+          onDismiss={dismissGate}
+          onConfirm={handleConfirm}
+        />
       </View>
     </Modal>
   );
@@ -51,25 +52,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
-  cardOuter: {
-    width: '100%',
-    maxWidth: 340,
-  },
-  cardContent: {
-    padding: 22,
-    gap: 12,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  message: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
-  },
+  lightInset: { paddingHorizontal: 8 },
 });

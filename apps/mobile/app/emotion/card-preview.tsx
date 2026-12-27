@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { useRouter } from 'expo-router';
 import {
@@ -22,10 +22,13 @@ import {
 import { useAuth, useStatusCards, type StatusCardDraft } from '../../src/providers';
 import { EMOTION_LABELS, EMOTION_TINTS } from '../../src/state/statusCard';
 import { useThemeMode, useThemeTokens } from '../../src/theme';
+import { getHomeMood } from '../../src/theme/homeArtifact';
+import { pearl } from '../../src/theme/pearl';
 
 export default function StatusCardPreviewScreen() {
   const mode = useThemeMode();
   const isDark = mode === 'dark';
+  const { width, fontScale } = useWindowDimensions();
   const tokens = useThemeTokens();
   const router = useRouter();
   const { user, tier } = useAuth();
@@ -66,15 +69,11 @@ export default function StatusCardPreviewScreen() {
   const authorLabel = isGuest ? '我' : getProfileDisplayName(user);
   const authorGlyph = isGuest ? '☺' : getProfileAvatarLetter(user);
 
-  const cardSurfaceBg = isDark ? '#2B2017' : '#FCF9F2';
-  const cardBorder = isDark ? 'rgba(243,211,156,0.18)' : 'rgba(138,94,52,0.10)';
-  const photoSlotBg = isDark ? '#382A1E' : '#F4ECE3';
-  const tapeBg = isDark ? 'rgba(244,196,130,0.34)' : 'rgba(229,184,136,0.68)';
-  const backBtnBg = isDark ? 'rgba(46,34,24,0.88)' : 'rgba(255,252,246,0.92)';
-  const borderSubtle = isDark ? 'rgba(243,211,156,0.16)' : 'rgba(138,94,52,0.12)';
-  const pillTagBg = isDark ? 'rgba(255,244,224,0.10)' : '#F2ECE4';
-  const primaryInk = isDark ? '#FFF9EE' : '#2E1E12';
-  const mutedInk = isDark ? 'rgba(228,212,199,0.72)' : '#6E5B4C';
+  const mood = getHomeMood(activeDraft.emotion);
+  const tapeBg = isDark ? 'rgba(244,196,130,0.34)' : 'rgba(249,204,138,0.65)';
+  const pillTagBg = isDark ? 'rgba(255,244,224,0.10)' : mood.bg;
+  const primaryInk = isDark ? '#FFF9EE' : tokens.textPrimary;
+  const mutedInk = isDark ? 'rgba(228,212,199,0.72)' : tokens.textSecondary;
 
   // AUDIT-15 (#75): old runPublishCeremony — flash + tape spring, then the
   // card lifts and fades. Parameters match the old version (767a360).
@@ -152,6 +151,8 @@ export default function StatusCardPreviewScreen() {
   const isLivePaired = Boolean(
     tier === 'paired' && process.env.EXPO_PUBLIC_API_BASE_URL?.trim(),
   );
+  // The local-only action has a longer label than the paired publish action.
+  const stackActions = !isDark && (fontScale > 1.25 || width < (isLivePaired ? 335 : 380));
   const publishLabel = isArchiving
     ? isLivePaired
       ? '正在保存...'
@@ -162,7 +163,7 @@ export default function StatusCardPreviewScreen() {
 
   return (
     <Screen safeAreaBottom>
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={[styles.container, !isDark && styles.lightScroll]}>
         {/* Header Bar */}
         <View style={styles.header}>
           <IconButton
@@ -170,7 +171,7 @@ export default function StatusCardPreviewScreen() {
             label="返回"
             onPress={() => router.back()}
             disabled={isArchiving}
-            style={{ backgroundColor: backBtnBg, borderColor: borderSubtle, borderRadius: 12 }}
+            style={isDark ? styles.darkBack : pearl.back}
           />
           <View style={styles.headerCenter}>
             <Text style={[styles.headerTitle, { color: primaryInk }]}>预览状态</Text>
@@ -208,17 +209,17 @@ export default function StatusCardPreviewScreen() {
             <View
               style={[
                 styles.polaroidShadow,
-                { shadowColor: tokens.shadowColor },
+                isDark ? { shadowColor: tokens.shadowColor } : pearl.paperShadow,
               ]}
             >
               <View
                 style={[
                   styles.polaroidCard,
-                  { backgroundColor: cardSurfaceBg, borderColor: cardBorder },
+                  isDark ? styles.darkPaper : pearl.paper,
                 ]}
               >
                 {/* Photo / Mood Showcase Area */}
-                <View style={[styles.photoSlot, { backgroundColor: photoSlotBg }]}>
+                <View style={[styles.photoSlot, !isDark && pearl.photo, { backgroundColor: isDark ? '#382A1E' : mood.bg }]}>
                   {activeDraft.photoUrl ? (
                     <Image
                       source={{ uri: activeDraft.photoUrl }}
@@ -229,13 +230,13 @@ export default function StatusCardPreviewScreen() {
                       <View
                         style={[
                           styles.moodHalo,
-                          { backgroundColor: isDark ? emotionTint.darkBg : emotionTint.lightBg },
+                          isDark ? { backgroundColor: emotionTint.darkBg } : pearl.halo,
                         ]}
                       >
                         <StatusCardEmotionIcon
                           key={activeDraft.emotion}
                           emotion={activeDraft.emotion}
-                          size={44}
+                          size={isDark ? 44 : 78}
                           accessibilityLabel={`${EMOTION_LABELS[activeDraft.emotion]}情绪插画`}
                         />
                       </View>
@@ -254,7 +255,7 @@ export default function StatusCardPreviewScreen() {
                     size={18}
                     accessibilityLabel={`${EMOTION_LABELS[activeDraft.emotion]}情绪插画`}
                   />
-                  <Text style={[styles.emotionTagLabel, { color: primaryInk }]}>
+                  <Text style={[styles.emotionTagLabel, { color: isDark ? primaryInk : mood.fg }]}>
                     {EMOTION_LABELS[activeDraft.emotion]}
                   </Text>
                 </View>
@@ -265,7 +266,7 @@ export default function StatusCardPreviewScreen() {
                 </Text>
 
                 {/* Bottom Signature Row */}
-                <View style={styles.authorRow}>
+                <View style={[styles.authorRow, !isDark && pearl.signature]}>
                   <StatusCardAuthorAvatar
                     avatarUrl={isGuest ? null : user?.avatarUrl}
                     fallbackGlyph={authorGlyph}
@@ -274,7 +275,7 @@ export default function StatusCardPreviewScreen() {
                     foregroundColor={isDark ? '#261C14' : '#F3D39C'}
                     accessibilityLabel={`${authorLabel}的头像`}
                   />
-                  <Text style={[styles.authorText, { color: mutedInk }]}>
+                  <Text style={[styles.authorText, !isDark && styles.lightAuthor, { color: mutedInk }]}>
                     来自 {authorLabel}
                   </Text>
                 </View>
@@ -318,10 +319,9 @@ export default function StatusCardPreviewScreen() {
           </Text>
         ) : null}
 
-        {/* Side-by-Side Action Buttons */}
-        <View style={styles.actionsRow}>
+        <View style={[styles.actionsRow, stackActions && styles.stacked]}>
           <SecondaryButton
-            flex
+            flex={!stackActions}
             label="返回修改"
             icon={PenLine}
             onPress={() => router.back()}
@@ -333,7 +333,7 @@ export default function StatusCardPreviewScreen() {
             icon={CloudUpload}
             onPress={handlePublish}
             disabled={isArchiving}
-            style={styles.primaryFlex}
+            style={!stackActions && styles.primaryFlex}
           />
         </View>
 
@@ -351,14 +351,17 @@ export default function StatusCardPreviewScreen() {
             本机演示：保存后只在这台设备首页停留 48 小时，不会同步给 TA
           </Text>
         )}
-      </View>
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  darkBack: { backgroundColor: 'rgba(46,34,24,0.88)', borderColor: 'rgba(243,211,156,0.16)', borderRadius: 12 },
+  darkPaper: { backgroundColor: '#2B2017', borderColor: 'rgba(243,211,156,0.18)' },
+  lightScroll: { width: '100%', maxWidth: 636, alignSelf: 'center' },
   container: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 18,
     paddingTop: 10,
     paddingBottom: 24,
@@ -468,6 +471,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     paddingTop: 2,
   },
+  lightAuthor: { flexShrink: 1, minWidth: 0 },
   authorText: {
     fontSize: 13,
     fontWeight: '500',
@@ -497,6 +501,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   primaryFlex: { flex: 1.2 },
+  stacked: { flexDirection: 'column', alignItems: 'stretch' },
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',

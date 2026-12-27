@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
-  TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { useRouter } from 'expo-router';
 import {
@@ -18,11 +17,16 @@ import {
   isValidPassword,
   isValidVerificationCode,
 } from '../../src/auth/authValidation';
-import { GhostButton, GlassSurface, PrimaryButton, Screen, SecondaryButton } from '../../src/components';
-import { useThemeTokens } from '../../src/theme';
+import { GhostButton, PrimaryButton, SecondaryButton } from '../../src/components';
+import { AuthForm } from '../../src/components/identity/IdentityLayout';
+import { IdentityField } from '../../src/components/identity/IdentityField';
+import { useThemeMode, useThemeTokens } from '../../src/theme';
 
 export default function ForgotPasswordScreen() {
   const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
+  const { width, fontScale } = useWindowDimensions();
+  const stackCode = light && width / fontScale < 300;
   const router = useRouter();
 
   const [email, setEmail] = useState('');
@@ -104,95 +108,66 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <Screen safeAreaBottom>
-      <KeyboardAwareScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Text style={[styles.heading, { color: tokens.textPrimary }]}>找回密码</Text>
-        <Text style={[styles.subheading, { color: tokens.textSecondary }]}>
-          验证邮箱后即可重置登录密码
-        </Text>
-
-        <GlassSurface level="L2" contentStyle={styles.card}>
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>邮箱</Text>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            placeholder="you@example.com"
-            placeholderTextColor={tokens.textSecondary}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            style={[styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }]}
-          />
-
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>6 位验证码</Text>
-          <View style={styles.codeRow}>
-            <TextInput
-              value={code}
-              onChangeText={setCode}
-              placeholder="6 位数字"
-              placeholderTextColor={tokens.textSecondary}
-              keyboardType="number-pad"
-              maxLength={6}
-              style={[
-                styles.input,
-                styles.codeInput,
-                { color: tokens.textPrimary, borderColor: tokens.l1Border },
-              ]}
-            />
-            <SecondaryButton
-              compact
-              label={cooldownSec > 0 ? `${cooldownSec}s` : '发送验证码'}
-              onPress={handleSendCode}
-              disabled={cooldownSec > 0}
-            />
-          </View>
-
-          <Text style={[styles.label, { color: tokens.textSecondary }]}>新密码</Text>
-          <TextInput
-            value={newPassword}
-            onChangeText={setNewPassword}
-            placeholder="至少 8 位新密码"
-            placeholderTextColor={tokens.textSecondary}
-            secureTextEntry
-            style={[styles.input, { color: tokens.textPrimary, borderColor: tokens.l1Border }]}
-          />
-
-          {error ? <Text style={[styles.error, { color: tokens.danger }]}>{error}</Text> : null}
-          {successMsg ? (
-            <Text style={[styles.success, { color: tokens.textAccent }]}>{successMsg}</Text>
-          ) : null}
-
-          <PrimaryButton label="重置密码" onPress={handleReset} />
-        </GlassSurface>
-
+    <AuthForm
+      title="找回密码"
+      subtitle="验证邮箱后即可重置登录密码"
+      art="mamai"
+      footer={
         <GhostButton label="返回" color={tokens.textSecondary} onPress={() => router.back()} />
-      </KeyboardAwareScrollView>
-    </Screen>
+      }
+    >
+      <Text style={[styles.label, { color: tokens.textSecondary }]}>邮箱</Text>
+      <IdentityField
+        value={email}
+        onChangeText={setEmail}
+        placeholder="you@example.com"
+        autoCapitalize="none"
+        keyboardType="email-address"
+      />
+
+      <Text style={[styles.label, { color: tokens.textSecondary }]}>6 位验证码</Text>
+      <View style={[styles.codeRow, stackCode && styles.stackCode]}>
+        <IdentityField
+          value={code}
+          onChangeText={setCode}
+          placeholder="6 位数字"
+          keyboardType="number-pad"
+          maxLength={6}
+          style={!stackCode && [styles.codeInput, light && styles.shrinkCode]}
+        />
+        <SecondaryButton
+          compact
+          height={light ? 48 : undefined}
+          label={cooldownSec > 0 ? `${cooldownSec}s` : '发送验证码'}
+          onPress={handleSendCode}
+          disabled={cooldownSec > 0}
+        />
+      </View>
+
+      <Text style={[styles.label, { color: tokens.textSecondary }]}>新密码</Text>
+      <IdentityField
+        value={newPassword}
+        onChangeText={setNewPassword}
+        placeholder="至少 8 位新密码"
+        secureTextEntry
+      />
+
+      {error ? <Text style={[styles.error, { color: tokens.danger }]}>{error}</Text> : null}
+      {successMsg ? (
+        <Text style={[styles.success, { color: tokens.textAccent }]}>{successMsg}</Text>
+      ) : null}
+
+      <PrimaryButton label="重置密码" onPress={handleReset} />
+    </AuthForm>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 32,
-  },
-  heading: { fontSize: 28, fontWeight: '700', marginBottom: 6 },
-  subheading: { fontSize: 14, marginBottom: 24 },
-  card: { padding: 20, gap: 12 },
   label: { fontSize: 13, fontWeight: '500' },
-  input: {
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
   codeRow: { flexDirection: 'row', gap: 10 },
   codeInput: { flex: 1 },
+  stackCode: { flexDirection: 'column' },
+  shrinkCode: { minWidth: 0 },
   error: { fontSize: 13 },
   success: { fontSize: 13 },
 });

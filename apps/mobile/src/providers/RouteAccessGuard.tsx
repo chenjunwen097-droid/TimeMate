@@ -1,9 +1,10 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname, useRouter } from 'expo-router';
 import { evaluateRouteAccess } from '../auth/permissions';
-import { GlassSurface, PrimaryButton, SecondaryButton } from '../components';
-import { useThemeTokens } from '../theme';
+import { AccessCard } from '../components/AccessCard';
+import { useThemeMode, useThemeTokens } from '../theme';
+import { PearlBackdrop } from '../components/Screen';
 import { useAuth } from './AuthProvider';
 
 /**
@@ -19,6 +20,7 @@ import { useAuth } from './AuthProvider';
  * a signed-in user must never flash the guest gate.
  */
 export function RouteAccessGuard() {
+  const light = useThemeMode() === 'light';
   const tokens = useThemeTokens();
   const router = useRouter();
   const pathname = usePathname();
@@ -41,32 +43,22 @@ export function RouteAccessGuard() {
   const targetRoute = decision.route;
 
   return (
-    <View style={styles.backdrop} accessibilityViewIsModal>
-      <LinearGradient colors={tokens.bgGradient} style={StyleSheet.absoluteFill} />
-      <GlassSurface
-        level="L2"
-        opaque
-        borderRadius={24}
-        style={styles.cardOuter}
-        contentStyle={styles.cardContent}
-      >
-        <Text style={[styles.title, { color: tokens.textPrimary }]}>{decision.title}</Text>
-        <Text style={[styles.message, { color: tokens.textSecondary }]}>
-          {decision.message}
-        </Text>
-        <View style={styles.actions}>
-          <SecondaryButton
-            flex
-            label="返回首页"
-            onPress={() => router.replace('/(tabs)' as never)}
-          />
-          <PrimaryButton
-            flex
-            label={primaryLabel}
-            onPress={() => router.push(targetRoute as never)}
-          />
+    <View style={[styles.backdrop, light && styles.lightInset]} accessibilityViewIsModal>
+      {light ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <PearlBackdrop />
         </View>
-      </GlassSurface>
+      ) : (
+        <LinearGradient colors={tokens.bgGradient} style={StyleSheet.absoluteFill} />
+      )}
+      <AccessCard
+        title={decision.title}
+        message={decision.message}
+        primaryLabel={primaryLabel}
+        dismissLabel="返回首页"
+        onDismiss={() => router.replace('/(tabs)' as never)}
+        onConfirm={() => router.push(targetRoute as never)}
+      />
     </View>
   );
 }
@@ -79,25 +71,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
-  cardOuter: {
-    width: '100%',
-    maxWidth: 340,
-  },
-  cardContent: {
-    padding: 22,
-    gap: 12,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  message: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
-  },
+  lightInset: { paddingHorizontal: 8 },
 });
