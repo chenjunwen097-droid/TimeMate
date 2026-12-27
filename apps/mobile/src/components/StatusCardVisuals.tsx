@@ -18,6 +18,9 @@ export function StatusCardEmotionIcon({
   accessibilityLabel: string;
 }) {
   const [imageState, setImageState] = useState<'loading' | 'loaded' | 'failed'>('loading');
+  useEffect(() => {
+    setImageState('loading');
+  }, [emotion]);
 
   return (
     <View style={[styles.emotionIconFrame, { width: size, height: size }]}>
@@ -50,6 +53,7 @@ export function StatusCardAuthorAvatar({
   size,
   backgroundColor,
   foregroundColor,
+  fallbackFontScale = 0.5,
   accessibilityLabel,
 }: {
   avatarUrl: string | null | undefined;
@@ -57,6 +61,7 @@ export function StatusCardAuthorAvatar({
   size: number;
   backgroundColor: string;
   foregroundColor: string;
+  fallbackFontScale?: number;
   accessibilityLabel: string;
 }) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
@@ -90,7 +95,10 @@ export function StatusCardAuthorAvatar({
     >
       <Text
         accessibilityLabel={accessibilityLabel}
-        style={[styles.avatarFallbackGlyph, { color: foregroundColor, fontSize: size * 0.5 }]}
+        style={[
+          styles.avatarFallbackGlyph,
+          { color: foregroundColor, fontSize: size * fallbackFontScale },
+        ]}
       >
         {presentation.glyph}
       </Text>

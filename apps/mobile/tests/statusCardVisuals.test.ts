@@ -46,4 +46,17 @@ describe('Status card visual fallbacks', () => {
       'avatarUrl={isGuest ? null : user?.avatarUrl}',
     );
   });
+
+  test('home status avatar and emotion illustrations use the same fallbacks', () => {
+    const home = readScreen('app/(tabs)/index.tsx');
+    expect(home).toContain('StatusCardAuthorAvatar');
+    expect(home).toContain('StatusCardEmotionIcon');
+    expect(home).not.toContain('EMOTION_ASSETS');
+  });
+
+  test('common memories emotion illustration uses the emoji fallback presenter', () => {
+    const memories = readScreen('app/memories.tsx');
+    expect(memories).toContain('StatusCardEmotionIcon');
+    expect(memories).not.toContain('EMOTION_ASSETS');
+  });
 });
