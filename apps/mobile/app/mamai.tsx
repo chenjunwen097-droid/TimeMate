@@ -11,7 +11,7 @@ import { buildPartnerChatDraftRoute } from '../src/mamai/partnerDraft';
 export default function MaMaiScreen() {
   const router = useRouter();
   return (
-    <Screen variant="chat" safeAreaBottom>
+    <Screen variant="mamai" safeAreaBottom>
       <MaMaiChatContent
         variant="page"
         onClose={() => router.back()}

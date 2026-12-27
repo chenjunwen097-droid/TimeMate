@@ -1,4 +1,4 @@
-import type { EmotionKey } from '../assets/placeholderSpec';
+import { EMOTION_KEYS, type EmotionKey } from '../assets/placeholderSpec';
 import type { StatusCardDto } from '../contracts/api';
 
 export const STATUS_CARD_TTL_MS = 48 * 60 * 60 * 1000;
@@ -28,6 +28,11 @@ export const EMOTION_LABELS: Record<EmotionKey, string> = {
   angry: '生气',
   confused: '迷茫',
 };
+
+// A missing or newer server value must never stand in for a chosen mood.
+export function isKnownMood(value: unknown): value is EmotionKey {
+  return typeof value === 'string' && EMOTION_KEYS.some(key => key === value);
+}
 
 export interface EmotionVisualTint {
   lightBg: string;

@@ -1,4 +1,4 @@
-import { afterEach, expect, jest, test } from '@jest/globals';
+import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { act, type ComponentType } from 'react';
 import { Dimensions, StyleSheet } from 'react-native';
 import { createRoot, type Root } from 'test-renderer';
@@ -23,11 +23,11 @@ jest.mock('../src/providers', () => ({
 }));
 
 let root: Root;
-async function open(Page: ComponentType, width = 320, fontScale = 2) {
+async function open(Page: ComponentType, width = 320, fontScale = 2, mode: 'dark' | 'light' = 'light') {
   jest.spyOn(Dimensions, 'get').mockReturnValue({ width, height: 568, scale: 2, fontScale });
   root = createRoot();
   await act(async () => root.render(
-    <ThemeContext.Provider value={{ mode: 'light', setMode() {}, toggleMode() {} }}>
+    <ThemeContext.Provider value={{ mode, setMode() {}, toggleMode() {} }}>
       <Page />
     </ThemeContext.Provider>,
   ));
@@ -62,18 +62,20 @@ test.each([Editor, Preview])('%p centers the card column within the 600 dp readi
   expect(column.maxWidth - 2 * column.paddingHorizontal).toBeLessThanOrEqual(600);
 });
 
-test.each([
-  [320, 1.6], [320, 2], [360, 2], [390, 1], [390, 2],
-])('all 12 mood labels fit at %i dp and %sx text', async (width, scale) => {
-  const page = await open(Editor, width, scale);
-  const choices = page.queryAll(node => node.props.accessibilityState?.selected != null);
-  expect(choices).toHaveLength(12);
-  for (const choice of choices) {
-    const cell = StyleSheet.flatten(choice.props.style);
-    const cellWidth = (width - 36) * parseFloat(cell.width) / 100;
-    const spaceForText = cellWidth - 2 * (cell.paddingHorizontal + cell.borderWidth);
-    // Each label is two full-width 11 sp characters, including the selected one.
-    expect(spaceForText).toBeGreaterThanOrEqual(22 * scale);
-    if (width === 390) expect(Math.floor((width - 36) / cellWidth)).toBe(6);
-  }
+describe.each(['light', 'dark'] as const)('%s picker', mode => {
+  test.each([
+    [320, 1.6], [320, 2], [360, 2], [390, 1], [390, 2],
+  ])('all 12 mood labels fit at %i dp and %sx text', async (width, scale) => {
+    const page = await open(Editor, width, scale, mode);
+    const choices = page.queryAll(node => node.props.accessibilityState?.selected != null);
+    expect(choices).toHaveLength(12);
+    for (const choice of choices) {
+      const cell = StyleSheet.flatten(choice.props.style);
+      const cellWidth = (width - 36) * parseFloat(cell.width) / 100;
+      const spaceForText = cellWidth - 2 * (cell.paddingHorizontal + cell.borderWidth);
+      // Each label is two full-width 11 sp characters, including the selected one.
+      expect(spaceForText).toBeGreaterThanOrEqual(22 * scale);
+      if (width === 390) expect(Math.floor((width - 36) / cellWidth)).toBe(6);
+    }
+  });
 });

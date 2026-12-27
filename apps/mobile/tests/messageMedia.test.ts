@@ -31,7 +31,6 @@ jest.doMock('react-native', () => {
       visible ? createElement('div', null, children) : null,
     Image: ({ source, onError }: { source: { uri: string }; onError: () => void }) =>
       createElement('img', { src: source.uri, onError }),
-    StyleSheet: { create: (value: unknown) => value },
     Linking: { openURL: (url: string) => mockOpenUrl(url) },
   };
   const actual = jest.requireActual<typeof import('react-native')>('react-native');

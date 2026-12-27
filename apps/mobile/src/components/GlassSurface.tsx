@@ -1,10 +1,12 @@
 import { useContext, type ReactNode } from 'react';
-import { Image, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useThemeMode, type ThemeMode } from '../theme';
 import { getSurfaceStyleContract, type SurfaceLevel } from './surfaceStyles';
 import { SurfaceBlurContext } from './SurfaceBlurContext';
+import { warmGlass } from '../theme/warmGlass';
+import { GlassLight } from './AmberReflections';
 import { PearlReflections } from './PearlReflections';
 
 // Android 10+ supports inset shadows. Keep the same thin rim and the
@@ -19,6 +21,8 @@ export interface GlassSurfaceProps {
   opaque?: boolean;
   fillGradient?: readonly [string, string, ...string[]];
   glassHighlight?: boolean;
+  /** A02 hues belong to the selected mood, including the fine outer edge. */
+  rimColor?: string;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   children?: ReactNode;
@@ -35,16 +39,17 @@ export function GlassSurface({
   opaque = false,
   fillGradient,
   glassHighlight,
+  rimColor,
   style,
   contentStyle,
   children,
 }: GlassSurfaceProps) {
   const mode = useThemeMode(modeOverride);
   const pearl = mode === 'light' && !opaque;
-  const showHighlight = pearl && (glassHighlight ?? true);
+  const warm = mode === 'dark' && !opaque;
+  const showHighlight = !opaque && (glassHighlight ?? true);
   const blurTarget = useContext(SurfaceBlurContext);
   const androidFallback =
-    mode === 'light' &&
     Platform.OS === 'android' &&
     (!blurTarget || Number(Platform.Version) < 31);
   const contract = getSurfaceStyleContract(level, mode, {
@@ -54,17 +59,15 @@ export function GlassSurface({
     blurFallback: androidFallback,
     backgroundGradientOverride: fillGradient,
   });
-  // Backdrop filters inside a scrolling sheet can paint past a clipped parent on Web.
-  const backdrop = pearl
-    ? [StyleSheet.absoluteFill, { borderRadius: contract.contentStyle.borderRadius }]
-    : StyleSheet.absoluteFill;
+  // A Web backdrop filter inside a scrolling sheet can otherwise paint outside the rounded edge.
+  const backdrop = [StyleSheet.absoluteFill, { borderRadius: contract.contentStyle.borderRadius }];
 
   const innerBody = (
     <View style={[contract.contentStyle, contentStyle]}>
       {contract.blurIntensity > 0 && !opaque && (Platform.OS !== 'android' || blurTarget) ? (
         <BlurView
           intensity={contract.blurIntensity}
-          tint="light"
+          tint={mode}
           blurTarget={Platform.OS === 'android' ? blurTarget ?? undefined : undefined}
           blurMethod={Platform.OS === 'android' ? 'dimezisBlurViewSdk31Plus' : undefined}
           pointerEvents="none"
@@ -75,52 +78,32 @@ export function GlassSurface({
         <LinearGradient
           colors={contract.backgroundGradient}
           start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: pearl && fillGradient ? 0.36 : 1 }}
+          end={{ x: warm ? 0.12 : 1, y: pearl && fillGradient ? 0.36 : 1 }}
           style={backdrop}
           pointerEvents="none"
         />
       ) : null}
-      {contract.glowAlpha > 0 ? (
-        <Image
-          source={require('../../assets/home/amber-glow-soft.png')}
-          tintColor={contract.glowColor}
-          pointerEvents="none"
-          style={[
-            styles.topLeftGlow,
-            {
-              opacity: contract.glowAlpha,
-            },
-          ]}
-          resizeMode="contain"
-        />
-      ) : null}
-      {contract.borderGradient && !pearl ? (
-        <>
-          <LinearGradient
-            colors={contract.innerShade}
-            start={{ x: 0, y: 0.55 }}
-            end={{ x: 0, y: 1 }}
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          />
-          <View
-            pointerEvents="none"
-            style={[styles.rimHighlight, { backgroundColor: contract.rimHighlight }]}
-          />
-        </>
-      ) : null}
+      {warm && showHighlight && level !== 'L1' && fillGradient !== warmGlass.reading && (
+        <GlassLight tint={rimColor} />
+      )}
       {showHighlight ? (
         <View
           pointerEvents="none"
           style={[
             styles.innerRim,
-            level !== 'L1' && styles.glassLine,
-            level !== 'L1' && supportsInset && styles.refraction,
+            pearl && level !== 'L1' && styles.glassLine,
+            warm && {
+              borderColor: rimColor ? rimColor + '59' : '#FFD1AD57',
+              borderTopColor: rimColor ? rimColor + '88' : '#FFD9BD94',
+              borderBottomColor: rimColor ? rimColor + '74' : '#FFD1AD80',
+            },
+            warm && (level === 'L1' || contract.blurIntensity === 8) && styles.softEdge,
+            level !== 'L1' && supportsInset && (warm ? styles.warmRefraction : styles.refraction),
             { borderRadius: Math.max(0, contract.borderRadius - 3) },
           ]}
         />
       ) : null}
-      {showHighlight && level !== 'L1' && <PearlReflections radius={contract.borderRadius} />}
+      {pearl && showHighlight && level !== 'L1' && <PearlReflections radius={contract.borderRadius} />}
       {children}
     </View>
   );
@@ -131,18 +114,24 @@ export function GlassSurface({
 
   // Paint only the edge, leaving the center clear for blur and the card's
   // own tint. A full warm-grey gradient underneath muddies blue moods.
-  if (pearl) {
+  if (pearl || warm) {
     return (
-      <View style={[contract.outerStyle, supportsInset && styles.pearlShadow, style]}>
+      <View style={[contract.outerStyle, supportsInset && (warm ? styles.warmShadow : styles.pearlShadow), style]}>
         <View
           style={[
             hasExplicitHeight && styles.flexFill,
-            styles.edge,
+            pearl ? styles.edge : { borderColor: rimColor ? rimColor + 'B8' : '#E9AE8899',
+              borderTopColor: rimColor ? rimColor + 'D0' : '#FFD7B7C9',
+              borderBottomColor: rimColor ? rimColor + 'C2' : '#F8BD91B3' },
             { borderRadius: contract.borderRadius, borderWidth: contract.borderWidth },
           ]}
         >
           {innerBody}
         </View>
+        {warm && showHighlight && (
+          <PearlReflections radius={contract.borderRadius} mode="dark"
+            kind={fillGradient === warmGlass.reading ? 'reading' : 'card'} tint={rimColor} />
+        )}
       </View>
     );
   }
@@ -174,13 +163,14 @@ const styles = StyleSheet.create({
   flexFill: {
     flex: 1,
   },
-  topLeftGlow: {
-    position: 'absolute',
-    top: -110,
-    left: -110,
-    width: 280,
-    height: 280,
-    borderRadius: 140,
+  warmShadow: {
+    shadowOpacity: 0,
+    elevation: 0,
+    boxShadow: '0 6px 18px rgba(18,9,7,0.30), 0 2px 5px rgba(18,9,7,0.18)',
+  },
+  softEdge: { borderColor: 'rgba(255,209,173,0.14)' },
+  warmRefraction: {
+    boxShadow: 'inset 0px 2px 6px rgba(255,215,167,0.30), inset 0px -2px 7px rgba(243,169,98,0.25)',
   },
   pearlShadow: {
     shadowOpacity: 0,

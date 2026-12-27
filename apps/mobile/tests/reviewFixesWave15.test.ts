@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from '@jest/globals';
 
+import { getPearlHomeLayout } from '../src/theme/homeArtifact';
+
 const MOBILE_ROOT = join(__dirname, '..');
 
 function readSrc(relativePath: string): string {
@@ -21,18 +23,15 @@ describe('wave1.5 review/screenshot fixes', () => {
     expect(src).toContain('选一张照片和心情，分享你的状态');
     // adjustsFontSizeToFit is ignored on Web (ellipsizes instead of
     // shrinking), so the layout itself must leave room for the full text.
-    const subtitle = src.match(/numberOfLines=\{1\}([\s\S]*?)选一张照片和心情/);
-    expect(subtitle).not.toBeNull();
-    expect(subtitle?.[1]).not.toContain('adjustsFontSizeToFit');
-    // 390dp screen - scroll padding - hero padding - row gap - art width
-    // must cover 15 glyphs at the subtitle font size.
+    const subtitle = src.match(/<Text\b([^>]*)>\s*选一张照片和心情/);
+    expect(subtitle?.[1]).toContain('styles.pearlCaption');
+    expect(subtitle?.[1]).not.toMatch(/adjustsFontSizeToFit|numberOfLines/);
     const scrollPad = styleNumber(src, 'scroll', 'paddingHorizontal') * 2;
-    const heroPad = styleNumber(src, 'heroCard', 'paddingHorizontal') * 2;
-    const heroGap = styleNumber(src, 'heroCard', 'gap');
-    const artWidth = styleNumber(src, 'heroArt', 'width');
-    const subFontSize = styleNumber(src, 'heroSub', 'fontSize');
-    const textWidth = 390 - scrollPad - heroPad - heroGap - artWidth;
-    expect(textWidth).toBeGreaterThanOrEqual(15 * subFontSize);
+    const { heroPadding, heroGap, heroArtWidth, stackHero } = getPearlHomeLayout(390, 1, 749);
+    expect(stackHero).toBe(false);
+    const font = Number(src.match(/pearlCaption: \{[^}]*fontSize: ([\d.]+)/)?.[1]);
+    const textWidth = 390 - 2 - scrollPad - 2 * heroPadding - heroGap - heroArtWidth;
+    expect(textWidth).toBeGreaterThanOrEqual('选一张照片和心情，分享你的状态'.length * font);
   });
 
   test('AppButton computes its style contract once per render', () => {

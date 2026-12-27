@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,7 +8,7 @@ import {
 } from 'react-native';
 
 import { useRouter } from 'expo-router';
-import { ArrowRight, Sparkles } from 'lucide-react-native';
+import { ArrowRight } from 'lucide-react-native';
 import {
   BackButton,
   GlassSurface,
@@ -20,12 +19,9 @@ import {
 import { useAuth, useGuardReview } from '../src/providers';
 import { PearlReviewHeader, ReviewGeneration, ReviewInvitation, canReadReview } from '../src/components/review/ReviewOverview';
 import {
-  GUARD_STATUS_LABELS,
   RELATIONSHIP_STATE_LABELS,
 } from '../src/state/guardReview';
-import { useThemeMode, useThemeTokens } from '../src/theme';
-
-const REVIEW_DIALOGUE_ART = require('../assets/light/pearl-glow/review-dialogue.png');
+import { useThemeTokens } from '../src/theme';
 
 /**
  * `/review` — 矛盾复盘 (`spec.md` §2.3.4, ADR-0003, ADR-0005).
@@ -33,12 +29,11 @@ const REVIEW_DIALOGUE_ART = require('../assets/light/pearl-glow/review-dialogue.
  * - Stage evaluation timeline (discrete states only; zero numeric scores / vocal emotion labels).
  * - Dual-perspective review cards with uncertain phrasing & editable icebreaker starters.
  * - Honest gap explanation when sufficient-evidence gate is not met.
- * - Primary bottom action jumps directly into `/mediation?mode=bilateral`.
+ * - Generation and the voluntary invitation remain independent actions.
  */
 export default function ConflictReviewScreen() {
   const tokens = useThemeTokens();
   const router = useRouter();
-  const light = useThemeMode() === 'light';
   const { tier, user, couple, requestAccess } = useAuth();
   const scope = `${user?.id}:${couple?.id}`;
   const {
@@ -97,24 +92,8 @@ export default function ConflictReviewScreen() {
   return (
     <Screen safeAreaBottom>
       <View style={styles.root}>
-        <ScrollView contentContainerStyle={light ? styles.pearlScroll : styles.scroll} showsVerticalScrollIndicator={false}>
-          {light ? <PearlReviewHeader guardStatus={guardStatus} /> : (
-          <>
-          <View style={styles.topRow}>
-            <BackButton onPress={() => router.back()} />
-            <SecondaryButton
-              compact
-              label={`沟通守护 · ${GUARD_STATUS_LABELS[guardStatus]}`}
-              onPress={() => router.push('/profile/mamai-settings' as never)}
-            />
-          </View>
-
-          <Text style={[styles.heading, { color: tokens.textPrimary }]}>矛盾复盘</Text>
-          <Text style={[styles.subheading, { color: tokens.textSecondary }]}>
-            复盘结果默认仅你本人私密可见，不站队、不打分，只帮你看清需要
-          </Text>
-          </>
-          )}
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <PearlReviewHeader guardStatus={guardStatus} />
 
           {guardNotice ? (
             <GlassSurface level="L1" contentStyle={styles.noticeCard}>
@@ -158,19 +137,12 @@ export default function ConflictReviewScreen() {
             </GlassSurface>
           ) : null}
 
-          {light ? (
-            <ReviewGeneration
-              key={`${scope}:${guardStatus}`}
-              active={guardStatus === 'active'}
-              generating={generating}
-              onGenerate={handleGenerate}
-            />
-          ) : <SecondaryButton
-            label={generating ? '正在生成…' : '生成一次复盘'}
-            icon={Sparkles}
-            onPress={handleGenerate}
-            disabled={generating}
-          />}
+          <ReviewGeneration
+            key={`${scope}:${guardStatus}`}
+            active={guardStatus === 'active'}
+            generating={generating}
+            onGenerate={handleGenerate}
+          />
 
           {inlineNotice ? (
             <Text style={[styles.inlineNotice, { color: tokens.textAccent }]}>
@@ -179,32 +151,13 @@ export default function ConflictReviewScreen() {
           ) : null}
 
           {/* Relationship Stage Evaluation Timeline (discrete states only) */}
-          {!light || (guardStatus === 'active' && evaluations.length > 0) ? (
+          {guardStatus === 'active' && evaluations.length > 0 ? (
             <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>
               关系阶段评估时间线（不打分）
             </Text>
           ) : null}
-          {guardStatus !== 'active' ? !light ? (
-            <GlassSurface level="L1" contentStyle={styles.gapCard}>
-              <Text style={[styles.gapTitle, { color: tokens.textPrimary }]}>
-                沟通守护未生效
-              </Text>
-              <Text style={[styles.gapIntro, { color: tokens.textSecondary }]}>
-                双方同时开启沟通守护后，才会基于授权对话更新阶段评估与双视角复盘；未开启或已暂停时不回溯历史记录。
-              </Text>
-            </GlassSurface>
-          ) : null : (
+          {guardStatus === 'active' ? (
             <>
-              {!light && evaluations.length === 0 ? (
-                <GlassSurface level="L1" contentStyle={styles.gapCard}>
-                  <Text style={[styles.gapTitle, { color: tokens.textPrimary }]}>
-                    阶段评估尚未生成
-                  </Text>
-                  <Text style={[styles.gapIntro, { color: tokens.textSecondary }]}>
-                    沟通守护已生效。阶段评估会在授权对话积累到足够证据后出现，在此之前不会用示例数据冒充你们的记录。
-                  </Text>
-                </GlassSurface>
-              ) : null}
               {evaluations.length > 0 ? <View style={styles.list}>
                 {evaluations.map((ev) => (
                   <GlassSurface key={ev.id} level="L1" contentStyle={styles.timelineCard}>
@@ -226,24 +179,10 @@ export default function ConflictReviewScreen() {
               </View> : null}
 
               {/* Dual-perspective review cards */}
-              {light ? (
-                <Text style={[styles.recordsTitle, { color: tokens.textPrimary }]}>复盘记录</Text>
-              ) : <Text style={[styles.sectionLabel, { color: tokens.textSecondary }]}>
-                双视角复盘卡片（仅自己可见）
-              </Text>}
-              {reviews.length === 0 ? light ? (
+              <Text style={[styles.recordsTitle, { color: tokens.textPrimary }]}>复盘记录</Text>
+              {reviews.length === 0 ? (
                 <GlassSurface borderRadius={20} contentStyle={styles.recordsEmpty}>
                   <Text style={[styles.emptyLabel, { color: tokens.textSecondary }]}>还没有记录</Text>
-                </GlassSurface>
-              ) : (
-                <GlassSurface level="L2" contentStyle={styles.reviewEmptyCard}>
-                  <Image source={REVIEW_DIALOGUE_ART} style={styles.reviewEmptyArt} resizeMode="contain" />
-                  <Text style={[styles.gapTitle, { color: tokens.textPrimary }]}>
-                    还没有可以复盘的对话
-                  </Text>
-                  <Text style={[styles.gapIntro, { color: tokens.textSecondary }]}>
-                    复盘只基于双方授权的对话整理。内容不足时，麦麦不会猜测彼此的感受；也不必为了生成复盘而特意聊天。
-                  </Text>
                 </GlassSurface>
               ) : null}
               {reviews.length > 0 ? <View style={styles.list}>
@@ -354,26 +293,9 @@ export default function ConflictReviewScreen() {
                 )}
               </View> : null}
             </>
-          )}
-          {light ? <View style={{ marginTop: 8 }}><ReviewInvitation key={scope} /></View> : null}
+          ) : null}
+          <View style={{ marginTop: 8 }}><ReviewInvitation key={scope} /></View>
         </ScrollView>
-
-        {/* Bottom CTA to bilateral mediation room */}
-        {!light ? <View
-          style={[
-            styles.footerBar,
-            {
-              backgroundColor: tokens.overlayOpaqueBg,
-              borderTopColor: tokens.l1Border,
-            },
-          ]}
-        >
-          <PrimaryButton
-            label="带着这些想法，进入双边调解室"
-            accessibilityLabel="进入双边调解室"
-            onPress={() => router.push('/mediation?mode=bilateral' as never)}
-          />
-        </View> : null}
       </View>
     </Screen>
   );
@@ -381,29 +303,14 @@ export default function ConflictReviewScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  pearlScroll: {
+  scroll: {
     width: '100%', maxWidth: 630, alignSelf: 'center',
     paddingHorizontal: 15, paddingTop: 10, paddingBottom: 36, gap: 16,
   },
   recordsTitle: { fontSize: 18, lineHeight: 26, fontWeight: '700', marginTop: 6, marginLeft: 5, marginBottom: -8 },
   recordsEmpty: { alignItems: 'center', justifyContent: 'center', minHeight: 58 },
   emptyLabel: { fontSize: 13.5, fontWeight: '500', lineHeight: 20 },
-  scroll: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 24,
-    gap: 12,
-  },
-  reviewEmptyCard: { padding: 18, alignItems: 'center', gap: 10 },
-  reviewEmptyArt: { width: 128, height: 92, alignSelf: 'center' },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
   heading: { fontSize: 24, fontWeight: '700' },
-  subheading: { fontSize: 13, marginTop: -4 },
   noticeCard: { paddingHorizontal: 14, paddingVertical: 10 },
   noticeText: { fontSize: 12, lineHeight: 18 },
   inviteCard: { padding: 14, gap: 8 },
@@ -458,12 +365,6 @@ const styles = StyleSheet.create({
   gapTitle: { fontSize: 15, fontWeight: '700' },
   gapIntro: { fontSize: 13, lineHeight: 19 },
   gapItem: { fontSize: 12, lineHeight: 18 },
-  footerBar: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 14,
-  },
   gateWrap: {
     flex: 1,
     padding: 24,

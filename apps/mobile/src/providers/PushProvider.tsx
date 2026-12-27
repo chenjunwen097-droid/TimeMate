@@ -25,6 +25,8 @@ export interface PushContextValue {
   setRegistrationId: (id: string | null) => void;
   /** Honest registration state for the profile page; never silent. */
   pushStatus: PushStatus;
+  /** Reuse the current session's registration and backoff, only after a retryable failure. */
+  retryNow?: () => void;
 }
 
 const PushContext = createContext<PushContextValue | null>(null);
@@ -84,7 +86,14 @@ export function PushProvider({ children }: PushProviderProps) {
   }, [router]);
 
   const value = useMemo(
-    () => ({ registrationId, setRegistrationId, pushStatus }),
+    () => ({
+      registrationId,
+      setRegistrationId,
+      pushStatus,
+      retryNow: pushStatus.kind === 'failed' && pushStatus.reason !== 'unsupported-platform'
+        ? () => retryHandleRef.current?.retryNow()
+        : undefined,
+    }),
     [registrationId, pushStatus],
   );
   return <PushContext.Provider value={value}>{children}</PushContext.Provider>;

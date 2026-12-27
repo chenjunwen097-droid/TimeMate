@@ -28,7 +28,8 @@ import {
   MessageBubble,
 } from '../src/components/conversation';
 import type { MessageAnchorRect } from '../src/components/conversation/messageMenuLayout';
-import { chatGlass } from '../src/components/conversation/chatGlass';
+import { chatGlass, darkChatGlass } from '../src/components/conversation/chatGlass';
+import { PearlReflections } from '../src/components/PearlReflections';
 import { MaMaiChatContent } from '../src/mamai';
 import { mergePartnerDraft } from '../src/mamai/partnerDraft';
 import {
@@ -48,10 +49,13 @@ import {
   type MessageAction,
 } from '../src/state/partnerChat';
 import { PEARL_GLOW_TOKENS, useThemeMode, useThemeTokens } from '../src/theme';
+import { PortraitImage } from '../src/components/PortraitImage';
 import { pearl } from '../src/theme/pearl';
+import { warmGlass } from '../src/theme/warmGlass';
 
 const MAMAI_AVATAR = require('../assets/images/mamai-avatar.png');
 const DIALOGUE_ART = require('../assets/light/pearl-glow/review-dialogue.png');
+const DARK_DIALOGUE_ART = require('../assets/dark/warm-glass/review-dialogue.png');
 
 const TIME_SEPARATOR_GAP_MS = 5 * 60 * 1000;
 
@@ -93,6 +97,7 @@ export default function ConversationScreen() {
 
 function ConversationSession() {
   const light = useThemeMode() === 'light';
+  const glass = light ? chatGlass : darkChatGlass;
   const tokens = useThemeTokens();
   const insets = useSafeAreaInsets();
   const [headerHeight, setHeaderHeight] = useState(0);
@@ -123,6 +128,7 @@ function ConversationSession() {
     favoriteMessageLive,
     deleteMessageLive,
     sendBilateralInviteMessage,
+    acceptBilateralInvitation,
   } = usePartnerChat();
   const isLive = Boolean(process.env.EXPO_PUBLIC_API_BASE_URL?.trim() && tier === 'paired' && couple);
 
@@ -401,23 +407,40 @@ function ConversationSession() {
     }
   };
 
+  const joining = useRef(false);
+  const joinInvitation = async (message: ChatMessage) => {
+    if (joining.current || message.messageType !== 'bilateral_invite') return;
+    if (!message.invitationAccepted) {
+      if (message.senderId === viewerId || !message.id.startsWith('local-invite-')) return;
+      joining.current = true;
+      setNotice(null);
+      const confirmed = await acceptBilateralInvitation(message.id.slice('local-invite-'.length));
+      joining.current = false;
+      if (!confirmed) {
+        setNotice('没能确认邀请，请检查网络或请对方重新邀请。');
+        return;
+      }
+    }
+    router.push('/mediation?mode=bilateral' as never);
+  };
+
   const sendBilateralInvite = () => {
     setMediationSheetVisible(false);
+    setNotice(null);
     void sendBilateralInviteMessage().then((ok) => {
       if (!ok) {
         setNotice('双边沟通邀请没能发出，请稍后重试。');
       }
     });
-    router.push('/mediation?mode=bilateral' as never);
   };
 
   const mediationChoices = [
     {
       title: '自己先用',
-      description: '不发邀请，确认后再发消息',
+      description: '不发邀请，只发送你确认的消息',
       art: MAMAI_AVATAR,
       artStyle: styles.mediationMaMai,
-      gradient: pearl.warm,
+      gradient: light ? pearl.warm : warmGlass.honey,
       onPress: () => {
         setMediationSheetVisible(false);
         router.push('/mediation?mode=solo' as never);
@@ -425,10 +448,10 @@ function ConversationSession() {
     },
     {
       title: `邀请 ${partnerName} 一起进入`,
-      description: '对方会收到一张邀请卡',
-      art: DIALOGUE_ART,
+      description: '对方会在聊天里收到一张邀请卡',
+      art: light ? DIALOGUE_ART : DARK_DIALOGUE_ART,
       artStyle: styles.mediationDialogue,
-      gradient: pearl.blush,
+      gradient: light ? pearl.blush : warmGlass.rose,
       onPress: sendBilateralInvite,
     },
   ];
@@ -566,7 +589,7 @@ function ConversationSession() {
 
   return (
     <Screen variant="chat" safeAreaBottom>
-      <View style={[styles.root, light && styles.readingColumn]}>
+      <View style={[styles.root, styles.readingColumn]}>
         {/* Partner header: stays visible above the MaMaiSheet drawer. */}
         <View
           onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}
@@ -575,7 +598,7 @@ function ConversationSession() {
           <IconButton
             icon={ChevronLeft}
             label="返回"
-            style={light && chatGlass.pearl}
+            style={glass.control}
             onPress={() => router.back()}
           />
           <View style={[styles.avatarBadge, { backgroundColor: tokens.tabBarActiveBg }]}>
@@ -593,11 +616,11 @@ function ConversationSession() {
           <View style={styles.headerMeta}>
             <Text
               numberOfLines={1}
-              style={[styles.headerName, light && styles.lightName, { color: tokens.textPrimary }]}
+              style={[styles.headerName, { color: tokens.textPrimary }]}
             >
               {partnerName}
             </Text>
-            <Text style={[styles.headerSub, light && styles.lightLabel, { color: tokens.textSecondary }]}>
+            <Text style={[styles.headerSub, { color: tokens.textSecondary }]}>
               你的伴侣
             </Text>
           </View>
@@ -606,15 +629,16 @@ function ConversationSession() {
             accessibilityRole="button"
             hitSlop={3}
             onPress={() => openMaMaiSheet(null)}
-            style={[styles.mamaiButton, light ? chatGlass.warm : { backgroundColor: tokens.tabBarActiveBg }]}
+            style={[styles.mamaiButton, glass.warm]}
           >
-            <Image source={MAMAI_AVATAR} style={styles.mamaiAvatar} resizeMode="contain" />
+            <PortraitImage amber={!light} source={MAMAI_AVATAR} style={styles.mamaiAvatar} resizeMode="contain" />
+            {!light && <PearlReflections mode="dark" radius={21} kind="control" />}
           </Pressable>
         </View>
 
         {isLive ? (
           realtimeStatus !== 'connected' ? (
-            <Text style={[styles.demoBanner, light && styles.lightLabel, { color: tokens.textAccent }]}>
+            <Text style={[styles.demoBanner, styles.connecting, { color: tokens.textAccent }]}>
               {realtimeStatus === 'connecting'
                 ? '正在连接实时通道…'
                 : '实时连接已断开，正在自动重连…'}
@@ -669,7 +693,7 @@ function ConversationSession() {
             return (
               <View>
                 {showTime ? (
-                  <Text style={[styles.timeSeparator, light && styles.lightTime, { color: tokens.textSecondary }]}>
+                  <Text style={[styles.timeSeparator, styles.groupTime, { color: light ? tokens.textSecondary : warmGlass.color.textMuted }]}>
                     {formatMessageTime(item.createdAt)}
                   </Text>
                 ) : null}
@@ -680,11 +704,11 @@ function ConversationSession() {
                   quotedMessage={
                     item.replyToId ? (messageById.get(item.replyToId) ?? null) : null
                   }
-                  onLongPress={(msg, anchor) => {
+                  onLongPress={item.messageType === 'bilateral_invite' ? undefined : (msg, anchor) => {
                     setActionAnchor(anchor ?? null);
                     setActionTarget(msg);
                   }}
-                  onQuoteReply={(message) => {
+                  onQuoteReply={item.messageType === 'bilateral_invite' ? undefined : (message) => {
                     setEditingTarget(null);
                     setQuoteTarget(message);
                   }}
@@ -692,9 +716,7 @@ function ConversationSession() {
                   onPressCapsule={() =>
                     setNotice('情感胶囊拆封在胶囊页完成，拆封前内容保持封存。')
                   }
-                  onPressInvite={() =>
-                    router.push('/mediation?mode=bilateral' as never)
-                  }
+                  onPressInvite={joinInvitation}
                   onRequestTranscript={handleRequestTranscript}
                 />
               </View>
@@ -849,19 +871,18 @@ function ConversationSession() {
               >
                 <GlassSurface
                   borderRadius={22}
-                  fillGradient={light ? choice.gradient : undefined}
+                  fillGradient={choice.gradient}
                   contentStyle={styles.mediationRow}
                 >
                   <View style={styles.mediationArt}>
-                    <Image accessible={false} source={choice.art} style={choice.artStyle} resizeMode="contain" />
+                    <PortraitImage accessible={false} amber={!light && choice.art === MAMAI_AVATAR}
+                      source={choice.art} style={choice.artStyle} resizeMode="contain" />
                   </View>
                   <View style={styles.mediationCopy}>
                     <Text style={[styles.mediationText, { color: tokens.textPrimary }]}>{choice.title}</Text>
                     <Text style={[styles.mediationSub, { color: tokens.textSecondary }]}>{choice.description}</Text>
                   </View>
-                  <View style={styles.mediationArrow}>
-                    <ChevronRight size={16} strokeWidth={2} color={tokens.textAccent} />
-                  </View>
+                  <ChevronRight size={16} strokeWidth={2} color={tokens.textAccent} />
                 </GlassSurface>
               </Pressable>
             ))}
@@ -884,14 +905,11 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   readingColumn: { width: '100%', maxWidth: 600, alignSelf: 'center' },
   lightHeader: {
-    paddingHorizontal: 12,
-    gap: 9,
     borderBottomColor: 'rgba(255,255,255,0.88)',
     boxShadow: '0px 3px 7px rgba(169,110,76,0.07)',
   },
-  lightName: { fontSize: 17, lineHeight: 23 },
-  lightLabel: { fontWeight: '600' },
-  lightTime: { fontSize: 12, lineHeight: 18, fontWeight: '600', opacity: 1, paddingVertical: 6 },
+  connecting: { fontWeight: '600' },
+  groupTime: { fontSize: 12, lineHeight: 18, fontWeight: '600', opacity: 1, paddingVertical: 6 },
   timeSeparator: {
     fontSize: 11,
     textAlign: 'center',
@@ -901,8 +919,8 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
+    gap: 9,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
   },
@@ -916,8 +934,8 @@ const styles = StyleSheet.create({
   avatarImage: { width: 42, height: 42, borderRadius: 21 },
   avatarLetter: { fontSize: 17, fontWeight: '700' },
   headerMeta: { flex: 1, gap: 1 },
-  headerName: { fontSize: 16, fontWeight: '700' },
-  headerSub: { fontSize: 11 },
+  headerName: { fontSize: 17, lineHeight: 23, fontWeight: '700' },
+  headerSub: { fontSize: 11, fontWeight: '600' },
   mamaiButton: {
     width: 42,
     height: 42,
@@ -977,7 +995,6 @@ const styles = StyleSheet.create({
   mediationCopy: { flex: 1, minWidth: 0, gap: 4 },
   mediationText: { fontSize: 16, lineHeight: 24, fontWeight: '600' },
   mediationSub: { fontSize: 13, lineHeight: 20 },
-  mediationArrow: { position: 'relative' },
   mediationCancel: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   mediationPressed: { transform: [{ scale: 0.98 }] },
   gateWrap: { paddingHorizontal: 22, paddingTop: 16, gap: 14 },

@@ -13,6 +13,8 @@ import { X } from 'lucide-react-native';
 import { PEARL_GLOW_TOKENS, useThemeMode, useThemeTokens } from '../../theme';
 import { pearl } from '../../theme/pearl';
 import { IconButton } from '../Buttons';
+import { WarmLightSide } from '../AmberReflections';
+import { WarmBackdrop } from '../Screen';
 
 export interface MaMaiSheetProps {
   visible: boolean;
@@ -67,7 +69,7 @@ export function MaMaiSheet({
           accessibilityRole="button"
           accessibilityLabel="关闭麦麦抽屉"
           onPress={onClose}
-          style={light ? styles.lightBackdrop : styles.backdrop}
+          style={[styles.backdrop, light && styles.lightBackdrop]}
         />
         <View
           style={[
@@ -81,9 +83,14 @@ export function MaMaiSheet({
               backgroundColor: tokens.overlayOpaqueBg,
               borderColor: tokens.l1Border,
             },
-            light && styles.lightSheet,
+            light ? styles.lightSheet : styles.darkSheet,
           ]}
         >
+          {!light && (
+            <View pointerEvents="none" style={styles.lamp}>
+              <WarmBackdrop variant="mamai" />
+            </View>
+          )}
           <View style={showHeader ? styles.header : styles.headerFlush}>
             <View
               style={[styles.grabber, light ? styles.lightGrabber : { backgroundColor: tokens.textSecondary }]}
@@ -93,16 +100,18 @@ export function MaMaiSheet({
                 <Text style={[styles.title, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
                   {title}
                 </Text>
-                <IconButton icon={X} label="关闭" size={light ? 36 : 32} onPress={onClose} />
+                <IconButton icon={X} label="关闭" size={36} onPress={onClose} />
               </View>
             ) : null}
           </View>
-          <View style={[styles.contentSlot, !showHeader && styles.contentSlotFlush, light && styles.readingColumn]}>
-            {children ?? (
-              <Text style={[styles.placeholder, { color: tokens.textSecondary }]}>
-                麦麦对话内容区（由 FE-08 接入）
-              </Text>
-            )}
+          <View style={[styles.contentSlot, !showHeader && styles.contentSlotFlush, styles.readingColumn]}>
+            <WarmLightSide.Provider value="left">
+              {children ?? (
+                <Text style={[styles.placeholder, { color: tokens.textSecondary }]}>
+                  麦麦对话内容区（由 FE-08 接入）
+                </Text>
+              )}
+            </WarmLightSide.Provider>
           </View>
         </View>
       </View>
@@ -116,10 +125,12 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.18)',
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(22,13,12,0.18)',
   },
-  lightBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(61,39,26,0.14)' },
+  lightBackdrop: { backgroundColor: 'rgba(61,39,26,0.14)' },
+  lamp: { ...StyleSheet.absoluteFill, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: 'hidden' },
+  darkSheet: { boxShadow: '0 -6px 22px rgba(16,6,5,0.36)' },
   lightSheet: {
     borderColor: '#FFFFFF',
     boxShadow: '0 -6px 22px rgba(167,122,99,0.18), inset 0 2px 4px #FFFFFF',

@@ -9,7 +9,10 @@ const mockSubscribe = (listener: typeof mockReceive) => {
   mockReceive = listener;
   return () => {};
 };
-jest.mock('../src/auth/authClient', () => ({ getConfiguredAuthClient: () => null }));
+let mockRequest: ((options: unknown) => Promise<unknown>) | undefined;
+jest.mock('../src/auth/authClient', () => ({
+  getConfiguredAuthClient: () => mockRequest ? { apiClient: { request: mockRequest } } : null,
+}));
 jest.mock('../src/providers/AuthProvider', () => ({
   useAuth: () => ({ user: { id: 'me' }, tier: 'paired' }),
 }));
@@ -19,7 +22,11 @@ jest.mock('../src/providers/CoupleProvider', () => ({
     couple: { id: 'pair', myMonitoringConsentAt: 'yes', partnerMonitoringConsentAt: 'yes' },
   }),
 }));
-jest.mock('../src/providers/PartnerChatProvider', () => ({ usePartnerChat: () => ({ partnerName: '安' }) }));
+let mockCards: { id: string; invitationAccepted: boolean }[] = [];
+const mockAccept = jest.fn<(id: string) => Promise<boolean>>();
+jest.mock('../src/providers/PartnerChatProvider', () => ({
+  usePartnerChat: () => ({ messages: mockCards, partnerName: '安', partnerId: 'partner', acceptBilateralInvitation: mockAccept }),
+}));
 jest.mock('../src/providers/GlobalRealtimeProvider', () => ({
   useGlobalRealtime: () => ({ subscribe: mockSubscribe }),
 }));
@@ -31,6 +38,7 @@ function ReadState() {
   return null;
 }
 beforeEach(async () => {
+  mockCards = [];
   root = createRoot();
   await act(async () => root.render(<GuardReviewProvider><ReadState /></GuardReviewProvider>));
 });
@@ -57,4 +65,41 @@ test('communication invitations never claim that either partner has entered', as
   await broadcast('bilateral.invite', { invitation_id: 'j', user_id: 'partner' });
   expect(review.overlayState.activePrompt?.headline).toContain('安 邀请');
   expect(review.overlayState.activePrompt?.headline).not.toContain('已进入');
+});
+
+test('joining requires acceptance of the displayed invite, with no entry on failure', async () => {
+  await broadcast('bilateral.invite', { invitation_id: 'incoming', user_id: 'partner' });
+  mockAccept.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  let joined: boolean | undefined;
+  await act(async () => { joined = await review.enterMediationFromOverlay(); });
+  expect(joined).toBe(false);
+  expect(review.overlayState.activePrompt).not.toBeNull();
+  expect(mockAccept).toHaveBeenCalledWith('incoming');
+  await act(async () => { joined = await review.enterMediationFromOverlay(); });
+  expect(joined).toBe(true);
+  expect(review.overlayState.activePrompt).toBeNull();
+});
+
+test('a chat acceptance only clears the floating prompt for that invitation', async () => {
+  await broadcast('bilateral.invite', { invitation_id: 'live', user_id: 'partner' });
+  const acceptInChat = async (id: string) => {
+    mockCards = [{ id: 'local-invite-' + id, invitationAccepted: true }];
+    await act(async () => root.render(<GuardReviewProvider><ReadState /></GuardReviewProvider>));
+  };
+  await acceptInChat('earlier');
+  expect(review.overlayState.activePrompt?.invitationId).toBe('live');
+  await acceptInChat('live');
+  expect(review.overlayState.activePrompt).toBeNull();
+});
+
+test('the overlay can await its own POST even if its acceptance event arrives first', async () => {
+  await broadcast('bilateral.invite', { invitation_id: 'live', user_id: 'partner' });
+  let finish!: (confirmed: boolean) => void;
+  mockAccept.mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve; }));
+  let join!: Promise<boolean>;
+  await act(async () => { join = review.enterMediationFromOverlay(); });
+  mockCards = [{ id: 'local-invite-live', invitationAccepted: true }];
+  await act(async () => root.render(<GuardReviewProvider><ReadState /></GuardReviewProvider>));
+  await act(async () => { finish(true); expect(await join).toBe(true); });
+  expect(review.overlayState.activePrompt).toBeNull();
 });

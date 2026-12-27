@@ -128,8 +128,8 @@ async function openMediationChoices(mode: ThemeMode = 'light') {
 test('bilateral chat explains what the partner will receive on each choice before tapping', async () => {
   const control = await openMediationChoices();
   for (const [label, description] of [
-    ['自己先用', '不发邀请，确认后再发消息'],
-    ['邀请 安 一起进入', '对方会收到一张邀请卡'],
+    ['自己先用', '不发邀请，只发送你确认的消息'],
+    ['邀请 安 一起进入', '对方会在聊天里收到一张邀请卡'],
   ]) {
     const option = control(label);
     expect(option.queryAll(node => node.children.includes(description))).toHaveLength(1);
@@ -155,7 +155,7 @@ test.each([
   ['light', 'bilateral', 1],
   ['dark', 'solo', 0],
   ['dark', 'bilateral', 1],
-] as const)('%s bilateral chat at 320dp keeps the full invitation label and opens %s', async (mode, route, invites) => {
+] as const)('%s chat at 320dp keeps the full invitation label and only auto-opens solo (%s)', async (mode, route, invites) => {
   jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 320, height: 568, scale: 2, fontScale: 2 });
   mockPartnerName = '今天也想一起去海边散步的小安';
   const control = await openMediationChoices(mode);
@@ -166,7 +166,11 @@ test.each([
   expect(mockInvite).not.toHaveBeenCalled();
   const choice = route === 'solo' ? control('自己先用') : invite;
   await act(async () => choice.props.onClick({ currentTarget: choice, target: choice }));
-  expect(mockPush).toHaveBeenCalledWith(`/mediation?mode=${route}`);
+  if (route === 'solo') {
+    expect(mockPush).toHaveBeenCalledWith('/mediation?mode=solo');
+  } else {
+    expect(mockPush).not.toHaveBeenCalled();
+  }
   expect(mockInvite).toHaveBeenCalledTimes(invites);
   expect(control('自己先用')).toBeUndefined();
 }, 20000);

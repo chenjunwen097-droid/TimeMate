@@ -1,7 +1,7 @@
 import { Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { MaskedCapsuleView } from '../state/capsule';
 import { useThemeMode, useThemeTokens } from '../theme';
-import { pearl } from '../theme/pearl';
+import { detailTheme } from '../theme/detailTheme';
 import { CapsuleArt } from './CapsuleArt';
 import { MessageVoice } from './MessageVoice';
 import { X } from 'lucide-react-native';
@@ -34,9 +34,11 @@ export function CapsuleUnsealSheet({
   onArchive,
 }: CapsuleUnsealSheetProps) {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const detail = detailTheme(mode);
   const { height, width, fontScale } = useWindowDimensions();
-  const stackActions = light && (width < 360 || fontScale > 1.25);
+  const stackActions = width < 360 || fontScale > 1.25;
 
   if (!visible || !capsule) {
     return null;
@@ -48,7 +50,7 @@ export function CapsuleUnsealSheet({
 
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <View style={[styles.backdrop, light && pearl.scrim]}>
+      <View style={[styles.backdrop, detail.scrim]}>
         <GlassSurface
           level="L2"
           opaque
@@ -56,33 +58,33 @@ export function CapsuleUnsealSheet({
           style={styles.sheetOuter}
           contentStyle={[
             styles.sheetContent,
-            light && pearl.paper,
+            detail.paper,
             light && showSealedCover && styles.lightCover,
-            light && { maxHeight: Math.round(height * 0.9) },
+            { maxHeight: Math.round(height * 0.9) },
           ]}
         >
-          <View style={[styles.header, light && styles.lightHeader]}>
-            <View style={[styles.headerLeft, light && styles.shrink]}>
-              {(!light || !showSealedCover) && <CapsuleArt size={44} glowing={capsule.isSealed} />}
-              <View style={light && styles.shrink}>
+          <View style={[styles.header, styles.headerRule, !light && { borderBottomColor: tokens.l1Border }]}>
+            <View style={[styles.headerLeft, styles.shrink]}>
+              {!showSealedCover && <CapsuleArt size={44} glowing={capsule.isSealed} />}
+              <View style={styles.shrink}>
                 <Text
                   accessibilityRole="header"
-                  numberOfLines={light ? 2 : undefined}
-                  style={[styles.title, { color: tokens.textPrimary }, light && pearl.sectionTitle]}
+                  numberOfLines={2}
+                  style={detail.sectionTitle}
                 >
                   {capsule.senderLabel}
                 </Text>
-                <Text style={[styles.subtitle, { color: tokens.textSecondary }, light && pearl.description]}>
+                <Text style={detail.description}>
                   {'封存信件'}
                   {capsule.isWelcomeDemo ? ' · 内置演示' : ''}
                 </Text>
               </View>
             </View>
-            <IconButton icon={X} label="关闭" size={light ? 36 : 32} onPress={onClose} />
+            <IconButton icon={X} label="关闭" size={36} onPress={onClose} />
           </View>
 
           {notice ? (
-            <Text accessibilityRole="alert" style={{ color: light ? tokens.danger : tokens.textAccent }}>{notice}</Text>
+            <Text accessibilityRole="alert" style={{ color: tokens.danger }}>{notice}</Text>
           ) : null}
           {showSealedCover ? (
             <ScrollView contentContainerStyle={styles.sealedBox} style={styles.shrink} bounces={false}>
@@ -95,14 +97,14 @@ export function CapsuleUnsealSheet({
                   : '尚未到达定时寄出时间，内容处于严密保护中。'}
               </Text>
               {capsule.hasVoice ? (
-                <Text style={[styles.voiceTag, { color: tokens.textAccent }, light && styles.lightTag]}>
+                <Text style={[styles.voiceTag, { color: tokens.textAccent }, styles.tag]}>
                   内含一段封存原声（拆封后可收听）
                 </Text>
               ) : null}
               {canUnseal ? (
                 <PrimaryButton
                   label={busy ? '正在确认…' : '轻点拆封'}
-                  style={light && styles.unsealAction}
+                  style={styles.unsealAction}
                   disabled={busy}
                   onPress={() => onUnseal(capsule.id)}
                 />
@@ -126,7 +128,7 @@ export function CapsuleUnsealSheet({
               ) : null}
 
               {capsule.transcript ? (
-                <View style={[styles.transcriptBox, { borderColor: tokens.l1Border }, light && pearl.halo]}>
+                <View style={[styles.transcriptBox, { borderColor: tokens.l1Border }, detail.halo]}>
                   <Text style={[styles.transcriptLabel, { color: tokens.textSecondary }]}>
                     封存转写预览
                   </Text>
@@ -157,9 +159,9 @@ export function CapsuleUnsealSheet({
 
 const styles = StyleSheet.create({
   lightCover: { backgroundColor: '#FFF8EE' },
-  lightHeader: { gap: 12, borderBottomColor: 'rgba(123,88,61,0.14)', borderBottomWidth: 1, paddingBottom: 12 },
+  headerRule: { gap: 12, borderBottomColor: 'rgba(123,88,61,0.14)', borderBottomWidth: 1, paddingBottom: 12 },
   shrink: { flexShrink: 1 },
-  lightTag: { lineHeight: 18, textAlign: 'center' },
+  tag: { lineHeight: 18, textAlign: 'center' },
   unsealAction: { marginTop: 8, minWidth: 172 },
   stacked: { flexDirection: 'column' },
   backdrop: {
@@ -187,8 +189,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  title: { fontSize: 16, fontWeight: '700' },
-  subtitle: { fontSize: 12 },
   sealedBox: {
     alignItems: 'center',
     paddingVertical: 14,

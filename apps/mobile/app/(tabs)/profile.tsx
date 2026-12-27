@@ -10,12 +10,13 @@ import {
 import { ChevronRight } from 'lucide-react-native';
 import { GlassSurface, Screen, SecondaryButton } from '../../src/components';
 import { useTabBarLayout } from '../../src/components/useTabBarLayout';
-import { AppIcon, AppIconTile, type AppIconName } from '../../src/components/AppIcon';
+import { AppIcon, type AppIconName } from '../../src/components/AppIcon';
 import { useAuth, useCouple } from '../../src/providers';
 import { usePush } from '../../src/providers/PushProvider';
 import { pushStatusLabel } from '../../src/push/pushRegistration';
 import { getCooldownRemainingDays } from '../../src/state/pairing';
 import { useTheme, useThemeTokens, type ThemeMode } from '../../src/theme';
+import { warmGlass } from '../../src/theme/warmGlass';
 
 const BLUSH = ['rgba(255,252,245,0.68)', 'rgba(254,242,237,0.62)', 'rgba(255,208,204,0.58)'] as const;
 
@@ -27,7 +28,13 @@ function maskedEmail(email: string): string {
 }
 
 function ProfileIcon({ name, mode }: { name: AppIconName; mode: ThemeMode }) {
-  if (mode === 'dark') return <AppIconTile name={name} mode={mode} />;
+  if (mode === 'dark') {
+    return (
+      <View style={[styles.warmTile, name === 'link' && styles.linkTile]}>
+        <AppIcon name={name} mode={mode} size={22} color={warmGlass.color.action} />
+      </View>
+    );
+  }
   return (
     <LinearGradient colors={['#FFF0D7', '#FFE5BC']} style={pearl.tile}>
       <AppIcon name={name} mode={mode} size={23} color="#BE6910" strokeWidth={2} />
@@ -49,9 +56,9 @@ export default function ProfileScreen() {
     refreshRelationship,
   } = useAuth();
   const { couple, unbindCooldown } = useCouple();
-  const { pushStatus } = usePush();
+  const { pushStatus, retryNow } = usePush();
   const [showPushDetails, setShowPushDetails] = useState(false);
-  const pushFailed = light && pushStatus.kind === 'failed';
+  const pushFailed = pushStatus.kind === 'failed';
   const canOpenPushSettings = pushStatus.kind === 'failed' ||
     (pushStatus.kind === 'registered' && !pushStatus.permissionGranted);
 
@@ -65,14 +72,15 @@ export default function ProfileScreen() {
 
   const isGuest = tier === 'guest';
   const showDisclaimer = shouldShowGuestDisclaimer(tier);
-  const email = user && light ? maskedEmail(user.email) : user?.email;
-  const displayName = light && user && !user.nickname.trim()
+  const email = user ? maskedEmail(user.email) : undefined;
+  const displayName = user && !user.nickname.trim()
     ? email?.split('@')[0]
     : getProfileDisplayName(user);
   const avatarLetter = getProfileAvatarLetter(user);
-  const settingRow = [styles.settingRow, { borderBottomColor: tokens.l1Border }, light && pearl.settingRow];
-  const settingLabel = [styles.settingLabel, { color: tokens.textPrimary }, light && pearl.settingLabel];
-  const settingValue = [styles.settingValue, { color: tokens.textAccent }, light && pearl.settingValue];
+  const settingRow = [styles.settingRow, styles.divider, light && pearl.divider];
+  const failedLabel = light ? '注册失败' : pushFailed && pushStatus.reason === 'unsupported-platform' ? '暂不支持' : '未连接';
+  const settingLabel = [styles.settingLabel, { color: tokens.textPrimary }];
+  const settingValue = [styles.settingValue, { color: tokens.textAccent }];
 
   const pairingStatusLabel =
     tier === 'guest'
@@ -123,15 +131,15 @@ export default function ProfileScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={[styles.scroll, light && pearl.scroll, { paddingBottom: scrollPadding }]} showsVerticalScrollIndicator={!light}>
+      <ScrollView contentContainerStyle={[styles.scroll, light && pearl.scroll, { paddingBottom: scrollPadding }]} showsVerticalScrollIndicator={false}>
         {/* 1. Profile Card (Surface L2) */}
         <Pressable accessibilityRole="button" onPress={handleProfileCardPress}>
           <GlassSurface
             level="L2"
-            fillGradient={light ? BLUSH : undefined}
-            contentStyle={[styles.profileCard, light && pearl.profileCard]}
+            fillGradient={light ? BLUSH : warmGlass.rose}
+            contentStyle={styles.profileCard}
           >
-            <View style={[styles.avatarBadge, { backgroundColor: tokens.tabBarActiveBg }, light && pearl.avatar]}>
+            <View style={[styles.avatarBadge, { backgroundColor: tokens.tabBarActiveBg }, light ? pearl.avatar : styles.warmAvatar]}>
               {user?.avatarUrl ? (
                 <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
               ) : user ? (
@@ -143,15 +151,15 @@ export default function ProfileScreen() {
               )}
             </View>
             <View style={styles.profileInfo}>
-              <Text numberOfLines={light ? 2 : undefined} style={[styles.nickname, light && pearl.nickname, { color: tokens.textPrimary }]}>
+              <Text numberOfLines={2} style={[styles.nickname, { color: tokens.textPrimary }]}>
                 {displayName}
               </Text>
-              <Text numberOfLines={light && user ? 1 : undefined} style={[styles.email, light && pearl.email, { color: tokens.textSecondary }]}>
+              <Text numberOfLines={user ? 1 : undefined} style={[styles.email, { color: tokens.textSecondary }]}>
                 {user ? email : '点击登录或注册账号'}
               </Text>
             </View>
-            <View style={[styles.statusPill, { borderColor: tokens.l1Border }, light && pearl.statusPill]}>
-              <Text style={[styles.statusPillText, light && pearl.statusText, { color: tokens.textAccent }]}>
+            <View style={[styles.statusPill, { borderColor: tokens.l1Border }, light ? pearl.statusPill : styles.warmPill]}>
+              <Text style={[styles.statusText, { color: tokens.textAccent }]}>
                 {pairingStatusLabel}
               </Text>
             </View>
@@ -173,20 +181,20 @@ export default function ProfileScreen() {
         <Pressable accessibilityRole="button" onPress={handlePairingPress}>
           <GlassSurface
             level="L2"
-            fillGradient={light ? BLUSH : undefined}
-            contentStyle={[styles.bindCard, light && pearl.bindCard]}
+            fillGradient={light ? BLUSH : warmGlass.rose}
+            contentStyle={styles.bindCard}
           >
-            <View style={[styles.bindRow, light && pearl.bindRow]}>
+            <View style={styles.bindRow}>
               <ProfileIcon name="link" mode={mode} />
-              <View style={[styles.bindTextWrap, light && pearl.bindText]}>
-                <Text style={[styles.bindTitle, light && pearl.bindTitle, { color: tokens.textPrimary }]}>
+              <View style={styles.bindText}>
+                <Text style={[styles.bindTitle, { color: tokens.textPrimary }]}>
                   {couple
                     ? unbindCooldown?.status === 'cooling_down'
                       ? `解绑冷静期（剩 ${getCooldownRemainingDays(unbindCooldown)} 天）`
                       : `已与 ${couple.partnerNickname} 连结`
                     : '伴侣配对'}
                 </Text>
-                <Text style={[styles.bindSub, light && pearl.bindSub, { color: tokens.textSecondary }]}>
+                <Text style={[styles.bindSub, { color: tokens.textSecondary }]}>
                   {couple
                     ? unbindCooldown?.status === 'cooling_down'
                       ? '点击管理解绑冷静期与撤回'
@@ -195,7 +203,7 @@ export default function ProfileScreen() {
                 </Text>
               </View>
             </View>
-            <Text style={[styles.chevron, light && pearl.pairingLink, { color: tokens.textAccent }]}>
+            <Text style={[styles.pairingLink, { color: tokens.textAccent }]}>
               {couple
                 ? unbindCooldown?.status === 'cooling_down'
                   ? '管理解绑冷静期'
@@ -206,21 +214,21 @@ export default function ProfileScreen() {
         </Pressable>
 
         {/* 4. Brand quote */}
-        <View style={[styles.quoteRow, light && pearl.quoteRow]}>
+        <View style={styles.quoteRow}>
           <AppIcon
             name="heart"
             mode={mode}
             size={17}
             color={mode === 'dark' ? '#E39AA0' : '#FF7A7C'}
           />
-          <Text style={[styles.quote, light && pearl.quote, { color: tokens.textSecondary }]}>
+          <Text style={[styles.quote, { color: tokens.textSecondary }]}>
             “能好好表达，也能安心沉默。”
           </Text>
         </View>
 
         {/* 5. Product Settings */}
-        <Text accessibilityRole="header" style={[styles.sectionTitle, light && pearl.sectionTitle, { color: light ? tokens.textPrimary : tokens.textSecondary }]}>产品设置</Text>
-        <GlassSurface level={light ? 'L2' : 'L1'} contentStyle={[styles.settingsList, light && pearl.settingsList]}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: tokens.textPrimary }]}>产品设置</Text>
+        <GlassSurface level="L2" fillGradient={light ? undefined : warmGlass.strong} contentStyle={styles.settingsList}>
           <Pressable accessibilityRole="button" onPress={toggleMode} style={settingRow}>
             <ProfileIcon name="moon" mode={mode} />
             <Text style={settingLabel}>外观主题切换</Text>
@@ -249,30 +257,56 @@ export default function ProfileScreen() {
             <ChevronRight size={16} color={tokens.textSecondary} strokeWidth={2} />
           </Pressable>
 
-          <Pressable
-            accessibilityRole={canOpenPushSettings ? 'button' : undefined}
-            aria-expanded={pushFailed ? showPushDetails : undefined}
-            accessibilityState={pushFailed ? { expanded: showPushDetails } : undefined}
-            disabled={!canOpenPushSettings}
-            onPress={() => {
-              if (pushFailed) {
-                setShowPushDetails((open) => !open);
-              } else {
-                void Linking.openSettings();
-              }
-            }}
-            style={settingRow}
-          >
-            <ProfileIcon name="bell" mode={mode} />
-            <Text style={settingLabel}>消息推送</Text>
-            <Text style={[settingValue, pushFailed && { color: tokens.danger }]}>
-              {pushFailed
-                ? `注册失败 · ${showPushDetails ? '收起' : '查看详情'}`
-                : pushStatusLabel(pushStatus)}
-            </Text>
-          </Pressable>
+          {!light && pushFailed && retryNow ? (
+            <View style={settingRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="消息推送详情"
+                accessibilityState={{ expanded: showPushDetails }}
+                onPress={() => setShowPushDetails(open => !open)}
+                style={styles.pushSummary}
+                aria-expanded={showPushDetails}
+              >
+                <ProfileIcon name="bell" mode={mode} />
+                <Text style={settingLabel}>消息推送</Text>
+                <ChevronRight size={16} color={tokens.textSecondary} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="重试消息推送"
+                onPress={retryNow}
+                style={styles.pushRetry}
+              >
+                <Text style={[styles.settingValue, { maxWidth: '100%', color: tokens.danger }]}>未连接 · 重试</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole={canOpenPushSettings ? 'button' : undefined}
+              accessibilityLabel={pushFailed && !light ? '消息推送详情' : undefined}
+              aria-expanded={pushFailed ? showPushDetails : undefined}
+              accessibilityState={pushFailed ? { expanded: showPushDetails } : undefined}
+              disabled={!canOpenPushSettings}
+              onPress={() => {
+                if (pushFailed) {
+                  setShowPushDetails((open) => !open);
+                } else {
+                  void Linking.openSettings();
+                }
+              }}
+              style={settingRow}
+            >
+              <ProfileIcon name="bell" mode={mode} />
+              <Text style={settingLabel}>消息推送</Text>
+              <Text style={[settingValue, pushFailed && { color: tokens.danger }]}>
+                {pushFailed
+                  ? `${failedLabel} · ${showPushDetails ? '收起' : '查看详情'}`
+                  : pushStatusLabel(pushStatus)}
+              </Text>
+            </Pressable>
+          )}
           {pushFailed && showPushDetails && (
-            <View style={[pearl.pushDetails, { backgroundColor: tokens.dangerBg }]}>
+            <View style={[styles.pushDetails, { backgroundColor: tokens.dangerBg }]}>
               <Text style={[styles.disclaimerText, { color: tokens.danger }]}>
                 {pushStatus.reason === 'unsupported-platform'
                   ? '当前平台不支持系统推送。'
@@ -280,14 +314,14 @@ export default function ProfileScreen() {
                 {pushStatus.reason ? `（${pushStatus.reason}）` : ''}
               </Text>
               {Platform.OS !== 'web' && (
-                <Pressable accessibilityRole="button" style={pearl.openSettings} onPress={() => void Linking.openSettings()}>
+                <Pressable accessibilityRole="button" style={styles.openSettings} onPress={() => void Linking.openSettings()}>
                   <Text style={{ color: tokens.textAccent }}>打开系统设置</Text>
                 </Pressable>
               )}
             </View>
           )}
 
-          <Pressable accessibilityRole="button" onPress={handleDollConnectPress} style={[styles.settingRowLast, light && pearl.settingRow]}>
+          <Pressable accessibilityRole="button" onPress={handleDollConnectPress} style={styles.settingRow}>
             <ProfileIcon name="bluetooth" mode={mode} />
             <Text style={settingLabel}>连接玩偶</Text>
             <ChevronRight size={16} color={tokens.textSecondary} strokeWidth={2} />
@@ -307,107 +341,58 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    paddingHorizontal: 16,
-    paddingTop: 20,
-    gap: 12,
-  },
+  scroll: { alignSelf: 'center', width: '100%', maxWidth: 632, paddingHorizontal: 16, paddingTop: 20, gap: 14 },
   profileCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    gap: 12,
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 19, paddingVertical: 17, gap: 13,
   },
   avatarBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 48, height: 48, borderRadius: 24, overflow: 'hidden', alignItems: 'center', justifyContent: 'center',
   },
+  warmAvatar: { borderWidth: 1, borderColor: 'rgba(233,174,136,0.38)' },
   avatarImage: { width: '100%', height: '100%', borderRadius: 999 },
   avatarLetter: { fontSize: 18, fontWeight: '700' },
   profileInfo: { flex: 1, gap: 3 },
-  nickname: { fontSize: 17, fontWeight: '700' },
-  email: { fontSize: 12 },
-  statusPill: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  statusPillText: { fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  nickname: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
+  email: { fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  statusPill: { borderWidth: 1, borderRadius: 24, paddingHorizontal: 10, paddingVertical: 3, maxWidth: '40%' },
+  warmPill: { backgroundColor: 'rgba(117,80,53,0.64)' },
+  statusText: { fontSize: 11, lineHeight: 18, fontWeight: '600', textAlign: 'center' },
   disclaimerCard: { paddingHorizontal: 16, paddingVertical: 12 },
   disclaimerText: { fontSize: 12, lineHeight: 18 },
-  bindCard: {
-    padding: 18,
-    gap: 10,
-  },
-  bindRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  bindTextWrap: { flex: 1, gap: 4 },
-  bindTitle: { fontSize: 16, lineHeight: 24, fontWeight: '600' },
-  bindSub: { fontSize: 13, lineHeight: 20 },
-  chevron: { fontSize: 13, fontWeight: '600', marginLeft: 58 },
-  // Brand-quote heart stays pink (deliberate exception to the gold icons);
-  // drawn as a AppIcon because the text glyph rendered thin and washed out.
-  quoteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 4,
-  },
-  quote: {
-    fontSize: 13,
-  },
-  sectionTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', marginLeft: 4 },
-  settingsList: { paddingHorizontal: 16 },
-  settingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    minHeight: 60,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  settingRowLast: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    minHeight: 60,
-    paddingVertical: 12,
-  },
-  settingLabel: { flex: 1, fontSize: 15, fontWeight: '500' },
-  settingValue: { fontSize: 13 },
-});
-
-const pearl = StyleSheet.create({
-  scroll: { alignSelf: 'center', width: '100%', maxWidth: 634, paddingHorizontal: 17, gap: 14 },
-  profileCard: { paddingHorizontal: 19, paddingVertical: 17, gap: 13 },
-  avatar: { borderWidth: 1, borderColor: '#FFFBF5' },
-  nickname: { fontSize: 16, lineHeight: 22 },
-  email: { lineHeight: 18, fontWeight: '600' },
-  statusPill: {
-    backgroundColor: '#FFE8CA', borderColor: '#FFFDF8', borderRadius: 24,
-    paddingVertical: 3, maxWidth: '40%',
-    boxShadow: '0px 0px 1px 1px rgba(255,205,143,0.72)',
-  },
-  statusText: { fontSize: 11, textAlign: 'center' },
-  bindCard: { paddingHorizontal: 19, paddingBottom: 13, gap: 11 },
-  bindRow: { alignItems: 'flex-start', gap: 15 },
-  bindText: { gap: 2 },
+  bindCard: { paddingHorizontal: 19, paddingTop: 18, paddingBottom: 13, gap: 11 },
+  bindRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 15 },
+  bindText: { flex: 1, gap: 2 },
   bindTitle: { fontSize: 15, lineHeight: 22, fontWeight: '700' },
   bindSub: { fontSize: 12, lineHeight: 18, fontWeight: '600' },
-  pairingLink: { marginLeft: 56, lineHeight: 20, fontWeight: '700' },
-  quoteRow: { paddingVertical: 2 },
+  pairingLink: { marginLeft: 56, fontSize: 13, lineHeight: 20, fontWeight: '700' },
+  quoteRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 2,
+  },
   quote: { flexShrink: 1, fontSize: 12.5, lineHeight: 20, fontWeight: '600' },
   sectionTitle: { fontSize: 12, lineHeight: 18, fontWeight: '700', marginLeft: 5 },
   settingsList: { paddingHorizontal: 18 },
-  settingRow: { minHeight: 63, paddingVertical: 10, borderBottomColor: 'rgba(212,159,126,0.36)' },
-  tile: { width: 41, height: 41, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  settingLabel: { fontSize: 15, lineHeight: 22, fontWeight: '700' },
-  settingValue: { maxWidth: '54%', textAlign: 'right', lineHeight: 20, fontWeight: '600' },
+  settingRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 63, paddingVertical: 10 },
+  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'rgba(171,120,100,0.45)' },
+  warmTile: {
+    width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, backgroundColor: 'rgba(48,29,25,0.70)', borderColor: 'rgba(233,174,136,0.32)',
+  },
+  linkTile: { width: 44, height: 44, borderRadius: 14 },
+  settingLabel: { flex: 1, fontSize: 15, lineHeight: 22, fontWeight: '700' },
+  settingValue: { fontSize: 13, maxWidth: '54%', textAlign: 'right', lineHeight: 20, fontWeight: '600' },
+  pushSummary: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 },
+  pushRetry: { minHeight: 44, justifyContent: 'center', maxWidth: '50%' },
   pushDetails: { padding: 12, borderRadius: 12 },
   openSettings: { minHeight: 44, justifyContent: 'center' },
+});
+
+const pearl = StyleSheet.create({
+  scroll: { maxWidth: 634, paddingHorizontal: 17 },
+  avatar: { borderWidth: 1, borderColor: '#FFFBF5' },
+  statusPill: {
+    backgroundColor: '#FFE8CA', borderColor: '#FFFDF8',
+    boxShadow: '0px 0px 1px 1px rgba(255,205,143,0.72)',
+  },
+  divider: { borderBottomColor: 'rgba(212,159,126,0.36)' },
+  tile: { width: 41, height: 41, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
 });

@@ -110,26 +110,17 @@ test('home glass variants can keep translucent fills over blur and on no-blur fa
   ]);
 });
 
-test('dark surface layer parameters match dark glassmorphism spec', () => {
-  const tokens = THEME_TOKENS.dark;
-  expect(tokens.l2Bg).toBe('rgba(48,35,23,0.80)');
-  expect(tokens.l2BorderGradient).toEqual([
-    'rgba(240, 216, 184, 0.65)',
-    'rgba(210, 175, 130, 0.18)',
-    'rgba(255, 210, 150, 0.08)',
-  ]);
-  expect(tokens.l3Gradient).toEqual([
-    'rgba(69,51,35,0.84)',
-    'rgba(40,28,19,0.88)',
-    'rgba(94,66,39,0.74)',
-  ]);
-  expect(tokens.l3BorderGradient).toEqual([
-    'rgba(240, 216, 184, 0.65)',
-    'rgba(210, 175, 130, 0.18)',
-    'rgba(255, 210, 150, 0.08)',
-  ]);
-  expect(tokens.cardRimHighlight).toBe('rgba(255,236,209,0)');
-  expect(tokens.cardInnerShade).toEqual(['rgba(10,6,3,0)', 'rgba(10,6,3,0)']);
-  expect(tokens.surfaceL2GlowAlpha).toBe(0.18);
-  expect(tokens.surfaceL3GlowAlpha).toBe(0.34);
+test('dark glass catches light at the edges without a second ambient light source', () => {
+  const glass = getSurfaceStyleContract('L2', 'dark');
+  expect(glass.borderRadius).toBe(24);
+  expect(glass.blurIntensity).toBe(20);
+  expect(glass.backgroundGradient).toContain('rgba(96,64,55,0.58)');
+  expect(glass.contentStyle.backgroundColor).toBeUndefined();
+  expect(glass.glowAlpha).toBe(0);
+  expect(getSurfaceStyleContract('L3', 'dark').blurIntensity).toBe(24);
+  const reduced = getSurfaceStyleContract('L2', 'dark', { blurFallback: true });
+  expect(reduced.blurIntensity).toBe(0);
+  expect(reduced.contentStyle.backgroundColor).toBe('#50342D');
+  expect(reduced.backgroundGradient).not.toBeNull();
+  expect(reduced.borderGradient).toEqual(glass.borderGradient);
 });

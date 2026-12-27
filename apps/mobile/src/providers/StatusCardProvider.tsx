@@ -12,7 +12,7 @@ import { AppState } from 'react-native';
 import { getConfiguredAuthClient } from '../auth/authClient';
 import type { EmotionKey } from '../assets/placeholderSpec';
 import type { StatusCardDto } from '../contracts/api';
-import { createStatusCard } from '../state/statusCard';
+import { createStatusCard, isKnownMood } from '../state/statusCard';
 import {
   publishStatusCardConfirmed,
   removeStatusCardConfirmed,
@@ -81,7 +81,7 @@ function mapStatusCardRow(row: Record<string, unknown>): MappedStatusCard | null
     card: {
       id,
       authorId,
-      emotion: (typeof row.emotion === 'string' ? row.emotion : 'calm') as EmotionKey,
+      emotion: isKnownMood(row.emotion) ? row.emotion : null,
       note: typeof row.note === 'string' ? row.note : '',
       photoUrl: directPhotoUrl,
       createdAt,

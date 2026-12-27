@@ -13,7 +13,7 @@ import { useThemeMode, useThemeTokens } from '../../theme';
 import { Folder, Mail, Play } from 'lucide-react-native';
 import { PrimaryButton, SecondaryButton } from '../Buttons';
 import { MessageVoice } from '../MessageVoice';
-import { chatGlass } from './chatGlass';
+import { chatGlass, darkChatGlass } from './chatGlass';
 import { PearlReflections } from '../PearlReflections';
 import type { MessageAnchorRect } from './messageMenuLayout';
 
@@ -104,6 +104,7 @@ export function MessageBubble({
   const lightFace = capsule
     ? sealed ? chatGlass.warm : chatGlass.pearl
     : isOwn ? chatGlass.outgoing : chatGlass.pearl;
+  const darkFace = sealed ? darkChatGlass.sealed : isOwn ? darkChatGlass.outgoing : darkChatGlass.incoming;
   const alignStyle = isOwn ? styles.rowOwn : styles.rowPartner;
 
   const renderBody = () => {
@@ -281,17 +282,18 @@ export function MessageBubble({
                 {masked.content}
               </Text>
             ) : null}
-            {isOwn ? (
+            {isOwn || masked.invitationExpired ? (
               <Text style={[styles.capsuleSub, { color: tokens.textSecondary }]}>
-                已发出邀请，等 TA 一起进入
+                {masked.invitationExpired ? '邀请已过期' : masked.invitationAccepted ? 'TA 已同意' : '已发出邀请，等待 TA 同意'}
               </Text>
-            ) : (
+            ) : null}
+            {onPressInvite && !masked.invitationExpired && (!isOwn || masked.invitationAccepted) ? (
               <PrimaryButton
                 compact
-                label="进入双边沟通界面"
-                onPress={() => onPressInvite?.(message)}
+                label={masked.invitationAccepted ? '进入双边沟通' : '同意并加入'}
+                onPress={() => onPressInvite(message)}
               />
-            )}
+            ) : null}
           </View>
         );
       default:
@@ -305,7 +307,7 @@ export function MessageBubble({
 
   return (
     <GestureDetector gesture={swipeGesture}>
-      <View style={[styles.row, light && styles.lightRow, alignStyle, { transform: [{ translateX }] }]}>
+      <View style={[styles.row, alignStyle, { transform: [{ translateX }] }]}>
         <View
           ref={(node) => {
             bubbleRef.current = node as {
@@ -315,7 +317,7 @@ export function MessageBubble({
             } | null;
           }}
           collapsable={false}
-          style={[styles.bubbleMeasure, mode === 'light' && styles.lightBubbleMeasure]}
+          style={styles.bubbleMeasure}
         >
           <Pressable
             accessibilityLabel="消息，长按查看操作，左滑引用回复"
@@ -334,9 +336,7 @@ export function MessageBubble({
               styles.bubble,
               masked.messageType === 'sticker'
                 ? styles.bubbleBare
-                : light
-                  ? [styles.lightBubble, lightFace]
-                  : { backgroundColor: isOwn ? tokens.tabBarActiveBg : tokens.surfaceL1Bg, borderColor: tokens.l1Border },
+                : light ? lightFace : darkFace,
             ]}
           >
           {quotedMessage ? (
@@ -355,8 +355,8 @@ export function MessageBubble({
             </View>
           ) : null}
           {renderBody()}
-          {light && masked.messageType !== 'sticker' && (
-            <PearlReflections radius={18} kind="bubble" seed={message.id} />
+          {masked.messageType !== 'sticker' && (
+            <PearlReflections mode={mode} radius={18} kind="bubble" seed={message.id} />
           )}
           {masked.editedAt || masked.favoriteAt ? (
             <Text style={[styles.metaText, { color: tokens.textSecondary }]}>
@@ -378,26 +378,21 @@ export function MessageBubble({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 4,
   },
   rowOwn: { justifyContent: 'flex-end' },
   rowPartner: { justifyContent: 'flex-start' },
   bubbleMeasure: {
-    maxWidth: '82%',
-  },
-  lightBubbleMeasure: {
     maxWidth: '78%',
   },
   bubble: {
     borderWidth: 1,
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     gap: 8,
   },
-  lightRow: { paddingHorizontal: 12 },
-  lightBubble: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 },
   lightText: { fontWeight: '600' },
   bubbleBare: {
     borderWidth: 0,

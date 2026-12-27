@@ -33,8 +33,9 @@ import {
 } from '../state/capsule';
 import { transcribeAudioUri } from '../media/transcribeClient';
 import { isPlaceholderTranscript } from '../state/capsuleSend';
-import { PEARL_GLOW_TOKENS, useThemeMode, useThemeTokens } from '../theme';
+import { useThemeMode, useThemeTokens } from '../theme';
 import { pearl } from '../theme/pearl';
+import { detailTheme } from '../theme/detailTheme';
 import { Mic, Square, SquareCheck, X } from 'lucide-react-native';
 import {
   DangerButton,
@@ -75,11 +76,13 @@ export function CapsuleSealSheet({
   onPreview,
 }: CapsuleSealSheetProps) {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const detail = detailTheme(mode);
   const { height: windowHeight, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const maxHeight = Math.min(Math.round(windowHeight * 0.92), windowHeight - insets.top - 8);
-  const stackVoice = light && fontScale > 1.3;
+  const stackVoice = fontScale > 1.3;
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   const [content, setContent] = useState('');
@@ -238,31 +241,31 @@ export function CapsuleSealSheet({
 
   return (
     <Modal transparent animationType="slide" visible onRequestClose={onClose}>
-      <View style={[styles.backdrop, light && pearl.scrim]}>
+      <View style={[styles.backdrop, detail.scrim]}>
         <GlassSurface
           level="L2"
           opaque
           borderRadius={28}
-          style={[styles.sheetOuter, light && styles.lightSheet, { maxHeight }]}
+          style={[styles.sheetOuter, styles.sheetWidth, { maxHeight }]}
           contentStyle={[
             styles.sheetContent,
             { maxHeight: maxHeight - 2, paddingBottom: Math.max(24, insets.bottom + 8) },
           ]}
         >
-          {light && <LinearGradient pointerEvents="none" colors={pearl.warm} style={StyleSheet.absoluteFill} />}
-          <View style={[styles.header, light && styles.lightHeader]}>
-            {light && (
-              <Image
-                accessible={false}
-                source={require('../../assets/home/artifact-capsule-light.png')}
-                resizeMode="contain"
-                style={[styles.capsule, pearl.capsuleArt]}
-              />
-            )}
-            <Text accessibilityRole="header" style={[styles.title, { color: tokens.textPrimary }, light && pearl.sectionTitle, light && styles.grow]}>
+          <LinearGradient pointerEvents="none" colors={detail.warm} style={StyleSheet.absoluteFill} />
+          <View style={[styles.header, styles.headerGap]}>
+            <Image
+              accessible={false}
+              source={light
+                ? require('../../assets/home/artifact-capsule-light.png')
+                : require('../../assets/home/artifact-capsule-dark.png')}
+              resizeMode="contain"
+              style={[styles.capsule, light && pearl.capsuleArt]}
+            />
+            <Text accessibilityRole="header" style={[detail.sectionTitle, styles.grow]}>
               封存一枚情感胶囊
             </Text>
-            <IconButton icon={X} label="关闭" size={light ? 36 : 32} onPress={onClose} />
+            <IconButton icon={X} label="关闭" size={36} onPress={onClose} />
           </View>
 
           <KeyboardAwareScrollView
@@ -271,7 +274,7 @@ export function CapsuleSealSheet({
             keyboardShouldPersistTaps="handled"
           >
             {/* Letter Text (text-only supported) */}
-            <Text style={[styles.label, { color: tokens.textSecondary }, light && styles.lightLabel]}>信件正文</Text>
+            <Text style={[styles.label, { color: tokens.textPrimary }]}>信件正文</Text>
             <TextInput
               accessibilityLabel="信件正文"
               value={content}
@@ -279,11 +282,11 @@ export function CapsuleSealSheet({
               placeholder="写下想留给此刻或未来 TA 的话（不强制录音）"
               placeholderTextColor={tokens.textSecondary}
               multiline
-              style={[styles.textInput, { color: tokens.textPrimary, borderColor: tokens.l1Border }, light && pearl.field, light && styles.letter]}
+              style={[styles.textInput, detail.field, styles.letter, light && styles.lightInk]}
             />
 
             {/* Optional Voice Recording */}
-            <Text style={[styles.label, { color: tokens.textSecondary }, light && styles.lightLabel]}>
+            <Text style={[styles.label, { color: tokens.textPrimary }]}>
               封存原声（可选，最长 {CAPSULE_MAX_AUDIO_SECONDS} 秒）
             </Text>
             <View style={[styles.voiceRow, stackVoice && styles.stacked]}>
@@ -355,8 +358,8 @@ export function CapsuleSealSheet({
             ) : null}
 
             {/* Schedule Picker: Immediate to +3 days (72h) minute precision */}
-            <Text style={[styles.label, { color: tokens.textSecondary }, light && styles.lightLabel]}>寄出时间</Text>
-            <View style={[styles.modeRow, light && pearl.halo, light && styles.lightModes]}>
+            <Text style={[styles.label, { color: tokens.textPrimary }]}>寄出时间</Text>
+            <View style={[styles.modeRow, detail.halo, styles.modes]}>
               {(['immediate', 'scheduled'] as const).map(mode => {
                 const selected = scheduleMode === mode;
                 return (
@@ -366,19 +369,12 @@ export function CapsuleSealSheet({
                     accessibilityState={{ selected }}
                     aria-pressed={selected}
                     onPress={() => setScheduleMode(mode)}
-                    style={[
-                      styles.modeChip,
-                      { borderColor: tokens.l1Border },
-                      light ? styles.lightChip : selected && {
-                        backgroundColor: tokens.tabBarActiveBg,
-                        borderColor: tokens.textAccent,
-                      },
-                    ]}
+                    style={styles.modeChip}
                   >
-                    {light && selected && <LinearGradient colors={PEARL_GLOW_TOKENS.tabHoney} style={styles.honey} />}
+                    {selected && <LinearGradient colors={detail.tabHoney} style={styles.honey} />}
                     {light && selected && <PearlReflections radius={21} kind="control" />}
                     <Text style={[styles.modeText, {
-                      color: !selected ? tokens.textSecondary : light ? tokens.textPrimary : tokens.textAccent,
+                      color: selected ? tokens.ctaText : tokens.textSecondary,
                     }]}>
                       {mode === 'immediate' ? '立即寄出' : '定时寄出（3 天内）'}
                     </Text>
@@ -388,12 +384,12 @@ export function CapsuleSealSheet({
             </View>
 
             {scheduleMode === 'scheduled' ? (
-              <View style={[styles.scheduleBox, { borderColor: tokens.l1Border }, light && pearl.halo]}>
+              <View style={[styles.scheduleBox, { borderColor: tokens.l1Border }, detail.halo]}>
                 <Text style={[styles.scheduleValue, { color: tokens.textPrimary }]}>
                   {formatCapsuleScheduleLabel(new Date(scheduledMs).toISOString())}
                 </Text>
                 {/* 自绘年月日时分步进选择器（无 datetimepicker 依赖）：过去/超 72h 拦截不改值 */}
-                <View style={[styles.pickerRow, light && styles.wrap]}>
+                <View style={[styles.pickerRow, styles.wrap]}>
                   {SCHEDULE_FIELDS.map(({ field, label }) => {
                     const parts = getCapsuleScheduleParts(scheduledMs);
                     const value =
@@ -401,17 +397,16 @@ export function CapsuleSealSheet({
                         ? String(parts.year)
                         : String(parts[field]).padStart(2, '0');
                     return (
-                      <View key={field} style={[styles.pickerCol, light && {
+                      <View key={field} style={[styles.pickerCol, {
                         minWidth: Math.max(44, (field === 'year' ? 54 : 36) * fontScale),
                       }]}>
                         <Pressable
                           accessibilityRole="button"
                           onPress={() => stepSchedule(field, 1)}
-                          hitSlop={light ? 0 : 6}
                           accessibilityLabel={`${label}加一`}
-                          style={[styles.pickerStep, { borderColor: tokens.l1Border }, light && styles.lightStep]}
+                          style={[styles.pickerStep, { borderColor: tokens.l1Border }, styles.stepSize, { backgroundColor: detail.paper.backgroundColor }]}
                         >
-                          <Text style={{ color: tokens.textAccent, fontSize: light ? 18 : 13 }}>＋</Text>
+                          <Text style={{ color: tokens.textAccent, fontSize: 18 }}>＋</Text>
                         </Pressable>
                         <Text style={[styles.pickerValue, { color: tokens.textPrimary }]}>
                           {value}
@@ -420,17 +415,16 @@ export function CapsuleSealSheet({
                         <Pressable
                           accessibilityRole="button"
                           onPress={() => stepSchedule(field, -1)}
-                          hitSlop={light ? 0 : 6}
                           accessibilityLabel={`${label}减一`}
-                          style={[styles.pickerStep, { borderColor: tokens.l1Border }, light && styles.lightStep]}
+                          style={[styles.pickerStep, { borderColor: tokens.l1Border }, styles.stepSize, { backgroundColor: detail.paper.backgroundColor }]}
                         >
-                          <Text style={{ color: tokens.textSecondary, fontSize: light ? 18 : 13 }}>－</Text>
+                          <Text style={{ color: tokens.textSecondary, fontSize: 18 }}>－</Text>
                         </Pressable>
                       </View>
                     );
                   })}
                 </View>
-                <Text style={[styles.scheduleHint, { color: tokens.textSecondary }, light && styles.caption]}>
+                <Text style={[styles.scheduleHint, { color: tokens.textSecondary }, styles.caption]}>
                   可选未来 3 天（72 小时）内，精确到分钟
                 </Text>
               </View>
@@ -453,19 +447,18 @@ export function CapsuleSealSheet({
 }
 
 const styles = StyleSheet.create({
-  lightSheet: { maxWidth: 632, alignSelf: 'center' },
-  lightHeader: { gap: 9 },
+  sheetWidth: { maxWidth: 632, alignSelf: 'center' },
+  headerGap: { gap: 9 },
   grow: { flex: 1 },
   capsule: { width: 42, height: 42 },
-  lightLabel: { fontSize: 14, lineHeight: 20, color: pearl.pageTitle.color },
-  letter: { minHeight: 108, lineHeight: 23, backgroundColor: 'rgba(255,255,255,0.76)' },
+  letter: { minHeight: 108, lineHeight: 23 },
+  lightInk: { backgroundColor: 'rgba(255,255,255,0.76)' },
   stacked: { flexDirection: 'column' },
-  lightModes: { gap: 4, padding: 3, borderRadius: 26 },
-  lightChip: { height: 'auto', minHeight: 44, paddingVertical: 6, borderWidth: 0 },
+  modes: { gap: 4, padding: 3, borderRadius: 26 },
   honey: { ...StyleSheet.absoluteFill, borderRadius: 22 },
   modeText: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
   wrap: { flexWrap: 'wrap', rowGap: 12 },
-  lightStep: { minHeight: 44, height: 'auto', borderRadius: 14, backgroundColor: '#FFFCF7' },
+  stepSize: { minHeight: 44, height: 'auto', borderRadius: 14 },
   caption: { fontSize: 12, lineHeight: 18 },
   transcriptPreview: { fontSize: 13, lineHeight: 19 },
   backdrop: {
@@ -488,10 +481,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  title: { fontSize: 18, fontWeight: '700' },
   scroll: { flexShrink: 1 },
   scrollContent: { gap: 10, paddingBottom: 12 },
-  label: { fontSize: 12, fontWeight: '600', marginTop: 4 },
+  label: { fontSize: 14, lineHeight: 20, fontWeight: '600', marginTop: 4 },
   textInput: {
     minHeight: 84,
     borderRadius: 14,
@@ -504,9 +496,9 @@ const styles = StyleSheet.create({
   modeRow: { flexDirection: 'row', gap: 10 },
   modeChip: {
     flex: 1,
-    height: 40,
+    minHeight: 44,
+    paddingVertical: 6,
     borderRadius: 20,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

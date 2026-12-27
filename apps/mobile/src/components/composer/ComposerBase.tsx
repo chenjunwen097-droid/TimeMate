@@ -72,7 +72,8 @@ import {
   type ComposerVariant,
 } from '../../state/composer';
 import { useThemeMode, useThemeTokens } from '../../theme';
-import { chatGlass } from '../conversation/chatGlass';
+import { warmGlass } from '../../theme/warmGlass';
+import { chatGlass, darkChatGlass } from '../conversation/chatGlass';
 import { PearlReflections } from '../PearlReflections';
 
 export type ComposerToolAction = 'album' | 'camera' | 'file' | 'mediation';
@@ -89,7 +90,7 @@ export interface ComposerBaseProps {
   onSendText: (text: string) => void;
   /** Hosts with an access gate can clear the draft themselves after acceptance. */
   clearOnSend?: boolean;
-  /** Use pearl controls in light-mode conversations. */
+  /** Use the shared controls and multiline field in chat. */
   chatAppearance?: boolean;
   /** Full variant: release-in-place sends the original voice. */
   onSendVoice?: (voice: ComposerVoiceResult) => void;
@@ -169,7 +170,8 @@ export function ComposerBase({
 }: ComposerBaseProps) {
   const tokens = useThemeTokens();
   const themeMode = useThemeMode();
-  const pearl = themeMode === 'light' && chatAppearance;
+  const light = themeMode === 'light';
+  const glass = light ? chatGlass : darkChatGlass;
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const bottomInset = respectSafeAreaBottom ? insets.bottom : 0;
@@ -672,7 +674,7 @@ export function ComposerBase({
   const isFull = variant === 'full';
   const iconStyle = [
     styles.iconButton,
-    pearl ? chatGlass.pearl : { backgroundColor: tokens.tabBarActiveBg },
+    chatAppearance ? glass.control : { backgroundColor: tokens.tabBarActiveBg },
   ];
   const showPanel = isFull && (state.mode === 'emoji' || state.mode === 'toolbar');
   const panelToRender = isFull ? renderedPanel : null;
@@ -686,7 +688,7 @@ export function ComposerBase({
         : Mic;
 
   return (
-    <View style={[styles.root, { backgroundColor: themeMode === 'light' ? 'transparent' : tokens.overlayOpaqueBg }]}>
+    <View style={[styles.root, { backgroundColor: light || chatAppearance ? 'transparent' : tokens.overlayOpaqueBg }]}>
       {notice ? (
         <Text style={[styles.notice, { color: tokens.textSecondary }]}>{notice}</Text>
       ) : null}
@@ -808,20 +810,20 @@ export function ComposerBase({
         </View>
       ) : null}
 
-      <View style={[styles.row, pearl && styles.chatRow]}>
+      <View style={[styles.row, chatAppearance && styles.chatRow]}>
         <Pressable
           accessibilityLabel={state.mode === 'voice' ? '切换到键盘输入' : '切换到语音输入'}
           accessibilityRole="button"
           hitSlop={3}
           disabled={disabled}
           onPress={() => dispatch({ type: 'PRESS_VOICE_TOGGLE' })}
-          style={[iconStyle, pearl && !isFull && chatGlass.warm]}
+          style={[iconStyle, chatAppearance && !isFull && glass.warm]}
         >
-          {pearl && <PearlReflections radius={20} kind="control" />}
+          {chatAppearance && <PearlReflections mode={themeMode} radius={20} kind="control" />}
           {state.mode === 'voice' ? (
             <KeyboardIcon size={20} color={tokens.textAccent} strokeWidth={1.8} />
           ) : (
-            <Mic size={20} color={tokens.textAccent} strokeWidth={pearl ? 2.3 : 1.8} />
+            <Mic size={20} color={tokens.textAccent} strokeWidth={chatAppearance ? 2.3 : 1.8} />
           )}
         </Pressable>
 
@@ -835,10 +837,10 @@ export function ComposerBase({
                 voiceActive
                   ? { backgroundColor: voice.accentColor, borderColor: voice.accentColor }
                   : { backgroundColor: tokens.tabBarActiveBg, borderColor: tokens.l1Border },
-                pearl && !voiceActive && chatGlass.pearl,
+                chatAppearance && !voiceActive && glass.control,
               ]}
             >
-              {pearl && !voiceActive && <PearlReflections radius={20} kind="control" />}
+              {chatAppearance && !voiceActive && <PearlReflections mode={themeMode} radius={20} kind="control" />}
               <HoldIcon
                 size={18}
                 color={voiceActive ? voice.onAccentColor : tokens.textAccent}
@@ -855,36 +857,39 @@ export function ComposerBase({
             </View>
           </GestureDetector>
         ) : (
-          <TextInput
-            ref={(node) => {
-              inputRef.current = node as { focus: () => void } | null;
-            }}
-            value={value}
-            selection={
-              emojiSelection && emojiSelection.value === value ? emojiSelection.range : undefined
-            }
-            onChangeText={handleChangeText}
-            onSelectionChange={(event) => {
-              selectionRef.current = event.nativeEvent.selection;
-            }}
-            onFocus={() => dispatch({ type: 'PRESS_INPUT' })}
-            placeholder={placeholder}
-            placeholderTextColor={pearl ? '#786355' : tokens.textSecondary}
-            editable={!disabled}
-            multiline
-            numberOfLines={pearl && Platform.OS === 'web' ? 1 : undefined}
-            style={[
-              styles.input,
-              {
-                color: tokens.textPrimary,
-                backgroundColor: tokens.surfaceL1Bg,
-                borderColor: tokens.l1Border,
-              },
-              pearl && chatGlass.pearl,
-              pearl && styles.chatInput,
-              pearl && state.mode === 'keyboard' && { borderColor: tokens.textAccent },
-            ]}
-          />
+          <View style={styles.inputWrap}>
+            <TextInput
+              ref={(node) => {
+                inputRef.current = node as { focus: () => void } | null;
+              }}
+              value={value}
+              selection={
+                emojiSelection && emojiSelection.value === value ? emojiSelection.range : undefined
+              }
+              onChangeText={handleChangeText}
+              onSelectionChange={(event) => {
+                selectionRef.current = event.nativeEvent.selection;
+              }}
+              onFocus={() => dispatch({ type: 'PRESS_INPUT' })}
+              placeholder={placeholder}
+              placeholderTextColor={chatAppearance ? (light ? '#786355' : warmGlass.color.textMuted) : tokens.textSecondary}
+              editable={!disabled}
+              multiline
+              numberOfLines={chatAppearance && Platform.OS === 'web' ? 1 : undefined}
+              style={[
+                styles.input,
+                {
+                  color: tokens.textPrimary,
+                  backgroundColor: tokens.surfaceL1Bg,
+                  borderColor: tokens.l1Border,
+                },
+                chatAppearance && glass.control,
+                chatAppearance && styles.chatInput,
+                chatAppearance && state.mode === 'keyboard' && { borderColor: tokens.textAccent },
+              ]}
+            />
+            {chatAppearance && !light && <PearlReflections mode="dark" radius={22} kind="control" seed="input" />}
+          </View>
         )}
 
         {isFull ? (
@@ -897,11 +902,11 @@ export function ComposerBase({
               onPress={() => dispatch({ type: 'PRESS_EMOJI_TOGGLE' })}
               style={iconStyle}
             >
-              {pearl && <PearlReflections radius={20} kind="control" />}
+              {chatAppearance && <PearlReflections mode={themeMode} radius={20} kind="control" />}
               {state.mode === 'emoji' ? (
                 <KeyboardIcon size={20} color={tokens.textAccent} strokeWidth={1.8} />
               ) : (
-                <Smile size={20} color={tokens.textAccent} strokeWidth={pearl ? 2.2 : 1.8} />
+                <Smile size={20} color={tokens.textAccent} strokeWidth={chatAppearance ? 2.2 : 1.8} />
               )}
             </Pressable>
             <Pressable
@@ -912,8 +917,8 @@ export function ComposerBase({
               onPress={() => dispatch({ type: 'PRESS_TOOLBAR_TOGGLE' })}
               style={iconStyle}
             >
-              {pearl && <PearlReflections radius={20} kind="control" />}
-              <Plus size={20} color={tokens.textAccent} strokeWidth={pearl ? 2.2 : 1.8} />
+              {chatAppearance && <PearlReflections mode={themeMode} radius={20} kind="control" />}
+              <Plus size={20} color={tokens.textAccent} strokeWidth={chatAppearance ? 2.2 : 1.8} />
             </Pressable>
           </>
         ) : null}
@@ -925,9 +930,9 @@ export function ComposerBase({
             hitSlop={3}
             disabled={disabled}
             onPress={handleSend}
-            style={[styles.sendButton, pearl ? chatGlass.warm : { backgroundColor: tokens.tabBarActiveBg }]}
+            style={[styles.sendButton, chatAppearance ? glass.warm : { backgroundColor: tokens.tabBarActiveBg }]}
           >
-            {pearl && <PearlReflections radius={20} kind="control" />}
+            {chatAppearance && <PearlReflections mode={themeMode} radius={20} kind="control" />}
             <Text style={[styles.sendLabel, { color: tokens.textAccent }]}>发送</Text>
           </Pressable>
         ) : null}
@@ -973,12 +978,17 @@ export function ComposerBase({
                         style={[
                           styles.toolCell,
                           { backgroundColor: tokens.surfaceL1Bg, borderColor: tokens.l1Border },
-                          pearl && [chatGlass.pearl, styles.pearlTool],
+                          chatAppearance && [glass.control, styles.chatTool],
                         ]}
                       >
-                        {pearl && <PearlReflections radius={18} kind="control" />}
-                        {pearl ? (
-                          <View style={[styles.toolIcon, action === 'mediation' && styles.dialogueIcon]}>
+                        {chatAppearance && <PearlReflections mode={themeMode} radius={18} kind="control" />}
+                        {chatAppearance ? (
+                          <View style={[
+                            styles.toolIcon,
+                            light
+                              ? action === 'mediation' && styles.dialogueIcon
+                              : { backgroundColor: action === 'mediation' ? warmGlass.color.roseGlass : warmGlass.color.honeyGlass },
+                          ]}>
                             <Icon size={23} color={tokens.textAccent} strokeWidth={1.8} />
                           </View>
                         ) : <Icon size={26} color={tokens.textAccent} strokeWidth={1.8} />}
@@ -1095,8 +1105,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  inputWrap: { flex: 1, minWidth: 0 },
   input: {
-    flex: 1,
     minHeight: 40,
     maxHeight: 120,
     borderWidth: 1,
@@ -1161,7 +1171,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     gap: 12,
   },
-  pearlTool: { paddingVertical: 14, gap: 6 },
+  chatTool: { paddingVertical: 14, gap: 6 },
   toolIcon: {
     width: 40, height: 40, borderRadius: 14, backgroundColor: '#FFEACB',
     alignItems: 'center', justifyContent: 'center',

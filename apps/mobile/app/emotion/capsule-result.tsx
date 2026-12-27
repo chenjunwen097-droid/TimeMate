@@ -16,7 +16,7 @@ import {
 import { useAuth, useCapsules } from '../../src/providers';
 import { formatCapsuleScheduleLabel } from '../../src/state/capsule';
 import { useThemeMode, useThemeTokens } from '../../src/theme';
-import { pearl } from '../../src/theme/pearl';
+import { detailTheme } from '../../src/theme/detailTheme';
 
 export default function CapsuleResultScreen() {
   const { user, couple } = useAuth();
@@ -25,9 +25,11 @@ export default function CapsuleResultScreen() {
 
 function CapsuleResultSession() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const detail = detailTheme(mode);
   const { width, fontScale } = useWindowDimensions();
-  const stackActions = light && (width < 335 || fontScale > 1.35);
+  const stackActions = width < 335 || fontScale > 1.35;
   const router = useRouter();
   const { tier, requestAccess } = useAuth();
   const { draft, sendDraft } = useCapsules();
@@ -83,16 +85,16 @@ function CapsuleResultSession() {
 
   return (
     <Screen safeAreaBottom>
-      <ScrollView contentContainerStyle={[styles.scroll, light && styles.lightScroll]}>
+      <ScrollView contentContainerStyle={styles.scroll}>
         <BackButton label="返回修改" onPress={() => router.back()} />
 
-        <Text accessibilityRole="header" style={[styles.heading, { color: tokens.textPrimary }, light && pearl.pageTitle]}>
+        <Text accessibilityRole="header" style={detail.pageTitle}>
           预览与试拆封
         </Text>
         <LocalDemoBanner subject="情感胶囊" />
-        <View style={light && styles.infoRow}>
-          {light && <Clock3 size={16} color={tokens.textSecondary} />}
-          <Text style={[styles.subheading, { color: tokens.textSecondary }, light && pearl.description, light && styles.shrink]}>
+        <View style={styles.infoRow}>
+          <Clock3 size={16} color={tokens.textSecondary} />
+          <Text style={[detail.description, styles.shrink]}>
             {draft.scheduleMode === 'scheduled' && draft.scheduledDeliverAt
               ? `定时寄出 · ${formatCapsuleScheduleLabel(draft.scheduledDeliverAt)}`
               : '立即寄出 · 拆封前对收件人严格脱敏'}
@@ -102,7 +104,7 @@ function CapsuleResultSession() {
         <Animated.View style={{ transform: [{ scaleX: flipScale }] }}>
           <GlassSurface
             level="L2"
-            fillGradient={!light ? undefined : isUnsealedPreview ? pearl.reading : pearl.warm}
+            fillGradient={isUnsealedPreview ? detail.reading : detail.warm}
             contentStyle={styles.previewCard}
           >
             {!isUnsealedPreview ? (
@@ -115,19 +117,17 @@ function CapsuleResultSession() {
               >
                 {/* 中央 160dp 发光胶囊 + 呼吸（旧版预览形态），轻点试拆封保留 */}
                 <CapsuleArt size={160} glowing />
-                <Text style={[styles.sealedTitle, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>轻点试拆封</Text>
-                <Text style={[styles.sealedSub, { color: tokens.textSecondary }, light && pearl.description]}>
-                  确认封存后的展示效果，{light && '\n'}发送前收件人不会看到任何内容
+                <Text style={detail.sectionTitle}>轻点试拆封</Text>
+                <Text style={[styles.sealedSub, { color: tokens.textSecondary }, detail.description]}>
+                  确认封存后的展示效果，{'\n'}发送前收件人不会看到任何内容
                 </Text>
               </Pressable>
             ) : (
               <View style={styles.openWrap}>
-                {light && (
-                  <View style={styles.letterHead}>
-                    <MailOpen size={19} color={tokens.textAccent} />
-                    <Text style={pearl.sectionTitle}>{draft.content.trim() ? '信件正文' : '封存原声'}</Text>
-                  </View>
-                )}
+                <View style={[styles.letterHead, !light && { borderBottomColor: tokens.l1Border }]}>
+                  <MailOpen size={19} color={tokens.textAccent} />
+                  <Text style={detail.sectionTitle}>{draft.content.trim() ? '信件正文' : '封存原声'}</Text>
+                </View>
                 {draft.content.trim().length > 0 ? (
                   <Text style={[styles.contentText, { color: tokens.textPrimary }]}>
                     {draft.content.trim()}
@@ -141,7 +141,7 @@ function CapsuleResultSession() {
                   />
                 ) : null}
                 {draft.transcript ? (
-                  <View style={[styles.transcriptBox, { borderColor: tokens.l1Border }, light && pearl.halo]}>
+                  <View style={[styles.transcriptBox, { borderColor: tokens.l1Border }, detail.halo]}>
                     <Text style={[styles.transcriptHint, { color: tokens.textSecondary }]}>
                       {draft.transcript}
                     </Text>
@@ -150,7 +150,7 @@ function CapsuleResultSession() {
                 <SecondaryButton
                   compact
                   label="重新合上"
-                  style={light && styles.reseal}
+                  style={styles.reseal}
                   onPress={() => toggleFlip(false)}
                 />
               </View>
@@ -158,16 +158,16 @@ function CapsuleResultSession() {
           </GlassSurface>
         </Animated.View>
 
-        <View style={light && styles.privacyRow}>
-          {light && <LockKeyhole size={14} color={tokens.textSecondary} />}
-          <Text style={[styles.simNote, { color: tokens.textSecondary }, light && styles.meta]}>
+        <View style={styles.privacyRow}>
+          <LockKeyhole size={14} color={tokens.textSecondary} />
+          <Text style={[styles.simNote, { color: tokens.textSecondary }, styles.meta]}>
             {tier === 'paired'
               ? '寄出后封存送达 TA，拆封前内容严格脱敏。'
               : '当前未配对，寄出后仅在本机模拟保存，不会同步给 TA。'}
           </Text>
         </View>
         {sendError ? (
-          <Text accessibilityRole="alert" style={[styles.simNote, { color: light ? tokens.danger : tokens.textAccent }, light && styles.meta]}>
+          <Text accessibilityRole="alert" style={[styles.simNote, { color: tokens.danger }, styles.meta]}>
             {sendError}
           </Text>
         ) : null}
@@ -187,7 +187,6 @@ function CapsuleResultSession() {
 }
 
 const styles = StyleSheet.create({
-  lightScroll: { paddingHorizontal: 16, width: '100%', maxWidth: 632, alignSelf: 'center' },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: -8 },
   privacyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   shrink: { flexShrink: 1 },
@@ -198,12 +197,12 @@ const styles = StyleSheet.create({
   },
   reseal: { alignSelf: 'center', minWidth: 144, marginTop: 4 },
   stacked: { flexDirection: 'column' },
-  scroll: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 40, gap: 16 },
-  heading: { fontSize: 24, fontWeight: '700' },
-  subheading: { fontSize: 13 },
+  scroll: {
+    paddingHorizontal: 16, paddingTop: 14, paddingBottom: 40, gap: 16,
+    width: '100%', maxWidth: 632, alignSelf: 'center',
+  },
   previewCard: { padding: 22, gap: 16 },
   sealedWrap: { alignItems: 'center', paddingVertical: 16, gap: 12 },
-  sealedTitle: { fontSize: 17, fontWeight: '700' },
   sealedSub: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
   openWrap: { gap: 14 },
   contentText: { fontSize: 15, lineHeight: 24 },

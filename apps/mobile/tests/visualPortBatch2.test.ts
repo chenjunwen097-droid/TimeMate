@@ -11,9 +11,9 @@ const read = (p: string) => readFileSync(join(root, p), 'utf8');
 
 test('dark and light glass borders use the spec one-pixel width', () => {
   const specular = [
-    'rgba(240, 216, 184, 0.65)',
-    'rgba(210, 175, 130, 0.18)',
-    'rgba(255, 210, 150, 0.08)',
+    'rgba(255,228,206,0.86)',
+    'rgba(233,174,136,0.55)',
+    'rgba(255,209,173,0.72)',
   ];
   expect(THEME_TOKENS.dark.l2BorderGradient).toEqual(specular);
   expect(THEME_TOKENS.dark.l3BorderGradient).toEqual(specular);

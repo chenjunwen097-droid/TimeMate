@@ -1,3 +1,4 @@
+import { warmGlass } from '../theme/warmGlass';
 import type { ViewStyle } from 'react-native';
 import { PEARL_GLOW_TOKENS, THEME_TOKENS, type ThemeMode } from '../theme/tokens';
 
@@ -40,19 +41,7 @@ export function getSurfaceStyleContract(
   options: SurfaceStyleOptions = {},
 ): SurfaceStyleContract {
   const tokens = THEME_TOKENS[mode];
-  const borderRadius =
-    options.borderRadius ??
-    (mode === 'light'
-      ? level === 'L3'
-        ? 28
-        : level === 'L2'
-          ? 24
-          : 16
-      : level === 'L3'
-        ? 32
-        : level === 'L2'
-          ? 28
-          : 20);
+  const borderRadius = options.borderRadius ?? (level === 'L3' ? 28 : level === 'L2' ? 24 : 16);
   const hasExplicitHeight = options.hasExplicitHeight ?? false;
   const opaque = options.opaque ?? false;
   const blurFallback = options.blurFallback ?? false;
@@ -71,7 +60,7 @@ export function getSurfaceStyleContract(
       backgroundGradient: opaque
         ? null
         : backgroundGradientOverride ??
-          (mode === 'light' && !blurFallback
+          (mode === 'dark' ? warmGlass.reading : !blurFallback
             ? (['rgba(255,252,246,0.72)', 'rgba(255,252,246,0.62)', 'rgba(242,216,209,0.30)'] as const)
             : null),
       glowAlpha: 0,
@@ -79,7 +68,7 @@ export function getSurfaceStyleContract(
       rimHighlight,
       innerShade,
       ambientGlowAlpha: 0,
-      blurIntensity: mode === 'light' && !blurFallback ? 8 : 0,
+      blurIntensity: !opaque && !blurFallback ? 8 : 0,
       outerStyle: {
         borderRadius,
       },
@@ -106,11 +95,16 @@ export function getSurfaceStyleContract(
   const backgroundGradient = opaque
     ? null
     : backgroundGradientOverride ??
-      (!blurFallback && isL3
-        ? tokens.l3Gradient
-        : !blurFallback && mode === 'light'
-          ? (['rgba(255,252,246,0.66)', 'rgba(255,252,246,0.58)', 'rgba(242,216,209,0.34)'] as const)
-          : null);
+      (mode === 'dark'
+        ? isL3 ? warmGlass.strong : warmGlass.glass
+        : blurFallback ? null
+        : isL3 ? tokens.l3Gradient
+        : (['rgba(255,252,246,0.66)', 'rgba(255,252,246,0.58)', 'rgba(242,216,209,0.34)'] as const));
+  const fallbackFill = backgroundGradient === warmGlass.rose ? '#603D34'
+    : backgroundGradient === warmGlass.honey ? '#60452F' : '#50342D';
+  const blur = backgroundGradient === warmGlass.reading ? 8
+    : backgroundGradient === warmGlass.rose ? 22
+    : isL3 ? 24 : 20;
   const borderWidth = 1;
   const innerRadius = Math.max(0, borderRadius - borderWidth);
 
@@ -126,16 +120,16 @@ export function getSurfaceStyleContract(
     rimHighlight,
     innerShade,
     ambientGlowAlpha: opaque ? 0 : ambientGlowAlpha,
-      blurIntensity: mode === 'light' && !opaque && !blurFallback ? (isL3 ? 24 : 20) : 0,
+    blurIntensity: !opaque && !blurFallback ? blur : 0,
     outerStyle: {
       borderRadius,
       shadowColor: tokens.shadowColor,
       shadowOffset: {
         width: 0,
-        height: mode === 'dark' ? (isL3 ? 12 : 8) : isL3 ? 8 : 6,
+        height: isL3 ? 8 : 6,
       },
-      shadowOpacity: mode === 'dark' ? (isL3 ? 0.36 : 0.28) : isL3 ? 0.14 : 0.12,
-      shadowRadius: isL3 ? 24 : mode === 'dark' ? 16 : 18,
+      shadowOpacity: mode === 'dark' ? (isL3 ? 0.36 : 0.30) : isL3 ? 0.14 : 0.12,
+      shadowRadius: isL3 ? 24 : 18,
       elevation: mode === 'light' ? (isL3 ? 3 : 2) : isL3 ? 8 : 5,
     },
     contentStyle: {
@@ -143,13 +137,9 @@ export function getSurfaceStyleContract(
       borderRadius: innerRadius,
       backgroundColor: opaque
         ? tokens.overlayOpaqueBg
-        : backgroundGradientOverride
-          ? undefined
-          : blurFallback && mode === 'light'
-            ? PEARL_GLOW_TOKENS.blurFallback
-            : isL3 || (mode === 'light' && !blurFallback)
-              ? undefined
-              : tokens.l2Bg,
+        : blurFallback && mode === 'dark'
+          ? fallbackFill
+          : backgroundGradient ? undefined : PEARL_GLOW_TOKENS.blurFallback,
       overflow: 'hidden',
     },
   };

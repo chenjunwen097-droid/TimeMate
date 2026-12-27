@@ -1,5 +1,5 @@
-import { useEffect, type ComponentType, type ReactNode } from 'react';
-import { Image, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -14,7 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useGuardReview } from '../providers/GuardReviewProvider';
 import { X } from 'lucide-react-native';
 import { useThemeMode, useThemeTokens } from '../theme';
-import { pearl } from '../theme/pearl';
+import { PortraitImage } from './PortraitImage';
+import { detailTheme } from '../theme/detailTheme';
 import { IconButton, PrimaryButton, SecondaryButton } from './Buttons';
 
 const MAMAI_AVATAR = require('../../assets/images/mamai-avatar.png');
@@ -39,7 +40,9 @@ const AnimatedBannerView = (Animated as unknown as {
  */
 export function ConflictFloatingOverlay() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const material = detailTheme(mode);
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -52,6 +55,8 @@ export function ConflictFloatingOverlay() {
 
   const prompt = guardStatus === 'active' ? overlayState.activePrompt : null;
   const translateY = useSharedValue(-160);
+  const [joining, setJoining] = useState(false);
+  const [failedId, setFailedId] = useState<string | null>(null);
 
   useEffect(() => {
     translateY.value = withSpring(prompt ? 0 : -160, {
@@ -83,9 +88,17 @@ export function ConflictFloatingOverlay() {
     return null;
   }
 
-  const handleEnterMediation = () => {
+  const handleEnterMediation = async () => {
+    if (joining) return;
     const evalId = prompt.evaluationId;
-    enterMediationFromOverlay();
+    setFailedId(null);
+    setJoining(true);
+    const confirmed = await enterMediationFromOverlay();
+    setJoining(false);
+    if (!confirmed) {
+      setFailedId(evalId);
+      return;
+    }
     router.push(`/mediation?mode=bilateral&evalId=${encodeURIComponent(evalId)}` as never);
   };
 
@@ -95,30 +108,28 @@ export function ConflictFloatingOverlay() {
       style={[styles.host, { top: insets.top + 8 }]}
     >
       <GestureDetector gesture={panGesture}>
-        <AnimatedBannerView style={[animatedStyle, light && styles.readingColumn]}>
-          <View style={light ? pearl.paperShadow : styles.shadowWrap}>
+        <AnimatedBannerView style={[animatedStyle, styles.readingColumn]}>
+          <View style={material.paperShadow}>
             <View
               style={[
                 styles.banner,
                 {
                   backgroundColor: tokens.overlayOpaqueBg,
-                  borderColor: light ? tokens.cardRimHighlight : tokens.textAccent,
+                  borderColor: tokens.cardRimHighlight,
                 },
-                light && styles.lightBanner,
+                styles.panel,
               ]}
             >
-              {light && (
-                <LinearGradient
-                  pointerEvents="none"
-                  colors={pearl.warm}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0.4 }}
-                  style={styles.tint}
-                />
-              )}
+              <LinearGradient
+                pointerEvents="none"
+                colors={material.warm}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0.4 }}
+                style={styles.tint}
+              />
               <View style={styles.headerRow}>
-                {light && <Image source={MAMAI_AVATAR} style={styles.avatar} resizeMode="contain" />}
-                <Text style={[styles.headline, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
+                <PortraitImage amber={!light} source={MAMAI_AVATAR} style={styles.avatar} resizeMode="contain" />
+                <Text style={[styles.headline, { color: tokens.textPrimary }, material.sectionTitle]}>
                   {prompt.headline}
                 </Text>
                 <IconButton
@@ -128,24 +139,26 @@ export function ConflictFloatingOverlay() {
                   onPress={dismissConflictOverlay}
                 />
               </View>
-              {light ? (
-                <ScrollView style={{ maxHeight: height * 0.2, flexGrow: 0 }}>
-                  <Text style={pearl.description}>{prompt.summary}</Text>
-                </ScrollView>
-              ) : (
-                <Text style={[styles.summary, { color: tokens.textSecondary }]}>{prompt.summary}</Text>
+              <ScrollView style={{ maxHeight: height * 0.2, flexGrow: 0 }}>
+                <Text style={material.description}>{prompt.summary}</Text>
+              </ScrollView>
+              {failedId === prompt.evaluationId && (
+                <Text accessibilityRole="alert" style={{ color: tokens.danger }}>
+                  未能确认加入。请重试或让 TA 重新邀请。
+                </Text>
               )}
-              <View style={[styles.actionsRow, light && styles.wrapActions]}>
+              <View style={[styles.actionsRow, styles.wrapActions]}>
                 <SecondaryButton
                   compact
-                  height={light ? 44 : undefined}
+                  height={44}
                   label="先不用"
                   onPress={dismissConflictOverlay}
                 />
                 <PrimaryButton
                   compact
-                  height={light ? 44 : undefined}
-                  label={prompt.primaryCta}
+                  height={44}
+                  label={joining ? '确认中…' : prompt.partnerInvited ? '同意并加入' : prompt.primaryCta}
+                  disabled={joining}
                   onPress={handleEnterMediation}
                 />
               </View>
@@ -164,15 +177,8 @@ const styles = StyleSheet.create({
     right: 14,
     zIndex: 900,
   },
-  shadowWrap: {
-    shadowColor: '#000',
-    shadowOpacity: 0.28,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 10,
-  },
   readingColumn: { alignSelf: 'center', width: '100%', maxWidth: 600 },
-  lightBanner: { borderRadius: 24, paddingTop: 10, paddingBottom: 16 },
+  panel: { borderRadius: 24, paddingTop: 10, paddingBottom: 16 },
   tint: { ...StyleSheet.absoluteFill, borderRadius: 23 },
   avatar: { width: 34, height: 34 },
   wrapActions: { flexWrap: 'wrap', marginTop: 6 },
@@ -190,7 +196,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headline: { fontSize: 15, fontWeight: '700', flex: 1 },
-  summary: { fontSize: 13, lineHeight: 19 },
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',

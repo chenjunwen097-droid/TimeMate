@@ -105,7 +105,7 @@ export function selectHomeNotice(input: HomeNoticeInput): HomeNoticeItem {
         kind: 'message',
         badge: '新消息',
         body: summary,
-        route: msg.messageType === 'bilateral_invite' ? '/mediation' : '/conversation',
+        route: '/conversation',
       };
     }
   }

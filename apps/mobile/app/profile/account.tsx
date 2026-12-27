@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Modal, Share, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useRouter } from 'expo-router';
 import {
@@ -24,13 +24,13 @@ import { useAuth } from '../../src/providers';
 import { IdentityField } from '../../src/components/identity/IdentityField';
 import { IdentityHeading, SettingsTitle } from '../../src/components/identity/IdentityLayout';
 import { useThemeMode, useThemeTokens } from '../../src/theme';
-import { pearl } from '../../src/theme/pearl';
+import { detailTheme } from '../../src/theme/detailTheme';
 
 export default function AccountSecurityScreen() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
-  const FormScroll = light ? KeyboardAwareScrollView : ScrollView;
-  const PasswordButton = light ? PrimaryButton : SecondaryButton;
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const detail = detailTheme(mode);
   const router = useRouter();
   const { user, tier, requestAccess, signOut } = useAuth();
 
@@ -137,28 +137,26 @@ export default function AccountSecurityScreen() {
 
   return (
     <Screen safeAreaBottom>
-      <FormScroll
-        contentContainerStyle={[styles.container, light && styles.lightScroll]}
+      <KeyboardAwareScrollView
+        contentContainerStyle={[styles.container, styles.pageWidth]}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={!light}
+        showsVerticalScrollIndicator={false}
       >
         <BackButton onPress={() => router.back()} />
 
         <IdentityHeading title="账号与安全" />
 
         <GlassSurface
-          level={light ? 'L2' : 'L1'}
-          fillGradient={light ? pearl.blush : undefined}
+          level="L2"
+          fillGradient={detail.blush}
           contentStyle={styles.card}
         >
-          <View style={[styles.rowLast, light && styles.emailRow]}>
-            {light ? (
-              <View style={styles.emailIcon}>
-                <Mail color={tokens.textAccent} size={20} strokeWidth={1.8} />
-              </View>
-            ) : null}
+          <View style={[styles.rowLast, styles.emailRow]}>
+            <View style={[styles.emailIcon, !light && detail.halo]}>
+              <Mail color={tokens.textAccent} size={20} strokeWidth={1.8} />
+            </View>
             <Text style={[styles.label, { color: tokens.textSecondary }]}>绑定邮箱</Text>
-            <Text style={[styles.value, { color: tokens.textPrimary }, light && styles.email]}>
+            <Text style={[styles.value, { color: tokens.textPrimary }, styles.email]}>
               {user?.email ?? '未登录'}
             </Text>
           </View>
@@ -167,8 +165,8 @@ export default function AccountSecurityScreen() {
         {user ? (
           <>
             <GlassSurface
-              level={light ? 'L2' : 'L1'}
-              fillGradient={light ? pearl.warm : undefined}
+              level="L2"
+              fillGradient={detail.warm}
               contentStyle={styles.section}
             >
               <SettingsTitle title="修改密码" icon={KeyRound} />
@@ -193,14 +191,14 @@ export default function AccountSecurityScreen() {
                 secureTextEntry
                 autoComplete="new-password"
               />
-              <PasswordButton
+              <PrimaryButton
                 label={busy ? '处理中...' : '确认修改密码'}
                 onPress={() => void handleChangePassword()}
                 disabled={busy}
               />
               <GhostButton
                 align="flex-start"
-                label={light ? '忘记密码？用邮箱重置' : '忘了当前密码？用邮箱验证码重置'}
+                label="忘记密码？用邮箱重置"
                 trailingIcon={ChevronRight}
                 color={tokens.textSecondary}
                 onPress={() => router.push('/(auth)/forgot-password' as never)}
@@ -208,8 +206,8 @@ export default function AccountSecurityScreen() {
             </GlassSurface>
 
             <GlassSurface
-              level={light ? 'L2' : 'L1'}
-              fillGradient={light ? pearl.reading : undefined}
+              level="L2"
+              fillGradient={detail.reading}
               contentStyle={styles.section}
             >
               <SettingsTitle title="我的数据" icon={Download} />
@@ -224,8 +222,8 @@ export default function AccountSecurityScreen() {
             </GlassSurface>
 
             <GlassSurface
-              level={light ? 'L2' : 'L1'}
-              fillGradient={light ? pearl.reading : undefined}
+              level="L2"
+              fillGradient={detail.reading}
               contentStyle={styles.section}
             >
               <SettingsTitle title="注销账号" icon={Trash2} danger />
@@ -265,7 +263,7 @@ export default function AccountSecurityScreen() {
             router.replace('/(tabs)/profile' as never);
           }}
         />
-      </FormScroll>
+      </KeyboardAwareScrollView>
 
       <Modal
         transparent
@@ -273,9 +271,9 @@ export default function AccountSecurityScreen() {
         visible={confirmDeleteOpen}
         onRequestClose={() => setConfirmDeleteOpen(false)}
       >
-        <View style={[styles.modalBackdrop, light && styles.lightBackdrop]}>
-          <DialogFrame gutter={light ? 16 : 24}>
-            <Text style={[styles.modalTitle, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
+        <View style={[styles.modalBackdrop, light ? styles.lightBackdrop : detail.scrim]}>
+          <DialogFrame gutter={16}>
+            <Text style={detail.sectionTitle}>
               二次确认：注销账号？
             </Text>
             <Text style={[styles.hint, { color: tokens.textSecondary }]}>
@@ -303,7 +301,7 @@ export default function AccountSecurityScreen() {
 }
 
 const styles = StyleSheet.create({
-  lightScroll: { paddingHorizontal: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  pageWidth: { paddingHorizontal: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
   container: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40, gap: 16 },
   card: { paddingHorizontal: 18 },
   section: { padding: 18, gap: 12 },
@@ -331,6 +329,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalTitle: { fontSize: 17, fontWeight: '700' },
   gateSub: { fontSize: 14, lineHeight: 21 },
 });

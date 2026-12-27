@@ -24,6 +24,8 @@ import {
 } from '../src/components';
 import RoomScene3DDom from '../src/components/RoomScene3DDom';
 import { useAuth, useRoom } from '../src/providers';
+import { useThemeMode } from '../src/theme';
+import { PortraitImage } from '../src/components/PortraitImage';
 import type { RoomActionKind } from '../src/room/bridgeProtocol';
 import { createRoomGlbPullReader } from '../src/room/loadRoomAssets';
 import { ROOM_LAYERS } from '../src/room/roomLayers';
@@ -45,6 +47,7 @@ const MAMAI_AVATAR = require('../assets/images/mamai-avatar.png');
 
 export default function ImmersiveRoomScreen() {
   const router = useRouter();
+  const dark = useThemeMode() === 'dark';
   const insets = useSafeAreaInsets();
   const { tier, requestAccess, couple } = useAuth();
   const partnerName = couple?.partnerNickname?.trim() || 'TA';
@@ -412,7 +415,7 @@ export default function ImmersiveRoomScreen() {
             onPress={openMamai}
             style={[styles.glassPill, styles.glassPillRow, styles.chatCapsule, styles.mamaiCapsule]}
           >
-            <Image source={MAMAI_AVATAR} style={styles.capsuleAvatar} resizeMode="contain" />
+            <PortraitImage amber={dark} source={MAMAI_AVATAR} style={styles.capsuleAvatar} resizeMode="contain" />
             <Text numberOfLines={1} style={[styles.pillText, styles.capsuleName]}>
               麦麦
             </Text>

@@ -167,15 +167,17 @@ describe('Conflict review detail UI, pure-RN chart & strict ADR-0005 band contra
     );
   });
 
-  test('review/[id].tsx renders share badge, paused notice, 1.8s highlight clear, and opaque modals', () => {
+  test('review/[id].tsx keeps consent, paused notices, persistent turning points and opaque modals', () => {
     const screenSrc = readFileSync(
       join(__dirname, '..', 'app/review/[id].tsx'),
       'utf8',
     );
     expect(screenSrc).toContain('getReviewShareBadgeLabel(review)');
     expect(screenSrc).toContain('沟通守护已暂停');
-    expect(screenSrc).toContain('timelineListYRef');
-    expect(screenSrc).toContain('1800');
+    expect(screenSrc).toContain('selectedPointId={expandedPointId}');
+    expect(screenSrc).not.toContain('setTimeout(');
+    expect(screenSrc).toContain('myPerspective={canDual ? review.series.myPerspective : null}');
+    expect(screenSrc).toContain('partnerPerspective={canDual ? review.series.partnerPerspective : null}');
     expect(screenSrc).toContain('当前进度：回合');
     expect(screenSrc).toContain('overlayOpaqueBg');
     expect(screenSrc).toContain('/mediation?mode=bilateral');

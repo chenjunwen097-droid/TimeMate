@@ -1,6 +1,7 @@
 import { memo, useId } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { AmberReflections } from './AmberReflections';
 
 // Each crescent follows the 24-unit corner and returns along a shallower
 // curve. Keep the widest part on the bend and both tips free of strokes.
@@ -23,13 +24,18 @@ const patterns = [[2, 1, 0, 3], [1, 2, 3, 0], [0, 3, 2, 1], [3, 0, 1, 2]];
 
 interface Props {
   radius: number;
-  kind?: 'card' | 'bubble' | 'control';
+  kind?: 'card' | 'bubble' | 'control' | 'reading';
   seed?: string;
+  mode?: 'light' | 'dark';
+  tint?: string;
 }
 
-export const PearlReflections = memo(function PearlReflections({ radius, kind = 'card', seed }: Props) {
+export const PearlReflections = memo(function PearlReflections({ radius, kind = 'card', seed, mode, tint }: Props) {
   // Stable through rerenders and typing. Virtualized messages use their own id.
   const id = useId();
+  if (mode === 'dark') {
+    return <AmberReflections id={id} radius={radius} kind={kind} seed={seed} tint={tint} />;
+  }
   let index = 0;
   for (const char of seed ?? id) index = (index * 31 + char.charCodeAt(0)) % patterns.length;
   const inset = kind === 'card' ? 2 : 1.5;

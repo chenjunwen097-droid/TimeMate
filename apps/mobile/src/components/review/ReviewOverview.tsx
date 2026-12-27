@@ -1,12 +1,14 @@
 import { useCallback, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ChevronDown, ChevronRight, LockKeyhole } from 'lucide-react-native';
 import { getConfiguredAuthClient } from '../../auth/authClient';
 import type { ConflictReviewDetailDto } from '../../contracts/conflictReview';
 import { useAuth, usePartnerChat } from '../../providers';
 import { EVIDENCE_GATE_THRESHOLDS, GUARD_STATUS_LABELS, type GuardStatus } from '../../state/guardReview';
-import { useThemeTokens } from '../../theme';
+import { useThemeMode, useThemeTokens } from '../../theme';
+import { PortraitImage } from '../PortraitImage';
+import { warmGlass } from '../../theme/warmGlass';
 import { BackButton, GhostButton, PrimaryButton, SecondaryButton } from '../Buttons';
 import { GlassSurface } from '../GlassSurface';
 
@@ -22,6 +24,7 @@ export function canReadReview(review: ConflictReviewDetailDto | null) {
 
 export function PearlReviewHeader({ guardStatus }: { guardStatus?: GuardStatus }) {
   const tokens = useThemeTokens();
+  const dark = useThemeMode() === 'dark';
   const router = useRouter();
   const review = guardStatus !== undefined;
   const active = guardStatus === 'active';
@@ -37,8 +40,8 @@ export function PearlReviewHeader({ guardStatus }: { guardStatus?: GuardStatus }
           onPress={() => router.push('/profile/mamai-settings' as never)}
         >
           <GlassSurface borderRadius={24} contentStyle={styles.status}>
-            {review ? <View style={[styles.dot, { backgroundColor: active ? '#63C99F' : '#AB9A8D' }]} /> : null}
-            <Text style={[styles.meta, { color: review ? tokens.textSecondary : tokens.textPrimary }]}>
+            {review ? <View style={[styles.dot, { backgroundColor: active ? (dark ? warmGlass.color.mint : '#63C99F') : (dark ? warmGlass.color.icon : '#AB9A8D') }]} /> : null}
+            <Text style={[styles.meta, { color: review && !dark ? tokens.textSecondary : tokens.textPrimary }]}>
               {review ? '沟通守护' + (active ? '已开启' : GUARD_STATUS_LABELS[guardStatus]) : '守护与偏好'}
             </Text>
           </GlassSurface>
@@ -66,6 +69,7 @@ export function ReviewGeneration({
   active, generating, onGenerate,
 }: { active: boolean; generating: boolean; onGenerate: () => Promise<void> }) {
   const tokens = useThemeTokens();
+  const dark = useThemeMode() === 'dark';
   const [expanded, setExpanded] = useState(false);
   const [readiness, setReadiness] = useState<Readiness>('checking');
   const [refresh, setRefresh] = useState(0);
@@ -96,8 +100,9 @@ export function ReviewGeneration({
   const failed = active && readiness === 'failed';
   const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
-    <GlassSurface fillGradient={blushGlass} contentStyle={styles.hero}>
-      <Image
+    <GlassSurface fillGradient={dark ? warmGlass.rose : blushGlass} contentStyle={styles.hero}>
+      <PortraitImage
+        amber={dark}
         accessible={false}
         source={require('../../../assets/images/mamai-avatar.png')}
         style={styles.mamai}
@@ -147,35 +152,61 @@ export function ReviewGeneration({
 
 export function ReviewInvitation() {
   const tokens = useThemeTokens();
+  const dark = useThemeMode() === 'dark';
   const router = useRouter();
   const { user, couple } = useAuth();
-  const { sendBilateralInviteMessage } = usePartnerChat();
+  const { messages, sendBilateralInviteMessage } = usePartnerChat();
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
+  const [invitationId, setInvitationId] = useState<string | null>(null);
+  const invitation = status === 'sent' && invitationId
+    ? messages?.find(message => message.id === 'local-invite-' + invitationId) : undefined;
+  const accepted = invitation?.invitationAccepted;
+  const expired = invitation?.invitationExpired;
+  const waiting = status === 'sent' && !accepted && !expired;
+  const disabled = status === 'sending' || waiting;
+  const label = accepted ? '进入双边沟通' : status === 'sending' ? '正在邀请…'
+    : waiting ? '等待 TA 同意' : '邀请 TA 一起聊聊';
+  const hint = accepted ? 'TA 已同意这次邀请，可以一起沟通了。'
+    : expired ? '邀请已过期，可以重新邀请。'
+    : status === 'failed' ? '邀请没能发出，请稍后重试。'
+    : waiting ? '邀请已发出，TA 可以自行决定是否加入。' : '双方同意后进入';
   const invite = async () => {
     if (!user || !couple || !getConfiguredAuthClient()) {
       setStatus('failed');
       return;
     }
+    setInvitationId(null);
     setStatus('sending');
     try {
-      setStatus(await sendBilateralInviteMessage() ? 'sent' : 'failed');
+      setStatus(await sendBilateralInviteMessage(setInvitationId) ? 'sent' : 'failed');
     } catch {
       setStatus('failed');
     }
   };
+  const onPress = accepted ? () => router.push('/mediation?mode=bilateral' as never) : invite;
   return (
-    <GlassSurface fillGradient={blushGlass} contentStyle={styles.invite}>
+    <GlassSurface fillGradient={dark ? warmGlass.honey : blushGlass} contentStyle={styles.invite}>
       <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>想好好聊一次？</Text>
       <Text style={[styles.subtitle, { color: tokens.textSecondary }]}>准备好时，可以邀请 TA 一起沟通。</Text>
-      <SecondaryButton
-        label={status === 'sending' ? '正在邀请…' : status === 'sent' ? '进入双边沟通' : '邀请 TA 一起聊聊'}
-        disabled={status === 'sending'}
-        onPress={status === 'sent' ? () => router.push('/mediation?mode=bilateral' as never) : invite}
-        height={40}
-        style={styles.inviteButton}
-      />
+      {dark && !disabled ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{ disabled }}
+          onPress={onPress}
+          hitSlop={4}
+          style={({ pressed }) => [
+            styles.inviteButton, styles.outline,
+            pressed && { backgroundColor: warmGlass.color.cocoaGlass },
+          ]}
+        >
+          <Text style={styles.inviteLabel}>{label}</Text>
+        </Pressable>
+      ) : (
+        <SecondaryButton label={label} disabled={disabled} onPress={onPress} height={40} style={styles.inviteButton} />
+      )}
       <Text accessibilityLiveRegion="polite" style={[styles.hint, { color: status === 'failed' ? tokens.danger : tokens.textSecondary }]}>
-        {status === 'failed' ? '邀请没能发出，请稍后重试。' : status === 'sent' ? '邀请已发出，TA 可以自行决定是否加入。' : '双方同意后进入'}
+        {hint}
       </Text>
     </GlassSurface>
   );
@@ -201,4 +232,9 @@ const styles = StyleSheet.create({
   conditionText: { fontSize: 13, lineHeight: 21, paddingBottom: 14 },
   invite: { paddingHorizontal: 22, paddingTop: 19, paddingBottom: 14 },
   inviteButton: { marginTop: 16 },
+  outline: {
+    minHeight: 40, borderWidth: 1, borderRadius: 999, paddingHorizontal: 20, justifyContent: 'center',
+    borderColor: warmGlass.color.action + 'A6', backgroundColor: warmGlass.color.deepInset + '70',
+  },
+  inviteLabel: { color: warmGlass.color.action, fontSize: 15, fontWeight: '600', lineHeight: 22, textAlign: 'center' },
 });

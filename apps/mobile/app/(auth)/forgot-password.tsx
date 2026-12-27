@@ -24,9 +24,9 @@ import { useThemeMode, useThemeTokens } from '../../src/theme';
 
 export default function ForgotPasswordScreen() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
   const { width, fontScale } = useWindowDimensions();
-  const stackCode = light && width / fontScale < 300;
+  const dark = useThemeMode() === 'dark';
+  const stackCode = width / fontScale < (dark ? 340 : 300);
   const router = useRouter();
 
   const [email, setEmail] = useState('');
@@ -133,11 +133,11 @@ export default function ForgotPasswordScreen() {
           placeholder="6 位数字"
           keyboardType="number-pad"
           maxLength={6}
-          style={!stackCode && [styles.codeInput, light && styles.shrinkCode]}
+          style={!stackCode && styles.codeInput}
         />
         <SecondaryButton
           compact
-          height={light ? 48 : undefined}
+          height={48}
           label={cooldownSec > 0 ? `${cooldownSec}s` : '发送验证码'}
           onPress={handleSendCode}
           disabled={cooldownSec > 0}
@@ -165,9 +165,8 @@ export default function ForgotPasswordScreen() {
 const styles = StyleSheet.create({
   label: { fontSize: 13, fontWeight: '500' },
   codeRow: { flexDirection: 'row', gap: 10 },
-  codeInput: { flex: 1 },
+  codeInput: { flex: 1, minWidth: 0 },
   stackCode: { flexDirection: 'column' },
-  shrinkCode: { minWidth: 0 },
   error: { fontSize: 13 },
   success: { fontSize: 13 },
 });

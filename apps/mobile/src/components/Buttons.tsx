@@ -29,7 +29,7 @@ export interface AppButtonProps {
   icon?: LucideIcon;
   /** Lucide icon rendered after the label (e.g. ChevronRight). */
   trailingIcon?: LucideIcon;
-  /** 40dp pill / 13px label instead of 50dp / 15px. */
+  /** 40dp pill / 13px label instead of 48dp / 15px. */
   compact?: boolean;
   /** Face height override (e.g. AUDIT-15 detail actions are 48dp). */
   height?: number;
@@ -86,7 +86,7 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
                 <LinearGradient
                   colors={contract.gradient}
                   start={{ x: 0, y: 0 }}
-                  end={mode === 'light' ? { x: 0, y: 1 } : { x: 1, y: 1 }}
+                  end={{ x: 0, y: 1 }}
                   style={StyleSheet.absoluteFill}
                   pointerEvents="none"
                 />
@@ -101,11 +101,11 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
                   pointerEvents="none"
                 />
               ) : null}
-              {mode === 'light' && contract.gradient ? (
+              {contract.gradient ? (
                 <View pointerEvents="none" style={styles.honeyRim} />
               ) : null}
-              {mode === 'light' && variant !== 'danger' && !disabled && !opaqueFace && (
-                <PearlReflections radius={Number(contract.faceStyle.minHeight) / 2} kind="control" />
+              {variant !== 'danger' && !disabled && !opaqueFace && (
+                <PearlReflections mode={mode} radius={Number(contract.faceStyle.minHeight) / 2} kind="control" />
               )}
               {Icon ? (
                 <View pointerEvents="none" {...NATIVE_DECORATIVE_ACCESSIBILITY}>
@@ -228,7 +228,8 @@ export function IconButton({
   style,
   testID,
 }: IconButtonProps) {
-  const tokens = useThemeTokens(modeOverride);
+  const mode = useThemeMode(modeOverride);
+  const tokens = useThemeTokens(mode);
   return (
     <Pressable
       accessibilityRole="button"
@@ -237,7 +238,7 @@ export function IconButton({
       disabled={disabled}
       onPress={onPress}
       testID={testID}
-      hitSlop={6}
+      hitSlop={Math.max(6, (44 - size) / 2)}
       style={({ pressed }) => [
         styles.iconButton,
         {
@@ -246,7 +247,6 @@ export function IconButton({
           borderRadius: size / 2,
           backgroundColor: tokens.surfaceL1Bg,
           borderColor: tokens.l1Border,
-          // Not cardRimHighlight: transparent in dark mode, top edge vanishes.
           borderTopColor: tokens.l1Border,
         },
         disabled && styles.disabled,
@@ -254,6 +254,9 @@ export function IconButton({
         style,
       ]}
     >
+      {mode === 'dark' && !disabled && StyleSheet.flatten(style)?.boxShadow && (
+        <PearlReflections mode={mode} radius={size / 2} kind="control" seed={label} />
+      )}
       <Icon
         size={Math.round(size * 0.52)}
         color={tokens.textPrimary}

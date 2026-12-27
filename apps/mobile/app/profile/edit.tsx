@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
@@ -25,7 +25,7 @@ import { useAuth } from '../../src/providers';
 import { IdentityField } from '../../src/components/identity/IdentityField';
 import { IdentityHeading } from '../../src/components/identity/IdentityLayout';
 import { useThemeMode, useThemeTokens } from '../../src/theme';
-import { pearl } from '../../src/theme/pearl';
+import { detailTheme } from '../../src/theme/detailTheme';
 
 type Gender = 'female' | 'male' | 'other' | null;
 
@@ -43,9 +43,9 @@ export default function ProfileEditScreen() {
 
 function ProfileEditSession() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
-  const FormScroll = light ? KeyboardAwareScrollView : ScrollView;
-  const ResetAvatar = light ? GhostButton : SecondaryButton;
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const detail = detailTheme(mode);
   const router = useRouter();
   const { user, tier, requestAccess, updateProfile } = useAuth();
   const [nickname, setNickname] = useState(user?.nickname ?? '');
@@ -179,36 +179,36 @@ function ProfileEditSession() {
 
   return (
     <Screen safeAreaBottom>
-      <FormScroll
-        contentContainerStyle={[styles.container, light && styles.lightScroll]}
+      <KeyboardAwareScrollView
+        contentContainerStyle={[styles.container, styles.pageWidth]}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={!light}
+        showsVerticalScrollIndicator={false}
       >
         <BackButton onPress={() => router.back()} />
 
         <IdentityHeading title="编辑个人资料" />
 
-        <GlassSurface level="L2" fillGradient={light ? pearl.blush : undefined} contentStyle={styles.card}>
-          <View style={[styles.avatarRow, light && styles.lightAvatarRow]}>
+        <GlassSurface level="L2" fillGradient={detail.blush} contentStyle={styles.card}>
+          <View style={[styles.avatarRow, styles.avatarRule, !light && { borderBottomColor: tokens.l1Border }]}>
             {avatarUrl ? (
-              <Image source={{ uri: avatarUrl }} style={[styles.avatarImage, light && styles.lightAvatar]} />
+              <Image source={{ uri: avatarUrl }} style={[styles.avatarImage, light ? styles.lightAvatar : detail.halo]} />
             ) : (
-              <View style={[styles.avatarBadge, { backgroundColor: tokens.tabBarActiveBg }, light && styles.lightAvatar]}>
+              <View style={[styles.avatarBadge, { backgroundColor: tokens.tabBarActiveBg }, light ? styles.lightAvatar : detail.halo]}>
                 <Text style={[styles.avatarLetter, { color: tokens.textAccent }]}>
                   {getProfileAvatarLetter(user)}
                 </Text>
               </View>
             )}
-            <View style={[styles.avatarActions, light && styles.lightAvatarActions]}>
+            <View style={[styles.avatarActions, styles.actionLayout]}>
               <SecondaryButton
                 compact
-                icon={light ? Camera : undefined}
+                icon={Camera}
                 label={uploading ? '上传中...' : '上传头像'}
                 onPress={() => void handlePickAvatar()}
                 disabled={uploading}
               />
               {avatarUrl || user?.avatarKey ? (
-                <ResetAvatar
+                <GhostButton
                   compact
                   label="恢复默认"
                   onPress={() => void handleRemoveAvatar()}
@@ -241,7 +241,7 @@ function ProfileEditSession() {
                     styles.genderChip,
                     {
                       borderColor: selected ? tokens.textAccent : tokens.l1Border,
-                      backgroundColor: selected ? tokens.tabBarActiveBg : 'transparent',
+                      backgroundColor: selected ? tokens.tabBarActiveBg : detail.halo.backgroundColor,
                     },
                     light && styles.lightChip,
                     light && selected && styles.selectedChip,
@@ -271,13 +271,13 @@ function ProfileEditSession() {
             disabled={saving}
           />
         </GlassSurface>
-      </FormScroll>
+      </KeyboardAwareScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  lightScroll: { paddingHorizontal: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  pageWidth: { paddingHorizontal: 16, width: '100%', maxWidth: 600, alignSelf: 'center' },
   container: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 40, gap: 16 },
   card: { padding: 20, gap: 12 },
   avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
@@ -291,22 +291,19 @@ const styles = StyleSheet.create({
   },
   avatarLetter: { fontSize: 28, fontWeight: '700' },
   avatarActions: { gap: 8 },
-  lightAvatarRow: { paddingBottom: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E7D7C9' },
+  avatarRule: { paddingBottom: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E7D7C9' },
   lightAvatar: { borderColor: '#FFFFFF', borderWidth: 1, backgroundColor: '#FFF4E4' },
-  lightAvatarActions: { flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
+  actionLayout: { flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   label: { fontSize: 13, fontWeight: '500' },
   genderRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   genderChip: {
-    height: 36,
-    paddingHorizontal: 16,
-    borderRadius: 18,
+    flexGrow: 1, minHeight: 44, paddingHorizontal: 12, borderRadius: 999,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   genderChipText: { fontSize: 13, fontWeight: '600' },
   lightChip: {
-    flexGrow: 1, height: 'auto', minHeight: 44, paddingHorizontal: 12, borderRadius: 999,
     borderColor: '#FFFFFF', backgroundColor: 'rgba(255,252,246,0.80)',
   },
   selectedChip: { borderColor: '#F8CA75', backgroundColor: '#FFE8B1' },

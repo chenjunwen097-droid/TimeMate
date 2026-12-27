@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { LinearGradient } from 'expo-linear-gradient';
 import { PearlReflections } from '../../src/components/PearlReflections';
@@ -26,8 +26,8 @@ import {
   partitionCapsules,
   type CapsuleRecord,
 } from '../../src/state/capsule';
-import { PEARL_GLOW_TOKENS, useThemeMode, useThemeTokens } from '../../src/theme';
-import { pearl } from '../../src/theme/pearl';
+import { useThemeMode, useThemeTokens } from '../../src/theme';
+import { detailTheme } from '../../src/theme/detailTheme';
 
 export default function EmotionCapsuleScreen() {
   const { user, couple } = useAuth();
@@ -36,7 +36,10 @@ export default function EmotionCapsuleScreen() {
 
 function EmotionCapsuleSession() {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const compactSentTitle = useWindowDimensions().width < 336 && !light;
+  const detail = detailTheme(mode);
   const router = useRouter();
   const { requestAccess } = useAuth();
   const {
@@ -94,29 +97,33 @@ function EmotionCapsuleSession() {
         }}
       >
         <GlassSurface
-          level={light ? 'L2' : 'L1'}
-          borderRadius={light ? 22 : undefined}
-          fillGradient={!light ? undefined : masked.isSealed ? pearl.warm : pearl.reading}
+          level="L2"
+          borderRadius={22}
+          fillGradient={masked.isSealed ? detail.warm : detail.reading}
           contentStyle={styles.card}
         >
-          <View style={[styles.cardTop, light && styles.wrap]}>
-            <View style={[styles.cardLeft, light && styles.lightSender]}>
+          <View style={[styles.cardTop, styles.wrap]}>
+            <View style={[styles.cardLeft, styles.sender]}>
               {/* 68dp 发光胶囊本体：未拆呼吸/已拆余烬，统一尺寸不外露时长 */}
               <CapsuleArt size={68} glowing={masked.isSealed} />
               <View style={styles.cardTitleWrap}>
-                <Text style={[styles.cardTitle, light && styles.lightTitle, { color: tokens.textPrimary }]}>
+                <Text style={[styles.entryTitle, !isReceived && compactSentTitle && styles.compactSentTitle, { color: tokens.textPrimary }]}>
                   {isReceived ? masked.senderLabel : '我寄出的情感胶囊'}
                   {masked.isWelcomeDemo ? ' · 演示' : ''}
                 </Text>
-                <Text style={[styles.cardMeta, light && styles.meta, { color: tokens.textSecondary }]}>
+                <Text style={[styles.cardMeta, styles.meta, { color: tokens.textSecondary }]}>
                   {'封存信件'}
                   {masked.isLocalSimulated ? ' · 本机模拟' : ''}
                 </Text>
               </View>
             </View>
 
-            <View style={[styles.badge, { borderColor: tokens.l1Border }, light && styles.lightBadge]}>
-              <Text style={[styles.badgeText, light && styles.meta, { color: tokens.textAccent }]}>
+            <View style={[
+                styles.badge,
+                styles.badgeShape,
+                !light && { backgroundColor: tokens.tabBarActiveBg, borderColor: tokens.l1Border },
+              ]}>
+              <Text style={[styles.badgeText, styles.meta, { color: tokens.textAccent }]}>
                 {isScheduledPending && raw.scheduledDeliverAt
                   ? `${localPrefix}定时 · ${formatCapsuleScheduleLabel(raw.scheduledDeliverAt)}`
                   : isReceived
@@ -129,7 +136,7 @@ function EmotionCapsuleSession() {
           </View>
 
           {isReceived && masked.isSealed ? (
-            <Text style={light ? pearl.description : [styles.sealedPreview, { color: tokens.textSecondary }]}>
+            <Text style={detail.description}>
               已封蜡保护 · 轻点拆封后才可见内容{masked.hasVoice ? '（含原声）' : ''}
             </Text>
           ) : (
@@ -138,8 +145,8 @@ function EmotionCapsuleSession() {
             </Text>
           )}
 
-          <View style={[styles.cardFooter, light && styles.footerLine]}>
-            <Text style={[styles.timeText, light && styles.meta, { color: tokens.textSecondary }]}>
+          <View style={[styles.cardFooter, styles.footerLine, !light && { borderTopColor: tokens.l1Border }]}>
+            <Text style={[styles.timeText, styles.meta, { color: tokens.textSecondary }]}>
               {formatCapsuleTimestamp(raw.createdAt)}
             </Text>
             {canCancel || canCheckCancellation ? (
@@ -196,15 +203,15 @@ function EmotionCapsuleSession() {
   return (
     <Screen safeAreaBottom>
       <View style={styles.flex}>
-        <ScrollView contentContainerStyle={[styles.scroll, light && styles.lightScroll]} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <BackButton onPress={() => router.back()} />
 
-          <Text accessibilityRole="header" style={[styles.heading, { color: tokens.textPrimary }, light && pearl.pageTitle]}>
+          <Text accessibilityRole="header" style={detail.pageTitle}>
             情感胶囊
           </Text>
-          <View style={light && styles.privacy}>
-            {light && <LockKeyhole size={15} color={tokens.textSecondary} />}
-            <Text style={[styles.subheading, { color: tokens.textSecondary }, light && pearl.description, light && styles.shrink]}>
+          <View style={styles.privacy}>
+            <LockKeyhole size={15} color={tokens.textSecondary} />
+            <Text style={[detail.description, styles.shrink]}>
               写下心意封存起来，拆封前严格保密
             </Text>
           </View>
@@ -212,7 +219,7 @@ function EmotionCapsuleSession() {
           <LocalDemoBanner subject="情感胶囊" />
 
           {/* Dual Tabs */}
-          <GlassSurface level={light ? 'L2' : 'L1'} borderRadius={light ? 26 : 22} fillGradient={light ? pearl.reading : undefined}>
+          <GlassSurface level="L2" borderRadius={26} fillGradient={detail.reading}>
             <View accessibilityRole="tablist" style={styles.tabBar}>
               {(['received', 'sent'] as const).map(tab => {
                 const selected = activeTab === tab;
@@ -225,14 +232,13 @@ function EmotionCapsuleSession() {
                     onPress={() => setActiveTab(tab)}
                     style={[
                       styles.tabItem,
-                      light && styles.lightTab,
-                      selected && !light && { backgroundColor: tokens.tabBarActiveBg },
+                      styles.tabSize,
                     ]}
                   >
-                    {selected && light && <LinearGradient colors={PEARL_GLOW_TOKENS.tabHoney} style={styles.honey} />}
+                    {selected && <LinearGradient colors={detail.tabHoney} style={styles.honey} />}
                     {selected && light && <PearlReflections radius={22} kind="control" />}
-                    <Text style={[styles.tabText, light && styles.tabLabel, {
-                      color: !selected ? tokens.textSecondary : light ? tokens.textPrimary : tokens.textAccent,
+                    <Text style={[styles.tabText, styles.tabLabel, {
+                      color: selected ? tokens.ctaText : tokens.textSecondary,
                     }]}>
                       {tab === 'received'
                         ? `TA 寄来的（${partitioned.receivedActive.length}）`
@@ -250,16 +256,16 @@ function EmotionCapsuleSession() {
 
           {activeList.length === 0 ? (
             <GlassSurface
-              level={light ? 'L2' : 'L1'}
-              fillGradient={light ? pearl.warm : undefined}
-              contentStyle={[styles.emptyCard, light && styles.lightEmpty]}
+              level="L2"
+              fillGradient={detail.warm}
+              contentStyle={[styles.emptyCard, styles.emptySpacing]}
             >
-              {light && <CapsuleArt size={100} glowing />}
-              <Text style={[styles.emptyTitle, { color: tokens.textPrimary }, light && pearl.sectionTitle]}>
+              <CapsuleArt size={100} glowing />
+              <Text style={detail.sectionTitle}>
                 {activeTab === 'received' ? '暂时没有待拆封的胶囊' : '还没有寄出过情感胶囊'}
               </Text>
-              <Text style={[styles.emptySub, { color: tokens.textSecondary }, light && pearl.description]}>
-                点击底部「寄一枚情感胶囊」，{light && '\n'}写一段话或留一段可选原声
+              <Text style={[styles.emptySub, { color: tokens.textSecondary }, detail.description]}>
+                点击底部「寄一枚情感胶囊」，{'\n'}写一段话或留一段可选原声
               </Text>
             </GlassSurface>
           ) : (
@@ -273,21 +279,15 @@ function EmotionCapsuleSession() {
               accessibilityState={{ expanded: ringExpanded }}
               aria-expanded={ringExpanded}
               onPress={() => setRingExpanded((prev) => !prev)}
-              style={[styles.ringHeader, { borderColor: tokens.l1Border }, light && styles.lightRing]}
+              style={[styles.ringHeader, styles.ringPanel, !light && styles.darkRing, !light && detail.halo]}
             >
-              {light ? (
-                <>
-                  <View style={styles.book}><BookOpen size={20} color={tokens.textAccent} /></View>
-                  <View style={styles.flex}>
-                    <Text style={[styles.lightTitle, { color: tokens.textPrimary }]}>年轮册（{ringList.length}）</Text>
-                    <Text style={[styles.meta, { color: tokens.textSecondary }]}>拆封满 7 天自动归档</Text>
-                  </View>
-                </>
-              ) : <Text style={[styles.ringTitle, { color: tokens.textSecondary }]}>
-                年轮册（{ringList.length}）· 拆封满 7 天自动归档
-              </Text>}
+              <View style={[styles.book, !light && detail.halo]}><BookOpen size={20} color={tokens.textAccent} /></View>
+              <View style={styles.flex}>
+                <Text style={[styles.entryTitle, { color: tokens.textPrimary }]}>年轮册（{ringList.length}）</Text>
+                <Text style={[styles.meta, { color: tokens.textSecondary }]}>拆封满 7 天自动归档</Text>
+              </View>
               <View style={styles.ringArrowRow}>
-                <Text style={[styles.ringArrow, { color: tokens.textAccent }, light && styles.meta]}>
+                <Text style={[styles.ringArrow, { color: tokens.textAccent }, styles.meta]}>
                   {ringExpanded ? '收起' : '展开'}
                 </Text>
                 {ringExpanded ? (
@@ -299,7 +299,7 @@ function EmotionCapsuleSession() {
             </Pressable>
             {ringExpanded ? (
               ringList.length === 0 ? (
-                <Text style={[styles.ringEmpty, { color: tokens.textSecondary }, light && pearl.description]}>
+                <Text style={[styles.ringEmpty, { color: tokens.textSecondary }, detail.description]}>
                   还没有归档到年轮册的胶囊
                 </Text>
               ) : (
@@ -310,11 +310,11 @@ function EmotionCapsuleSession() {
         </ScrollView>
 
         {/* Keep the letter list above the action, including on short phones. */}
-        <View style={light ? styles.lightFooter : styles.fabWrap}>
+        <View style={styles.footer}>
           <PrimaryButton
             label="寄一枚情感胶囊"
-            icon={light ? PenLine : undefined}
-            style={light && styles.lightCTA}
+            icon={PenLine}
+            style={styles.cta}
             onPress={handleOpenSealSheet}
           />
         </View>
@@ -359,39 +359,35 @@ function EmotionCapsuleSession() {
 }
 
 const styles = StyleSheet.create({
-  lightScroll: { paddingHorizontal: 16, paddingBottom: 16, width: '100%', maxWidth: 632, alignSelf: 'center', gap: 16 },
   privacy: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: -10 },
   shrink: { flexShrink: 1 },
-  lightTab: { height: 'auto', minHeight: 44, paddingVertical: 6 },
+  tabSize: { height: 'auto', minHeight: 44, paddingVertical: 6 },
   honey: { ...StyleSheet.absoluteFill, borderRadius: 24 },
   tabLabel: { textAlign: 'center', lineHeight: 20, paddingHorizontal: 4 },
-  lightEmpty: { gap: 8, paddingVertical: 26 },
+  emptySpacing: { gap: 8, paddingVertical: 26 },
   wrap: { flexWrap: 'wrap' },
-  lightSender: { flexBasis: 186 },
-  lightTitle: { fontSize: 16, lineHeight: 24, fontWeight: '700' },
+  sender: { flexBasis: 186 },
+  entryTitle: { fontSize: 16, lineHeight: 24, fontWeight: '700' },
   meta: { fontSize: 12, lineHeight: 18 },
-  lightBadge: { maxWidth: '100%', backgroundColor: '#FFEACB', borderColor: '#FFF', borderRadius: 16 },
+  badgeShape: { maxWidth: '100%', backgroundColor: '#FFEACB', borderColor: '#FFF', borderRadius: 16 },
   footerLine: { flexWrap: 'wrap', gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(123,88,61,0.14)' },
-  lightRing: {
+  ringPanel: {
     paddingVertical: 14, paddingHorizontal: 16, gap: 12, borderRadius: 22,
     backgroundColor: 'rgba(255,252,246,0.72)', borderWidth: 1, borderBottomWidth: 1, borderColor: '#FFF',
     boxShadow: '0 5px 12px rgba(167, 122, 99, 0.14)',
   },
+  darkRing: { boxShadow: '0 5px 12px rgba(18,9,7,0.24)' },
   book: {
     width: 38, height: 38, borderRadius: 14, backgroundColor: '#FDEAD5',
     alignItems: 'center', justifyContent: 'center',
   },
-  lightCTA: { minWidth: 202, maxWidth: '100%' },
-  lightFooter: { paddingTop: 12, paddingBottom: 24, paddingHorizontal: 16, alignItems: 'center' },
+  cta: { minWidth: 202, maxWidth: '100%' },
+  footer: { paddingTop: 12, paddingBottom: 24, paddingHorizontal: 16, alignItems: 'center' },
   flex: { flex: 1 },
   scroll: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 112,
-    gap: 14,
+    paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16, gap: 16,
+    width: '100%', maxWidth: 632, alignSelf: 'center',
   },
-  heading: { fontSize: 26, fontWeight: '700' },
-  subheading: { fontSize: 13 },
   tabBar: {
     flexDirection: 'row',
     padding: 4,
@@ -416,7 +412,7 @@ const styles = StyleSheet.create({
   },
   cardLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
   cardTitleWrap: { flex: 1, gap: 2 },
-  cardTitle: { fontSize: 14, fontWeight: '700' },
+  compactSentTitle: { fontSize: 14 },
   cardMeta: { fontSize: 11 },
   badge: {
     borderWidth: 1,
@@ -426,7 +422,6 @@ const styles = StyleSheet.create({
     maxWidth: 170,
   },
   badgeText: { fontSize: 10, fontWeight: '600' },
-  sealedPreview: { fontSize: 13, fontStyle: 'italic' },
   bodyPreview: { fontSize: 14, lineHeight: 20 },
   cardFooter: {
     flexDirection: 'row',
@@ -435,7 +430,6 @@ const styles = StyleSheet.create({
   },
   timeText: { fontSize: 11 },
   emptyCard: { padding: 22, alignItems: 'center', gap: 6 },
-  emptyTitle: { fontSize: 14, fontWeight: '600' },
   emptySub: { fontSize: 12, textAlign: 'center', lineHeight: 18 },
   ringSection: { gap: 10, marginTop: 6 },
   ringHeader: {
@@ -446,15 +440,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  ringTitle: { fontSize: 12, fontWeight: '600' },
   ringArrowRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   ringArrow: { fontSize: 11, fontWeight: '600' },
   ringEmpty: { fontSize: 12, textAlign: 'center', paddingVertical: 8 },
-  fabWrap: {
-    position: 'absolute',
-    left: 24,
-    right: 24,
-    bottom: 24,
-    alignItems: 'center',
-  },
 });

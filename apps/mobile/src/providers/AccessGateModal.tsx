@@ -3,7 +3,7 @@ import { Modal, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AccessCard } from '../components/AccessCard';
 import { useThemeMode } from '../theme';
-import { pearl } from '../theme/pearl';
+import { detailTheme } from '../theme/detailTheme';
 import { useAuth } from './AuthProvider';
 
 /**
@@ -12,7 +12,8 @@ import { useAuth } from './AuthProvider';
  */
 export function AccessGateModal() {
   const { gatePrompt, dismissGate } = useAuth();
-  const light = useThemeMode() === 'light';
+  const mode = useThemeMode();
+  const detail = detailTheme(mode);
   const router = useRouter();
 
   if (!gatePrompt) {
@@ -30,7 +31,7 @@ export function AccessGateModal() {
 
   return (
     <Modal transparent animationType="fade" visible onRequestClose={dismissGate}>
-      <View style={[styles.backdrop, light && pearl.scrim, light && styles.lightInset]}>
+      <View style={[styles.backdrop, detail.scrim]}>
         <AccessCard
           title={gatePrompt.title}
           message={gatePrompt.message}
@@ -47,10 +48,8 @@ export function AccessGateModal() {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10,6,3,0.62)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: 8,
   },
-  lightInset: { paddingHorizontal: 8 },
 });

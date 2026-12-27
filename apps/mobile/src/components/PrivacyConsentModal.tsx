@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { Check, X } from 'lucide-react-native';
 import { useThemeMode, useThemeTokens } from '../theme';
-import { pearl } from '../theme/pearl';
+import { detailTheme } from '../theme/detailTheme';
 import { IconButton, PrimaryButton } from './Buttons';
 import { useDialogBounds } from './DialogFrame';
 import { GlassSurface } from './GlassSurface';
@@ -54,9 +54,11 @@ export function PrivacyConsentRow({
   disabled = false,
 }: PrivacyConsentRowProps) {
   const tokens = useThemeTokens();
-  const light = useThemeMode() === 'light';
+  const mode = useThemeMode();
+  const light = mode === 'light';
+  const detail = detailTheme(mode);
   const { height, maxHeight, sideInset } = useDialogBounds();
-  const modalHeight = Math.min(maxHeight, light ? height * 0.84 : height * 0.82, light ? 660 : 490);
+  const modalHeight = Math.min(maxHeight, height * 0.84, 660);
   const [modalVisible, setModalVisible] = useState(false);
 
   return (
@@ -66,15 +68,15 @@ export function PrivacyConsentRow({
           accessibilityRole="checkbox"
           accessibilityState={{ checked: accepted, disabled }}
           accessibilityLabel="我已阅读并同意隐私保护与沟通守护条款"
-          hitSlop={light ? 12 : undefined}
+          hitSlop={12}
           disabled={disabled}
           onPress={() => onToggle(!accepted)}
           style={[
             styles.checkbox,
             {
-              borderColor: light || accepted ? tokens.textAccent : tokens.l1Border,
+              borderColor: tokens.textAccent,
               backgroundColor: accepted
-                ? (light ? tokens.ctaGradient[1] : tokens.textAccent)
+                ? tokens.ctaGradient[1]
                 : tokens.surfaceL1Bg,
             },
           ]}
@@ -91,7 +93,7 @@ export function PrivacyConsentRow({
           >
             {PRIVACY_TERMS_TITLE}
           </Text>
-          {light ? '\n' : '。'}沟通守护与语音语气感知不会随登录开启，需你在「麦麦守护与偏好」里单独打开
+          {'\n'}沟通守护与语音语气感知不会随登录开启，需你在「麦麦守护与偏好」里单独打开
         </Text>
       </View>
 
@@ -101,13 +103,13 @@ export function PrivacyConsentRow({
         visible={modalVisible}
         onRequestClose={() => setModalVisible(false)}
       >
-        <View style={[styles.backdrop, light && styles.lightBackdrop, { paddingHorizontal: Math.max(sideInset, light ? 16 : 22) }]}>
+        <View style={[styles.backdrop, light ? styles.lightBackdrop : detail.scrim, { paddingHorizontal: Math.max(sideInset, 16) }]}>
           <Pressable
             accessibilityLabel="关闭条款弹窗背景"
             onPress={() => setModalVisible(false)}
             style={StyleSheet.absoluteFill}
           />
-          <View style={[styles.modalWrap, { height: modalHeight, maxWidth: light ? 520 : 380 }]} accessibilityViewIsModal>
+          <View style={[styles.modalWrap, { height: modalHeight, maxWidth: 520 }]} accessibilityViewIsModal>
             <GlassSurface
               level="L2"
               opaque
@@ -119,14 +121,14 @@ export function PrivacyConsentRow({
               <View style={styles.modalHeader}>
                 <Text
                   accessibilityRole="header"
-                  style={[styles.modalTitle, { color: tokens.textPrimary }, light && pearl.sectionTitle]}
+                  style={[styles.modalTitle, { color: tokens.textPrimary }, detail.sectionTitle]}
                 >
                   隐私保护与沟通守护条款
                 </Text>
                 <IconButton
                   icon={X}
                   label="关闭条款"
-                  size={light ? 36 : 30}
+                  size={36}
                   onPress={() => setModalVisible(false)}
                 />
               </View>
@@ -134,17 +136,17 @@ export function PrivacyConsentRow({
               <ScrollView
                 style={styles.fill}
                 contentContainerStyle={styles.modalScrollContent}
-                showsVerticalScrollIndicator={light}
+                showsVerticalScrollIndicator
               >
                 <Text style={[styles.lead, { color: tokens.textSecondary }]}>
                   TimeMate 尊重你的隐私边界。登录或注册前，请先确认并同意以下条款：
                 </Text>
                 {PRIVACY_TERMS_SECTIONS.map((sec) => (
                   <View key={sec.title} style={styles.section}>
-                    <Text style={[styles.secTitle, { color: tokens.textPrimary }, light && styles.lightTitle]}>
+                    <Text style={[styles.secTitle, { color: tokens.textPrimary }, styles.readingTitle]}>
                       {sec.title}
                     </Text>
-                    <Text style={[styles.secBody, { color: tokens.textSecondary }, light && styles.lightBody]}>
+                    <Text style={[styles.secBody, { color: tokens.textSecondary }, styles.readingBody]}>
                       {sec.body}
                     </Text>
                   </View>
@@ -169,8 +171,8 @@ export function PrivacyConsentRow({
 const styles = StyleSheet.create({
   lightBackdrop: { backgroundColor: 'rgba(52,34,25,0.42)' },
   fill: { flex: 1 },
-  lightTitle: { fontSize: 15, lineHeight: 23 },
-  lightBody: { fontSize: 14, lineHeight: 22 },
+  readingTitle: { fontSize: 15, lineHeight: 23 },
+  readingBody: { fontSize: 14, lineHeight: 22 },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-start',
