@@ -66,7 +66,8 @@ test('light glass surfaces use Pearl Glow fills, blur strengths, and solid fallb
   const l2 = getSurfaceStyleContract('L2', 'light');
   const l3 = getSurfaceStyleContract('L3', 'light');
 
-  expect(l2.contentStyle.backgroundColor).toBe('rgba(255,252,246,0.66)');
+  expect(l2.contentStyle.backgroundColor).toBeUndefined();
+  expect(l2.backgroundGradient?.[0]).toBe('rgba(255,252,246,0.66)');
   expect(l2.blurIntensity).toBe(20);
   expect(l3.blurIntensity).toBe(24);
   expect(l3.backgroundGradient).toEqual([
@@ -76,7 +77,7 @@ test('light glass surfaces use Pearl Glow fills, blur strengths, and solid fallb
   ]);
   expect(l2.borderGradient).toEqual([
     'rgba(255,255,255,0.85)',
-    'rgba(255,255,255,0.55)',
+    'rgba(231,215,201,0.42)',
     'rgba(231,215,201,0.42)',
   ]);
   expect(l2.glowAlpha).toBe(0);

@@ -84,7 +84,7 @@ function AppButton(variant: ButtonVariant, props: AppButtonProps) {
                 <LinearGradient
                   colors={contract.gradient}
                   start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
+                  end={mode === 'light' ? { x: 0, y: 1 } : { x: 1, y: 1 }}
                   style={StyleSheet.absoluteFill}
                   pointerEvents="none"
                 />
@@ -301,7 +301,7 @@ export function BackButton({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  label: { fontWeight: '700', lineHeight: 22 },
+  label: { fontWeight: '600', lineHeight: 22 },
   topHighlight: {
     position: 'absolute',
     top: 0,

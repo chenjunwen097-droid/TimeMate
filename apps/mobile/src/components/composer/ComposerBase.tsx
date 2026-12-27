@@ -70,7 +70,7 @@ import {
   type ComposerEvent,
   type ComposerVariant,
 } from '../../state/composer';
-import { useThemeTokens } from '../../theme';
+import { useThemeMode, useThemeTokens } from '../../theme';
 
 export type ComposerToolAction = 'album' | 'camera' | 'file' | 'mediation';
 
@@ -155,6 +155,7 @@ export function ComposerBase({
   disabled = false,
 }: ComposerBaseProps) {
   const tokens = useThemeTokens();
+  const themeMode = useThemeMode();
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const bottomInset = respectSafeAreaBottom ? insets.bottom : 0;
@@ -667,7 +668,7 @@ export function ComposerBase({
         : Mic;
 
   return (
-    <View style={[styles.root, { backgroundColor: tokens.overlayOpaqueBg }]}>
+    <View style={[styles.root, { backgroundColor: themeMode === 'light' ? 'transparent' : tokens.overlayOpaqueBg }]}>
       {notice ? (
         <Text style={[styles.notice, { color: tokens.textSecondary }]}>{notice}</Text>
       ) : null}

@@ -30,12 +30,13 @@ export function GlassSurface({
   hasExplicitHeight = false,
   opaque = false,
   fillGradient,
-  glassHighlight = false,
+  glassHighlight,
   style,
   contentStyle,
   children,
 }: GlassSurfaceProps) {
   const mode = useThemeMode(modeOverride);
+  const showHighlight = glassHighlight ?? mode === 'light';
   const blurTarget = useContext(SurfaceBlurContext);
   const androidFallback =
     mode === 'light' &&
@@ -99,7 +100,7 @@ export function GlassSurface({
           />
         </>
       ) : null}
-      {glassHighlight && mode === 'light' && !opaque ? (
+      {showHighlight && mode === 'light' && !opaque ? (
         <>
           <LinearGradient
             colors={PEARL_GLOW_TOKENS.glassRefraction.top}
@@ -125,6 +126,15 @@ export function GlassSurface({
           />
         </>
       ) : null}
+      {mode === 'light' && !opaque ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.innerRim,
+            { borderRadius: Math.max(0, contract.borderRadius - 2) },
+          ]}
+        />
+      ) : null}
       {children}
     </View>
   );
@@ -139,7 +149,7 @@ export function GlassSurface({
         colors={contract.borderGradient}
         locations={[0, 0.38, 1]}
         start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+        end={mode === 'light' ? { x: 0, y: 1 } : { x: 1, y: 1 }}
         style={[
           hasExplicitHeight ? styles.flexFill : undefined,
           {
@@ -167,6 +177,15 @@ const styles = StyleSheet.create({
     width: 280,
     height: 280,
     borderRadius: 140,
+  },
+  innerRim: {
+    position: 'absolute',
+    top: 1,
+    left: 1,
+    right: 1,
+    bottom: 1,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.85)',
   },
   rimHighlight: {
     position: 'absolute',

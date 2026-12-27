@@ -332,7 +332,7 @@ export function MaMaiChatContent({
               styles.bubble,
               styles.userBubble,
               mode === 'light' && styles.lightUserBubble,
-              { backgroundColor: mode === 'light' ? '#FCECE7' : tokens.tabBarActiveBg },
+              { backgroundColor: mode === 'light' ? 'rgba(252,236,231,0.88)' : tokens.tabBarActiveBg },
             ]}
           >
             <Text style={[styles.bubbleText, { color: tokens.textPrimary }]}>{item.text}</Text>
@@ -525,7 +525,19 @@ const styles = StyleSheet.create({
   listContent: { paddingHorizontal: 16, paddingBottom: 16, gap: 10 },
   demoWrap: { gap: 10, marginBottom: 6 },
   demoLabel: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
-  bubble: { maxWidth: '82%', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 12 },
+  bubble: {
+    maxWidth: '82%',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.75)',
+    shadowColor: '#A77A63',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.09,
+    shadowRadius: 8,
+    elevation: 1,
+  },
   lightUserBubble: { maxWidth: '78%' },
   lightAssistantBubble: { maxWidth: '86%' },
   userBubble: { alignSelf: 'flex-end' },
@@ -537,7 +549,7 @@ const styles = StyleSheet.create({
   dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
   dividerLabel: { fontSize: 11 },
   icebreakerWrap: { gap: 8, marginTop: 6 },
-  icebreaker: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 11 },
+  icebreaker: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: 'rgba(255,252,246,0.72)', borderColor: 'rgba(255,255,255,0.75)' },
   icebreakerText: { fontSize: 13 },
   safetyCard: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 6, marginTop: 10 },
   safetyTitle: { fontSize: 14, fontWeight: '700' },

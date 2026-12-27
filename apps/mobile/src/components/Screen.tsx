@@ -73,17 +73,17 @@ export function Screen({
       ) : (
         <>
           <LinearGradient
-            colors={[topRightOrbColor, 'rgba(254,248,223,0.24)', 'rgba(254,248,223,0)']}
+            colors={[topRightOrbColor, 'rgba(254,248,223,0.38)', 'rgba(254,248,223,0)']}
             locations={[0, 0.38, 1]}
             start={{ x: 1, y: 0 }}
             end={{ x: 0.08, y: 0.62 }}
             style={StyleSheet.absoluteFill}
           />
           <LinearGradient
-            colors={['rgba(242,216,209,0)', 'rgba(242,216,209,0.30)', 'rgba(242,216,209,0)']}
-            locations={[0, 0.48, 1]}
+            colors={['rgba(242,216,209,0.42)', 'rgba(242,216,209,0.18)', 'rgba(242,216,209,0)']}
+            locations={[0, 0.45, 1]}
             start={{ x: 0.06, y: 1 }}
-            end={{ x: 0.94, y: 0.64 }}
+            end={{ x: 0.9, y: 0.35 }}
             style={StyleSheet.absoluteFill}
           />
         </>

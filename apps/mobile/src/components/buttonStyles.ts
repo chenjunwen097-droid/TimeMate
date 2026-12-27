@@ -60,14 +60,14 @@ export function getButtonStyleContract(
 
   const outerStyle: ViewStyle = {
     borderRadius: 999,
-    ...(disabled
+    ...(disabled && mode !== 'light'
       ? { opacity: 0.42 }
       : pressed
         ? { opacity: variant === 'primary' ? 0.9 : 0.78, transform: [{ scale: 0.98 }] }
         : {}),
   };
   const faceStyle: ViewStyle = {
-    minHeight: options.height ?? (compact ? 40 : 50),
+    minHeight: options.height ?? (compact ? 40 : mode === 'light' ? (variant === 'secondary' ? 46 : 48) : 50),
     borderRadius: 999,
     paddingHorizontal: compact ? 14 : 20,
     flexDirection: 'row',
@@ -78,6 +78,23 @@ export function getButtonStyleContract(
   };
 
   if (variant === 'primary') {
+    if (disabled && mode === 'light') {
+      return {
+        variant,
+        gradient: null,
+        highlightGradient: null,
+        outerStyle: { ...outerStyle, shadowOpacity: 0, elevation: 0 },
+        faceStyle: {
+          ...faceStyle,
+          backgroundColor: '#EAE1DA',
+          borderWidth: 1,
+          borderColor: 'rgba(231,215,201,0.55)',
+        },
+        labelColor: '#A79A90',
+        iconColor: '#A79A90',
+        labelFontSize: compact ? 13 : 15,
+      };
+    }
     return {
       variant,
       gradient: tokens.ctaGradient,
@@ -89,11 +106,11 @@ export function getButtonStyleContract(
         // Solid mid-stop carrier so Android elevation / iOS shadow have a
         // pill silhouette to cast; gradient+highlight clip in the face.
         backgroundColor: tokens.ctaGradient[1],
-        shadowColor: tokens.ctaBloomColor,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: disabled ? 0 : 0.55,
-        shadowRadius: 14,
-        elevation: disabled ? 0 : 6,
+        shadowColor: mode === 'light' ? '#D29A45' : tokens.ctaBloomColor,
+        shadowOffset: { width: 0, height: mode === 'light' ? 4 : 6 },
+        shadowOpacity: disabled ? 0 : mode === 'light' ? 0.18 : 0.55,
+        shadowRadius: mode === 'light' ? 12 : 14,
+        elevation: disabled ? 0 : mode === 'light' ? 3 : 6,
       },
       faceStyle: {
         ...faceStyle,
@@ -137,16 +154,16 @@ export function getButtonStyleContract(
           ? '#FFFCF8'
           : '#261C13'
         : mode === 'light'
-          ? 'rgba(255,252,248,0.92)'
+          ? 'rgba(255,252,246,0.80)'
           : tokens.surfaceL1Bg,
       borderWidth: 1,
-      borderColor: tokens.l1Border,
+      borderColor: mode === 'light' ? 'rgba(185,121,48,0.55)' : tokens.l1Border,
       // cardRimHighlight is transparent in dark mode and near-invisible
       // white in light; as borderTopColor it erases the top edge. Keep
       // the visible warm border on all four sides.
-      borderTopColor: tokens.l1Border,
+      borderTopColor: mode === 'light' ? 'rgba(185,121,48,0.55)' : tokens.l1Border,
     },
-    labelColor: tokens.textPrimary,
+    labelColor: mode === 'light' ? '#99510B' : tokens.textPrimary,
     iconColor: tokens.textAccent,
     labelFontSize: compact ? 13 : 15,
   };

@@ -61,7 +61,7 @@ export const APP_ICON_GOLD: Record<ThemeMode, string> = {
 
 const TILE_BG: Record<ThemeMode, string> = {
   dark: 'rgba(18,12,8,0.55)',
-  light: 'rgba(249,212,167,0.35)',
+  light: 'rgba(249,212,167,0.55)',
 };
 
 const TILE_BORDER: Record<ThemeMode, string> = {
@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
   tile: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
