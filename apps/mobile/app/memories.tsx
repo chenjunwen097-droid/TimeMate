@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { EMOTION_ASSETS } from '../src/assets/emotionAssets';
 import {
   BackButton,
   DangerButton,
@@ -11,6 +10,7 @@ import {
   Screen,
   SecondaryButton,
 } from '../src/components';
+import { StatusCardEmotionIcon } from '../src/components/StatusCardVisuals';
 import { useAuth, useCommonMemories } from '../src/providers';
 import { formatCapsuleTimestamp } from '../src/state/capsule';
 import {
@@ -114,7 +114,11 @@ export default function CommonMemoriesScreen() {
                 <View style={styles.cardTop}>
                   <View style={styles.cardMetaLeft}>
                     {item.emotion ? (
-                      <Image source={EMOTION_ASSETS[item.emotion]} style={styles.emotionIcon} />
+                      <StatusCardEmotionIcon
+                        emotion={item.emotion}
+                        size={30}
+                        accessibilityLabel={EMOTION_LABELS[item.emotion]}
+                      />
                     ) : null}
                     <View>
                       <Text style={[styles.cardTitle, { color: tokens.textPrimary }]}>
@@ -256,7 +260,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   cardMetaLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  emotionIcon: { width: 30, height: 30 },
   cardTitle: { fontSize: 14, fontWeight: '700' },
   cardSub: { fontSize: 11 },
   timeText: { fontSize: 11 },

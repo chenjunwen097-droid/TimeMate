@@ -18,7 +18,6 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, CircleX, Heart, PenLine, X } from 'lucide-react-native';
-import { EMOTION_ASSETS } from '../../src/assets/emotionAssets';
 import {
   DangerButton,
   DollGlowDot,
@@ -30,6 +29,10 @@ import {
   SecondaryButton,
 } from '../../src/components';
 import { AdaptiveStatusPhoto } from '../../src/components/AdaptiveStatusPhoto';
+import {
+  StatusCardAuthorAvatar,
+  StatusCardEmotionIcon,
+} from '../../src/components/StatusCardVisuals';
 import { AppIcon } from '../../src/components/AppIcon';
 import type { StatusCardDto } from '../../src/contracts/api';
 import {
@@ -210,22 +213,16 @@ function StatusAvatar({
   size: number;
   mode: ThemeMode;
 }) {
-  const round = { width: size, height: size, borderRadius: size / 2 };
-  if (avatarUrl) {
-    return <Image source={{ uri: avatarUrl }} style={round} resizeMode="cover" />;
-  }
   return (
-    <View
-      style={[
-        round,
-        styles.statusAvatarFallback,
-        { backgroundColor: mode === 'dark' ? 'rgba(243,211,156,0.22)' : '#F7E7E2' },
-      ]}
-    >
-      <Text style={[styles.statusAvatarLetter, { fontSize: size * 0.42 }]}>
-        {name.trim().slice(0, 1) || 'TA'}
-      </Text>
-    </View>
+    <StatusCardAuthorAvatar
+      avatarUrl={avatarUrl}
+      fallbackGlyph={name.trim().slice(0, 1) || 'TA'}
+      size={size}
+      backgroundColor={mode === 'dark' ? 'rgba(243,211,156,0.22)' : '#F7E7E2'}
+      foregroundColor="#704746"
+      fallbackFontScale={0.42}
+      accessibilityLabel={`${name}的头像`}
+    />
   );
 }
 
@@ -247,9 +244,10 @@ function StatusMoodPill({
         { backgroundColor: mode === 'dark' ? tint.darkBg : tint.lightBg },
       ]}
     >
-      <Image
-        source={EMOTION_ASSETS[emotion]}
-        style={{ width: iconSize, height: iconSize }}
+      <StatusCardEmotionIcon
+        emotion={emotion}
+        size={iconSize}
+        accessibilityLabel={EMOTION_LABELS[emotion]}
       />
       <Text style={[styles.statusMoodText, { color: tint.accent }]}>
         {EMOTION_LABELS[emotion]}
@@ -281,10 +279,10 @@ function StatusEmotionPlaceholder({
         },
       ]}
     >
-      <Image
-        source={EMOTION_ASSETS[emotion]}
-        style={{ width: size * 0.62, height: size * 0.62 }}
-        resizeMode="contain"
+      <StatusCardEmotionIcon
+        emotion={emotion}
+        size={size * 0.62}
+        accessibilityLabel={EMOTION_LABELS[emotion]}
       />
     </View>
   );
@@ -1191,8 +1189,6 @@ const styles = StyleSheet.create({
   singleStatusBody: { flex: 1, gap: 6 },
   statusOwnerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   statusAvatarSingle: { width: 30, height: 30 },
-  statusAvatarFallback: { alignItems: 'center', justifyContent: 'center' },
-  statusAvatarLetter: { fontWeight: '700', color: '#704746' },
   statusOwnerText: { flex: 1, gap: 1 },
   statusOwnerName: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
   statusMoodPill: {

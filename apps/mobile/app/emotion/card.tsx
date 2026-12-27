@@ -12,7 +12,6 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import * as ImagePicker from 'expo-image-picker';
 
 import { useRouter } from 'expo-router';
-import { EMOTION_ASSETS } from '../../src/assets/emotionAssets';
 import { EMOTION_KEYS, type EmotionKey } from '../../src/assets/placeholderSpec';
 import { getProfileAvatarLetter, getProfileDisplayName } from '../../src/auth/authValidation';
 import { ArrowRight, Camera, ChevronLeft, ImagePlus } from 'lucide-react-native';
@@ -24,6 +23,10 @@ import {
   Screen,
   SecondaryButton,
 } from '../../src/components';
+import {
+  StatusCardAuthorAvatar,
+  StatusCardEmotionIcon,
+} from '../../src/components/StatusCardVisuals';
 import { useAuth, useStatusCards } from '../../src/providers';
 import {
   EMOTION_LABELS,
@@ -212,7 +215,12 @@ export default function StatusCardEditorScreen() {
                         { backgroundColor: isDark ? selectedTint.darkBg : selectedTint.lightBg },
                       ]}
                     >
-                      <Image source={EMOTION_ASSETS[emotion]} style={styles.photoEmotionIcon} />
+                      <StatusCardEmotionIcon
+                        key={emotion}
+                        emotion={emotion}
+                        size={44}
+                        accessibilityLabel={`${EMOTION_LABELS[emotion]}情绪插画`}
+                      />
                     </View>
                     <Text style={[styles.photoTitle, { color: primaryInk }]}>
                       轻点添一张此刻照片（可选）
@@ -254,7 +262,12 @@ export default function StatusCardEditorScreen() {
               {/* Tag Pill + Character Counter */}
               <View style={styles.metaRow}>
                 <View style={[styles.emotionTagPill, { backgroundColor: pillTagBg }]}>
-                  <Image source={EMOTION_ASSETS[emotion]} style={styles.emotionTagIcon} />
+                  <StatusCardEmotionIcon
+                    key={emotion}
+                    emotion={emotion}
+                    size={18}
+                    accessibilityLabel={`${EMOTION_LABELS[emotion]}情绪插画`}
+                  />
                   <Text style={[styles.emotionTagLabel, { color: primaryInk }]}>
                     {EMOTION_LABELS[emotion]}
                   </Text>
@@ -282,21 +295,14 @@ export default function StatusCardEditorScreen() {
 
               {/* Bottom Signature Line */}
               <View style={styles.authorRow}>
-                <View
-                  style={[
-                    styles.authorBadge,
-                    { backgroundColor: isDark ? '#F3D39C' : '#261C14' },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.authorGlyph,
-                      { color: isDark ? '#261C14' : '#F3D39C' },
-                    ]}
-                  >
-                    {authorGlyph}
-                  </Text>
-                </View>
+                <StatusCardAuthorAvatar
+                  avatarUrl={tier === 'guest' ? null : user?.avatarUrl}
+                  fallbackGlyph={authorGlyph}
+                  size={24}
+                  backgroundColor={isDark ? '#F3D39C' : '#261C14'}
+                  foregroundColor={isDark ? '#261C14' : '#F3D39C'}
+                  accessibilityLabel={`${authorLabel}的头像`}
+                />
                 <Text style={[styles.authorText, { color: mutedInk }]}>
                   来自 {authorLabel}
                 </Text>
@@ -336,7 +342,11 @@ export default function StatusCardEditorScreen() {
                     { backgroundColor: isDark ? tint.darkBg : tint.lightBg },
                   ]}
                 >
-                  <Image source={EMOTION_ASSETS[key]} style={styles.emotionIcon} />
+                  <StatusCardEmotionIcon
+                    emotion={key}
+                    size={30}
+                    accessibilityLabel={`${EMOTION_LABELS[key]}情绪插画`}
+                  />
                 </View>
                 <Text
                   style={[
@@ -454,10 +464,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 2,
   },
-  photoEmotionIcon: {
-    width: 44,
-    height: 44,
-  },
   photoTitle: {
     fontSize: 14,
     fontWeight: '600',
@@ -487,10 +493,6 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
   },
-  emotionTagIcon: {
-    width: 18,
-    height: 18,
-  },
   emotionTagLabel: {
     fontSize: 12,
     fontWeight: '600',
@@ -517,18 +519,6 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 2,
     paddingTop: 4,
-  },
-  authorBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  authorGlyph: {
-    fontSize: 12,
-    fontWeight: '700',
-    lineHeight: 14,
   },
   authorText: {
     fontSize: 12,
@@ -559,10 +549,6 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  emotionIcon: {
-    width: 24,
-    height: 24,
   },
   emotionLabel: {
     fontSize: 11,
