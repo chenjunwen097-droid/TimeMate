@@ -1,10 +1,11 @@
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { ArrowRight, Image as ImageIcon } from 'lucide-react-native';
 import { GlassSurface, Screen } from '../../src/components';
 import { useCommonMemories } from '../../src/providers';
 import { ROOM_OVERVIEW_COVER } from '../../src/room/roomAssets';
+import { useTabBarLayout } from '../../src/components/useTabBarLayout';
 import { useThemeMode, useThemeTokens, type ThemeMode } from '../../src/theme';
 
 const MEMORY_CARDS_ART = require('../../assets/light/pearl-glow/memory-cards.png');
@@ -78,12 +79,15 @@ export default function ExploreScreen() {
     '先去写张状态卡或拆封胶囊吧';
   const latestTime = formatMemoryShortTime(stats.latestItem?.createdAt);
   const isDark = mode === 'dark';
+  const light = !isDark;
+  const compact = useWindowDimensions().width < 380 && light;
+  const { scrollPadding } = useTabBarLayout(mode);
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <Text style={[styles.heading, { color: tokens.textPrimary }]}>一起探索</Text>
-        <Text style={[styles.subheading, { color: tokens.textSecondary }]}>
+      <ScrollView contentContainerStyle={[styles.scroll, light && pearl.scroll, { paddingBottom: scrollPadding }]} showsVerticalScrollIndicator={false}>
+        <Text accessibilityRole="header" style={[styles.heading, light && pearl.heading, { color: tokens.textPrimary }]}>一起探索</Text>
+        <Text style={[styles.subheading, light && pearl.subheading, { color: tokens.textSecondary }]}>
           只放你们可以一起进入的空间和共同记忆。
         </Text>
 
@@ -93,36 +97,36 @@ export default function ExploreScreen() {
           accessibilityLabel="进入沉浸房间"
           onPress={() => router.push('/room' as never)}
         >
-          <GlassSurface level="L3" contentStyle={styles.roomCard}>
-            <View style={styles.roomCoverWrap}>
+          <GlassSurface level="L3" borderRadius={light ? 30 : undefined} contentStyle={styles.roomCard}>
+            <View style={[styles.roomCoverWrap, light && pearl.roomCoverWrap]}>
               <Image
                 source={ROOM_OVERVIEW_COVER}
-                style={styles.roomCover}
+                style={[styles.roomCover, light && pearl.roomCover]}
                 resizeMode="cover"
               />
               <LinearGradient
                 colors={
                   mode === 'dark'
                     ? ['transparent', '#1D140C']
-                    : ['rgba(255,252,246,0)', 'rgba(255,252,246,0.72)', '#FFFCF6']
+                    : ['rgba(255,245,239,0)', 'rgba(255,245,239,0.48)', '#FCF1EA']
                 }
                 locations={mode === 'dark' ? undefined : [0, 0.7, 1]}
-                start={{ x: 0, y: 0.45 }}
+                start={{ x: 0, y: isDark ? 0.45 : 0 }}
                 end={{ x: 0, y: 1 }}
-                style={styles.roomFade}
+                style={[styles.roomFade, light && pearl.roomFade]}
               />
-              <View style={[styles.roomBadge, { backgroundColor: 'rgba(38,24,14,0.78)' }]}>
-                <Text style={styles.roomBadgeText}>暖灯书房 · 暗房胶片</Text>
+              <View style={[styles.roomBadge, light && pearl.roomBadge]}>
+                <Text style={[styles.roomBadgeText, light && pearl.roomBadgeText]}>暖灯书房 · 暗房胶片</Text>
               </View>
             </View>
 
-            <View style={styles.roomBody}>
-              <Text style={[styles.roomTitle, { color: tokens.textPrimary }]}>沉浸房间</Text>
-              <Text style={[styles.roomSub, { color: tokens.textSecondary }]}>
+            <View style={[styles.roomBody, light && pearl.roomBody, compact && pearl.compactBody]}>
+              <Text style={[styles.roomTitle, light && pearl.roomTitle, { color: tokens.textPrimary }]}>沉浸房间</Text>
+              <Text style={[styles.roomSub, light && pearl.description, compact && pearl.compactDescription, { color: tokens.textSecondary }]}>
                 听光影流转晨昏，轻触暖灯传暖，把共同影像冲印挂上墙
               </Text>
               <View style={styles.ctaLinkRow}>
-                <Text style={[styles.ctaLink, { color: tokens.textAccent }]}>推门进入</Text>
+                <Text style={[styles.ctaLink, light && pearl.ctaLink, { color: tokens.textAccent }]}>推门进入</Text>
                 <ArrowRight size={15} color={tokens.textAccent} strokeWidth={2.2} />
               </View>
             </View>
@@ -135,39 +139,38 @@ export default function ExploreScreen() {
           accessibilityLabel="翻开共同回忆"
           onPress={() => router.push('/memories' as never)}
         >
-          <GlassSurface level="L2" contentStyle={styles.memoriesCard}>
+          <GlassSurface level="L2" borderRadius={light ? 27 : undefined} contentStyle={styles.memoriesCard}>
             <View style={styles.memoriesTopRow}>
               <View
                 style={[
                   styles.memoriesBadge,
-                  {
-                    backgroundColor: isDark ? 'rgba(218,162,92,0.16)' : '#F5E8D5',
-                    borderColor: isDark ? 'rgba(243,211,156,0.28)' : 'rgba(184,116,42,0.20)',
-                  },
+                  isDark ? styles.darkBadge : pearl.chip,
                 ]}
               >
                 <ImageIcon size={13} color={tokens.textAccent} strokeWidth={2} />
-                <Text style={[styles.countText, { color: tokens.textAccent }]}>
+                <Text style={[styles.countText, light && pearl.countText, { color: tokens.textAccent }]}>
                   共 {stats.total} 条珍藏
                 </Text>
               </View>
               {isDark ? (
                 <MemoriesDeckArt mode={mode} />
               ) : (
-                <Image
-                  source={MEMORY_CARDS_ART}
-                  style={styles.memoryCardsArt}
-                  resizeMode="contain"
-                  accessible={false}
-                  {...(Platform.OS === 'ios' ? { accessibilityElementsHidden: true } : {})}
-                  {...(Platform.OS === 'android' ? { importantForAccessibility: 'no' as const } : {})}
-                />
+                <View style={pearl.deckShadow}>
+                  <Image
+                    source={MEMORY_CARDS_ART}
+                    style={styles.memoryCardsArt}
+                    resizeMode="contain"
+                    accessible={false}
+                    {...(Platform.OS === 'ios' ? { accessibilityElementsHidden: true } : {})}
+                    {...(Platform.OS === 'android' ? { importantForAccessibility: 'no' as const } : {})}
+                  />
+                </View>
               )}
             </View>
 
-            <View style={styles.memoriesHeadingBlock}>
-              <Text style={[styles.memoriesTitle, { color: tokens.textPrimary }]}>共同回忆</Text>
-              <Text style={[styles.memoriesSub, { color: tokens.textSecondary }]}>
+            <View style={[styles.memoriesHeadingBlock, light && pearl.memoriesHeadingBlock]}>
+              <Text style={[styles.memoriesTitle, light && pearl.memoriesTitle, { color: tokens.textPrimary }]}>共同回忆</Text>
+              <Text style={[styles.memoriesSub, light && pearl.description, { color: tokens.textSecondary }]}>
                 状态卡片、情感胶囊和你们收藏的话，都在这里
               </Text>
             </View>
@@ -182,13 +185,10 @@ export default function ExploreScreen() {
                   key={label}
                   style={[
                     styles.chip,
-                    {
-                      borderColor: tokens.l1Border,
-                      backgroundColor: isDark ? 'rgba(255,244,224,0.06)' : '#F4EBDE',
-                    },
+                    isDark ? { borderColor: tokens.l1Border, backgroundColor: 'rgba(255,244,224,0.06)' } : pearl.chip,
                   ]}
                 >
-                  <Text style={[styles.chipText, { color: tokens.textPrimary }]}>{label}</Text>
+                  <Text style={[styles.chipText, light && pearl.chipText, { color: tokens.textPrimary }]}>{label}</Text>
                 </View>
               ))}
             </View>
@@ -196,17 +196,14 @@ export default function ExploreScreen() {
             <View
               style={[
                 styles.latestStrip,
-                {
-                  borderColor: tokens.l1Border,
-                  backgroundColor: isDark ? 'rgba(20,14,10,0.42)' : '#F8EFE3',
-                },
+                isDark ? { borderColor: tokens.l1Border, backgroundColor: 'rgba(20,14,10,0.42)' } : pearl.latestStrip,
               ]}
             >
               <View
                 style={[
                   styles.latestTag,
                   {
-                    backgroundColor: isDark ? 'rgba(218,162,92,0.20)' : '#F3E1C8',
+                    backgroundColor: isDark ? 'rgba(218,162,92,0.20)' : 'rgba(252,222,186,0.92)',
                   },
                 ]}
               >
@@ -216,19 +213,19 @@ export default function ExploreScreen() {
               </View>
               <Text
                 numberOfLines={1}
-                style={[styles.latestTitle, { color: tokens.textPrimary }]}
+                style={[styles.latestTitle, light && pearl.latestTitle, { color: tokens.textPrimary }]}
               >
                 {latestTitle}
               </Text>
               {latestTime ? (
-                <Text style={[styles.latestTime, { color: tokens.textSecondary }]}>
+                <Text style={[styles.latestTime, light && pearl.latestTime, { color: tokens.textSecondary }]}>
                   {latestTime}
                 </Text>
               ) : null}
             </View>
 
             <View style={styles.ctaLinkRow}>
-              <Text style={[styles.ctaLink, { color: tokens.textAccent }]}>翻开回忆</Text>
+              <Text style={[styles.ctaLink, light && pearl.ctaLink, { color: tokens.textAccent }]}>翻开回忆</Text>
               <ArrowRight size={15} color={tokens.textAccent} strokeWidth={2.2} />
             </View>
           </GlassSurface>
@@ -242,7 +239,6 @@ const styles = StyleSheet.create({
   scroll: {
     paddingHorizontal: 16,
     paddingTop: 20,
-    paddingBottom: 92,
     gap: 16,
   },
   heading: { fontSize: 28, lineHeight: 36, fontWeight: '700' },
@@ -263,6 +259,7 @@ const styles = StyleSheet.create({
     height: 52,
   },
   roomBadge: {
+    backgroundColor: 'rgba(38,24,14,0.78)',
     position: 'absolute',
     top: 14,
     left: 14,
@@ -300,13 +297,14 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   countText: { fontSize: 12, fontWeight: '600' },
+  darkBadge: { backgroundColor: 'rgba(218,162,92,0.16)', borderColor: 'rgba(243,211,156,0.28)' },
   deckWrap: {
     width: 112,
     height: 98,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  memoryCardsArt: { width: 112, height: 98 },
+  memoryCardsArt: { width: '100%', height: 104 },
   deckHalo: {
     position: 'absolute',
     width: 96,
@@ -391,4 +389,44 @@ const styles = StyleSheet.create({
   latestTime: { fontSize: 12, lineHeight: 18, fontWeight: '500' },
   ctaLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   ctaLink: { fontSize: 14, fontWeight: '700' },
+});
+
+const pearl = StyleSheet.create({
+  scroll: { width: '100%', maxWidth: 632, alignSelf: 'center', paddingTop: 18, gap: 14 },
+  heading: { fontSize: 26, lineHeight: 34 },
+  subheading: { marginTop: -12, marginBottom: -4, fontWeight: '600' },
+  roomCoverWrap: {
+    marginTop: 3, marginHorizontal: 2, height: 185,
+    borderTopLeftRadius: 27, borderTopRightRadius: 27,
+  },
+  roomCover: { filter: 'brightness(1.115)' },
+  roomFade: { height: 36 },
+  roomBadge: { top: 12, borderRadius: 24, backgroundColor: 'rgba(65,40,26,0.82)' },
+  roomBadgeText: { lineHeight: 16 },
+  roomBody: { paddingTop: 8, paddingBottom: 16, gap: 4 },
+  compactBody: { paddingHorizontal: 15 },
+  compactDescription: { fontSize: 12, letterSpacing: -0.24 },
+  roomTitle: { fontSize: 20, lineHeight: 26 },
+  description: { fontSize: 12.25, fontWeight: '600' },
+  ctaLink: { lineHeight: 20 },
+  deckShadow: {
+    width: 112, flexShrink: 1, marginTop: -4,
+    filter: 'drop-shadow(0px 5px 4px rgba(156,89,26,0.18))',
+  },
+  countText: { fontSize: 11.5, lineHeight: 16, flexShrink: 1 },
+  memoriesHeadingBlock: { marginTop: -10 },
+  memoriesTitle: { fontSize: 24, lineHeight: 30 },
+  chip: {
+    borderRadius: 24, borderColor: 'rgba(230,166,104,0.28)',
+    backgroundColor: 'rgba(253,232,204,0.72)',
+    boxShadow: '0px 3px 6px rgba(179,99,24,0.08), inset 0px 1px 1px rgba(255,255,255,0.9)',
+  },
+  chipText: { fontSize: 11.5, lineHeight: 16, fontWeight: '600' },
+  latestStrip: {
+    gap: 8, paddingVertical: 9, paddingHorizontal: 10, flexWrap: 'wrap',
+    backgroundColor: 'rgba(255,236,211,0.55)', borderColor: 'rgba(255,255,255,0.93)',
+    boxShadow: '0px 4px 8px rgba(195,113,44,0.12), inset 0px 1px 2px rgba(255,255,255,0.8)',
+  },
+  latestTitle: { minWidth: 64, fontSize: 12, fontWeight: '700' },
+  latestTime: { fontSize: 11, fontWeight: '600', marginLeft: 'auto' },
 });

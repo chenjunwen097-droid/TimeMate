@@ -5,11 +5,14 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { ChevronLeft, RefreshCw } from 'lucide-react-native';
+import { ChevronLeft, LockKeyhole, RefreshCw } from 'lucide-react-native';
 import { GhostButton, IconButton, SecondaryButton } from '../components/Buttons';
 import { AgentComposer, type ComposerVoiceResult } from '../components/composer';
+import { chatGlass } from '../components/conversation/chatGlass';
+import { PearlReflections } from '../components/PearlReflections';
 import { getConfiguredAuthClient } from '../auth/authClient';
 import { transcribeAudioUri } from '../media/transcribeClient';
 import { useAuth } from '../providers/AuthProvider';
@@ -27,7 +30,7 @@ import {
   createMaMaiHistoryAndRelayClient,
   type MaMaiClient,
 } from './mamaiClient';
-import { resolveMaMaiDraftDestination } from './partnerDraft';
+import { mergePartnerDraft, resolveMaMaiDraftDestination } from './partnerDraft';
 import {
   appendAssistantDelta,
   appendUserMessage,
@@ -100,6 +103,12 @@ export function MaMaiChatContent({
   onUsePartnerDraft,
 }: MaMaiChatContentProps) {
   const mode = useThemeMode();
+  const light = mode === 'light';
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < 380;
+  // Dark secondary buttons leave 88 dp for the subtitle at 384 dp.
+  const inlineWidth = light ? 348 : 384;
+  const stackActions = width < inlineWidth || width / fontScale < inlineWidth;
   const tokens = useThemeTokens(mode);
   const { tier, requestAccess } = useAuth();
 
@@ -123,6 +132,13 @@ export function MaMaiChatContent({
   const icebreakers = useMemo(() => pickIcebreakers(icebreakerGroup), [icebreakerGroup]);
 
   const isGuest = tier === 'guest';
+  // Anchor the most recent messages and starters at the composer, including
+  // after async history hydration. Don't force a jump when reading older turns.
+  const latestFirst = light && !isGuest;
+  const timeline = useMemo(
+    () => latestFirst ? [...conversation.items].reverse() : conversation.items,
+    [conversation.items, latestFirst],
+  );
 
   // Hydrate persisted MaMai history on entry for signed-in users (`#70`).
   useEffect(() => {
@@ -207,7 +223,7 @@ export function MaMaiChatContent({
   );
 
   const sendText = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, source: 'text' | 'voice' = 'text') => {
       const text = rawText.trim();
       if (!text || sendingRef.current) {
         return;
@@ -218,7 +234,8 @@ export function MaMaiChatContent({
       const gen = topicGenRef.current;
       sendingRef.current = true;
       setNotice(null);
-      setDraft('');
+      // A separately recorded voice turn does not consume the typed draft.
+      if (source === 'text') setDraft('');
       setSending(true);
       setConversation((prev) => appendUserMessage(prev, text));
       try {
@@ -245,7 +262,7 @@ export function MaMaiChatContent({
       } catch {
         if (gen !== topicGenRef.current) return;
         setConversation((prev) => clearStreamingAssistant(prev));
-        setDraft(text);
+        setDraft((current) => mergePartnerDraft(current, text));
         setNotice('麦麦暂时没接上，检查网络后再发一次吧。');
       } finally {
         if (gen === topicGenRef.current) {
@@ -270,7 +287,7 @@ export function MaMaiChatContent({
               Math.max(1, Math.round(voice.durationMs / 1000)),
             );
         if (transcript.trim()) {
-          await sendText(transcript);
+          await sendText(transcript, 'voice');
         }
       } catch {
         setNotice('这段语音没转成文字，再试一次吧。');
@@ -329,62 +346,94 @@ export function MaMaiChatContent({
         return (
           <View
             style={[
-              styles.bubble,
               styles.userBubble,
-              mode === 'light' && styles.lightUserBubble,
-              { backgroundColor: mode === 'light' ? 'rgba(252,236,231,0.88)' : tokens.tabBarActiveBg },
+              light
+                ? [styles.lightBubble, styles.lightUserBubble, chatGlass.outgoing]
+                : [styles.bubble, { backgroundColor: tokens.tabBarActiveBg }],
             ]}
           >
-            <Text style={[styles.bubbleText, { color: tokens.textPrimary }]}>{item.text}</Text>
+            <Text style={[light ? styles.lightText : styles.bubbleText, { color: tokens.textPrimary }]}>{item.text}</Text>
+            {light && <PearlReflections radius={18} kind="bubble" seed={item.id} />}
           </View>
         );
       }
       return (
-        <View style={styles.assistantWrap}>
-          <Image source={MAMAI_AVATAR} style={styles.bubbleAvatar} resizeMode="contain" />
-          <View
-            style={[
-              styles.bubble,
-              styles.assistantBubble,
-              mode === 'light' && styles.lightAssistantBubble,
-              { backgroundColor: mode === 'light' ? 'rgba(255,252,246,0.92)' : tokens.surfaceL1Bg },
-            ]}
-          >
-            <Text style={[styles.bubbleText, { color: tokens.textPrimary }]}>
-              {item.text || (item.streaming ? '麦麦正在想…' : '')}
-            </Text>
+        <View
+          style={[
+            styles.assistantBubble,
+            light
+              ? [styles.lightBubble, chatGlass.pearl, styles.lightAssistantBubble]
+              : [styles.bubble, { backgroundColor: tokens.surfaceL1Bg }],
+          ]}
+        >
+          <Text selectable style={[light ? styles.lightText : styles.bubbleText, { color: tokens.textPrimary }]}>
+            {item.text || (item.streaming ? '麦麦正在想…' : '')}
+          </Text>
+          {!light || item.structuredBlocks.length > 0 ? (
             <MaMaiStructuredBlocks
               blocks={item.structuredBlocks}
               onDraftSelect={handleDraftSelect}
               onIcebergSelect={(label) => void sendText(label)}
             />
-            {item.safetyCard ? (
-              <View style={[styles.safetyCard, { borderColor: tokens.textAccent }]}>
-                <Text style={[styles.safetyTitle, { color: tokens.textPrimary }]}>
-                  先照顾好你自己
-                </Text>
-                <Text style={[styles.safetyText, { color: tokens.textSecondary }]}>
-                  如果你正很难受，可以拨打希望24热线 400-161-9995，和真人聊聊。这张卡只会出现在这里，不会通知任何人。
-                </Text>
-              </View>
-            ) : null}
-          </View>
+          ) : null}
+          {item.safetyCard ? (
+            <View style={[styles.safetyCard, { borderColor: tokens.textAccent }]}>
+              <Text style={[styles.safetyTitle, { color: tokens.textPrimary }]}>
+                先照顾好你自己
+              </Text>
+              <Text style={[styles.safetyText, { color: tokens.textSecondary }]}>
+                如果你正很难受，可以拨打希望24热线 400-161-9995，和真人聊聊。这张卡只会出现在这里，不会通知任何人。
+              </Text>
+            </View>
+          ) : null}
+          {light && <PearlReflections radius={18} kind="bubble" seed={item.id} />}
         </View>
       );
     },
-    [handleDraftSelect, sendText, tokens],
+    [handleDraftSelect, light, sendText, tokens],
   );
+
+  const starters = conversation.showIcebreakers ? (
+    <View style={[styles.icebreakerWrap, light && styles.lightStarters]}>
+      {icebreakers.prompts.map((prompt) => (
+        <Pressable
+          key={prompt}
+          accessibilityRole="button"
+          accessibilityHint="填入输入框，确认后再发送"
+          disabled={sending}
+          onPress={() => setDraft((current) => mergePartnerDraft(current, prompt))}
+          style={({ pressed }) => [
+            styles.icebreaker,
+            light ? [styles.lightStarter, chatGlass.pearl, pressed && chatGlass.warm] : { borderColor: tokens.l1Border },
+          ]}
+        >
+          <Text style={[styles.icebreakerText, light && styles.lightStarterText, { color: tokens.textPrimary }]}>
+            {prompt}
+          </Text>
+          {light && <PearlReflections radius={20} kind="bubble" seed={prompt} />}
+        </Pressable>
+      ))}
+      <GhostButton
+        compact
+        label="换一组"
+        icon={RefreshCw}
+        style={light && styles.rotate}
+        onPress={() => setIcebreakerGroup(icebreakers.nextGroupIndex)}
+      />
+    </View>
+  ) : undefined;
 
   return (
     <View
       style={[
         styles.root,
+        light && variant === 'page' && styles.readingColumn,
         variant === 'sheet'
           ? [styles.sheetRoot, { backgroundColor: tokens.overlayOpaqueBg }]
           : styles.pageRoot,
       ]}
     >
-      <View style={styles.header}>
+      <View style={[styles.header, light && styles.lightHeader, light && compact && styles.compactHeader]}>
         {variant === 'sheet' ? (
           <GhostButton
             compact
@@ -393,17 +442,45 @@ export function MaMaiChatContent({
             onPress={onClose}
           />
         ) : (
-          <IconButton icon={ChevronLeft} label="返回" size={34} onPress={onClose} />
+          <IconButton icon={ChevronLeft} label="返回" size={34} style={light && chatGlass.pearl} onPress={onClose} />
         )}
         <View style={styles.avatarWrap}>
           <Image source={MAMAI_AVATAR} style={styles.headerAvatar} resizeMode="contain" />
         </View>
         <View style={styles.headerTitles}>
-          <Text style={[styles.headerTitle, { color: tokens.textPrimary }]}>麦麦</Text>
-          <Text style={[styles.headerSub, { color: tokens.textSecondary }]}>你的私密关系助手</Text>
+          <Text style={[styles.headerTitle, light && styles.lightTitle, { color: tokens.textPrimary }]}>麦麦</Text>
+          <View style={styles.privacy}>
+            <Text style={[styles.headerSub, light && styles.lightSub, { color: tokens.textSecondary }]}>你的私密关系助手</Text>
+            {light ? <LockKeyhole size={11} color={tokens.textAccent} strokeWidth={2} /> : null}
+          </View>
         </View>
-        <SecondaryButton compact label="新话题" onPress={handleNewTopic} />
-        <SecondaryButton compact label="守护与偏好" onPress={handleOpenPreferences} />
+        <View style={[styles.actions, stackActions && styles.stackedActions]}>
+          {light ? (
+            [
+              { label: '新话题', onPress: handleNewTopic },
+              { label: '守护与偏好', onPress: handleOpenPreferences },
+            ].map(({ label, onPress }) => (
+              <Pressable
+                key={label}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                hitSlop={4}
+                onPress={onPress}
+                style={({ pressed }) => [
+                  styles.action, compact && styles.compactAction, pressed ? chatGlass.warm : chatGlass.pearl,
+                ]}
+              >
+                <Text style={[styles.actionText, { color: tokens.textPrimary }]}>{label}</Text>
+                <PearlReflections radius={18} kind="control" />
+              </Pressable>
+            ))
+          ) : (
+            <>
+              <SecondaryButton compact label="新话题" onPress={handleNewTopic} />
+              <SecondaryButton compact label="守护与偏好" onPress={handleOpenPreferences} />
+            </>
+          )}
+        </View>
       </View>
 
       {variant === 'sheet' && activeAnchorPreview ? (
@@ -419,12 +496,15 @@ export function MaMaiChatContent({
 
       <FlatList
         style={styles.list}
-        data={conversation.items}
+        inverted={latestFirst}
+        data={timeline}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={!light}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, light && styles.lightListContent]}
         ListHeaderComponent={
-          isGuest ? (
+          latestFirst ? starters : isGuest ? (
             <View style={styles.demoWrap}>
               <Text style={[styles.demoLabel, { color: tokens.textAccent }]}>
                 演示预览 · 登录后开启真实对话
@@ -452,30 +532,7 @@ export function MaMaiChatContent({
             </View>
           ) : undefined
         }
-        ListFooterComponent={
-          conversation.showIcebreakers ? (
-            <View style={styles.icebreakerWrap}>
-              {icebreakers.prompts.map((prompt) => (
-                <Pressable
-                  key={prompt}
-                  disabled={sending}
-                  onPress={() => void sendText(prompt)}
-                  style={[styles.icebreaker, { borderColor: tokens.l1Border }]}
-                >
-                  <Text style={[styles.icebreakerText, { color: tokens.textPrimary }]}>
-                    {prompt}
-                  </Text>
-                </Pressable>
-              ))}
-              <GhostButton
-                compact
-                label="换一组"
-                icon={RefreshCw}
-                onPress={() => setIcebreakerGroup(icebreakers.nextGroupIndex)}
-              />
-            </View>
-          ) : undefined
-        }
+        ListFooterComponent={latestFirst ? undefined : starters}
       />
 
       {notice ? (
@@ -483,11 +540,12 @@ export function MaMaiChatContent({
       ) : null}
 
       <AgentComposer
+        chatAppearance
         value={draft}
         onChangeText={setDraft}
         onSendText={(text) => void sendText(text)}
+        clearOnSend={false}
         onTranscribeVoice={(voice) => void handleTranscribeVoice(voice)}
-        respectSafeAreaBottom={variant === 'page'}
         placeholder="和麦麦说点心里话…"
         disabled={sending}
       />
@@ -498,15 +556,27 @@ export function MaMaiChatContent({
 const styles = StyleSheet.create({
   root: { overflow: 'hidden' },
   pageRoot: { flex: 1 },
+  readingColumn: { width: '100%', maxWidth: 600, alignSelf: 'center' },
   // Fill the FE-07 MaMaiSheet content slot; host owns drawer height.
   sheetRoot: { flex: 1 },
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
+  lightHeader: { paddingVertical: 12, gap: 7 },
+  compactHeader: { paddingHorizontal: 12, gap: 6 },
+  lightTitle: { fontSize: 16, lineHeight: 21 },
+  privacy: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  lightSub: { fontSize: 10, lineHeight: 14, fontWeight: '600' },
+  actions: { flexDirection: 'row', gap: 8 },
+  stackedActions: { width: '100%', flexWrap: 'wrap', justifyContent: 'flex-end' },
+  action: { justifyContent: 'center', minHeight: 37, paddingHorizontal: 12, borderRadius: 20 },
+  compactAction: { paddingHorizontal: 8 },
+  actionText: { fontSize: 13, lineHeight: 19, fontWeight: '700' },
   avatarWrap: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   headerAvatar: { width: 36, height: 36 },
   onlineDot: {
@@ -520,9 +590,10 @@ const styles = StyleSheet.create({
   },
   headerTitles: { flex: 1, gap: 1 },
   headerTitle: { fontSize: 15, fontWeight: '700' },
-  headerSub: { fontSize: 11 },
+  headerSub: { fontSize: 11, flexShrink: 1 },
   list: { flex: 1 },
   listContent: { paddingHorizontal: 16, paddingBottom: 16, gap: 10 },
+  lightListContent: { paddingHorizontal: 14, paddingBottom: 8, paddingTop: 8 },
   demoWrap: { gap: 10, marginBottom: 6 },
   demoLabel: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
   bubble: {
@@ -538,17 +609,21 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 1,
   },
-  lightUserBubble: { maxWidth: '78%' },
-  lightAssistantBubble: { maxWidth: '86%' },
+  lightBubble: { borderRadius: 18, paddingHorizontal: 13 },
+  lightUserBubble: { maxWidth: '82%', paddingVertical: 9, paddingHorizontal: 14 },
+  lightAssistantBubble: { maxWidth: '82%', paddingVertical: 12, backgroundColor: 'rgba(255,250,242,0.92)' },
+  lightText: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
   userBubble: { alignSelf: 'flex-end' },
   assistantBubble: { alignSelf: 'flex-start' },
   bubbleText: { fontSize: 15, lineHeight: 24 },
-  assistantWrap: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
-  bubbleAvatar: { width: 28, height: 28, marginTop: 2 },
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
   dividerLine: { flex: 1, height: StyleSheet.hairlineWidth },
   dividerLabel: { fontSize: 11 },
   icebreakerWrap: { gap: 8, marginTop: 6 },
+  lightStarters: { gap: 6 },
+  lightStarter: { minHeight: 42, paddingHorizontal: 14, paddingVertical: 9, justifyContent: 'center' },
+  lightStarterText: { fontSize: 13, lineHeight: 20, fontWeight: '600' },
+  rotate: { minHeight: 44 },
   icebreaker: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: 'rgba(255,252,246,0.72)', borderColor: 'rgba(255,255,255,0.75)' },
   icebreakerText: { fontSize: 13 },
   safetyCard: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 6, marginTop: 10 },

@@ -301,6 +301,11 @@ export function GuardReviewProvider({ children }: { children: ReactNode }) {
       if (generation !== accountGenerationRef.current) {
         return;
       }
+      // Invites are broadcast to both clients, including the sender.
+      if (envelope.type === 'review.share_invited' || envelope.type === 'bilateral.invite') {
+        const sender = envelope.payload as { userId?: string; user_id?: string } | null;
+        if (!user?.id || (sender?.userId ?? sender?.user_id) === user.id) return;
+      }
       if (envelope.type === 'review.share_invited') {
         const payload = (envelope.payload ?? {}) as { review_id?: string; reviewId?: string };
         const reviewId = payload.reviewId ?? payload.review_id;
@@ -313,7 +318,7 @@ export function GuardReviewProvider({ children }: { children: ReactNode }) {
         const payload = (envelope.payload ?? {}) as { review_id?: string; reviewId?: string };
         const reviewId = payload.reviewId ?? payload.review_id;
         if (reviewId) {
-          setPendingShareInviteId(null);
+          setPendingShareInviteId((current) => current === reviewId ? null : current);
           setRealReviewDetails((prev) =>
             prev.map((item) =>
               item.id === reviewId
@@ -340,6 +345,7 @@ export function GuardReviewProvider({ children }: { children: ReactNode }) {
         };
         const reviewId = payload.reviewId ?? payload.review_id;
         if (reviewId && payload.visibility === 'private') {
+          setPendingShareInviteId((current) => current === reviewId ? null : current);
           setRealReviewDetails((prev) =>
             prev.map((item) =>
               item.id === reviewId
@@ -392,6 +398,7 @@ export function GuardReviewProvider({ children }: { children: ReactNode }) {
           type: 'PARTNER_INVITED_MEDIATION',
           evaluationId: evalId,
           partnerName,
+          invitationOnly: true,
         });
       }
     });

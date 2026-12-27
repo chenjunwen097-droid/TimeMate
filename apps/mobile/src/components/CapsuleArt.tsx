@@ -1,5 +1,6 @@
 import { Image, StyleSheet, View } from 'react-native';
 import { useThemeMode } from '../theme';
+import { pearl } from '../theme/pearl';
 import { useBreathingOpacity } from '../theme/breathingClock';
 
 // 仓内发光胶囊资产（亲眼核对：暖琥珀胶囊体内含爱心光核，深/浅两版）。
@@ -44,7 +45,10 @@ export function CapsuleArt({ size, glowing }: CapsuleArtProps) {
       ) : null}
       <Image
         source={mode === 'dark' ? ARTIFACT_CAPSULE_DARK : ARTIFACT_CAPSULE_LIGHT}
-        style={{ width: size, height: size, opacity: glowing ? 1 : 0.65 }}
+        style={[
+          { width: size, height: size, opacity: glowing ? 1 : 0.65 },
+          mode === 'light' && pearl.capsuleArt,
+        ]}
         resizeMode="contain"
         accessibilityLabel="情感胶囊"
       />

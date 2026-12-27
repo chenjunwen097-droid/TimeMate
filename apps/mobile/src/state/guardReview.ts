@@ -256,6 +256,7 @@ export type ConflictOverlayAction =
       type: 'PARTNER_INVITED_MEDIATION';
       evaluationId: string;
       partnerName: string;
+      invitationOnly?: boolean;
     }
   | { type: 'DISMISS' }
   | { type: 'ENTER_MEDIATION' }
@@ -314,7 +315,9 @@ export function reduceConflictOverlay(
         ...state,
         activePrompt: {
           evaluationId: action.evaluationId,
-          headline: `${action.partnerName} 已进入双边沟通，等你一起`,
+          headline: action.invitationOnly
+            ? `${action.partnerName} 邀请你一起沟通`
+            : `${action.partnerName} 已进入双边沟通，等你一起`,
           summary: existingSummary,
           primaryCta: '立即加入',
           partnerInvited: true,

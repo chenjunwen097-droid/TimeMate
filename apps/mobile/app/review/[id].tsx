@@ -1,16 +1,20 @@
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Image,
   Modal,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { LockKeyhole, Users } from 'lucide-react-native';
 import {
   BackButton,
   DangerButton,
+  GhostButton,
   GlassSurface,
   PrimaryButton,
   Screen,
@@ -28,6 +32,8 @@ import {
   type CurveViewMode,
 } from '../../src/components/review/TensionCurveChart';
 import { TurningPointCard } from '../../src/components/review/TurningPointCard';
+import { PearlTensionCurve } from '../../src/components/review/PearlTensionCurve';
+import { blushGlass, canReadReview } from '../../src/components/review/ReviewOverview';
 import { useAuth, useGuardReview } from '../../src/providers';
 import {
   GUARD_STATUS_LABELS,
@@ -36,7 +42,7 @@ import {
   formatDurationLabel,
   getReviewShareBadgeLabel,
 } from '../../src/state/guardReview';
-import { useThemeTokens } from '../../src/theme';
+import { useThemeMode, useThemeTokens } from '../../src/theme';
 
 /**
  * `/review/[id]` — 矛盾复盘详情页 (`ADR-0003`, `ADR-0005` Option A: discrete tension bands).
@@ -50,12 +56,15 @@ import { useThemeTokens } from '../../src/theme';
  */
 export default function ConflictReviewDetailScreen() {
   const tokens = useThemeTokens();
+  const light = useThemeMode() === 'light';
+  const { width } = useWindowDimensions();
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const reviewId = Array.isArray(params.id) ? params.id[0] : params.id ?? '';
   const { tier } = useAuth();
   const {
     guardStatus,
+    guardNotice,
     getReviewDetail,
     refreshReviewDetail,
     voteReviewFeedback,
@@ -70,13 +79,14 @@ export default function ConflictReviewDetailScreen() {
 
   // List rows carry no curve series; pull the full detail on open.
   useEffect(() => {
-    if (reviewId) {
+    if (tier === 'paired' && reviewId) {
       refreshReviewDetail(reviewId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reviewId]);
+  }, [reviewId, tier]);
   const [viewMode, setViewMode] = useState<CurveViewMode>('combined');
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
+  const [expandedPointId, setExpandedPointId] = useState<string | null>(null);
   const [inlineNotice, setInlineNotice] = useState<string | null>(null);
   const [showShareSheet, setShowShareSheet] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -136,8 +146,10 @@ export default function ConflictReviewDetailScreen() {
     );
   }
 
-  const canDual = canUnlockDualPerspective(review);
-  const createdDate = new Date(review.createdAt);
+  const canDual = review.visibility === 'shared' && canUnlockDualPerspective(review);
+  const example = review.id.startsWith('rev-seed-');
+  const createdDate = new Date(light ? review.windowStartAt : review.createdAt);
+  const ShareIcon = review.visibility === 'shared' ? Users : LockKeyhole;
   const dateLabel = Number.isNaN(createdDate.getTime())
     ? ''
     : `${createdDate.getMonth() + 1}月${createdDate.getDate()}日`;
@@ -163,6 +175,22 @@ export default function ConflictReviewDetailScreen() {
     const res = await acceptReviewShare(review.id);
     setInlineNotice(res.message);
   };
+
+  if (!canReadReview(review)) {
+    const pending = review.share.status === 'pending';
+    return (
+      <Screen safeAreaBottom>
+        <View style={styles.emptyWrap}>
+          <BackButton onPress={() => router.back()} />
+          <Text style={[styles.emptyTitle, { color: tokens.textPrimary }]}>
+            {pending ? 'TA 邀请你共同查看一次沟通复盘' : '这份复盘已停止共享'}
+          </Text>
+          {pending ? <PrimaryButton label="同意共同查看" onPress={handleAcceptShare} /> : null}
+          {pending && inlineNotice ? <Text style={{ color: tokens.textSecondary }}>{inlineNotice}</Text> : null}
+        </View>
+      </Screen>
+    );
+  }
 
   const handleRevokeShare = async () => {
     const res = await revokeReviewShare(review.id);
@@ -192,9 +220,52 @@ export default function ConflictReviewDetailScreen() {
       <View style={styles.root}>
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={light ? styles.pearlScroll : styles.scroll}
           showsVerticalScrollIndicator={false}
         >
+          {light ? (
+            <>
+              <View style={styles.topRow}>
+                <BackButton style={{ minHeight: 44 }} onPress={() => router.back()} />
+                <Text style={[styles.brand, { color: tokens.textPrimary }]}>TimeMate</Text>
+              </View>
+              <View style={styles.intro}>
+                <View style={[styles.topRow, { flexWrap: 'wrap' }]}>
+                  <Text accessibilityRole="header" style={[styles.pearlTitle, { color: tokens.textPrimary }]}>沟通复盘</Text>
+                  <View style={[styles.topBadges, { flexWrap: 'wrap' }]}>
+                    {example ? (
+                      <GlassSurface borderRadius={18} contentStyle={styles.pill}>
+                        <Text style={[styles.guardPillText, { color: tokens.textPrimary }]}>示意 · 非真实记录</Text>
+                      </GlassSurface>
+                    ) : null}
+                    <GlassSurface borderRadius={18} contentStyle={styles.pill}>
+                      <View><ShareIcon size={12} color={tokens.textPrimary} /></View>
+                      <Text style={[styles.guardPillText, { color: tokens.textPrimary }]}>{getReviewShareBadgeLabel(review)}</Text>
+                    </GlassSurface>
+                  </View>
+                </View>
+                <Text style={[styles.caption, { color: tokens.textSecondary }]}>
+                  {width < 380 ? '回看沟通中的变化与转折，帮助你下次聊得更顺畅。' : '回顾一次真实的沟通过程，看到变化与转折，帮助你下次聊得更顺畅。'}
+                </Text>
+              </View>
+              <GlassSurface borderRadius={22} fillGradient={blushGlass} contentStyle={styles.overview}>
+                <View style={styles.overviewText}>
+                  <Text style={[styles.overviewTitle, { color: tokens.textPrimary }]}>{review.summaryText}</Text>
+                  <Text style={[styles.metaChip, { color: tokens.textSecondary }]}>
+                    {dateLabel}{dateLabel && review.durationSec > 0 ? ' · ' : ''}
+                    {review.durationSec > 0 ? formatDurationLabel(review.durationSec) : ''}
+                  </Text>
+                </View>
+                <Image
+                  source={require('../../assets/home/hero-scene-light.png')}
+                  accessible={false}
+                  resizeMode="contain"
+                  style={styles.partners}
+                />
+              </GlassSurface>
+            </>
+          ) : (
+          <>
           {/* Top Navigation Bar */}
           <View style={styles.topRow}>
             <BackButton onPress={() => router.back()} />
@@ -248,6 +319,8 @@ export default function ConflictReviewDetailScreen() {
               {review.summaryText}
             </Text>
           </GlassSurface>
+          </>
+          )}
 
           {guardStatus !== 'active' ? (
             <GlassSurface level="L1" contentStyle={styles.noticeBar}>
@@ -257,6 +330,9 @@ export default function ConflictReviewDetailScreen() {
             </GlassSurface>
           ) : null}
 
+          {guardNotice ? (
+            <Text style={[styles.noticeText, { color: tokens.textAccent }]}>{guardNotice}</Text>
+          ) : null}
           {inlineNotice ? (
             <GlassSurface level="L1" contentStyle={styles.noticeBar}>
               <Text style={[styles.noticeText, { color: tokens.textAccent }]}>{inlineNotice}</Text>
@@ -283,7 +359,39 @@ export default function ConflictReviewDetailScreen() {
           ) : (
             <>
               {/* 2. Tension Curve Chart */}
-              {review.series ? (
+              {light && review.series?.combined.length ? (
+                <PearlTensionCurve
+                  combined={review.series.combined}
+                  durationSec={review.durationSec}
+                  myPerspective={canDual ? review.series.myPerspective : null}
+                  partnerPerspective={canDual ? review.series.partnerPerspective : null}
+                  canViewDualSeries={canDual}
+                  viewMode={viewMode}
+                  onChangeViewMode={mode => {
+                    if (mode === 'dual' && (!review.series?.myPerspective?.length || !review.series.partnerPerspective?.length)) {
+                      refreshReviewDetail(review.id);
+                      setInlineNotice('各自视角暂未载入，已请求刷新，请稍后再试。');
+                      return;
+                    }
+                    setInlineNotice(null);
+                    setViewMode(mode);
+                  }}
+                  onRequestDualUnlock={() => {
+                    if (review.share.status === 'pending') {
+                      setInlineNotice('已发出共同查看邀请，等待对方同意。');
+                    } else {
+                      setShowShareSheet(true);
+                    }
+                  }}
+                  selectedPointId={expandedPointId}
+                  onSelectPoint={id => setExpandedPointId(current => current === id ? null : id)}
+                />
+              ) : light ? (
+                <GlassSurface borderRadius={22} contentStyle={styles.noticeBar}>
+                  <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>沟通变化暂未载入</Text>
+                  <GhostButton label="重新载入" onPress={() => refreshReviewDetail(review.id)} />
+                </GlassSurface>
+              ) : review.series ? (
                 <GlassSurface level="L2" contentStyle={styles.chartCard}>
                   <Text style={[styles.sectionTitle, { color: tokens.textPrimary }]}>
                     情绪温度变化（离散温区）
@@ -303,7 +411,7 @@ export default function ConflictReviewDetailScreen() {
               ) : null}
 
               {/* 3. Turning Points Timeline */}
-              {pinPoints.length > 0 ? (
+              {!light && pinPoints.length > 0 ? (
                 <View
                   onLayout={(e: LayoutChangeEvent) => {
                     timelineYRef.current = e.nativeEvent.layout.y;
@@ -340,11 +448,12 @@ export default function ConflictReviewDetailScreen() {
               {/* 4. AI Effectiveness Report */}
               {review.effectiveness ? (
                 <EffectivenessReportCard
+                  readOnly={example}
                   report={review.effectiveness}
                   myFeedback={review.myFeedback}
                   onVote={(rating) => {
                     voteReviewFeedback(review.id, rating);
-                    setInlineNotice('已记录你的反馈，用于持续优化 AI 引导节奏。');
+                    setInlineNotice(null);
                   }}
                 />
               ) : null}
@@ -354,18 +463,21 @@ export default function ConflictReviewDetailScreen() {
           {/* 5. Privacy & Next Steps */}
           <ReviewPrivacyCard
             review={review}
-            onInviteShare={handleInviteShare}
+            onInviteShare={light ? () => setShowShareSheet(true) : handleInviteShare}
             onAcceptShare={handleAcceptShare}
             onRevokeShare={handleRevokeShare}
             onArchiveCapsule={() => handleArchive('capsule')}
             onArchiveMemory={() => handleArchive('memory')}
             onRequestDelete={() => setShowDeleteConfirm(true)}
           />
+          {light && !example ? (
+            <GhostButton label="进入双边调解室" onPress={() => router.push('/mediation?mode=bilateral' as never)} />
+          ) : null}
         </ScrollView>
 
-        <ReviewMediationBar
+        {!light ? <ReviewMediationBar
           onEnterMediation={() => router.push('/mediation?mode=bilateral' as never)}
-        />
+        /> : null}
       </View>
 
       {/* Opaque Dual-View Unlock Sheet (AGENTS.md §2) */}
@@ -399,6 +511,7 @@ export default function ConflictReviewDetailScreen() {
                 flex
                 compact
                 label="邀请对方共同查看"
+                disabled={example}
                 onPress={handleInviteShare}
               />
             </View>
@@ -425,7 +538,7 @@ export default function ConflictReviewDetailScreen() {
             </Text>
             <Text style={[styles.modalBody, { color: tokens.textSecondary }]}>
               {review.visibility === 'shared'
-                ? '删除后会从你的列表中移除并自动撤回共享状态，不会影响对方已保留的本地授权视图。'
+                ? '仅从你的列表移除，对方仍可查看已共享的复盘。'
                 : '删除后无法恢复，仅自己可见的本次复盘数据将被移除。'}
             </Text>
             <View style={styles.modalActions}>
@@ -450,6 +563,19 @@ export default function ConflictReviewDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  pearlScroll: {
+    width: '100%', maxWidth: 630, alignSelf: 'center',
+    paddingHorizontal: 14, paddingTop: 6, paddingBottom: 20, gap: 12,
+  },
+  brand: { fontSize: 16, lineHeight: 22, fontWeight: '700', marginRight: 2 },
+  intro: { paddingHorizontal: 4, marginTop: -9, gap: 4 },
+  pearlTitle: { fontSize: 22, fontWeight: '700', lineHeight: 30 },
+  pill: { flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center', minHeight: 23, paddingHorizontal: 10 },
+  caption: { fontSize: 11, fontWeight: '500', lineHeight: 17 },
+  overview: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingVertical: 9, minHeight: 84 },
+  overviewText: { flex: 1, gap: 5 },
+  overviewTitle: { fontSize: 17, lineHeight: 23, fontWeight: '700' },
+  partners: { width: 86, height: 65, marginRight: 5 },
   root: { flex: 1 },
   scroll: {
     paddingHorizontal: 18,

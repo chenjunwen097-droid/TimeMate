@@ -137,6 +137,6 @@ describe('GLB file-size budget (texture budget unchanged)', () => {
     expect(spec).toContain('20 MiB');
     expect(spec).toContain('总纹理显存预算 `≤ 200 MiB`');
     expect(agents).toContain('20 MiB');
-    expect(agents).toContain('≤ 200 MiB` texture budget');
+    expect(agents).toContain('textures at ≤ 200 MiB');
   });
 });

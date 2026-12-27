@@ -2,21 +2,26 @@ import { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { EMOTION_ASSETS } from '../assets/emotionAssets';
-import type { EmotionKey } from '../assets/placeholderSpec';
 import {
   EMOTION_FACE_FALLBACKS,
   resolveStatusCardAvatar,
 } from '../state/statusCardVisuals';
+import { useThemeMode } from '../theme';
+import { EmotionFace, type EmotionFaceProps } from './EmotionFace';
 
-export function StatusCardEmotionIcon({
+export function StatusCardEmotionIcon(props: EmotionFaceProps) {
+  const mode = useThemeMode();
+  if (mode === 'light') {
+    return <EmotionFace {...props} />;
+  }
+  return <StatusCardImage {...props} />;
+}
+
+function StatusCardImage({
   emotion,
   size,
   accessibilityLabel,
-}: {
-  emotion: EmotionKey;
-  size: number;
-  accessibilityLabel: string;
-}) {
+}: EmotionFaceProps) {
   const [imageState, setImageState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   useEffect(() => {
     setImageState('loading');
@@ -35,7 +40,10 @@ export function StatusCardEmotionIcon({
       {imageState !== 'failed' ? (
         <Image
           source={EMOTION_ASSETS[emotion]}
-          style={[StyleSheet.absoluteFill, { opacity: imageState === 'loaded' ? 1 : 0 }]}
+          style={[
+            StyleSheet.absoluteFill,
+            { width: size, height: size, opacity: imageState === 'loaded' ? 1 : 0 },
+          ]}
           resizeMode="contain"
           fadeDuration={0}
           accessibilityLabel={accessibilityLabel}

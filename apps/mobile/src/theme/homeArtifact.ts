@@ -1,21 +1,66 @@
-import { BREATHING_CLOCK, type ThemeMode } from './tokens';
+import type { EmotionKey } from '../assets/placeholderSpec';
+import type { DeviceContextValue } from '../providers/DeviceProvider';
+import { BREATHING_CLOCK, PEARL_GLOW_TOKENS, type ThemeMode } from './tokens';
+
+const { mood } = PEARL_GLOW_TOKENS;
+const homeMoods = {
+  joy: mood.happy,
+  excited: mood.happy,
+  missing: mood.miss,
+  calm: mood.calm,
+  expecting: mood.worry,
+  cozy: mood.happy,
+  tired: mood.tired,
+  sad: mood.sad,
+  heartbroken: mood.sad,
+  anxious: mood.worry,
+  angry: mood.miss,
+  confused: mood.sad,
+} satisfies Record<EmotionKey, { bg: string; fg: string }>;
+
+export function getHomeMood(emotion: EmotionKey) {
+  return homeMoods[emotion];
+}
+
+/** 360 dp 仍能并排展示说明和插图。各高度不含两侧各 1 dp 的玻璃边。 */
+export function getPearlHomeLayout(width: number, fontScale: number, availableHeight: number) {
+  const narrow = width < 380;
+  // 标准布局为 702 dp，底部再为导航留出 16 dp。更矮时保留滚动。
+  const compact = availableHeight < 718;
+  return {
+    top: compact ? 12 : 20,
+    sectionGap: compact ? 12 : 20,
+    headingGap: compact ? 8 : 10,
+    heroHeight: compact ? 150 : 156,
+    noticeHeight: compact ? 66 : 70,
+    quickHeight: compact ? 106 : 112,
+    heroPadding: narrow ? 16 : 18,
+    heroGap: narrow ? 4 : 6,
+    heroArtWidth: width < 360 ? 90 : narrow ? 110 : 126,
+    stackHero: width < 320 || fontScale > (width < 360 ? 1.05 : 1.15),
+    // Each half card reserves 95 dp for the rim, padding and illustration.
+    stacked: width < 360 || (width - 32 - 12) / 2 < 95 + 4 * 14.5 * fontScale || fontScale > 1.15,
+  };
+}
+
+export function getHomeLampBadge(
+  mode: ThemeMode,
+  { binding, deviceStatus, connectionStatus }: Pick<
+    DeviceContextValue, 'binding' | 'deviceStatus' | 'connectionStatus'
+  >,
+) {
+  // 访客的实时通道也会重连，不能据此推断有实体灯。
+  if (!binding && mode === 'light') return '虚拟灯语';
+  if (binding && deviceStatus === 'online' && connectionStatus === 'connected') return '已连接';
+  if (connectionStatus === 'connecting' || connectionStatus === 'reconnecting') return '连接中';
+  return binding ? '未连接' : '未绑定';
+}
 
 /**
  * 首页「现在就做」双卡（玩偶灯语小熊 / 情感胶囊）资产视觉参数 (#71 补充)。
  *
- * 旧版四格横排小卡用 72dp；新版双半宽大卡里 72dp 占比过小，放大到 92dp
- * (88–96 区间中值)。390 宽下单卡 170dp、内容区 142dp，92dp 图标 +
- * 100dp 底衬均不溢出，标题/文案在资产下方正常排布不重叠。
- *
- * 呼吸恢复旧版 BreathingFeatheredAsset 口径：只呼吸底层 halo、资产本体
- * 保持锐利静止；周期与全局呼吸时钟一致 (4s、下限 0.15、u^2.2 曲线)，
- * 双卡以 staggerMs 错峰。守夜/失联等灯语状态口径不在此处理（首页双卡
- * 是入口资产，不是状态灯）。
- *
- * 浅色对比：奶油色小熊/胶囊在浅色奶油卡面上低对比，旧 128dp halo
- * 静态 0.46 进一步洗边。浅色改小 halo + 降峰值，并在资产下加一层
- * 柔和暖色底衬盘（含描边）拉开边缘；资产本身不重绘/不换图。
- * 深色保持旧 halo 尺寸量级与 0.58 峰值、无底衬，只由静态改呼吸。
+ * 浅色仅使用静态柔光和接触阴影。深色的底层光晕以 staggerMs 错峰呼吸，
+ * 周期与全局时钟一致 (4s、下限 0.15、u^2.2)，不表示硬件状态。
  */
 export const HOME_ARTIFACT = {
   iconSize: 72,
