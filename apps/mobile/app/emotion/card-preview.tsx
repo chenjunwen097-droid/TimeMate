@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, StyleSheet, Text, View } from 'react-native';
 
 import { useRouter } from 'expo-router';
-import { EMOTION_ASSETS } from '../../src/assets/emotionAssets';
 import {
   getProfileAvatarLetter,
   getProfileDisplayName,
@@ -16,6 +15,10 @@ import {
   Screen,
   SecondaryButton,
 } from '../../src/components';
+import {
+  StatusCardAuthorAvatar,
+  StatusCardEmotionIcon,
+} from '../../src/components/StatusCardVisuals';
 import { useAuth, useStatusCards, type StatusCardDraft } from '../../src/providers';
 import { EMOTION_LABELS, EMOTION_TINTS } from '../../src/state/statusCard';
 import { useThemeMode, useThemeTokens } from '../../src/theme';
@@ -229,9 +232,11 @@ export default function StatusCardPreviewScreen() {
                           { backgroundColor: isDark ? emotionTint.darkBg : emotionTint.lightBg },
                         ]}
                       >
-                        <Image
-                          source={EMOTION_ASSETS[activeDraft.emotion]}
-                          style={styles.moodIcon}
+                        <StatusCardEmotionIcon
+                          key={activeDraft.emotion}
+                          emotion={activeDraft.emotion}
+                          size={44}
+                          accessibilityLabel={`${EMOTION_LABELS[activeDraft.emotion]}情绪插画`}
                         />
                       </View>
                       <Text style={[styles.moodTitle, { color: primaryInk }]}>
@@ -243,9 +248,11 @@ export default function StatusCardPreviewScreen() {
 
                 {/* Emotion Pill Tag */}
                 <View style={[styles.emotionTagPill, { backgroundColor: pillTagBg }]}>
-                  <Image
-                    source={EMOTION_ASSETS[activeDraft.emotion]}
-                    style={styles.emotionTagIcon}
+                  <StatusCardEmotionIcon
+                    key={activeDraft.emotion}
+                    emotion={activeDraft.emotion}
+                    size={18}
+                    accessibilityLabel={`${EMOTION_LABELS[activeDraft.emotion]}情绪插画`}
                   />
                   <Text style={[styles.emotionTagLabel, { color: primaryInk }]}>
                     {EMOTION_LABELS[activeDraft.emotion]}
@@ -259,21 +266,14 @@ export default function StatusCardPreviewScreen() {
 
                 {/* Bottom Signature Row */}
                 <View style={styles.authorRow}>
-                  <View
-                    style={[
-                      styles.authorBadge,
-                      { backgroundColor: isDark ? '#F3D39C' : '#261C14' },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.authorGlyph,
-                        { color: isDark ? '#261C14' : '#F3D39C' },
-                      ]}
-                    >
-                      {authorGlyph}
-                    </Text>
-                  </View>
+                  <StatusCardAuthorAvatar
+                    avatarUrl={isGuest ? null : user?.avatarUrl}
+                    fallbackGlyph={authorGlyph}
+                    size={24}
+                    backgroundColor={isDark ? '#F3D39C' : '#261C14'}
+                    foregroundColor={isDark ? '#261C14' : '#F3D39C'}
+                    accessibilityLabel={`${authorLabel}的头像`}
+                  />
                   <Text style={[styles.authorText, { color: mutedInk }]}>
                     来自 {authorLabel}
                   </Text>
@@ -437,10 +437,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  moodIcon: {
-    width: 60,
-    height: 60,
-  },
   moodTitle: {
     fontSize: 19,
     fontWeight: '700',
@@ -454,10 +450,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
-  },
-  emotionTagIcon: {
-    width: 18,
-    height: 18,
   },
   emotionTagLabel: {
     fontSize: 13,
@@ -475,18 +467,6 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 2,
     paddingTop: 2,
-  },
-  authorBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  authorGlyph: {
-    fontSize: 12,
-    fontWeight: '700',
-    lineHeight: 14,
   },
   authorText: {
     fontSize: 13,
